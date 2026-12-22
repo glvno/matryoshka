@@ -36,7 +36,7 @@ const SEEN_MS = 500;
 // (the harness's used marks, its clock and the notes sent are not state the player changed)
 const MUSIC: Record<string, (keyof Obs)[]> = {
   notes: ['notes', 'notesHash'], 'P-locks': ['locks'], parameters: ['params'], mutes: ['mutes'], song: ['song', 'slen'],
-  pattern: ['pattern'], transport: ['run', 'once'], fill: ['fill'],
+  pattern: ['pattern', 'destination'], transport: ['run', 'once'], fill: ['fill'],
 };
 const MODE: Record<string, (keyof Obs)[]> = {
   page: ['page', 'mpg', 'focus'], card: ['help'], 'step record': ['sr', 'cursor'], take: ['take', 'srec'], 'step held': ['step', 'sheld', 'shand'],
@@ -61,6 +61,7 @@ const CTX: Record<string, (s: string) => string | null> = {
   step: (s) => (s === 'none' ? null : s.startsWith('hand') ? 'step selected' : 'step held'),
   sheld: (s) => (s === 'none' ? null : 'entry held'), shand: (s) => (s === 'none' ? null : 'entry selected'),
   clear: (s) => (s === 'asking' ? 'clear asking' : null), srclear: (s) => (s === 'asking' ? 'clear asking' : null), sdel: (s) => (s === 'asking' ? 'delete asking' : null),
+  tclear: (s) => (s === 'asking' ? 'clear asking' : null),
   replace: (s) => (s === 'asking' ? 'replace asking' : null), lock: (s) => (s === 'none' ? null : `${s} layer locked`),
   // (a verb's keys turned to their second, third or fourth page alike)
   layer: (s) => (s.startsWith('ripe') ? `${s.slice(5)} layer shown` : null), verb: (s) => (s === 'p0' ? null : 'keys page turned'),

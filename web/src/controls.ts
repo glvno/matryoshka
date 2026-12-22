@@ -541,7 +541,7 @@ const g1 = (order: number, ...out: HelpState[]): Partial<Record<HelpState, numbe
 const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   step: { does: "toggle row's step n" },   // (the sheet's words, MODERN's alone: LEGACY's are frozen, D-1961)
   play: { everywhere: at(10, HELP_STATES),
-    help: 'the transport: Main’s run output and clock (on release; while the controls sheet shows too). On SONG it starts the song shown, also with SONG 1 OFF in the header, the song then on: from the entry in the dotted frame (PLAY + a white key), else the first, sending Song Position and Continue (an empty song: the pattern, no song on). On STEPS it plays the pattern' },
+    help: 'tap to start or stop Main’s run output and clock, even with the controls sheet open. On SONG, PLAY starts the song shown even if it says OFF. It starts at the entry in the dotted frame (PLAY + a white key) or the first entry, sending Song Position and Continue. An empty song plays the pattern instead. With the song off, PLAY on STEPS plays the pattern' },
   rec: { everywhere: at(20, ['device', 'env', 'live', 'menu']),
     help: 'everywhere but STEPS and SONG. Running: recording begins at once; again, it stops, the transport going on. Stopped: REC lights and the armed tracks wait; PLAY then counts in (COUNT-IN, on GLO’s bar) and starts the take. With no track armed the bar says ARM ON TRACKS: HOLD REC',
     strip: 'record into the armed tracks (stopped: PLAY starts the take)' },
@@ -688,8 +688,8 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   'song-repeat': { gesture: { hold: 'step', do: [K('3')] }, does: "entry's times", plain: 'how many times the held entry plays', hint: undefined,
     help: 'set the entry under the cursor or the one held or selected to play 1, 2, 4 or 8 times. K4 shows its duration in bars' },
   'song-play': false,   /* (no switch on K4: PLAY + a key, D-1983) */
-  'song-sel': { gesture: { hold: 'PLAY', do: [BLACK] }, does: 'song n', plain: 'song n, shown and on', sheet: { song: 76 }, side: 'BLACK song', hint: undefined,
-    help: 'on SONG choose song n (1..8). Stopped, tap PLAY to start it from the cue or first entry. Running, it starts when the longest pass ends. Press its black key again under PLAY to loop the current pattern instead' },
+  'song-sel': { gesture: { hold: 'PLAY', do: [BLACK] }, does: 'song n', plain: 'choose song n or turn it off', sheet: { song: 76 }, side: 'BLACK song', hint: undefined,
+    help: 'on SONG choose song n (1..8). Stopped, tap PLAY to start it from the cue or first entry. Running, it starts when the longest pass ends. Hold PLAY and press the active song’s black key again to turn it off. While running, the current pattern loops. If stopped, tap PLAY on STEPS to hear the pattern. PLAY on SONG starts the song again' },
   'song-preset': { does: 'song', plain: 'the song shown, not turned on', sheet: { song: 23 }, effect: 'song', hint: undefined,
     help: 'on SONG: the next or previous song, shown and edited without turning it on (SONG 2 OFF in the header until PLAY starts it or PLAY + its black key turns it on); during a take, nothing' },
   'song-delete': false,   /* (a white key on an entry of the selected row deletes it, song-cursor-key; SEQ + REC twice clears the song, seq-clear) */
@@ -776,7 +776,7 @@ const MODERN_ONLY: ControlRow[] = [
     help: 'a step held or selected: SELECT picks the device whose rows its bar shows (STEP first: the step’s own four), ALGO that device’s pages, as on a device page' },
   { id: 'seq-clear', gesture: { hold: 'SEQ', do: [B('REC')] }, does: 'clear track', plain: 'clear the pattern on screen',
     sheet: { drum: 80, roll: 200, song: 100, env: 41 }, effect: 'clear', side: '-', hint: 'SEQ+REC twice clear',
-    help: 'keep SEQ held and press REC twice within three seconds. On TRACKS or STEPS clear the part in view, including its locks. With a step selected clear just its locks on the visible page. On SONG clear the song. Another input cancels',
+    help: 'keep SEQ held and press REC twice within three seconds. On TRACKS or STEPS clear the part in view, including its locks. With a step selected, clear only its locks: all of them on STEP, or just the page shown on a device. On SONG clear the song. Another input cancels',
     strip: 'clear the pattern (REC twice)' },
   { id: 'track-page', gesture: { do: [E('ALGO')] }, does: 'next 4', plain: 'the track’s second four: SWING NOTE, CLEAR ALL',
     sheet: { env: 11 }, effect: 'knob_page', help: 'on TRACKS: ALGO right shows the track’s second four (K1 SWING NOTE, K4 CLEAR ALL), left its first' },
@@ -854,7 +854,7 @@ const modernSheetOnly = (): ControlRow[] => {
     { id: 'clear-x2', gesture: { hold: 'SEQ', do: [B('REC')], how: 'twice' }, does: 'clear part', sheet: { drum: 80, roll: 200, env: 41 }, effect: 'clear', sheetOnly: true,
       help: 'on STEPS and TRACKS: hold SEQ, press REC again within three seconds to clear the part in view with its locks' },
     { id: 'clear-locks', gesture: { hold: 'SEQ', do: [B('REC')], how: 'twice', where: 'selected' }, does: 'step locks', sheet: { drum: 81, roll: 201 }, effect: 'clear', sheetOnly: true,
-      help: 'a step selected: SEQ held, REC asks, REC again clears that step’s locks on the page shown' },
+      help: 'with a step selected, hold SEQ. REC asks, REC again clears that step’s locks on the page shown. On STEP it clears all that step’s locks' },
     { id: 'roll-all', gesture: { do: [K('1234'), B('FX')] }, does: 'step: all notes', sheet: { roll: 31 }, effect: 'velocity', sheetOnly: true,
       help: 'on a selected step, the knobs and a tap on FX edit all notes starting there' },
     { id: 'roll-one', gesture: { do: [ANY_KEY], how: 'held' }, does: 'lit: one note', sheet: { roll: 32 }, effect: 'pitch', sheetOnly: true,

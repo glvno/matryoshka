@@ -62,7 +62,8 @@ export function steps(a: Alphabet): Slice {
     on: [
       { on: `down ${id}`, if: and(ON, noHelp, '!@drum', hand, not(taken(`down ${id}`))), to: 'on' },
       { on: `up ${id}`, from: ['on'], to: 'off' },
-      ...whites.map((w): Transition => ({ on: `down ${w}`, from: ['on'], if: and(fires('keys.hand', `down ${w}`),
+      // This key is already down as a pitch. Only a different key can select another step.
+      ...whites.filter((w) => w !== id).map((w): Transition => ({ on: `down ${w}`, from: ['on'], if: and(fires('keys.hand', `down ${w}`),
         or(and('verb:p0', `!step:hand.${w}`), and('!verb:p0', '@past16', '!step:hand.off'))), to: 'off' })),
       { on: 'always', from: ['on'], if: not(hand), to: 'off' },
     ],
@@ -87,8 +88,8 @@ export function steps(a: Alphabet): Slice {
       { on: `down ${w}`, from: ['none', ...others.flatMap(usedOf)], if: plain, to: `held.${w}` },
       { on: `down ${w}`, from: others.map((o) => `held.${o}`), if: plain, to: `held.${w}`, do: ['step_toggle'] },   // the other's tap first
       { on: `down ${w}`, from: hands, if: plain, to: `held.${w}`, do: ['hand_drop'] },                           // a key takes over
+      // FX was already held for the first accent, or pressing it cancelled the first key's pending tap.
       { on: `down ${w}`, from: ['none', ...others.flatMap(usedOf)], if: accent, to: `held.${w}.used`, do: ['step_accent'] },
-      { on: `down ${w}`, from: others.map((o) => `held.${o}`), if: accent, to: `held.${w}.used`, do: ['step_toggle', 'step_accent'] },
       { on: `down ${w}`, from: hands, if: accent, to: `held.${w}.used`, do: ['hand_drop', 'step_accent'] },
       // (OCT under SEL turned its white keys to steps 17..: past a 16-step pattern the key takes nothing, D-1919)
       { on: `down ${w}`, from: ['none', ...others.map((o) => `hand.${o}`), 'hand.off'], if: and(fires('keys.hand', `down ${w}`), 'verb:p0'), to: `hand.${w}` },
@@ -108,7 +109,7 @@ export function steps(a: Alphabet): Slice {
       ...whites.flatMap(stepOn),
       // a key with the roll's step in hand: its pitch added to the step or deleted when it is let go after a tap; held
       // while anything else was used, neither (panel_key, after the table; OU_KEYS, D-1917, D-2008)
-      ...a.keys.map((k): Transition => ({ on: `up ${k.id}`, from: hands, if: and(ON, noHelp, '!@drum', 'hkeys:free|free.b'), do: ['hand_note'] })),
+      ...a.keys.map((k): Transition => ({ on: `up ${k.id}`, from: hands, if: and(ON, noHelp, '!@drum', 'hkeys:free|free.b', not(taken(`up ${k.id}`))), do: ['hand_note'] })),
       // the tap rule (D-2041, panel.c tap_use): a knob turned, a button or a black key pressed while the step is held,
       // under a card too, or the key held 0.6 s, and its release switches nothing (seq_held_tap = 0). (Another white key
       // switches it at once instead: the rules above, the owner's 1.9.0 device check.) But what lets go of it, below
@@ -238,7 +239,7 @@ export function steps(a: Alphabet): Slice {
   return {
     id: 'S1',
     doc: 'STEPS: the steps on the keys, the step held and in hand, the clear, a drum row\'s key, the lock view',
-    pages: [{ state: 'STEPS', cls: 'seq' }],
+    pages: [{ state: 'STEPS', cls: 'seq', menu: 'fromSteps' }],
     regions: [noted(STEP), noted(CLEAR), ROWKEY, LPG, HOME, HKEYS, ...pitches, PNOTES, PLEN],
     defs: {
       'cond.home_view': and(ON, 'step:none', 'homeView:held'),
@@ -286,7 +287,7 @@ export function steps(a: Alphabet): Slice {
       'knobs.level': [{ if: '@tracks', exit: 'track' }],
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
-    entries: { page: { page: 'STEPS' } },
+    entries: { page: { page: 'STEPS' }, learn: { page: 'STEPS', learn: 'knob' } },
     leave: { step: 'none', clear: 'idle', lpg: 'off', rowkey: 'none', homeView: 'off' },
     // (the hand is the one step held with no key down)
     quiet: and('clear:idle', 'homeView:off', `step:none|${hands.join('|')}`),

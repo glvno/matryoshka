@@ -88,7 +88,7 @@ export function tracks(a: Alphabet): Slice {
   return {
     id: 'S2',
     doc: 'TRACKS: the tracks on the keys (arm, solo, mute), their rows on K1..K4 in two fours',
-    pages: [{ state: 'TRACKS', cls: 'env' }],
+    pages: [{ state: 'TRACKS', cls: 'env', menu: 'fromTracks' }],
     regions: [DFPG, BACK, TARM, TCLEAR],
     defs: {
       'cond.oct_banks': and(ON, '@octBanks'), 'cond.undo': ON,
@@ -113,7 +113,9 @@ export function tracks(a: Alphabet): Slice {
       'keys.pattern_copy': 'pattern copy',
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
-    entries: { page: { page: 'TRACKS', tarm: 'off' }, fromSteps: { page: 'TRACKS', back: 'steps', tarm: 'off' }, fromSong: { page: 'TRACKS', back: 'song', tarm: 'off' } },
+    entries: { page: { page: 'TRACKS', tarm: 'off' }, fromSteps: { page: 'TRACKS', back: 'steps', tarm: 'off' }, fromSong: { page: 'TRACKS', back: 'song', tarm: 'off' },
+      learn: { page: 'TRACKS', tarm: 'off', learn: 'knob' } },
+    homeVia: ['S1:page', 'S4:back'],
     leave: { back: 'none', tarm: 'off', tclear: 'idle' },
     quiet: and('tarm:off', 'tclear:idle'),
     conds: ['octBanks', 'tracks'],

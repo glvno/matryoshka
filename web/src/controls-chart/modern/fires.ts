@@ -23,7 +23,8 @@ export function MODERN_FIRES(): Record<string, FireSem> {
     'knobs.page_rows': { knobs: ['K1', 'K2', 'K3', 'K4'] },
     // (the menu: SELECT the area, ALGO the page; K1..K4 scroll the GUIDE, which the chart does not follow)
     'knobs.menu_knobs': { knobs: ['SELECT', 'ALGO'] },
-    'knobs.song_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4', 'PRESET'] },
+    // PRESET changes the song through the earlier level row, which stops the walk.
+    'knobs.song_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4'] },
     'knobs.sandbox_knobs': { knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4'] },
     'knobs.device_focus': { knobs: ['SELECT', 'ALGO'] },
     'edges.sr_lfo': { acts: and('#sem.srLfo', '!#sem.srEditing') },

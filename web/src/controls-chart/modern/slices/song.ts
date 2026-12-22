@@ -2,8 +2,8 @@
 // S4 SONG (seq_ui.c song_*, MODERN: STEPS' drum grid one level up, D-1982): the song shown, an entry a column, white key n
 // entry n of the 16 on screen, black key n the selected row (a pattern). What the rows do not say is the slice's:
 // - a white key held alone is its entry held (song_white): K1..K3 turned on it use it; let go unused, it switches
-//   (song_key_up): an entry of the selected row's pattern is deleted (the later ones close up, an entry in hand at or after
-//   it is let go), another becomes the selected row's, a place past the last adds entries up to it;
+//   (song_key_up): an entry of the selected row's pattern is deleted (the later ones close up), another becomes the
+//   selected row's, a place past the last adds entries up to it;
 // - SEL + a white key takes its entry in hand (song_hand_take, the same key again lets it go; HOME too); SELECT moves it a
 //   place on, to the last;
 // - SAVE + a white key copies the entry in hand there (song_copy_to), SAVE + a black key the selected row's pattern to row
@@ -48,8 +48,8 @@ export function song(a: Alphabet): Slice {
   const k1Stays = or(and(`sheld:${W1}|${W1}.used`, '@w1', '!@w2'), and(`sheld:${W2}|${W2}.used`, '@w2', '!@more'),
     and('sheld:none', `shand:${W1}`, '!@w2'), and('sheld:none', `shand:${W2}`, '!@more'));
 
-  /** the entry in hand (song_hand): SEL + its white key (again: let go), a white key alone, HOME, a delete at or before
-   *  it, the clear, a take let go of it; SELECT or K1 moves it a place on (to the last; K1 moves the entry with it) */
+  /** The entry in hand (song_hand): SEL + its white key (again: let go). A plain white key drops it on press,
+   *  before any deletion on release. HOME, a clear or a take also drops it. SELECT or K1 moves it a place on. */
   const HANDS = ['none', W1, W2, 'beyond'];
   const HAND: Region = {
     id: 'shand', owner: 'S4', states: HANDS, initial: 'none',
@@ -60,7 +60,6 @@ export function song(a: Alphabet): Slice {
         // (a paged key's entry, past the 16th: in hand as one past W2; again, the chart does not follow its toggle)
         { on: `down ${w}`, from: HANDS.filter((h) => h !== 'beyond'), if: and(handKey(w, n), '!verb:p0'), to: 'beyond' },
         { on: `down ${w}`, from: HANDS.filter((h) => h !== 'none'), if: keyAlone(w), to: 'none' },
-        { on: `up ${w}`, from: n === '1' ? [W1, W2, 'beyond'] : [W2, 'beyond'], if: and(`sheld:${w}`, `@w${n}`, `@w${n}Row`), to: 'none' },
       ]),
       ...(has('HOME') ? [{ on: 'release HOME', from: HANDS.filter((h) => h !== 'none'), if: fires('edges.hand_drop', 'release HOME'), to: 'none' }] : []),
       ...(sel ? [
@@ -158,7 +157,7 @@ export function song(a: Alphabet): Slice {
   return {
     id: 'S4',
     doc: 'SONG: an entry held, in hand, switched; the clear; a take of the patterns played',
-    pages: [{ state: 'SONG', cls: 'song' }],
+    pages: [{ state: 'SONG', cls: 'song', menu: 'fromSong' }],
     regions: [HAND, HELD, DEL, REC, EDIT],
     defs: {
       'cond.hand': and(ON, '!shand:none'), 'cond.undo': ON,
@@ -183,7 +182,8 @@ export function song(a: Alphabet): Slice {
     },
     // (page: SEQ on STEPS, song_prep; back: ENV or HOME on TRACKS, one step back, the page as it was left)
     entries: { page: { page: 'SONG', shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' },
-      back: { page: 'SONG', shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' } },
+      back: { page: 'SONG', shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' },
+      learn: { page: 'SONG', shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no', learn: 'knob' } },
     leave: { shand: 'none', sheld: 'none', sdel: 'idle', srec: 'off', edit: 'no' },
     quiet: and('sheld:none', 'sdel:idle'),
     conds: ['w1', 'w2', 'w1Row', 'w2Row', 'more', 'past16'],

@@ -10,7 +10,8 @@ import { BUTTON_ID, type Button } from '../../controls.ts';
 import type { Cfg, Chart, Compiled } from '../format.ts';
 import type { Alphabet } from './common.ts';
 import { compose, type Slice } from './compose.ts';
-import { cards } from './slices/cards.ts';
+import type { JoinPart } from '../join.ts';
+import { cards, palette } from './slices/cards.ts';
 import { device } from './slices/device.ts';
 import { ARMS, menu, MENU_PAGES } from './slices/menu.ts';
 import { song } from './slices/song.ts';
@@ -76,7 +77,7 @@ export const CHARTS: Record<string, Chart> = {
   mini: MINI,
   // Drive each performance key and knob; the fixture, not the chart, determines which processors exist.
   'S3/performance': chart('S3/performance', 'DEVICE: ARP may borrow the panel but never the page or keys',
-    { buttons: ['HOME', 'ARP', 'PLAY', 'FX'], keys: [KEYS3[0], ...['B1', 'B2', 'B3', 'B4', 'B5'].map((id) => ({ id, keyClass: 'black' as const }))],
+    { buttons: ['HOME', 'ARP', 'PLAY', 'FX', 'OCT-', 'OCT+'], keys: [KEYS3[0], ...['B1', 'B2', 'B3', 'B4', 'B5'].map((id) => ({ id, keyClass: 'black' as const }))],
       knobs: ['SELECT', 'ALGO', 'K1', 'K2', 'K3', 'K4', 'PRESET'] }, (a) => [device(a)], true),
   'S2/replace': chart('S2/replace', 'TRACKS: SAVE + B1 over an occupied P01',
     { buttons: ['HOME', 'SAVE'], keys: KEYS3.filter((k) => k.id !== 'W2'), knobs: ['K2'] }, (a) => [replaceTracks(a)], true),
@@ -86,11 +87,23 @@ for (const g of Object.keys(GROUPS)) {
   for (const [id, sl] of Object.entries(SLICES)) CHARTS[id + suffix] = chart(id + suffix, `MODERN ${id} alone, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g, id), (a) => [sl(a)], true);
   // (S5's K1 is proved by S5's own charts)
   for (const [id, sl] of Object.entries(JOINS)) CHARTS[id + suffix] = chart(id + suffix, `MODERN ${id.split('+').join(', ')} joined, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g, id), (a) => sl.map((f) => f(a)), true);
-  // (SONG, S4, enters TRACKS too: ENV there opens it with back:song, which nothing in S1 + S2 reaches. The joined chart
-  // starts there as well, as S4 hands it over, and HOME's way back to SONG counts as a way home: SONG's own HOME goes to
-  // the home page (S4's charts prove it). Until step 10's join check adds every exit's state to the slice it enters)
+  // SONG also enters TRACKS. Keep that entry for this pair. Like the other partial charts, it lacks
+  // the DEVICE page and live take, so only the full join can establish reach for the shared rules.
   CHARTS['S1+S2' + suffix] = chart('S1+S2' + suffix, `MODERN S1 and S2 joined, the core buttons${g ? ' and ' + GROUPS[g].join(' ') : ''}`, alphabetOf(g),
-    (a) => { const t = tracks(a); return [steps(a), { ...t, starts: [...(t.starts ?? []), t.entries.fromSong], homeVia: [...(t.homeVia ?? []), 'S4:back'] }]; });
+    (a) => { const t = tracks(a); return [steps(a), { ...t, starts: [...(t.starts ?? []), t.entries.fromSong] }]; }, true);
+}
+
+/** Each page carries the modes that outlive it: the palette key (already in S8), a take and learn mode.
+ *  Use the slice's full knob alphabet, including the manual-lock row on a device in a take. */
+export function joinParts(g: string): JoinPart[] {
+  return Object.entries(SLICES).map(([id, sl]) => {
+    const alphabet = alphabetOf(g, id === 'S3' ? 'S3+S6' : id);
+    const slice = sl(alphabet);
+    const overlays = id === 'S8' ? [take(alphabet)] : [palette(alphabet), take(alphabet)];
+    const chart = compose({ id: `${id}/${g || 'core'}+overlays`, doc: `MODERN ${id} with the palette key, take and learn`,
+      alphabet, slices: [slice, ...overlays], maxHeld: 3, homeExit: 'S3:home', partial: true, learn: true });
+    return { id, slice, chart, overlays };
+  });
 }
 
 /** a chart with all fourteen buttons, too big to explore: the independence check reads its rules (independence.ts) */
@@ -161,7 +174,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       // S8: sandbox mode; the palette key (its 1 s timed: 1; saved, the key still down: 2)
       if (st('pal')) {
         o.sb = st('page') === 'SANDBOX' ? 1 : 0;
-        const ps = st('pal');
+        const ps = st('pal').replace(/^w\./, '');
         o.palette = (/^(timing|saved)\.[^u]/.test(ps) && !ps.startsWith('saved.up') ? 1 : 0) + (ps.startsWith('saved') ? 2 : 0);
       }
       // S7: the menu's page, the row armed (its MR_* row, 255 none)
@@ -291,9 +304,17 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       song: (a, b) => a.ssel !== b.ssel,
       'S1:page': (_a, b) => b.page === 1 && b.sr === 0,
       'S7:menu': (_a, b) => b.page === 4,
-      // (the menu: one step back, to the page it was opened on; LEARN: back, learn mode on)
-      back: (a, b) => a.page === 4 && b.page !== 4,
-      learn: (a, b) => a.page === 4 && b.page !== 4 && b.learn === 1,
+      'S7:fromSteps': (_a, b) => b.page === 4,
+      'S7:fromTracks': (_a, b) => b.page === 4,
+      'S7:fromSong': (_a, b) => b.page === 4,
+      'S7:fromSandbox': (_a, b) => b.page === 4 && b.sb === 1,
+      'S8:sandbox': (_a, b) => b.page === 0 && b.sb === 1,
+      // The menu's LEARN row goes back to the page it was opened on and starts learn mode.
+      'S1:learn': (a, b) => a.page === 4 && b.page === 1 && b.learn === 1,
+      'S2:learn': (a, b) => a.page === 4 && b.page === 2 && b.learn === 1,
+      'S3:learn': (a, b) => a.page === 4 && b.page === 0 && b.learn === 1,
+      'S4:learn': (a, b) => a.page === 4 && b.page === 3 && b.learn === 1,
+      'S8:learn': (a, b) => a.page === 4 && b.page === 0 && b.sb === 1 && b.learn === 1,
       // (another patch: PRESET's, or a palette place's, S8: palette.c pal_request)
       'new patch': (a, b) => a.preset !== b.preset || a.palReq !== b.palReq,
       pattern: (a, b) => a.pattern !== b.pattern,
@@ -340,6 +361,7 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   'steps-roll-run': { env: ROLL_DATA, start: { transport: 'running' }, test: stepsTest },
   // (TRACKS by ENV on STEPS, controls_test.h ct_enter: STEPS its step back, D-1981)
   tracks: { env: { drum: true, tracks: false }, start: { page: 'TRACKS', back: 'steps' } },
+  'tracks-multi': { env: { drum: true, tracks: true, octBanks: false }, start: { page: 'TRACKS', back: 'steps' } },
   'tracks-replace': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', back: 'steps' } },
   'tracks-run': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', transport: 'running', back: 'steps' } },
   'tracks-quick': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', help: 'quick', back: 'steps' } },
@@ -394,7 +416,7 @@ for (const g of Object.keys(GROUPS)) {
   const sx = g ? `/${g}` : '';
   const run = GROUPS[g].includes('PLAY');
   RUNS['S1' + sx] = ['steps-drum', 'steps-roll', ...(g === '' ? ['steps-drum-quick'] : []), ...(run ? ['steps-drum-run', 'steps-roll-run'] : [])];
-  RUNS['S2' + sx] = ['tracks', ...(g === '' ? ['tracks-quick'] : []), ...(run ? ['tracks-run'] : [])];
+  RUNS['S2' + sx] = ['tracks', 'tracks-multi', ...(g === '' ? ['tracks-quick'] : []), ...(run ? ['tracks-run'] : [])];
   RUNS['S1+S6' + sx] = ['take-drum', 'take-roll'];
   RUNS['S2+S6' + sx] = ['take-tracks'];
   RUNS['S3+S6' + sx] = ['take-device'];

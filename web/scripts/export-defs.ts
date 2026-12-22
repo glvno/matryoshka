@@ -35,6 +35,18 @@ import { patternCasesHeader } from './pattern-vectors';
 import { adpcmCasesHeader } from './adpcm-vectors';
 import { helpSection, helpSig, helpSigs, helpText, type HelpText } from './help-section';
 import { radioAt, radioSection } from './radio-section';
+import { readProof, staleProof } from './controls-chart/proof';
+
+// MODERN's controls.h only from a chart the join check proved at 3 held (D-1964): a changed chart needs its proof record
+// first (npm run chart-join -- --stamp); a record with problems is written out, with what it found (the release gate,
+// D-1780, refuses it)
+{
+  const record = readProof();
+  const stale = staleProof(record);
+  if (stale) throw new Error(`export-defs: ${stale}. Prove MODERN's chart first: npm run chart-join -- --stamp (every group, 3 held), then commit src/controls-chart/proof.json`);
+  const found = record?.problems ?? [];
+  if (found.length) console.warn(`export-defs: MODERN's proof record lists ${found.length} problems (the release gate refuses them, D-1780):\n  ${found.join('\n  ')}`);
+}
 const FACTORY_PRESETS = [...factoryPresets(), ...factoryRackPresets()];
 
 const up = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');

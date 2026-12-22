@@ -8,6 +8,7 @@
  * state is printed, the input layer (page, cards, the held step, the clear's question, the cursor, the lock, the used marks)
  * and what the effects touched (the pattern, locks, mutes, octave, drum bank, arms, parameters, notes out, patch).
  *   statechart_agree TREE SHARD SHARDS FIXTURE   (TREE lines: id parent event dt [look]; output: O id fields..)
+ *   statechart_agree - FIXTURE   (stdin: depth id event dt, in depth-first order; restore siblings in memory)
  * The feedback audit (web/scripts/controls-chart/feedback.ts): with AGREE_LOOK=1 a node whose TREE line ends in 1 is
  * also looked at. Two copies of the process run on from the node's parent for 2 s, one with the node's event and one
  * without it, and their LCD and LEDs are compared pass by pass: a V line says when the two first differ (or -1), whether
@@ -229,7 +230,9 @@ static void observe(int id)
              sr_on ? seq_len(seq_module()) : 0, target, entry, (unsigned)(song_pen | (uint8_t)song_pen_sh << 8), k1_lock,
              !!perf_stage, !!(oct_used & OU_ARP), perf_stage >= 2u, !!(perf_keys & key_sounding),
              perf_stage && perf_target[PF_ARP] != 255u && pal_next == PAL_NONE, eng_steps_count(), track_mutes);
-    (void)!write(1, line, strlen(line));
+    size_t len = strlen(line);
+    if (write(1, line, len) != (ssize_t)len)
+        exit(2);
 }
 
 /* the feedback audit: what the player sees, the LCD's pixels and the buttons' and keys' LEDs */
@@ -292,6 +295,23 @@ static void look_snap(int id, const char *who, int ms)
  * with the event asks for the next moment's hashes of the one without, and stops it once they first differ */
 static void apply(const char *ev, uint32_t dt);
 static void advance(int j) { if (look_dt(j) == 10u) run_ms(10); else { fm1_ms += 50u; pass(0, 0, 0); } }
+static pid_t spawn_copy(void)
+{
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("statechart_agree: fork");
+        exit(2);
+    }
+    return pid;
+}
+static void join_copy(pid_t pid)
+{
+    int status;
+    if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status)) {
+        fprintf(stderr, "statechart_agree: worker %d failed\n", (int)pid);
+        exit(2);
+    }
+}
 static void look(int id, const char *ev, uint32_t dt)
 {
     pid_t pc, pe;
@@ -299,7 +319,7 @@ static void look(int id, const char *ev, uint32_t dt)
     uint64_t h[2];
     if (pipe(up) || pipe(down))
         exit(2);
-    if ((pc = fork()) == 0) {                           /* without: the same passes as apply's, no input */
+    if ((pc = spawn_copy()) == 0) {                     /* without: the same passes as apply's, no input */
         char b;
         close(up[0]);
         close(down[1]);
@@ -326,7 +346,7 @@ static void look(int id, const char *ev, uint32_t dt)
         }
         _exit(0);
     }
-    if ((pe = fork()) == 0) {                           /* with the event */
+    if ((pe = spawn_copy()) == 0) {                     /* with the event */
         char line[200];
         uint32_t s0 = set_hash(), s1, p0 = par_hash(), p1, x0 = 240u, x1 = 0u, y0 = 240u, y1 = 0u, k, npx = 0, ms = 0, ons = 0;
         int first = -1, ledonly = 0;
@@ -368,15 +388,17 @@ static void look(int id, const char *ev, uint32_t dt)
                 break;
         }
         snprintf(line, sizeof line, "V %d %d %d %u %u %u %u %u %u %u %u\n", id, first, ledonly, npx, x0, y0, x1, y1, s1, ons, p1);
-        (void)!write(1, line, strlen(line));
+        size_t len = strlen(line);
+        if (write(1, line, len) != (ssize_t)len)
+            _exit(2);
         _exit(0);
     }
     close(up[0]);
     close(up[1]);
     close(down[0]);
     close(down[1]);
-    waitpid(pe, 0, 0);
-    waitpid(pc, 0, 0);
+    join_copy(pe);
+    join_copy(pc);
 }
 
 /* the tree */
@@ -403,12 +425,12 @@ static void dfs(int i)
     for (c = 0; c < nodes[i].nkids; c++) {
         int j = kids[nodes[i].kid0 + c];
         if (c + 1 < nodes[i].nkids) {
-            pid_t pid = fork();
+            pid_t pid = spawn_copy();
             if (pid == 0) {
                 dfs(j);
                 _exit(0);
             }
-            waitpid(pid, 0, 0);
+            join_copy(pid);
         } else
             dfs(j);                                     /* (the last child: this process, no copy needed) */
     }
@@ -453,6 +475,7 @@ static const struct { const char *name; uint32_t hs, v; int locks, run, quick; }
     {"steps-roll", HS_ROLL, 0, 1, 0, 0},                /* <7PH's melodic track on STEPS: the piano roll */
     {"steps-roll-run", HS_ROLL, 0, 1, 1, 0},
     {"tracks", HS_ENV, 1, 1, 0, 0},                     /* the 808 Kit on TRACKS */
+    {"tracks-multi", HS_ENV, 0, 1, 0, 0},               /* <7PH: PRESET can move from DRUMS to PATTERN */
     {"tracks-replace", HS_ENV, 1, 0, 0, 0},             /* P02 shown, P01 occupied */
     {"tracks-run", HS_ENV, 1, 1, 1, 0},
     {"tracks-quick", HS_ENV, 1, 1, 0, 1},
@@ -561,11 +584,59 @@ static void setup(const char *fixture)
     printf("F repeat %d\n", seq_map() >= 0 && eng_drummap_repeat((uint32_t)seq_map()));
 }
 
+/* The panel, engine and host stubs here are one translation unit. Like the FM-1 they keep all mutable state in
+ * static storage (including function-local statics), not the heap. Save that whole image on descent, restore it
+ * for each sibling; the walker and its snapshots live only on the stack and heap. No draw, clock pass or observation
+ * is skipped. Feedback still uses fork: it has two live copies, pipes and a shared display. */
+#ifdef __APPLE__
+extern unsigned char state_start[] __asm("section$start$__DATA$__data");
+extern unsigned char state_end[] __asm("segment$end$__DATA");
+#else
+extern unsigned char state_start[] __asm__("__data_start");
+extern unsigned char state_end[] __asm__("_end");
+#endif
+
+static int replay(const char *fixture)
+{
+    const size_t bytes = (uintptr_t)state_end - (uintptr_t)state_start;
+    unsigned char **stack = NULL;
+    int n = 0, last = -1;
+    char line[128], ev[24];
+    setup(fixture);
+    if (fflush(stdout))
+        return 2;
+    observe(-1);
+    while (fgets(line, sizeof line, stdin)) {
+        int depth, id;
+        uint32_t dt;
+        if (sscanf(line, "%d %d %23s %u", &depth, &id, ev, &dt) != 4 || depth < 0 || depth > last + 1)
+            return 2;
+        if (depth == n) {
+            stack = realloc(stack, (size_t)(n + 1) * sizeof *stack);
+            if (!stack || !(stack[n] = malloc(bytes)))
+                return 2;
+            n++;
+        }
+        __asm__ volatile("" ::: "memory");
+        if (depth > last)
+            memcpy(stack[depth], state_start, bytes);
+        else
+            memcpy(state_start, stack[depth], bytes);
+        __asm__ volatile("" ::: "memory");
+        last = depth;
+        apply(ev, dt);
+        observe(id);
+    }
+    return ferror(stdin) ? 2 : 0;
+}
+
 int main(int argc, char **argv)
 {
     FILE *f;
     char line[128];
     int i, shard, shards, cap = 1 << 16;
+    if (argc == 3 && !strcmp(argv[1], "-"))
+        return replay(argv[2]);
     if (argc < 5 || !(f = fopen(argv[1], "r")))
         return 2;
     shard = atoi(argv[2]);
@@ -608,11 +679,11 @@ int main(int argc, char **argv)
             pid_t pid;
             if (nodes[i].parent >= 0 || r++ % shards != shard)
                 continue;
-            if ((pid = fork()) == 0) {
+            if ((pid = spawn_copy()) == 0) {
                 dfs(i);
                 _exit(0);
             }
-            waitpid(pid, 0, 0);
+            join_copy(pid);
         }
     }
     return 0;

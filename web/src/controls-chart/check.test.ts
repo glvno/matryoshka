@@ -2,9 +2,9 @@
 // The checker on the spike's chart: it passes as written, and every broken copy of it is rejected for the right reason.
 import { describe, expect, it } from 'vitest';
 import { runVariants } from './broken.ts';
-import { checkAll } from './check.ts';
+import { checkAll, explore, Space } from './check.ts';
 import { startOf } from './agree.ts';
-import { compile, step } from './format.ts';
+import { compile, step, type Chart } from './format.ts';
 import { CHARTS, MINI, specOf } from './modern/modern.ts';
 import { SPIKE_SLICE } from './spike-slice.ts';
 
@@ -96,6 +96,18 @@ describe('MODERN FX order', () => {
     expect(send('press FX').effects).not.toContain('edges.ratchet_btn');
     expect(send('release FX').effects).toContain('edges.ratchet_btn');
     expect(send('up W1').effects).not.toContain('step_toggle');
+  });
+
+  it('accents the second drum step without toggling the first when FX is pressed between them', () => {
+    const send = play('S1/play', 'steps-drum');
+    send('down W1');
+    send('press FX');
+    const second = send('down W2');
+    expect(second.effects).toContain('step_accent');
+    expect(second.effects).not.toContain('step_toggle');
+    expect(send('up W1').effects).not.toContain('step_toggle');
+    expect(send('up W2').effects).not.toContain('step_toggle');
+    expect(send('release FX').effects).not.toContain('edges.ratchet_btn');
   });
 
   it('never redirects a released pitch to the whole chord or writes a new chord', () => {
@@ -366,6 +378,30 @@ describe('MODERN live instrument controls', () => {
 });
 
 describe('controls chart checker', () => {
+  const branch: Chart = {
+    id: 'branch', doc: 'A turn chooses one of three destinations, one reached by an eventless rule.',
+    knobs: ['K1'], effects: [], defs: { ready: { all: ['page:rest', '@a'] } }, openDefs: [], conds: ['a', 'b', 'c'], settings: {}, maxHeld: 1,
+    quiet: 'page:rest', home: 'page:rest',
+    regions: [{ id: 'page', states: ['rest', 'waiting'], initial: 'rest', on: [
+      { on: 'turn K1', if: { all: ['!@a', '@b'] }, exit: 'left' },
+      { on: 'turn K1', if: '#ready', to: 'waiting' },
+      { on: 'always', from: ['waiting'], if: { all: ['!#ready', '@a', '@c'] }, exit: 'right' },
+      { on: 'always', from: ['waiting'], if: '!@a', exit: 'impossible' },
+      { on: 'always', from: ['waiting'], if: '!@c', to: 'rest' },
+    ] }],
+  };
+  it('explores both short-circuit branches and keeps each condition fixed through the eventless rules', () => {
+    const sp = explore(branch, {});
+    expect(sp.exits.sort()).toEqual(['left', 'right']);
+    expect(sp.total).toBe(3); // two exits and a single idle outcome
+    expect(sp.problems).toEqual([]);
+  });
+  it('rejects a malformed hand-over chart even if its initial states already exhaust the limit', () => {
+    const chart = { ...branch, knobs: [] };
+    const sp = new Space(compile(chart, {}));
+    explore(chart, {}, 1, undefined, sp);
+    expect(sp.problems.map((p) => p.kind)).toEqual(expect.arrayContaining(['chart', 'size']));
+  });
   it('passes the spike chart (2 held)', () => {
     const { reports, problems, unreached } = checkAll({ ...SPIKE_SLICE, maxHeld: 2 });
     expect([...problems, ...unreached].map((p) => `${p.kind}: ${p.msg}`)).toEqual([]);

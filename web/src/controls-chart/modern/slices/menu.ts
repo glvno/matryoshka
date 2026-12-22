@@ -11,7 +11,11 @@
 //   there) or CLEAR ALL (K4 on MIDI > PADS) arms it for MENU_ARM_MS; GLO held 2 s meanwhile does it (BF_EDGES_GLO_HOLD:
 //   menu_fire). Another page, or the arm running out, disarms it. A turn of the row again arms it anew (its 5 s from
 //   then: the `.2` states, so the chart's timer starts again);
-// - LEARN (K3 on MIDI > LEARN) turned right: the menu goes back and learn mode starts there (map_step).
+// - LEARN (K3 on MIDI > LEARN) turned right: the menu goes back and learn mode starts there (map_step);
+// - sandbox mode (sb_on, S8): opened from the sandbox page, or begun by the editor's LIVE while the menu shows (it stays
+//   up: panel_status), REC SEQ ENV SEL go out as MIDI and only nudge, SAVE keeps its job (panel_edges, D-249), and the
+//   way back is the device page in sandbox mode, from whichever page GLO opened the menu (D-232: STEPS, TRACKS and
+//   SONG do not open in sandbox mode; #2108).
 // What the chart does not follow: a setting's value (a right turn sets or raises it; none changes what a control does
 // here but ASK TO SAVE, which the fixture has on and a right turn keeps on).
 import { and } from '../../bindings.ts';
@@ -40,12 +44,20 @@ export function menu(a: Alphabet): Slice {
   const BACKS = ['device', 'steps', 'tracks', 'song'];
   const TO: Record<string, Exit> = { device: { slice: 'S3', entry: 'home' }, steps: { slice: 'S1', entry: 'page' }, tracks: { slice: 'S2', entry: 'page' },
     song: { slice: 'S4', entry: 'back' } };
-  const back = (g: Guard) => BACKS.map((b) => ({ if: and(g, `mback:${b}`), exit: TO[b] }));
+  /** the way back: to b, or with sandbox mode on to the sandbox page from whichever page GLO opened it (menu_back, #2108) */
+  const ways: { g: Guard; exit: Exit }[] = [...BACKS.map((b) => ({ g: and(`mback:${b}`, 'msb:off'), exit: TO[b] })),
+    { g: 'msb:on', exit: { slice: 'S8', entry: 'sandbox' } }];
+  const back = (g: Guard) => ways.map((w) => ({ if: and(g, w.g), exit: w.exit }));
+  /** LEARN turned right: back, learn mode on that page (map_step) */
+  const learnWays = ways.map((w) => ({ g: w.g, exit: typeof w.exit === 'string' ? w.exit : { slice: w.exit.slice, entry: 'learn' } }));
   const BACK: Region = {
     id: 'mback', owner: 'S7', states: BACKS, initial: 'device',
-    on: has('GLO') ? BACKS.map((b): Transition => ({ on: 'release GLO', if: and(ON, 'glo:down', 'GLO:down', `mback:${b}`, '#reaches:edges.patch_buttons@release GLO'),
-      exit: TO[b], do: ['menu_close'] })) : [],
+    on: has('GLO') ? ways.map((w): Transition => ({ on: 'release GLO', if: and(ON, 'glo:down', 'GLO:down', w.g, '#reaches:edges.patch_buttons@release GLO'),
+      exit: w.exit, do: ['menu_close'] })) : [],
   };
+  /** sandbox mode on (sb_on): it begins by the editor's LIVE, not by a control, and the chart does not end it */
+  const SB: Region = { id: 'msb', owner: 'S7', states: ['off', 'on'], initial: 'off', on: [] };
+  const sb: Guard = and(ON, 'msb:on');
 
   /** the page on show: SELECT the next area's first page, ALGO the area's next page, HOME a later page's first */
   const MPG: Region = {
@@ -55,7 +67,7 @@ export function menu(a: Alphabet): Slice {
       ...(knob('ALGO') ? AREAS.flatMap((p) => p.map((s, j): Transition => ({ on: 'turn ALGO', from: [s], if: fires('knobs.menu_knobs', 'turn ALGO'), to: p[(j + 1) % p.length] }))) : []),
       ...(has('HOME') ? AREAS.flatMap((p) => p.slice(1).map((s): Transition => ({ on: 'release HOME', from: [s], if: home, to: p[0] }))) : []),
       // LEARN turned right: back, learn mode on there
-      ...(knob('K3') ? [{ on: 'turn K3', from: ['LEARN'], if: fires('knobs.page_rows', 'turn K3'), exit: 'learn', do: ['learn_on'] }] : []),
+      ...(knob('K3') ? learnWays.map((w): Transition => ({ on: 'turn K3', from: ['LEARN'], if: and(fires('knobs.page_rows', 'turn K3'), w.g), exit: w.exit, do: ['learn_on'], group: 'mpg.learn' })) : []),
     ],
   };
 
@@ -89,16 +101,19 @@ export function menu(a: Alphabet): Slice {
     id: 'S7',
     doc: 'MENU: the settings\' pages, HOME to an area\'s first page, the armed rows and GLO\'s 2 s hold, LEARN',
     pages: [{ state: 'MENU', cls: 'menu' }],
-    regions: [MPG, ARMED, BACK],
+    regions: [MPG, ARMED, BACK, SB],
     defs: {
       // a page of settings (BI_MENU_PAGE: not INFO, not GUIDE)
       'cond.menu_page': and(ON, '!mpg:INFO|GUIDE'),
       // (EDIT + OCT undo and redo: a patch with a Steps track, BI_UNDO)
-      'cond.undo': and(ON, '@steps'),
-      // GLO tapped here goes back, and its moment marks no use (D-2016)
+      'cond.undo': and(ON, '@steps'), 'sem.noSteps': and(ON, '!@steps'),
+      // GLO tapped here goes back.
       'sem.gloTaps': ON,
       // the held layers on the menu (controls.h HL_START for MENU: PLAY mutes, EDIT undoes)
       'hasLayer:GLO': ON, 'hasLayer:PLAY': and(ON, '@steps'), 'hasLayer:EDIT': and(ON, '@steps'),
+      // sandbox mode (BI_SB); REC SEQ ENV SEL go out as MIDI, SAVE keeps its job in the menu (panel_edges)
+      'cond.sb': sb,
+      ...Object.fromEntries(['REC', 'SEQ', 'ENV', 'SEL'].filter(has).flatMap((b) => [[`slice.masks@press ${b}`, sb], [`slice.masks@release ${b}`, sb]])),
     },
     effects: [
       { id: 'menu_arm', kind: 'side', doc: 'a row that takes a hold turned right: armed for 5 s, HOLD GLO' },
@@ -115,13 +130,21 @@ export function menu(a: Alphabet): Slice {
       // (SAVE: saved, and the menu goes back; HOME on an area's first page goes back)
       'edges.save': back(and()),
       'edges.home': back(`mpg:${firsts.join('|')}`),
-      'keys.palette': { slice: 'S8', entry: 'palette' },
+      // (in sandbox mode the palette key only refuses: pal_request)
+      'keys.palette': [{ if: 'msb:off', exit: { slice: 'S8', entry: 'palette' } }],
     },
-    entries: { menu: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'device' }, fromSteps: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'steps' },
-      fromTracks: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'tracks' }, fromSong: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'song' } },
-    leave: { mpg: 'TEMPO', armed: 'off', mback: 'device' },
+    entries: { menu: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'device', msb: 'off' },
+      fromSteps: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'steps', msb: 'off' },
+      fromTracks: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'tracks', msb: 'off' },
+      fromSong: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'song', msb: 'off' },
+      fromSandbox: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'device', msb: 'on' } },
+    leave: { mpg: 'TEMPO', armed: 'off', mback: 'device', msb: 'off' },
     quiet: 'armed:off',
     conds: ['steps'],
+    // (sandbox mode begun by the editor's LIVE while the menu shows, opened from any page)
+    starts: BACKS.map((b) => ({ page: 'MENU', mback: b, msb: 'on' })),
+    // (back to a page whose HOME goes on home: the join check follows the chain)
+    homeVia: ['S1:page', 'S2:page', 'S4:back', 'S8:sandbox'],
   };
 }
 

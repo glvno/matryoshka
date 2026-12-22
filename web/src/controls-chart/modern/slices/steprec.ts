@@ -92,7 +92,7 @@ export function steprec(a: Alphabet): Slice {
   return {
     id: 'S5',
     doc: 'STEP RECORD: the chord on the cursor\'s step, written as its last key is let go; stopped or running',
-    pages: [{ state: 'STEPREC', cls: 'seq' }],
+    pages: [{ state: 'STEPREC', cls: 'seq', menu: 'fromSteps' }],
     regions: [SRUN, CLEAR, HOLD, ...keyRegions],
     defs: {
       'cond.sr': ON, 'cond.sr_roll': and(ON, '!@drum'), 'cond.sr_mapless': and(ON, '!@drum'), 'cond.step_on': ON, 'cond.module': ON,

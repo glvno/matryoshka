@@ -12,13 +12,14 @@ S7 MENU and GLO, S8 cards, sandbox and palette. This guide is for whoever writes
 |---|---|
 | `format.ts` | The chart format: regions, states, rules, guards, timers, effects, exits. `compile` and `step` run a chart. |
 | `check.ts` | The checker. It proves determinism, no dead ends, escape (the help sheet and home), reach, and that every destructive effect fires only from its confirm state. |
-| `agree.ts` | The model side of the agreement run. `plan` builds the tree of transitions; `compare` checks the firmware's state after each one. |
+| `agree.ts` | `replayPlan` builds the tree of playable transitions. `comparison` checks the firmware's state after each one. |
+| `join.ts` | Follows each exit to its destination. Checks each page again whenever it gains a new starting state. |
 | `modern-bindings.ts` | MODERN's binding rows, the source of the firmware's 6-byte rows. `rows.test.ts` proves those rows byte for byte against `firmware/src/controls.h`. |
 | `bindings.ts` | The translator. It writes the rows out as chart rules, one guard per row per event. |
-| `modern/common.ts` | The machine that every slice shares: buttons and keys (held, used marks), the held layers' moment, a locked layer, the verbs' page of keys, the cards (help sheet, SAVE CHANGES?, quick start), the transport, ARP's fill, GLO's 2 s hold, the GLO and EDIT layer page, the hold ring, notes. |
+| `modern/common.ts` | The states every slice shares, including held controls, locks, the help sheet, playback, the PLAY + FX fill and ARP's performance controls. |
 | `modern/fires.ts` | What an effect does beyond its row: marks, eats, the knobs an every-pass row acts on. |
 | `modern/compose.ts` | The slice contract (below) and `compose`, which builds a chart from the machine, the translated rows and the slices. |
-| `modern/slices/*.ts` | One file per slice: `steps.ts` is S1, `tracks.ts` is S2, `device.ts` is S3, `song.ts` is S4, `menu.ts` is S7, `cards.ts` is S8. |
+| `modern/slices/*.ts` | One file per slice: `steps.ts` is S1, `tracks.ts` is S2, `device.ts` is S3, `song.ts` is S4, `steprec.ts` is S5, `take.ts` is S6, `menu.ts` is S7, `cards.ts` is S8. |
 | `modern/modern.ts` | The charts by name, the button groups, the fixtures, and each chart's agreement runs. |
 | `firmware/test/statechart_agree.c` | The firmware side of the agreement run: the host panel core, fixtures by name, one `O` line of state per event and `F` lines for the fixture's data. |
 
@@ -92,7 +93,7 @@ The machine's state crosses every exit unchanged: the held set, marks, lock, car
 ## Running the checks (in `web/`)
 
 ```sh
-npm run chart-check -- --chart S1 --held 3          # the proofs; --chart S1/play, S2/glo, S1+S2 ..; --broken: the checker's own test
+npm run chart-check -- --chart S1 --held 3          # the proofs; --chart S1/play, S2/tempo, S1+S2 ..; --broken: the checker's own test
 npm run chart-check -- --independence --chart S1+S2 # which button groups' proofs compose (below)
 npm run chart-agree -- --chart S1 --held 2          # the agreement run from the chart's first fixture
 npm run chart-agree -- --chart S1 --fixture steps-roll --held 2
@@ -100,22 +101,40 @@ npx vitest run src/controls-chart                    # the rows' bytes, the chec
 ```
 
 The agreement run needs the panel fixtures once: `npx vite-node scripts/golden.ts --panel-fixtures`.
+To see all starting points for a chart, run `npx vite-node scripts/controls-chart/list-runs.ts -- S1`.
+
+Before exporting changed controls, run `npm run chart-join -- --stamp`. It checks every button group with
+ASK TO SAVE both on and off. Commit `proof.json` with the chart. To divide the work, run one command per
+group and setting, for example `npm run chart-join -- --group core --setting 0 --json ../build/join-core-0.json`.
+Use `0` for on and `1` for off. Combine all results with `npm run chart-join -- --combine ../build/join-*.json --stamp`.
+Missing, duplicate or stale results cannot produce a record. `npm run chart-join -- --verify` checks that the
+record is current and lists no problems.
+
+For large charts use `npm run chart-check -- --chart S1/keys --held 3 --symbolic`. It follows sets of
+states together instead of storing a list of every transition. The join uses this method by default.
+The same data condition keeps its value until the event and all its automatic follow-on rules finish.
+The firmware comparison still plays individual gestures.
+For STEPS and TRACKS together, use `npm run chart-check -- --chart 'S1+S2/*' --held 3 --symbolic`.
+This checks each button group separately, then lists what none of them can reach on those two pages.
+For example, erasing automation needs a live take, which this pair does not include.
+The full join must reach every rule across all pages, groups and settings.
 
 Button groups: a chart with all fourteen buttons is too large to prove (S1 alone at 2 held is over 3 million
 configurations). Each chart therefore has the core buttons (SEQ REC SEL HOME ENV OCT- OCT+) and one group:
 
 | group | buttons |
 |---|---|
-| (none) | the core only |
-| `play` | PLAY, ARP |
-| `tempo` | GLO, PLAY |
-| `layers` | FX, EDIT, GLO, SAVE |
+| `core` | the core only |
+| `play` | PLAY, FX, ARP |
+| `tempo` | GLO, PLAY, ARP |
+| `layers` | FX, LFO, EDIT, GLO, SAVE, ARP |
 | `keys` | FX, LFO, SAVE, ARP, PLAY |
 | `verbs` | SAVE, PLAY |
+| `history` | EDIT, PLAY, FX, SAVE |
 
-Every chart has the keys W1, W2, B1 and the knobs SELECT, ALGO, K2 (standing for K1..K4) and PRESET. K4 is not K2 with GLO held on its second four (ONCE): the `tempo` charts have K4 too. A slice whose
-K1..K4 differ names its knobs in `SLICE_KNOBS` (modern.ts): SONG's charts have K1 (it moves an entry) and K4 (nothing on SONG,
-ONCE on GLO's second four) as well, with K2 standing for K3. The
+Group charts have the keys W1, W2, B1 and the knobs SELECT, ALGO, K2 and PRESET. K2 stands for the other knobs when they have the same job.
+The `tempo` charts also have K4 for ONCE on GLO's second page. A slice whose knobs differ names them in `SLICE_KNOBS` (`modern.ts`).
+SONG checks all four, including SHIFT and TIMES separately. The
 menu's charts (S7) have all four: on each page of settings every knob turns another row, and K1, K2 and K4 arm a row
 that takes GLO's 2 s hold. The checker
 counts a locked layer as one held control (`Region.latch`). A slice alone is `partial`: anything it cannot reach

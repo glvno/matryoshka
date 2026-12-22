@@ -254,7 +254,8 @@ export function machine(a: Alphabet, learn = false): Machine {
       // counted in and the pattern or song played once, which the chart does not follow. The patch has a Steps track)
       ...(a.knobs.includes('K4') ? [
         { on: 'turn K4', from: ['running'], if: and(fires('knobs.layer_knobs', 'turn K4'), 'layPg:p1'), to: 'stopped' },
-        { on: 'turn K4', from: ['stopped'], if: and(fires('knobs.layer_knobs', 'turn K4'), 'layPg:p1'), exit: 'play once' },
+        // (no Steps track, a page's `sem.noSteps`: NO STEPS, nothing plays)
+        { on: 'turn K4', from: ['stopped'], if: and(fires('knobs.layer_knobs', 'turn K4'), 'layPg:p1', '!#sem.noSteps'), exit: 'play once' },
       ] : []),
     ],
   };

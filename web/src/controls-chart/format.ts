@@ -127,7 +127,7 @@ export function expandClasses(chart: Chart): Chart {
 
 export type Cfg = Uint8Array;
 export interface CTrans { region: number; from: Uint8Array | null; event: number; guard: (c: Cfg) => boolean; to: number;
-  effects: number[]; exit: Exit | null; set: [number, number][]; src: Transition; index: number }
+  effects: number[]; job: boolean; exit: Exit | null; set: [number, number][]; src: Transition; index: number }
 export interface Compiled {
   chart: Chart;
   regions: Region[];
@@ -146,6 +146,7 @@ export interface Compiled {
   env: Record<string, boolean>;             // the data conditions' values now (the checker sets them before a step)
   condsOf: string[][];                      // per event: the conditions its rules read
   guardOf: (g: Guard, where: string) => (c: Cfg) => boolean;
+  guards: { generation: number; active: boolean };
   errors: string[];
 }
 
@@ -176,6 +177,10 @@ export function compile(chartIn: Chart, vals: Record<string, boolean>): Compiled
   const defFns = new Map<string, (c: Cfg) => boolean>();
   const defReads = new Map<string, Set<string>>();
   const defBusy = new Set<string>();
+  // The binding rows share long chains of named guards: each row tests whether
+  // earlier rows took its event. Within one microstep all read the same state and
+  // condition values. A new eventless step or data choice must evaluate them anew.
+  const guards = { generation: 0, active: false };
   const atom = (a: string, where: string): ((c: Cfg) => boolean) => {
     if (a.startsWith('!')) { const f = atom(a.slice(1), where); return (c) => !f(c); }
     if (a.startsWith('$')) {
@@ -203,7 +208,16 @@ export function compile(chartIn: Chart, vals: Record<string, boolean>): Compiled
         defBusy.add(n);
         const outer = reads;
         reads = new Set();
-        f = guard(g, `#${n}`);
+        const evaluate = guard(g, `#${n}`);
+        let generation = -1, result = false;
+        f = (c) => {
+          if (!guards.active) return evaluate(c);
+          if (generation !== guards.generation) {
+            result = evaluate(c);
+            generation = guards.generation;
+          }
+          return result;
+        };
         defReads.set(n, reads);
         reads = outer;
         defBusy.delete(n);
@@ -253,7 +267,8 @@ export function compile(chartIn: Chart, vals: Record<string, boolean>): Compiled
       if (x === undefined || y === undefined) { errors.push(`${where}: set: no state ${rn}:${s}`); return [0, 0]; }
       return [x, y];
     });
-    (byEvent[e] ??= []).push({ region: ri, from, event: e, guard: guard(t.if, where), to, effects, exit: t.exit ?? null, set, src: t, index: index++ });
+    const job = effects.some((f) => chart.effects[f]?.kind === 'job');
+    (byEvent[e] ??= []).push({ region: ri, from, event: e, guard: guard(t.if, where), to, effects, job, exit: t.exit ?? null, set, src: t, index: index++ });
   }));
   for (let e = 0; e < events.length; e++) byEvent[e] ??= [];
   const timers: Compiled['timers'] = timerDefs.map(([i, t]) => {
@@ -264,7 +279,7 @@ export function compile(chartIn: Chart, vals: Record<string, boolean>): Compiled
   const always = condsOf[ALWAYS] ?? new Set();
   const condsOfE = events.map((_, e) => [...new Set([...(condsOf[e] ?? []), ...always])]);
   return { chart, regions, stateIx, events, eventIx, byEvent, effects: chart.effects, effectIx, timers, timerOfEvent, physical, latches: regions.flatMap((r, i) => (r.latch ? [i] : [])),
-    init, vals, env, condsOf: condsOfE, guardOf: (g, where) => guard(g, where), errors };
+    init, vals, env, condsOf: condsOfE, guardOf: (g, where) => guard(g, where), guards, errors };
 }
 
 /** the configuration of `init` with some regions set (an entry: region -> state) */
@@ -288,43 +303,61 @@ export interface StepOut {
   livelock: boolean;
 }
 
+export function heldCount(k: Compiled, c: Cfg): number {
+  let n = 0;
+  for (const q of k.physical) if (q.up && k.regions[q.region].states[c[q.region]].startsWith('down')) n++;
+  for (const r of k.latches) if (c[r] !== k.init[r]) n++;
+  return n;
+}
+
 /** whether external event e can happen in c (a control pressed is up and fewer than maxHeld are held; one let go is
  *  held; a timer runs and is not paused) */
-export function possible(k: Compiled, c: Cfg, e: number): boolean {
+export function possible(k: Compiled, c: Cfg, e: number, held?: number): boolean {
+  // compile emits physical events first, in the order of k.physical.
+  const p = k.physical[e];
+  if (p) return k.regions[p.region].states[c[p.region]].startsWith('up') === p.up &&
+    (!p.up || (held ?? heldCount(k, c)) < k.chart.maxHeld);
   const t = k.timerOfEvent.get(e);
   if (t !== undefined) { const x = k.timers[t]; return x.states.has(c[x.region]) && !x.paused(c); }
-  for (const p of k.physical) {
-    if (p.event !== e) continue;
-    if (k.regions[p.region].states[c[p.region]].startsWith('up') !== p.up) return false;
-    if (!p.up) return true;
-    let n = 0;
-    for (const q of k.physical) if (q.up && k.regions[q.region].states[c[q.region]].startsWith('down')) n++;
-    for (const r of k.latches) if (c[r] !== k.init[r]) n++;
-    return n < k.chart.maxHeld;
-  }
   return k.events[e] !== 'always';
 }
 
-function micro(k: Compiled, c: Cfg, e: number, out: StepOut): void {
-  const sel: CTrans[] = [];
-  const perRegion = new Map<number, CTrans[]>();
+function micro(k: Compiled, c: Cfg, e: number, out: StepOut): Cfg | undefined {
+  // Rules are compiled in region order. Keep the first match per ordinary region, all
+  // matches for multi, and allocate the conflicting lists only on an actual conflict.
+  const start = out.fired.length;
+  let previous: CTrans | undefined, clash: CTrans[] | undefined;
+  let job: CTrans | undefined, jobs: CTrans[] | undefined;
+  k.guards.generation++;
+  k.guards.active = true;
   for (const t of k.byEvent[e]) {
     if (t.from && !t.from[c[t.region]]) continue;
     if (!t.guard(c)) continue;
-    if (k.regions[t.region].multi) { sel.push(t); continue; }
-    const l = perRegion.get(t.region);
-    if (l) l.push(t); else { perRegion.set(t.region, [t]); sel.push(t); }
-  }
-  for (const l of perRegion.values()) if (l.length > 1) out.conflicts.push(l);
-  const jobs = sel.filter((t) => t.effects.some((f) => k.effects[f].kind === 'job'));
-  if (jobs.length > 1) out.conflicts.push(jobs);
-  for (const t of sel) {
-    if (t.to >= 0) out.next[t.region] = t.to;
-    out.effects.push(...t.effects);
+    if (previous?.region === t.region && !k.regions[t.region].multi) {
+      if (!clash) out.conflicts.push(clash = [previous]);
+      clash.push(t);
+      continue;
+    }
+    previous = t;
+    clash = undefined;
+    if (t.job) {
+      if (!job) job = t;
+      else (jobs ??= [job]).push(t);
+    }
     out.fired.push(t);
+  }
+  k.guards.active = false;
+  if (jobs) out.conflicts.push(jobs);
+  // Only a firing eventless step needs its old state saved for the livelock check.
+  const before = c === out.next && start !== out.fired.length ? c.slice() : undefined;
+  for (let i = start; i < out.fired.length; i++) {
+    const t = out.fired[i];
+    if (t.to >= 0) out.next[t.region] = t.to;
+    for (const f of t.effects) out.effects.push(f);
     if (t.exit && !out.exit) out.exit = t.exit;
   }
-  for (const t of sel) for (const [r, s] of t.set) out.next[r] = s;
+  for (let i = start; i < out.fired.length; i++) for (const [r, s] of out.fired[i].set) out.next[r] = s;
+  return before;
 }
 
 export function step(k: Compiled, c: Cfg, e: number): StepOut {
@@ -332,14 +365,22 @@ export function step(k: Compiled, c: Cfg, e: number): StepOut {
   const A = k.eventIx.get('always')!;
   if (e === A) return out;
   micro(k, c, e, out);
-  for (let i = 0; !out.exit; i++) {      // eventless rules until stable; one that changes nothing, or a chain that never
-    const before = out.next.slice();      // settles, is a livelock (it would run every pass)
-    const n0 = out.fired.length;
-    micro(k, before, A, out);
-    if (out.fired.length === n0) break;
-    let same = true;
-    for (let j = 0; j < before.length; j++) if (before[j] !== out.next[j]) same = false;
-    if (same || i > 16) { out.livelock = true; break; }
+  return eventless(k, out);
+}
+
+/** configuration c with its eventless rules run until stable: an entry handed over at another slice's exit, as the
+ *  step that entered it in a chart with both slices would run them (join.ts) */
+export function settled(k: Compiled, c: Cfg): StepOut {
+  return eventless(k, { next: c.slice(), effects: [], fired: [], exit: null, conflicts: [], livelock: false });
+}
+
+function eventless(k: Compiled, out: StepOut): StepOut {
+  const A = k.eventIx.get('always')!;
+  if (!k.byEvent[A].length) return out;
+  for (let i = 0; !out.exit; i++) {
+    const before = micro(k, out.next, A, out);
+    if (!before || out.exit) break;
+    if (i > 16 || before.every((v, j) => v === out.next[j])) { out.livelock = true; break; }
   }
   return out;
 }
