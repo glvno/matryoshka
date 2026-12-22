@@ -316,6 +316,12 @@ class GitComparisonTests(unittest.TestCase):
             paths = ci.changed_paths(upstream, feature, merge_base=True, root=root)
             self.assertEqual(paths, ['deleted.c', 'new name.ts', 'old name.ts'])
             self.assertEqual(ci.changed_paths(base, feature, root=root), paths)
+            (root / 'upstream.ts').write_text('local edit\n')
+            (root / 'new scenario.test.ts').write_text('new test\n')
+            (root / 'staged.c').write_text('staged edit\n')
+            git('add', 'staged.c')
+            self.assertEqual(ci.changed_paths(feature, None, merge_base=True, root=root),
+                             ['new scenario.test.ts', 'staged.c', 'upstream.ts'])
 
 
 if __name__ == '__main__':
