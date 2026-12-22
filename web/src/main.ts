@@ -5618,7 +5618,8 @@ if (import.meta.env.DEV) {
       return !!set;
     },
     state: () => ({
-      connected: device.connected, bufferAllocation: device.bufferAllocation, live: liveOn, fits: fitsDevice, sandbox: sandboxOn(), chip: fm1State(), following: mirror.following,
+      connected: device.connected, identified: device.identity !== null, bufferAllocation: device.bufferAllocation,
+      live: liveOn, fits: fitsDevice, sandbox: sandboxOn(), chip: fm1State(), following: mirror.following,
       playing: editor.playing, deviceRunning: device.running, octave: noteKeys.octave(), focus: editor.focus, patch: editor.patch.name,
       focusName: editor.devices.find((d) => d.key === editor.focus?.device)?.name ?? '',
       syncAsk: syncAsk.open, status: $('dev-status').textContent, armed: [...editor.armedSet],

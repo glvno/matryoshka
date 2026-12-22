@@ -888,18 +888,21 @@ async function main() {
   }
   async function connect(sync = true) {
     await page.evaluate(() => document.getElementById('fm1-connect')?.click());
-    const asked = await until(async () => (await T()).syncAsk || (await T()).live, 4000);
-    const { connected, layout, syncAsk } = await T();
-    if (connected) {
-      const expected = layout.fm1 ?? 'classic';
-      await check('connect: Controls and help follow the connected FM-1 before syncing',
-        layout.chosen === expected && layout.help === expected, JSON.stringify(layout));
-    }
+    // Live stays on across a disconnect. Even a refused FM-1 has open ports during discovery.
+    const asked = await until(async () => {
+      const s = await T();
+      return s.identified && (s.syncAsk || s.live) ? s : null;
+    }, 4000);
+    if (!asked) return false;
+    const { layout, syncAsk } = asked;
+    const expected = layout.fm1 ?? 'classic';
+    await check('connect: Controls and help follow the identified FM-1',
+      layout.chosen === expected && layout.help === expected, JSON.stringify(layout));
     if (sync && syncAsk) {
       await page.click('#sync-ask button[value="sync"]');
       await until(async () => (await T()).live, 4000);
     }
-    return asked;
+    return true;
   }
 
 
