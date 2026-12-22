@@ -60,7 +60,8 @@ firmware CI keeps the ELF and its disassembly (artifact `matryoshka-elf`) for tr
 ## Local development builds
 
 Run these commands from the repository root with the web dependencies installed. On macOS, install Docker and
-Python 3. Use `tools/get_toolchain.sh` for the JieLi compiler. Put the AC79 software development kit (SDK) in
+Python 3. Use `tools/get_toolchain.sh` for the JieLi compiler in `~/.jieli/toolchain`, or set `JIELI_TOOLCHAIN`
+to its directory. Put the AC79 software development kit (SDK) in
 `~/.jieli/ac79-sdk` or set `AC79_SDK` to its checkout. To prepare the same SDK and Linux tools as the build uses:
 
 ```sh
@@ -71,14 +72,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 EOF
 ```
 
+Each `tools/build.py` invocation runs the whole build in one container on macOS. It uses `m1build:latest`,
+or the image named by `JIELI_DOCKER_IMAGE`.
+
 `bash tools/local_build.sh` prepares the generated files and builds MODERN and LEGACY. It prints a new output
 directory under `build/`. Each layout has a package, a space report and a second build for the editor link in the
 emulator. Never install the link build. To boot both images, add `--boot`. To also run a named editor scenario
 on both, use `bash tools/local_build.sh --only seqKnobs`. The emulator needs Rust and Cargo. The editor scenarios
 also need Chrome and the WebAssembly tools (`brew install llvm lld`). Neither command touches an FM-1.
 
-For a change in progress, run the affected host and web tests without pushing. These commands include uncommitted
-and new files. They compare with the branch point on `origin/main` unless you pass `--base REF`. Check the printed
+For a change in progress, run both commands below: `firmware` runs the affected host tests and `web` runs the
+affected web tests. They include staged and unstaged changes and untracked files that Git does not ignore.
+They compare with the branch point on `origin/main` unless you pass `--base REF`. Check the printed
 plan files for manual steps. For changes to controls, see [the chart checks](../web/src/controls-chart/SLICE_GUIDE.md#running-the-checks-in-web).
 
 ```sh
