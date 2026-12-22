@@ -1877,8 +1877,12 @@ export class Editor {
 
   /** Audio runs ahead of the editor's playhead reports. While REC is latched it must hear the new hold,
    * never the restore point just ahead of the playhead. Only overdubs with a tail need a different view. */
-  private sendSweep(s: Sweep, value: number | null): void {
-    if (!this.ev.onLiveLocks) return this.ev.onStructure(this.patch);
+  replayLiveLocks(send: NonNullable<EditorEvents['onLiveLocks']>): void {
+    for (const s of this.sweeps.values()) this.sendSweep(s, s.timer ? s.value : null, send);
+  }
+
+  private sendSweep(s: Sweep, value: number | null, send = this.ev.onLiveLocks): void {
+    if (!send) return this.ev.onStructure(this.patch);
     let playback: Patch | undefined;
     s.provisional = s.motion.hasTail;
     for (const row of this.sweeps.values()) {
@@ -1894,7 +1898,7 @@ export class Editor {
       playback = { ...this.patch, modules: this.patch.modules.map((m) => m === t ? track : m) };
       break;
     }
-    this.ev.onLiveLocks(s.id, s.pat, s.module, s.param, value, playback);
+    send(s.id, s.pat, s.module, s.param, value, playback);
   }
 
   /** Finish before replacing a pattern so the next playhead report cannot restore its old motion. */

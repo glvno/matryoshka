@@ -3,6 +3,10 @@
 // The editor's live recording path (#519 Q2, #2131): slider, playhead, note overdub, monitoring and undo.
 import { afterEach, expect, it, vi } from 'vitest';
 import { Editor, type EditorEvents } from './editor';
+import { AudioHost } from './audio';
+import { Engine } from './engine';
+import { DEFS } from './modules';
+import { addModule } from './patch';
 import { LIVE_LOCK_MS } from './live-locks';
 import { motionValue } from './motion';
 import { fixLocks, type StepLock } from './track';
@@ -22,7 +26,9 @@ vi.hoisted(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-function recording() {
+vi.mock('./worklet.ts?worker&url', () => ({ default: 'worklet.js' }));
+
+function recording(host?: AudioHost) {
   vi.useFakeTimers();
   document.body.innerHTML = '<div id="canvas"><div id="canvas-space"><div id="patch-world"><svg id="cables"></svg><div id="modules"></div><svg id="cable-glow"></svg><svg id="patch-preview"></svg></div></div></div>';
   let uploads = 0;
@@ -30,8 +36,9 @@ function recording() {
   const monitor: (number | null)[] = [];
   let playing: StepLock[] | undefined;
   const ev: EditorEvents = {
-    onStructure() { uploads++; },
+    onStructure(p) { uploads++; host?.setPatch(p); },
     onLiveLocks(id, _pat, _module, _param, v, playback) {
+      host?.liveLocks(playback ?? editor.patch, id, _pat, _module, _param, v);
       monitor.push(v);
       playing = (playback ?? editor.patch).modules.find((m) => m.id === id)?.locks;
     },
@@ -39,10 +46,12 @@ function recording() {
     onAtt() {}, onBypass() {}, onRange() {}, onTrack() {}, onTransport() {}, onLayout() {}, onError() {}, onSaveAssembly() {},
   };
   const editor = new Editor(document.getElementById('canvas')!, structuredClone(FM1_PRESETS['Meridian 8']()), ev);
+  if (host) host.onReload = () => editor.replayLiveLocks((id, pat, module, param, value, playback) =>
+    host.liveLocks(playback ?? editor.patch, id, pat, module, param, value));
   const track = () => editor.patch.modules.find((m) => m.type === 'steps')!;
   const id = track().id;
   const slider = (module: number, param: string) => document.querySelector<HTMLInputElement>(`[data-mod="${module}"][data-param="${param}"] input[type=range]`);
-  const row = editor.lockRows(id).find((r) => motionRow(r.pd) && slider(r.module, r.param));
+  const row = editor.lockRows(id).find((r) => motionRow(r.pd) && (!host || (r.pd.min === 0 && r.pd.max === 1 && !r.pd.log)) && slider(r.module, r.param));
   expect(row).toBeDefined();
   const target = () => editor.patch.modules.find((m) => m.id === row!.module)!;
   const base = target().params[row!.param];
@@ -336,3 +345,44 @@ it('keeps a sweep through unrelated structural edits and cancels it when its tra
   expect(monitor.at(-1)).toBeNull();
   expect(() => at(6)).not.toThrow();
 });
+
+for (const pause of [0, LIVE_LOCK_MS]) {
+  it(`keeps the engine at the recorded value after a reload with a ${pause} ms pause`, () => {
+    const engine = new Engine(48000);
+    const host = new AudioHost();
+    vi.spyOn(host, 'send').mockImplementation((m) => {
+      if (m.t === 'patch') engine.load(structuredClone(m.patch));
+      if (m.t === 'locks') engine.liveLocks(structuredClone(m));
+    });
+    const { editor, id, track, row, at, turn } = recording(host);
+    const old = { at: 0, module: row.module, param: row.param, value: 0.2, motion: 0 };
+    const manual = { at: 3, module: row.module, param: row.param, value: 0.4 };
+    track().locks = fixLocks([old, { ...old, at: 4 }, manual]);
+    host.setPatch(editor.patch);
+    engine.tempoGlobal = 120;
+    engine.transport(true);
+    const render = (samples: number) => engine.render(new Float32Array(samples), new Float32Array(samples));
+    const heard = () => engine.parameterValues().find((m) => m.id === row.module)!.params[row.param];
+    render(6000);
+    expect(heard()).toBeCloseTo(0.2, 2);
+    at(1);
+    turn('0.8');
+    render(128);
+    expect(heard()).toBeCloseTo(0.8, 2);
+    vi.advanceTimersByTime(pause);
+    const saved = structuredClone(track().locks);
+    expect(editor.transact(() => addModule(editor.patch, DEFS.const, 0, 0))).toBe(true);
+    expect(track().locks).toEqual(saved);
+    render(1000);
+    expect(heard()).toBeCloseTo(0.8, 2);
+    vi.advanceTimersByTime(LIVE_LOCK_MS);
+    render(12000);
+    expect(heard()).toBeCloseTo(0.4, 2);
+    render(6000);
+    expect(heard()).toBeCloseTo(0.8, 2);
+    expect(track().locks).toContainEqual(manual);
+    expect(track().locks).toContainEqual({ ...old, at: 4 });
+    editor.showSteps([{ id, pos: 5, phase: 0, mute: false }]);
+    editor.setRec(false);
+  });
+}

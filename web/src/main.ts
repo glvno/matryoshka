@@ -4747,6 +4747,9 @@ async function switchEngine(): Promise<void> {
   }
   showEngine();
 }
+host.onReload = () => editor.replayLiveLocks((id, pat, module, param, value, playback) =>
+  host.liveLocks(playback ?? editor.patch, id, pat, module, param, value));
+
 host.onFm1 = (error) => {
   engineBtn.classList.toggle('failed', !!error);
   if (error && host.engine === 'fm1') status.textContent = `FM-1 engine is silent: ${error}`;
