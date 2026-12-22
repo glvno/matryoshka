@@ -752,7 +752,7 @@ typedef struct {
         struct { uint32_t seed; walk_t w; uint32_t held_seed; int32_t held, clock; } rnd;   /* seed: engine.ts instSeed */
         struct { uint32_t phase, seed; int32_t held; uint32_t since; int32_t interval; uint16_t ticks; uint8_t clk_hi, rst_hi, wraps, wok; int32_t from, last, wl; } lfo;   /* interval: clock edge distance in samples, Q8; wraps: cycles ended since the last snap; from, last: the random wave's start and its last value; wl: the output at the last stretch's end (#806), set (wok) at the first block from the wave where it starts */
         struct { int32_t y; } gld;         /* Q24 */
-        struct { uint32_t seed; int32_t y; } noise;   /* y: the colour one-pole, Q24 */
+        struct { uint32_t seed; int32_t y; uint8_t rd[2], in[2]; } noise;   /* y: the colour one-pole, Q24; rd, in: as ch's */
         struct { float ic1[3], ic2[3]; } vow;         /* three band passes (float in steps of Q16, D-1112) */
         struct { uint32_t phase; int32_t ap[4], fbv; } phs;   /* the sweep LFO, the four allpasses' states and the feedback sample (Q20) */
         struct { int32_t held, cnt, xb, ap[16]; } crush;   /* xb, ap: the 2x oversampling (os_up / os_down) */
@@ -783,7 +783,7 @@ typedef struct {
         struct { uint32_t ph[2]; int32_t s1; const uint8_t *tab; } wt;   /* ph: the phases of the table's even and odd frames (equal unless a custom table's pair is shifted apart, m_wavetable); tab: the patch's wavetables (wt_load, 0 none) */
         struct { const int32_t *tab; int32_t lo, hi, q, k; int16_t sh; uint16_t f; int8_t si, root, rb; uint8_t ok; int16_t adq[12]; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (k, its output q) holds while 12 x in stays in (lo, hi]; si, root, rb, sh, f: the scale and the grid that window is for, f (Q16) of the way from root's to rb's, their degrees paired by sh (GLIDE, format 78; STEP: f 0, rb root); ok: a block has run, so q is the last output; adq: an adapt scale's table (#1834), octaves Q16 per pitch class, gliding to the chord's */
         struct { uint32_t phase, r; int32_t s1; uint8_t odd; } pd;   /* r: the resonance sine's phase, restarted every cycle; odd: the second waveform's cycle */
-        struct { int16_t *buf; uint32_t w, phase; uint8_t rd[2], in[2]; } ch;   /* rd, in: the Selectors its out goes to and their inputs (NO_READER: reader_build) */
+        struct { int16_t *buf; uint32_t w, phase; uint8_t rd[2], in[2]; } ch;   /* rd, in: the modules its outs go to and their inputs (NO_READER: two_readers) */
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
         /* Steps (modules.ts StepsState): half ticks since the step (-1: the step came half a tick after a tick), the step
          * (-1: the next is the first), times round the pattern, visit: ordinal within the traversal, half: samples to a step half a tick after a tick (1/64),
@@ -3513,24 +3513,25 @@ static int sparse_in(uint32_t m, uint32_t j)
     }
 }
 #define NO_READER 0xFFu              /* (a module index is under ENG_MAX_MODULES) */
-/* a Chorus with one or two cables, each into a Selector's own input outside the groups: those, for chorus_unheard */
-static void chorus_readers(uint32_t m)
+/* a Chorus or a Noise that runs once, with one or two cables, each into an own input of a Selector, Mixer or Crossfade that
+ * runs once: those modules (rd) and inputs (in), for input_unused; else rd[0] is NO_READER */
+static void two_readers(uint32_t m, uint8_t rd[2], uint8_t in[2])
 {
     const node_t *nd = &E.node[m];
-    inst_t *it = &inst_pool[nd->inst0];
     uint32_t c, n = 0;
-    it->s.ch.rd[0] = it->s.ch.rd[1] = NO_READER;
+    rd[0] = rd[1] = NO_READER;
     for (c = 0; c < E.ncab; c++) {
-        const uint32_t t = E.to_m[c], j = CAB_TP(c);
+        const uint32_t t = E.to_m[c], j = CAB_TP(c), ty = E.node[t].type;
         if (E.from_m[c] != m)
             continue;
-        if (n == 2u || nd->fxrun || nd->ninst != 1u || E.node[t].type != T_SELECT || E.node[t].ninst != 1u || E.node[t].fxrun ||
-            (E.node[t].side >> j & 1u) || j < SELECT_I_IN1 || j >= SELECT_I_IN1 + SELECT_NOUT - 1u || cab_rport(c) >= 0) {
-            it->s.ch.rd[0] = NO_READER;
+        if (n == 2u || nd->fxrun || nd->ninst != 1u || E.node[t].ninst != 1u || E.node[t].fxrun || (E.node[t].side >> j & 1u) || cab_rport(c) >= 0 ||
+            !(ty == T_SELECT ? j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u : ty == T_MIXER ? j >= MIXER_I_IN1 && j < MIXER_I_IN1 + 4u
+                                                                                       : ty == T_XFADE && (j == XFADE_I_A || j == XFADE_I_B))) {
+            rd[0] = NO_READER;
             return;
         }
-        it->s.ch.rd[n] = (uint8_t)t;
-        it->s.ch.in[n++] = (uint8_t)j;
+        rd[n] = (uint8_t)t;
+        in[n++] = (uint8_t)j;
     }
 }
 /* an oscillator with one cable, into a Selector's or a Mixer's own input in the same group: that reader, for osc_unheard */
@@ -3541,7 +3542,10 @@ static void reader_build(void)
         const node_t *nd = &E.node[m];
         uint32_t n = 0, rd = NO_READER, j = 0;
         if (nd->type == T_CHORUS)
-            chorus_readers(m);
+            two_readers(m, inst_pool[nd->inst0].s.ch.rd, inst_pool[nd->inst0].s.ch.in);
+        if (nd->type == T_NOISE)
+            for (v = 0; v < nd->ninst; v++)
+                two_readers(m, inst_pool[nd->inst0 + v].s.noise.rd, inst_pool[nd->inst0 + v].s.noise.in);
         if (nd->type != T_OSC)
             continue;
         for (c = 0; c < E.ncab; c++)
@@ -9982,9 +9986,10 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 }
 
 #if ENG_SPARSE
-/* Does copy v of module m leave its input j unused this block: a Selector at rest on another input, or a Mixer whose level
- * for it is 0. Only while nothing but the module's own values decides that: no parameter input, morph, P-lock or ramp on
- * it. Its values cannot change before it runs: a lock is excluded, everything else changes between blocks. */
+/* Does copy v of module m leave its input j unused this block: a Selector at rest on another input, a Mixer whose level
+ * for it is 0, or a Crossfade all the way to its other side. Only while nothing but the module's own values decides that:
+ * no parameter input, morph, P-lock or ramp on it. Its values cannot change before it runs: a lock is excluded, everything
+ * else changes between blocks. */
 static int input_unused(uint32_t m, uint32_t j, uint32_t v)
 {
     const node_t *rd;
@@ -9997,6 +10002,8 @@ static int input_unused(uint32_t m, uint32_t j, uint32_t v)
         return 0;
     if (rd->type == T_MIXER)
         return rd->par[MIXER_P_L1 + j - MIXER_I_IN1] == 0;
+    if (rd->type == T_XFADE)
+        return !(rd->conn & (1u << XFADE_I_POS)) && (j == XFADE_I_B ? rd->par[XFADE_P_MIX] <= 0 : rd->par[XFADE_P_MIX] >= ENG_ONE);
     if (rd->conn & (1u << SELECT_I_POS))
         return 0;
     ri = &inst_pool[rd->inst0 + v];
@@ -10237,6 +10244,24 @@ static void m_noise(const node_t *nd, inst_t *it, uint32_t n)
     esig_t *out = it->out[0];
     uint32_t seed = it->s.noise.seed, i;
     int32_t lvl = EF(it, NOISE_P_LEVEL), y = it->s.noise.y;
+#if ENG_SPARSE
+    if (EF(it, NOISE_P_COLOR) == 0 && n &&       /* silent or unheard, and plain: the seed n steps on, the state its last sample */
+        (!lvl || (input_unused(it->s.noise.rd[0], it->s.noise.in[0], 0) &&
+                  (it->s.noise.rd[1] == NO_READER || input_unused(it->s.noise.rd[1], it->s.noise.in[1], 0))))) {
+        uint32_t a = 1664525u, c = 1013904223u;
+        for (i = n; i; i >>= 1) {                /* (one step taken 1, 2, 4 .. times: a x + c with itself) */
+            if (i & 1u)
+                seed = seed * a + c;
+            c *= a + 1u;
+            a *= a;
+        }
+        it->s.noise.seed = seed;
+        it->s.noise.y = ((int32_t)(seed >> 15) - ENG_ONE) << 8;
+        if (!lvl)
+            fill(out, 0, n);
+        return;
+    }
+#endif
     int32_t k = (int32_t)exp2_q16((16 << 16) - 5 * EF(it, NOISE_P_COLOR));
     for (i = 0; i < n; i++) {
         seed = seed * 1664525u + 1013904223u;
@@ -11028,7 +11053,7 @@ HOT void ladder_run(const node_t *nd, inst_t *it, uint32_t n, int audio, int sts
         hG = 1.0f - G;                                         \
         F = 1.0f / (1.0f + k * G4);                            \
     } while (0)
-    LADDER_COEFF(x + (audio && n ? mul16(fm[0], cvamt) : 0));
+    LADDER_COEFF(x + (n ? mul16(fm[0], cvamt) : 0));       /* (no fm cable: the zero buffer) */
     for (i = 0; i < n; i++) {
         float xi = (float)in[i], S, y4, u, v, y2;
         if (audio && i && fm[i] != fm[i - 1])
@@ -11118,7 +11143,15 @@ static __attribute__((noinline)) void m_ladder(const node_t *nd, inst_t *it, uin
 {
     /* Constant arguments remove all audio-rate checks (and the stages' saturators) from the ordinary filter loop. */
     int audio = EF(it, LADDER_P_CVAMT) != 0 && (nd->conn & (1u << LADDER_I_FM)) != 0;
-    if (EF(it, LADDER_P_DIODE) >= 32768)
+    const int diode = EF(it, LADDER_P_DIODE) >= 32768;
+    if (audio && !diode) {                       /* an fm that holds for the block moves the coefficients once */
+        const esig_t *fm = it->in[LADDER_I_FM];
+        uint32_t i = 1;
+        while (i < n && fm[i] == fm[0])
+            i++;
+        audio = i < n;
+    }
+    if (diode)
         diode_run(nd, it, n, audio);
     else if (EF(it, LADDER_P_STSAT) >= 32768) {
         if (audio)
