@@ -4285,6 +4285,7 @@ async function connectFm1(ask = false): Promise<void> {
   factoryGone();   // (another FM-1, or the same one again: its offer comes again below)
   try {
     const info = await device.connect({ ask });
+    showLayout();   // The reply to HELLO goes to connect, not to the unsolicited INFO handler.
     showBudget();
     readFm1Vel();
     const several = (device.identity?.count ?? 1) > 1 ? `; ${device.identity!.count} FM-1s answered, Choose FM-1… switches` : '';
@@ -4303,6 +4304,7 @@ async function connectFm1(ask = false): Promise<void> {
     if (syncsWith(device.info)) void offerFirmwareUpdate();   // (else sayUpdate has offered the update already)
     void offerScreenFont().then((shown) => void (shown ? readFactory() : offerFactoryContent()));
   } catch (e) {
+    showLayout();
     showBudget();
     libraryDeviceChanged();
     showPads();
