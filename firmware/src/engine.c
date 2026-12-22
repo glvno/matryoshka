@@ -3512,10 +3512,12 @@ static int sparse_in(uint32_t m, uint32_t j)
     default: return 0;
     }
 }
-#define NO_READER 0xFFu              /* (a module index is under ENG_MAX_MODULES) */
+#define NO_READER 0u                 /* (a reader is kept as its module index + 1: a copy no load has set up has none) */
 /* a Chorus or a Noise that runs once, with one or two cables, each into an own input of a Selector, Mixer or Crossfade that
- * runs once: those modules (rd) and inputs (in), for input_unused; else rd[0] is NO_READER */
-static void two_readers(uint32_t m, uint8_t rd[2], uint8_t in[2])
+ * runs once: those modules (rd) and inputs (in), for input_unused; else rd[0] is NO_READER. Every reader must run later in
+ * the block (pos: each module's place in E.order): one that comes first (a feedback cable) reads this block's signal in the
+ * next block, when its values may have changed. */
+static void two_readers(uint32_t m, uint8_t rd[2], uint8_t in[2], const uint8_t *pos)
 {
     const node_t *nd = &E.node[m];
     uint32_t c, n = 0;
@@ -3524,28 +3526,29 @@ static void two_readers(uint32_t m, uint8_t rd[2], uint8_t in[2])
         const uint32_t t = E.to_m[c], j = CAB_TP(c), ty = E.node[t].type;
         if (E.from_m[c] != m)
             continue;
-        if (n == 2u || nd->fxrun || nd->ninst != 1u || E.node[t].ninst != 1u || E.node[t].fxrun || (E.node[t].side >> j & 1u) || cab_rport(c) >= 0 ||
+        if (n == 2u || pos[t] <= pos[m] || nd->fxrun || nd->ninst != 1u || E.node[t].ninst != 1u || E.node[t].fxrun || (E.node[t].side >> j & 1u) || cab_rport(c) >= 0 ||
             !(ty == T_SELECT ? j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u : ty == T_MIXER ? j >= MIXER_I_IN1 && j < MIXER_I_IN1 + 4u
                                                                                        : ty == T_XFADE && (j == XFADE_I_A || j == XFADE_I_B))) {
             rd[0] = NO_READER;
             return;
         }
-        rd[n] = (uint8_t)t;
+        rd[n] = (uint8_t)(t + 1u);
         in[n++] = (uint8_t)j;
     }
 }
-/* an oscillator with one cable, into a Selector's or a Mixer's own input in the same group: that reader, for osc_unheard */
-static void reader_build(void)
+/* an oscillator with one cable, into a Selector's or a Mixer's own input in the same group: that reader (as two_readers) */
+static void reader_build(const uint8_t *pos)
 {
     uint32_t m, c, v;
     for (m = 0; m < E.nmod; m++) {
         const node_t *nd = &E.node[m];
-        uint32_t n = 0, rd = NO_READER, j = 0;
+        uint32_t n = 0, rd = 0, j = 0;
+        int one;
         if (nd->type == T_CHORUS)
-            two_readers(m, inst_pool[nd->inst0].s.ch.rd, inst_pool[nd->inst0].s.ch.in);
+            two_readers(m, inst_pool[nd->inst0].s.ch.rd, inst_pool[nd->inst0].s.ch.in, pos);
         if (nd->type == T_NOISE)
             for (v = 0; v < nd->ninst; v++)
-                two_readers(m, inst_pool[nd->inst0 + v].s.noise.rd, inst_pool[nd->inst0 + v].s.noise.in);
+                two_readers(m, inst_pool[nd->inst0 + v].s.noise.rd, inst_pool[nd->inst0 + v].s.noise.in, pos);
         if (nd->type != T_OSC)
             continue;
         for (c = 0; c < E.ncab; c++)
@@ -3554,13 +3557,12 @@ static void reader_build(void)
                 j = CAB_TP(c);
                 n++;
             }
-        if (n != 1u || nd->fxrun || E.node[rd].grp != nd->grp || E.node[rd].ninst != nd->ninst || E.node[rd].fxrun ||
-            (E.node[rd].side >> j & 1u) ||
-            !(E.node[rd].type == T_SELECT ? j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u
-                                          : E.node[rd].type == T_MIXER && j >= MIXER_I_IN1 && j < MIXER_I_IN1 + 4u))
-            rd = NO_READER;
+        one = n == 1u && pos[rd] > pos[m] && !nd->fxrun && E.node[rd].grp == nd->grp && E.node[rd].ninst == nd->ninst && !E.node[rd].fxrun &&
+              !(E.node[rd].side >> j & 1u) &&
+              (E.node[rd].type == T_SELECT ? j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u
+                                           : E.node[rd].type == T_MIXER && j >= MIXER_I_IN1 && j < MIXER_I_IN1 + 4u);
         for (v = 0; v < nd->ninst; v++) {
-            inst_pool[nd->inst0 + v].rd = (uint8_t)rd;
+            inst_pool[nd->inst0 + v].rd = one ? (uint8_t)(rd + 1u) : NO_READER;
             inst_pool[nd->inst0 + v].sp = (uint8_t)j;
         }
     }
@@ -4358,7 +4360,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             visit(i, st, member, held);          /* (member and held: its walk's, not needed past the morph set) */
 #if ENG_SPARSE
     sparse_build(st);                            /* (st: not needed past the order) */
-    reader_build();
+    reader_build(st);
 #endif
     /* the lines (placed last: line_place): counted here, their bytes listed once the schedule no longer needs the scratch */
     nl = 0;
@@ -9986,10 +9988,11 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 }
 
 #if ENG_SPARSE
-/* Does copy v of module m leave its input j unused this block: a Selector at rest on another input, a Mixer whose level
- * for it is 0, or a Crossfade all the way to its other side. Only while nothing but the module's own values decides that:
- * no parameter input, morph, P-lock or ramp on it. Its values cannot change before it runs: a lock is excluded, everything
- * else changes between blocks. */
+/* Does copy v of reader m (its index + 1) leave its input j unused this block: a Selector at rest on another input, a
+ * Mixer whose level for it is 0, or a Crossfade all the way to its other side. Only while nothing but the module's own
+ * values decides that: no parameter input, morph, P-lock or ramp on it. It runs later in this block (two_readers), after
+ * the caller on either core, and its values cannot change before it does: a lock is excluded, everything else changes
+ * between blocks. */
 static int input_unused(uint32_t m, uint32_t j, uint32_t v)
 {
     const node_t *rd;
@@ -9997,7 +10000,7 @@ static int input_unused(uint32_t m, uint32_t j, uint32_t v)
     int32_t k;
     if (m == NO_READER)
         return 0;
-    rd = &E.node[m];
+    rd = &E.node[m - 1u];
     if (rd->bypass || rd->cvp || rd->side || rd->locked || ramp_any || (rd->morph && E.morph > 0))
         return 0;
     if (rd->type == T_MIXER)
