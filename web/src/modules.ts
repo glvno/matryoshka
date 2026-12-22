@@ -46,6 +46,8 @@ export interface Voice {
    * steps up to there without a sound (stepsFf); 0 or absent: from the top */
   ff?: number;
   tickLen: number;
+  /** `tickLen` is measured from MIDI clock, whose ticks fall on block starts and come unevenly (a synced Delay: delayBeat) */
+  tickExt?: boolean;
   /** the FM-1's patch buttons held / switched on (bit i = PANEL_BUTTONS[i]): the Main module's button outputs */
   buttons: number;
   /** the performance controls, the same for every voice: pitch bend -1..1, mod wheel 0..1, channel aftertouch 0..1 */
@@ -2114,6 +2116,9 @@ interface DelayState {
   seen: number;
   prev: boolean;
   beat: number;
+  /** `beat` before its dead band, Q8, and the measurements in it, up to DELAY_BEAT_MEAN (delayBeat) */
+  avg: number;
+  na: number;
   /** a lower rate (#659): the step's k the line holds (0: none yet), the sample within a line sample, the low pass's state
    * (two sections: x1 x2 y1 y2) */
   rk: number;
@@ -2129,6 +2134,26 @@ interface DelayState {
   /** after a new rate (delayChange): the samples its echoes still play at the new speed before the read point glides to
    * the time (engine.c keeps it in rate, past DLY_HOLD) */
   hold: number;
+}
+
+/** a synced Delay's quarter note (engine.c dly_beat, #2144): m, the samples 24 clock pulses took. MIDI clock's ticks (ext)
+ * fall on block starts and come unevenly, so m swings by over a block either way at a steady tempo: its running mean
+ * counts, and the quarter note moves only once that is over DELAY_BEAT_BAND from it, so the time comes to rest. Any other
+ * clock is exact to a sample, which the steps of a quarter of the way (toward zero) do not follow. */
+const DELAY_BEAT_FAR = 320; // samples: more is a new tempo, followed at once
+const DELAY_BEAT_MEAN = 64; // measurements: about 2.7 beats
+const DELAY_BEAT_BAND = 16; // samples: under 0.1 % of a quarter note at 120 bpm
+function delayBeat(s: DelayState, m: number, ext: boolean): void {
+  if (s.seen > DELAY_CLK_PPQN && ext) {
+    const d = m * 256 - s.avg;
+    s.na = Math.abs(d) > DELAY_BEAT_FAR * 256 ? 2 : Math.min(s.na + 1, DELAY_BEAT_MEAN);
+    s.avg += Math.trunc(d / s.na);
+    if (Math.abs(s.avg - s.beat * 256) > DELAY_BEAT_BAND * 256) s.beat = (s.avg + 128) >> 8;
+    return;
+  }
+  if (s.seen === DELAY_CLK_PPQN) s.na = 1;
+  s.beat = s.seen === DELAY_CLK_PPQN ? m : s.beat + Math.trunc((m - s.beat) / 4);
+  s.avg = s.beat * 256;
 }
 
 /** the glide: the rate heads for 1 / 2^DELAY_GLIDE_SHIFT of the distance a sample (1024 samples, 23 ms), at most
@@ -2428,7 +2453,7 @@ const delay: ModuleImpl<DelayState> = {
       param('heads', 0, DELAY_HEADS.length - 1, 0, { step: 1, choices: DELAY_HEADS, since: 51 }),
     ],
   },
-  init: (sr) => ({ buf: new Float32Array(0), w: 0, cur: 0, rate: 0, t: 0, ring: new Float64Array(DELAY_CLK_PPQN), seen: 0, prev: false, beat: Math.round(sr / 2), rk: 0, ph: 0, lp: new Float64Array(8), tp: false, tl: new Float64Array(4), wph: 0, fph: 0, m: 0, hold: 0 }),
+  init: (sr) => ({ buf: new Float32Array(0), w: 0, cur: 0, rate: 0, t: 0, ring: new Float64Array(DELAY_CLK_PPQN), seen: 0, prev: false, beat: Math.round(sr / 2), avg: Math.round(sr / 2) * 256, na: 1, rk: 0, ph: 0, lp: new Float64Array(8), tp: false, tl: new Float64Array(4), wph: 0, fph: 0, m: 0, hold: 0 }),
   process(c, s) {
     if (c.connected.r) {   // a right signal (#1141): the line hears (in + r) / 2, each side's dry is its own input
       const inL = c.inp.in, inR = c.inp.r, m = monoOf(inL, inR, c.n), dry = 1 - (c.p.mix ?? 0);
@@ -2465,12 +2490,13 @@ const delay: ModuleImpl<DelayState> = {
         s.t++;
         const hi = c.inp.clk[i] >= 0.5;
         if (hi && !s.prev) {
-          const k = s.seen % DELAY_CLK_PPQN;
-          if (s.seen >= DELAY_CLK_PPQN) {
-            const m = s.t - s.ring[k];
-            if (m >= c.sr * 0.2 && m <= c.sr * 1.5) s.beat = s.seen === DELAY_CLK_PPQN ? m : s.beat + Math.trunc((m - s.beat) / 4);
-          }
-          s.ring[k] = s.t;
+          const k = s.seen % DELAY_CLK_PPQN, p = Math.ceil(c.n / 2);
+          // the Main clock's pulse (half a block, on the block's first sample): the time of its tick, not the block's
+          const main = i === 0 && c.voice.clock && c.voice.tick > 0 && c.inp.clk[p - 1] >= 0.5 && (p === c.n || c.inp.clk[p] < 0.5);
+          const at = main ? s.t + c.voice.tick : s.t;
+          const m = at - s.ring[k];
+          if (s.seen >= DELAY_CLK_PPQN && m >= c.sr * 0.2 && m <= c.sr * 1.5) delayBeat(s, m, !!c.voice.tickExt);
+          s.ring[k] = at;
           s.seen++;
         }
         s.prev = hi;

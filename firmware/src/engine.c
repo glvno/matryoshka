@@ -761,7 +761,7 @@ typedef struct {
                                                     * D-1112), the modes' radii and input gains for kdec kdamp kbr (ok: worked out) */
         struct { int32_t a[8], b[8], ia; uint32_t phase; } fs;   /* the Hilbert chains (w1 w2 per section), chain A's delayed sample, the quadrature oscillator */
         struct { struct grain_line *ln; uint32_t w, acc, seed; uint8_t prev; } gr;   /* acc: grains per sample, Q24 */
-        struct { int16_t *buf; int64_t cur; uint32_t len, w, t, seen, beat; int32_t rate; uint32_t ring[DELAY_CLK_PPQN]; uint8_t prev, rk, ph, tp; } dly;   /* len: its line's samples, from its length (dly_samples); cur 64 bits (a long line is more samples than Q16 holds in 32) */   /* t, ring, seen, beat: the clock tempo; cur, rate: the read position's distance behind w (samples Q16, 0 = not yet set) and its glide (dly_glide); rk, ph: a lower rate (#659, dly_slow): the rate step's k the line holds (0 none yet), the sample within a line sample; tp: Tape on (#660, dly_tape) */
+        struct { int16_t *buf; int64_t cur; uint32_t len, w, t, beat; int32_t avg, rate; uint32_t ring[DELAY_CLK_PPQN]; uint8_t prev : 1, na : 7, tp : 1, seen : 7, rk, ph; } dly;   /* len: its line's samples, from its length (dly_samples); cur 64 bits (a long line is more samples than Q16 holds in 32) */   /* t, ring, seen, beat: the clock tempo (seen: the pulses, 2 PPQN + 1 back to PPQN + 1: only its place in ring and the first measurement count); avg: beat before its dead band, Q8, na: the measurements in it, up to DLY_BEAT_MEAN (dly_beat); cur, rate: the read position's distance behind w (samples Q16, 0 = not yet set) and its glide (dly_glide); rk, ph: a lower rate (#659, dly_slow): the rate step's k the line holds (0 none yet), the sample within a line sample; tp: Tape on (#660, dly_tape) */
         struct { int16_t *buf; uint16_t li[8], ai[2], pi, oct; float lp[8]; uint32_t ph[2]; float gain[8]; int32_t size, kp[6]; uint8_t gains_ok, frozen, hw, kdone; uint16_t still, hold; } rev;   /* FDN indices/phases; the damping states (float, steps of the lines); decay gains cached until effective size/freeze changes; D-1103: the settings of the block before (kp, the kernel's), the ring's next place (hw), the kernel already run this block (kdone); D-1109 (reverb_kernel's drain): the loudest wet sum since the last input, in bits above one step of the lines (oct), the samples since that input / 16 (still: 23 s, past the longest wait), the samples a tail takes to fall 6 dB (hold: at most 28,300). The 136 bytes the union has (the Delay's) */
         struct { int32_t v; uint32_t t; int32_t rk[4], inc[4], k[4]; uint32_t len[4]; uint8_t stage, prev, ok; } env;  /* Q30, like the ADSR; t: samples
                                                     * in the segment; rk, inc, k, len, ok: segments 1 2 3 and release, as m_adsr */
@@ -4372,6 +4372,8 @@ int eng_load(const uint8_t *p, uint32_t len)
                 it->s.dly.buf = (int16_t *)ln;
                 it->s.dly.len = dly_samples(nd->par[DELAY_P_LENGTH]);
                 it->s.dly.beat = ENG_SR / 2u;             /* 120 bpm until a clock has come in */
+                it->s.dly.avg = (int32_t)(ENG_SR / 2u) * 256;
+                it->s.dly.na = 1;
             } else if (nd->type == T_STRING || nd->type == T_COMB)
                 it->s.str.buf = (int16_t *)ln;
             else if (nd->type == T_CHORUS)
@@ -12422,6 +12424,37 @@ static void __attribute__((noinline)) dly_change(inst_t *it, uint32_t sh, int ta
 /* free or synced time (see modules.ts); ping-pong splits the buffer in two halves, A (input, left) and B (right), see
  * modules.ts. note: a synced length of its own (DELAY_NOTE_NUM / DEN) in place of the time knob's; swell: the feedback
  * x 198 / 95 and the loop through dly_soft (the loops below, apart, so the plain one stays as it was) */
+/* a synced Delay's quarter note (modules.ts delayBeat, #2144): m, the samples 24 clock pulses took. MIDI clock's ticks fall
+ * on block starts and come unevenly, so m swings by over a block either way at a steady tempo: its running mean counts, and
+ * the quarter note moves only once that is over DLY_BEAT_BAND from it, so the time comes to rest. Any other clock
+ * is exact to a sample, which the steps of a quarter of the way (toward zero) do not follow. */
+#define DLY_BEAT_FAR 320                 /* samples: more is a new tempo, followed at once */
+#define DLY_BEAT_MEAN 64                 /* measurements: about 2.7 beats */
+#define DLY_BEAT_BAND 16                 /* samples: under 0.1 % of a quarter note at 120 bpm */
+static __attribute__((noinline)) void dly_beat(inst_t *it, uint32_t m)
+{
+    int32_t beat = (int32_t)it->s.dly.beat, d;
+    if (m < ENG_SR / 5u || m > ENG_SR * 3u / 2u)
+        return;
+    if (it->s.dly.seen == DELAY_CLK_PPQN) {
+        beat = (int32_t)m;
+        it->s.dly.na = 1;
+    } else if (!E.ext_len)
+        beat += ((int32_t)m - beat) / 4;
+    else {
+        d = (int32_t)m * 256 - it->s.dly.avg;
+        it->s.dly.na = d > DLY_BEAT_FAR * 256 || d < -DLY_BEAT_FAR * 256 ? 2u
+                     : it->s.dly.na < DLY_BEAT_MEAN ? it->s.dly.na + 1u : DLY_BEAT_MEAN;
+        it->s.dly.avg += d / (int32_t)it->s.dly.na;
+        d = it->s.dly.avg - beat * 256;
+        if (d > DLY_BEAT_BAND * 256 || d < -DLY_BEAT_BAND * 256)
+            it->s.dly.beat = (uint32_t)((it->s.dly.avg + 128) >> 8);
+        return;
+    }
+    it->s.dly.beat = (uint32_t)beat;
+    it->s.dly.avg = beat * 256;
+}
+
 static void dly_run(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[DELAY_I_IN];
@@ -12450,20 +12483,20 @@ static void dly_run(const node_t *nd, inst_t *it, uint32_t n)
         it->s.dly.rate = 0;
     }
     w = it->s.dly.w;
-    if (nd->conn & (1u << DELAY_I_CLK)) {   /* tempo: the time of the last 24 clock pulses, smoothed */
+    if (nd->conn & (1u << DELAY_I_CLK)) {   /* tempo: the time of the last 24 clock pulses */
         const esig_t *clk = it->in[DELAY_I_CLK];
         for (i = 0; i < n; i++) {
             int hi = clk[i] >= 32768;
             it->s.dly.t++;
             if (hi && !it->s.dly.prev) {
-                uint32_t k = it->s.dly.seen % DELAY_CLK_PPQN;
-                if (it->s.dly.seen >= DELAY_CLK_PPQN) {
-                    uint32_t m = it->s.dly.t - it->s.dly.ring[k];
-                    if (m >= ENG_SR / 5u && m <= ENG_SR * 3u / 2u)
-                        it->s.dly.beat = it->s.dly.seen == DELAY_CLK_PPQN ? m : (uint32_t)((int32_t)it->s.dly.beat + ((int32_t)m - (int32_t)it->s.dly.beat) / 4);
-                }
-                it->s.dly.ring[k] = it->s.dly.t;
-                it->s.dly.seen++;
+                uint32_t k = it->s.dly.seen % DELAY_CLK_PPQN, p = E.clk_pulse, at = it->s.dly.t;
+                /* the Main clock's pulse (half a block, on the block's first sample): the time of its tick, not the block's */
+                if (!i && p && E.tick_off > 0 && clk[p - 1u] >= 32768 && (p == n || clk[p] < 32768))
+                    at += (uint32_t)E.tick_off;
+                if (it->s.dly.seen >= DELAY_CLK_PPQN)
+                    dly_beat(it, at - it->s.dly.ring[k]);
+                it->s.dly.ring[k] = at;
+                it->s.dly.seen = it->s.dly.seen < 2u * DELAY_CLK_PPQN ? it->s.dly.seen + 1u : DELAY_CLK_PPQN + 1u;
             }
             it->s.dly.prev = (uint8_t)hi;
         }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: a Delay synced to the tempo holds its time steady** (issue #2144, [D-1142](docs/ledger/engine.md#D-1142)). Its time used to wander by up to about 25 samples while the transport ran, even at a steady tempo, so the echoes went slightly out of tune. It now settles, on the FM-1's own clock and on MIDI clock, in the editor and on the FM-1. The FM-1 also needs less CPU for a synced Delay.
+
 ## 1.45.0 — 2026-12-22
 
 - **Firmware 1.45.0: choose your FM-1 controls and record knob sweeps** ([D-1783](docs/ledger/releases.md#D-1783)). LEGACY keeps the familiar controls. MODERN shows what each key does as you hold a button. Both layouts and the editor can record smooth knob movements. Install firmware 1.45 to send patches with recorded sweeps, and update the factory sounds for the matching controls sheet.
