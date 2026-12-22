@@ -1887,6 +1887,11 @@ export class Editor {
   /** Audio runs ahead of the editor's playhead reports. While REC is latched it must hear the new hold,
    * never the restore point just ahead of the playhead. Only overdubs with a tail need a different view. */
   replayLiveLocks(send: NonNullable<EditorEvents['onLiveLocks']>): void {
+    // Refresh every lane before sending the first playback view after a timing change.
+    for (const row of this.sweeps.values()) {
+      const track = this.patch.modules.find((m) => m.id === row.id);
+      if (track) row.motion.resize(track, row.pat);
+    }
     for (const s of this.sweeps.values()) this.sendSweep(s, s.timer ? s.value : null, send);
   }
 
@@ -2244,16 +2249,17 @@ export class Editor {
     p = Math.max(0, Math.min(PATTERNS_MAX - 1, Math.round(p)));
     if (p === this.pattern) return;
     this.putSeq((s) => (s.pattern = p));
-    this.patternShown();
+    this.patternShown(this.song);
   }
   selectSong(n: number): void {
     n = Math.max(0, Math.min(SONGS_MAX, Math.round(n)));
     if (n === this.song) return;
+    const previousSong = this.song;
     this.putSeq((s) => (s.song = n));
-    this.patternShown();
+    this.patternShown(previousSong);
   }
-  private patternShown(): void {
-    if (!this.song) for (const [key, s] of this.sweeps) {
+  private patternShown(previousSong: number): void {
+    if (!previousSong && !this.song) for (const [key, s] of this.sweeps) {
       const t = this.patch.modules.find((m) => m.id === s.id)!;
       const effective = (p: number): number => p && t.patterns?.[p - 1] ? p : 0;
       if (s.pat !== this.pattern && effective(s.pat) === effective(this.pattern)) this.endSweep(key);
@@ -2267,8 +2273,9 @@ export class Editor {
   }
   /** the FM-1 chose a pattern or a song (PATTERN_NOW): followed, not sent back (main.ts marks it) */
   patternFromDevice(pattern: number, song: number): void {
+    const previousSong = this.song;
     this.putSeq((s) => { s.pattern = pattern; s.song = song; });
-    this.patternShown();
+    this.patternShown(previousSong);
   }
   /** the patch's links to stored patterns (#901), by pattern index */
   get links(): Record<number, PatternLink> {
@@ -2384,11 +2391,12 @@ export class Editor {
    *  step; nothing when there is nothing to clear */
   clearAllPatterns(): void {
     if (patternsEmpty(this.patch)) return;
+    const previousSong = this.song;
     this.endSweeps();
     this.touch();
     clearAllPatternsIn(this.patch);
     this.ev.onStructure(this.patch);
-    this.patternShown();
+    this.patternShown(previousSong);
   }
   /** the shown pattern (`p`) of every Steps track doubled or halved (pattern-ops.ts doublePattern, halvePattern; D-838,
    *  D-841): an undo step, and the status line says DOUBLED: 32 STEPS or HALVED: 8 STEPS (the longest track). Refused,
@@ -3356,7 +3364,7 @@ export class Editor {
       thumb?.setBase(offset ? trackOf(v) : null);
       showMade();
       if (def.params.some((q) => q.altText?.when === pd.name)) for (const el of row.parentElement?.children ?? []) this.refreshers.get(el as HTMLElement)?.(); // (the LFO's range: how its rate shows)
-      this.ev.onParam(m.id, pd.name, v);
+      this.sendParam(m, pd.name, v);
       this.showViews(m.id);
       this.mirror(m.id, pd.name, v);
       this.chipsSoon();
@@ -3378,7 +3386,7 @@ export class Editor {
         m.params[pd.name] = v;
         show(v);
         for (const el of row.parentElement?.children ?? []) this.refreshers.get(el as HTMLElement)?.(); // a toggle can change how its siblings show (altText)
-        this.ev.onParam(m.id, pd.name, v);
+        this.sendParam(m, pd.name, v);
         this.showViews(m.id);
         this.mirror(m.id, pd.name, v);
         this.chipsSoon();
@@ -10523,12 +10531,18 @@ export class Editor {
     if (!m || m.params[name] === v) return;
     this.touch();
     m.params[name] = v;
-    this.ev.onParam(id, name, v);
+    this.sendParam(m, name, v);
     this.mirror(id, name, v);
     this.chipsSoon();
     this.syncDials();
     this.showDisplays(new Map(), id);
     this.relock(id);
+  }
+
+  private sendParam(m: ModuleInst, name: string, value: number): void {
+    this.ev.onParam(m.id, name, value);
+    if (name === 'len' && m.type === 'steps' && this.sweeps.size && this.ev.onLiveLocks)
+      this.replayLiveLocks(this.ev.onLiveLocks);
   }
 
   /** the parameters card rows tie to this one (#357) take its new value too, each clamped to its range (they share it) */
@@ -10541,7 +10555,7 @@ export class Editor {
       const w = Math.min(topOf(pd), Math.max(pd.min, v));
       if (m.params[t.param] === w) continue;
       m.params[t.param] = w;
-      this.ev.onParam(m.id, t.param, w);
+      this.sendParam(m, t.param, w);
       this.showDisplays(new Map(), m.id);
       this.relock(m.id);
     }

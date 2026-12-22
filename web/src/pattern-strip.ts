@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The pattern strip (#375): on a Steps card under its head and in the piano roll's header. ‹ P03 › steps the patch's
-// pattern (track.ts SeqState.pattern: every track shows and plays its pattern of that number; while the transport runs a
-// track takes it at the end of its pass, and the strip shows the one playing → the one waiting, blinking). Then this
+// pattern (track.ts SeqState.pattern). For a queued change the strip shows the one playing → the one waiting,
+// blinking. Then this
 // track's pattern: its own length, rate and swing or the track's, the SWING NOTE it plays (#1930: 16THS or 8THS, its own
 // with its own swing, else the track's, which pattern 1 sets), Copy (every track's pattern to the first empty number after it,
 // or one asked for, #1177), ×2 (every track's pattern twice as long, its steps repeated, D-838), ÷2 (every track's
@@ -65,7 +65,7 @@ export function patternStrip(ops: PatternStripOps, opts: { compact?: boolean } =
   label.className = 'pat-name';
   const pick = document.createElement('select');
   pick.className = 'pat-pick';
-  pick.title = 'the patch’s pattern: every track plays its pattern of this number (one it has not got: its first). While playing, every track takes it together when the longest track’s pass ends';
+  pick.title = 'Choose a pattern for all tracks. A track without that pattern plays its first. During playback, tracks wait for the longest pass to end. Outside a song, a track that can keep playing the same part switches now without restarting.';
   pick.onchange = () => ops.select(Number(pick.value));
   pick.onkeydown = (e) => e.stopPropagation();
   const lenSel = document.createElement('select');

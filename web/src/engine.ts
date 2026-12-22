@@ -1306,7 +1306,7 @@ export class Engine {
       m.params[name] = value;
       const n = this.nodes.get(id);
       if (n) n.params[name] = value;
-      this.load(this.liveSource(this.src!), this.compiled);
+      this.reload();
       return;
     }
     const n = this.nodes.get(id);
@@ -1650,7 +1650,7 @@ export class Engine {
     for (const node of this.tracks) this.thruOff(node.inst[0].state as StepsState);
     this.keysOff();
     this.armedKeys = list;
-    if (this.src) this.load(this.liveSource(this.src), this.compiled);
+    if (this.src) this.reload();
   }
   /** a key let go: the last one held through an arm lets the arm take */
   private keyUp(note: number, ch: number): void {
@@ -1660,6 +1660,22 @@ export class Engine {
       const list = this.armWait;
       this.armWait = null;
       this.armApply(list);
+    }
+  }
+
+  /** Only an internal rebuild of the same patch inherits live knob turns. */
+  private reload(): void {
+    let monitors: Map<string, number> | undefined;
+    for (const [track, run] of this.lockRuns) for (const row of run.rows) {
+      if (row.monitor === null) continue;
+      const target = row.targets[0];
+      (monitors ??= new Map()).set(`${track.id}/${target.node.id}/${target.pd.name}`, row.monitor);
+    }
+    this.load(this.liveSource(this.src!), this.compiled);
+    if (!monitors) return;
+    for (const [track, run] of this.lockRuns) for (const row of run.rows) {
+      const target = row.targets[0];
+      row.monitor = monitors.get(`${track.id}/${target.node.id}/${target.pd.name}`) ?? null;
     }
   }
 

@@ -5,7 +5,7 @@
 #pragma once
 #include <stdint.h>
 #define FALLBACK_NAME "SAFE PATCH"
-#define FC_HELP_SIG_MODERN 0x53e75d2cu
+#define FC_HELP_SIG_MODERN 0x5959faaau
 #define FC_HELP_SIG_LEGACY 0xcf6e2c6du
 #define FC_HELP_SIG_BOTH 0x8baa0d18u
 /* the HELP section this firmware reads (help-section.ts, D-1466): its image's (tools/build.py FM1_LAYOUT, D-1962), both

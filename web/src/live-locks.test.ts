@@ -197,3 +197,37 @@ describe('continuous live motion (#2131)', () => {
     expect(st.locks).not.toContainEqual(knot(1, 0.11));
   });
 });
+
+it('overdubs newly exposed motion after length grows, preserving the unplayed tail on stop', () => {
+  const { st, put, advance, take, knot } = motionRig();
+  st.params.len = 16;
+  st.locks = [knot(0, 0.2), knot(160, 0.3), knot(224, 0.4)];
+  put(8, 0.8);
+  st.params.len = 32;
+  take.resize(st, 0);
+  expect(take.inTail(knot(160, 0.3))).toBe(true);
+  advance(168);
+  expect(st.locks).not.toContainEqual(knot(160, 0.3));
+  expect(motionValue(st.locks!, 32, 21)).toBeCloseTo(0.8);
+  expect(motionValue(st.locks!, 32, 22)).toBeCloseTo(0.3);
+  expect(st.locks).toContainEqual(knot(224, 0.4));
+});
+
+it('does not spend another slot on the new hold when a recording grows into an empty lane', () => {
+  const { st, put, advance, knot } = motionRig();
+  st.params.len = 16;
+  put(8, 0.8);
+  st.params.len = 32;
+  advance(168);
+  expect(st.locks).toEqual([knot(8, 0.8)]);
+});
+
+it('retains hidden motion when length shrinks and the playhead finishes the shorter loop', () => {
+  const { st, put, advance, knot } = motionRig();
+  st.params.len = 32;
+  st.locks = [knot(0, 0.2), knot(160, 0.3)];
+  put(8, 0.8);
+  st.params.len = 16;
+  advance(127);
+  expect(st.locks).toEqual([knot(0, 0.2), knot(8, 0.8), knot(160, 0.3)]);
+});

@@ -449,3 +449,71 @@ it('keeps recording on same-pattern selection and through a queued switch until 
   at(0, 0, 1);
   expect(track().locks).not.toContainEqual({ ...old, at: 6 });
 });
+
+for (const device of [false, true]) for (const wrap of [false, true]) {
+  it(`keeps overdubbing through ${device ? 'device' : 'browser'} song departure until ${wrap ? 'wrap' : 'stop'}`, () => {
+    const { editor, id, track, row, at, turn, far, playing } = recording();
+    const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+    track().locks = [old, { ...old, at: 3 }, { ...old, at: 6 }];
+    editor.selectPattern(1);
+    editor.setSong(0, [{ pat: 0, times: 1, shift: 0 }]);
+    editor.selectSong(1);
+    at(1);
+    turn(far);
+    const held = track().locks!.find((l) => l.at === 1)!.value;
+    vi.advanceTimersByTime(LIVE_LOCK_MS);
+    if (device) editor.patternFromDevice(1, 0);
+    else editor.selectSong(0);
+    editor.showSteps([{ id, pos: 4, phase: 0, mute: false }], {
+      pattern: 1, song: 0, tracks: [{ id, pat: 0, queued: 1, entry: -1 }],
+    });
+    expect(track().locks).not.toContainEqual({ ...old, at: 3 });
+    expect(motionValue(playing()!, 16, 4)).toBe(held);
+    if (wrap) at(0, 0, 1);
+    else editor.playing = false;
+    editor.setRec(false);
+    expect(motionValue(track().locks!, 16, 4)).toBe(held);
+    if (wrap) {
+      expect(track().locks).not.toContainEqual({ ...old, at: 6 });
+      expect(motionValue(track().locks!, 16, 6)).toBe(held);
+    } else {
+      expect(track().locks).toContainEqual({ ...old, at: 6 });
+      expect(motionValue(track().locks!, 16, 4, 1)).toBe(old.value);
+    }
+  });
+}
+
+for (const entry of ['slider', 'parameter', 'shape', 'device'] as const) {
+  it(`suppresses and replaces newly exposed motion through ${entry} length changes`, () => {
+    const host = new AudioHost();
+    let audible: StepLock[] | undefined;
+    vi.spyOn(host, 'send').mockImplementation((m) => {
+      if (m.t === 'locks') audible = m.locks;
+    });
+    const { editor, id, track, row, at, turn } = recording(host);
+    track().params.len = 16;
+    const old = { at: 20, module: row.module, param: row.param, value: 0.2, motion: 0 };
+    track().locks = [{ ...old, at: 0 }, old, { ...old, at: 28 }];
+    at(1);
+    turn('0.8');
+    vi.advanceTimersByTime(LIVE_LOCK_MS);
+    if (entry === 'slider') {
+      const slider = document.querySelector<HTMLInputElement>(`[data-mod="${id}"][data-param="len"] input[type=range]`)!;
+      slider.value = '32';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (entry === 'parameter') editor.setParam(id, 'len', 32);
+    else if (entry === 'shape') editor.setPatternShape(id, 0, { len: 32 });
+    else {
+      const index = deviceView(editor.patch, true).patch.modules.findIndex((m) => m.id === id);
+      editor.patternOpFromDevice(PATTERN_OP.track, 0, index, 32 | ((track().params.rate + 1) << 8));
+    }
+    expect(audible).toBeDefined();
+    expect(audible).not.toContainEqual(old);
+    expect(track().locks).toContainEqual(old);
+    at(21);
+    editor.setRec(false);
+    expect(track().locks).not.toContainEqual(old);
+    expect(motionValue(track().locks!, 32, 21)).toBeCloseTo(0.8);
+    expect(track().locks).toContainEqual({ ...old, at: 28 });
+  });
+}
