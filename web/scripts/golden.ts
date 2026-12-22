@@ -2963,6 +2963,40 @@ kit(
   },
   3,
 );
+// more module copies than a byte counts (#2139): eight voices of 42 modules each, a chain of Scales, VCAs and filters after
+// an oscillator, every stage mixed out, so a copy that took another's place is heard
+kit(
+  'copies-many',
+  (add, wire) => {
+    const kb = add('fm1', 0, 0);
+    const out = add('output', 0, 0, { level: 0.5 });
+    const env = add('adsr', 0, 0, { a: 0.004, d: 0.2, s: 0.6, r: 0.1 });
+    wire(kb, 'gate', env, 'gate');
+    let from = add('osc', 0, 0, { wave: 1, level: 0.5 });
+    wire(kb, 'pitch', from, 'pitch');
+    for (let i = 0; i < 8; i++) {
+      const gain = add('scale', 0, 0, { gain: 0.95 - 0.03 * i, offset: 0.002 * i });
+      const flt = add('filter', 0, 0, { cutoff: 400 + 350 * i, res: 0.1 + 0.05 * i });
+      const vca = add('vca', 0, 0, { gain: 0.98 });
+      const osc = add('osc', 0, 0, { wave: i % 4, coarse: i - 4, level: 0.12 });
+      const mix = add('mixer', 0, 0, { l1: 0.8, l2: 0.4 });
+      wire(kb, 'pitch', osc, 'pitch');
+      wire(from, 'out', gain, 'in');
+      wire(gain, 'out', flt, 'in');
+      wire(flt, 'lp12', vca, 'in');
+      wire(env, 'env', vca, 'cv');
+      wire(vca, 'out', mix, 'in1');
+      wire(osc, 'out', mix, 'in2');
+      from = mix;
+    }
+    const last = add('vca', 0, 0);
+    wire(from, 'out', last, 'in');
+    wire(env, 'env', last, 'cv');
+    wire(last, 'out', out, 'l');
+    wire(last, 'out', out, 'r');
+  },
+  8,
+);
 // a feedback cable inside a voice (the VCA back into the oscillator's phase) and a shared delay fed back into every voice's mixer
 kit(
   'poly-feedback',

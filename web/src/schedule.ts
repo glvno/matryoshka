@@ -16,7 +16,7 @@ export const SCH_RV_MIX = 16;
  * rig's costs (#1073) */
 export const SCH_ITEM = 4;
 export const SCH_GAIN = 25;
-const MAX_INST = 254;
+const MAX_INST = 383;
 
 /** one copy's cost in the plan's units (64 cycles) by module type (engine.c DEF_COST or DEF_TCOST), and a module's that is
  * bypassed when the patch loads (DEF_COST_BYPASS or DEF_TCOST_BYPASS, D-1104: a master FX stage's targets as saved) */
@@ -156,6 +156,8 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
   if (!lane) return { on: false, order, copies, lane: parity(), items, deps, kernels: [] };
   for (const m of kernels) items[lane[m][1]].push([m, 1]);
   for (const m of order) for (let v = 0; v < copies[m]; v++) items[lane[m][v]].push([m, v]);
+  // (engine.c holds a lane's places in a byte)
+  if (items[0].length > 255 || items[1].length > 255) return { on: false, order, copies, lane: parity(), items: [[], []], deps, kernels: [] };
   return { on: true, order, copies, lane, items, deps, kernels };
 }
 

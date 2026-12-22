@@ -22,7 +22,10 @@ gcc -O1 -w -o "$T/new_test" firmware/test/host_test.c -lm -lpthread
 fail=0 n=0
 for p in build/golden/*.m1p; do
   k="${p%.m1p}"; b="$(basename "$k")"
-  HOST_TEST_DUMP="$T/out/$b.base" "$T/base_test" "$p" "$k.ev" "$k.f32" > /dev/null || true
+  if HOST_TEST_DUMP="$T/out/$b.base" "$T/base_test" "$p" "$k.ev" "$k.f32" 2>&1 > /dev/null | grep -q "eng_load failed"; then
+    echo "new  $b (BASE does not load it: compared with this engine on core 0 alone)"
+    HOST_CORES=0 HOST_TEST_DUMP="$T/out/$b.base" "$T/new_test" "$p" "$k.ev" "$k.f32" > /dev/null || true
+  fi
   for mode in "0" "1" "2" "2 300" "2 0 7"; do
     set -- $mode
     tag="c$1${2:+-x$2}${3:+-l$3}"

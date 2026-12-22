@@ -1062,7 +1062,8 @@ typedef struct {
 } harm_t;
 
 typedef struct {
-    uint8_t loaded, nmod, nsum, norder, nout, ngrp, ninst, format;   /* ngrp: the poly groups, E.grp[1..ngrp] */
+    uint8_t loaded, nmod, nsum, norder, nout, ngrp, format;   /* ngrp: the poly groups, E.grp[1..ngrp] */
+    uint16_t ninst;                  /* the module copies in use, without the spare */
     uint16_t nsrc;
     uint8_t from_m[ENG_MAX_CABLES], from_p[ENG_MAX_CABLES], to_m[ENG_MAX_CABLES], to_p[ENG_MAX_CABLES];
     uint16_t ncab, nbuf, nphys;      /* nbuf: logical values (sanity cap), nphys: allocated buffers (#824) */
@@ -2946,6 +2947,8 @@ typedef union {
     struct {                                     /* the two-core schedule (sched_build, sch_build_t) */
         uint32_t fin[SCH_KIX + SCH_KMAX];
         uint8_t at[SCH_KIX + SCH_KMAX], pos[ENG_MAX_MODULES];
+        uint8_t keep[(ENG_MAX_INST + 8u) / 8u + SCH_KMAX];   /* the table's plan while the rig's is made (#1073): its
+                                                              * lanes and its kernels' */
     } sch;
     struct {                                     /* the lines: their bytes, places and areas; bufs_place's pos and seg_end */
         uint32_t sz[ENG_MAX_LINES], off[ENG_MAX_LINES];
@@ -3872,7 +3875,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 inst_pool[i0 + (int)k].eff = par_spare;
             nd->inst0 = (uint8_t)i0;
             nd->ninst = (uint8_t)nc;
-            E.ninst = (uint8_t)(E.ninst + nd->ninst);
+            E.ninst = (uint16_t)(E.ninst + nd->ninst);
         }
         if (nd->type == T_FM1 && E.main == NO_MAIN)
             E.main = (uint8_t)i;
@@ -17734,8 +17737,6 @@ static uint32_t sch_plan(sch_build_t *b, int rig, int keep, uint32_t *total)
     }
     return end[0] > end[1] ? end[0] : end[1];
 }
-/* the table's plan while the rig's is made (#1073): its lanes and its kernels' */
-static uint8_t sch_keep[(ENG_MAX_INST + 8u) / 8u + SCH_KMAX] ENG_NOINIT;
 #endif
 /* no schedule: the lanes of the poly segments' split (render_split), which the editor's budget counts (rule 1) */
 static void sched_off(void)
@@ -17802,9 +17803,9 @@ static void sched_build(load_scratch_t *s)
     on_t = sch.n[1] && end_t + SCH_FORK < total_t;
     if (on_t) {
         for (k = 0; k < sizeof inst_lane; k++)
-            sch_keep[k] = inst_lane[k];
+            s->sch.keep[k] = inst_lane[k];
         for (k = 0; k < SCH_KMAX; k++)
-            sch_keep[sizeof inst_lane + k] = b.kl[k];
+            s->sch.keep[sizeof inst_lane + k] = b.kl[k];
         t_at_rig = sch_plan(&b, 1, 1, &total_r);
     }
     end_r = sch_plan(&b, 1, 0, &total_r);
@@ -17818,9 +17819,9 @@ static void sched_build(load_scratch_t *s)
             return;
         }
         for (k = 0; k < sizeof inst_lane; k++)
-            inst_lane[k] = sch_keep[k];
+            inst_lane[k] = s->sch.keep[k];
         for (k = 0; k < SCH_KMAX; k++)
-            b.kl[k] = sch_keep[sizeof inst_lane + k];
+            b.kl[k] = s->sch.keep[sizeof inst_lane + k];
         sch_plan(&b, 0, 1, &total_t);
     }
     sch.on = 1;

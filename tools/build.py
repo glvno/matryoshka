@@ -83,7 +83,7 @@ FAST_TEXT = (
     "sum_plain", "process", "fm1_alnk0_irq", "sparse_scale", "sin_turn", "input_unused", "fill",
     "eng_transport_running", "uac_tap", "signal_mean", "sparse_sum", "value_of", "pal_fade_due", "blep_edge",
     "m_noise", "render_item", "eng_lane_run", "sig_low", "m_sh", "m_scale", "osc_quiet", "sch_lane",
-    "eng_steps_module", "uac_render_start", "steps_e8", "pages_at",
+    "eng_steps_module",
 ) if RAMCODE == "1" else ()
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
