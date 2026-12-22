@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { armView } from './arm';
+import { allModules, assembliesOf, bypassAssembly, drawerOf, effectsOf, outputDrawer, parentOf } from './assembly';
+import { FACTORY_COMPRESSOR_PARAMS } from './factory-compressor';
+import { canFitGroup, instruments, solveGroup, solvePair, type PairResult, type PartChoice } from './groove-pair';
+import { keyFeed } from './key-routing';
+import { DEFS } from './modules';
+import { devicesOf } from './pages';
+import { validatePatch, type Patch } from './patch';
+import { DEVICE, deviceBudget, encodePatch, layout, setPatchCapacity } from './patchbin';
+
+const choice = (name: string, minVoices = 1, keepFx = false): PartChoice => ({ name, minVoices, keepFx });
+const topLevel = (p: Patch) => assembliesOf(p).filter(a => !a.drawer && !parentOf(p, a.id));
+const cards = (p: Patch) => topLevel(p).filter(a => !a.chain);
+const sharedEffects = (p: Patch) => topLevel(p).filter(a => a.chain).map(a => a.label);
+const tracks = (p: Patch) => p.modules.filter(m => m.type === 'steps');
+
+/** The saved editor patch must still fit, without a pattern store or sacrificing preset names. */
+function reopen(result: PairResult, switches: string[] = [], count = 2): Patch {
+  expect(result.reasons).toEqual([]);
+  const p = validatePatch(JSON.parse(JSON.stringify(result.patch)), DEFS);
+  const budget = deviceBudget(p, 1), w = layout(p), binary = encodePatch(p, false, 0, 1);
+  expect(budget.playbackLines.wtSine).toBe(false);
+  expect(budget.fits).toBe(true);
+  const enabled = p.modules.filter(m => switches.includes(m.type));
+  for (const m of enabled) {
+    expect(m.bypass).toBe(true);
+    delete m.bypass;
+  }
+  const active = enabled.length ? deviceBudget(p, 1) : budget;
+  expect(active.fits).toBe(true);
+  expect(active.playbackLines.wtSine).toBe(false);
+  expect(result.cpu).toBeCloseTo(100 * Math.max(budget.cpu.use, active.cpu.use));
+  for (const m of enabled) m.bypass = true;
+  expect(binary.length + w.reserve).toBeLessThanOrEqual(DEVICE.bytes);
+  expect(result.free).toBe(DEVICE.bytes - Math.max(binary.length + w.reserve, budget.items.find(i => i.key === 'bytes')!.used));
+  expect(result.room).toBe(result.cpu <= 90 && result.free >= 256);
+  expect(tracks(p)).toHaveLength(count);
+  for (const t of tracks(p)) {
+    expect(t.notes?.length).toBeGreaterThan(0);
+    expect(t.params.len).toBe(16);
+    expect(keyFeed(p, t)?.type).toBe('fm1');
+  }
+  return p;
+}
+
+it('keeps both original drawers and all cables on an expanded FM-1', () => {
+  const p = reopen(solvePair(choice('Monolith D', 1, true), choice('909 Kit', 1, true)));
+  expect(cards(p).every(a => drawerOf(p, a.id))).toBe(true);
+  const bin = encodePatch(p, false, 0, 1);
+  expect(bin[1]).toBe(82);
+  expect(bin[4] | bin[5] << 8).toBeGreaterThan(255);
+  expect(bin.length).toBeGreaterThan(3840);
+});
+
+// These trade-offs exercise the stricter limits negotiated with earlier firmware.
+describe('one to four tracks on one older FM-1', () => {
+  beforeEach(() => setPatchCapacity(false));
+  afterEach(() => setPatchCapacity(true));
+  it('warns when two-core playback takes the space needed by a wavetable even though the patch loads', () => {
+    const p = reopen(solveGroup([choice('Vernon 100', 1, true)]), [], 1);
+    // The longer delay leaves about 47 KB on one core but only 27 KB on two. The tables need 36 KB.
+    p.modules.find(m => m.type === 'delay')!.params.length = 2400;
+    const budget = deviceBudget(p, 1);
+    expect(budget.fits).toBe(true);
+    expect(budget.lines.wtSine).toBe(false);
+    expect(budget.playbackLines.wtSine).toBe(true);
+  });
+  it('plays a single kit through its own Steps and Arp, with no second instrument or shared effects', () => {
+    const parts = [{ ...choice('909 Kit', 1, true), arp: true, sidechainOut: true }];
+    expect(canFitGroup(parts)).toBe(true);
+    const p = reopen(solveGroup(parts), ['arp', 'nout'], 1);
+    expect(cards(p).map(a => a.label)).toEqual(['909 Kit']);
+    expect(drawerOf(p, cards(p)[0].id)).toBeDefined();
+    expect(outputDrawer(p)).toBeUndefined();
+    const arp = p.modules.find(m => m.type === 'arp')!;
+    expect(keyFeed(p, arp)?.id).toBe(tracks(p)[0].id);
+    for (const map of p.modules.filter(m => m.type === 'drummap')) expect(keyFeed(p, map)?.id).toBe(arp.id);
+  });
+
+  it('routes the kick and the third track’s requested players and receiver independently', () => {
+    const parts = [{ ...choice('Light Kit'), sidechainOut: true }, choice('Mono Lead'),
+      { ...choice('Basic Poly', 3), sidechainIn: true, arp: true, harmony: true }];
+    expect(canFitGroup(parts)).toBe(true);
+    const result = solveGroup(parts);
+    const p = reopen(result, ['arp', 'harm', 'nout', 'dyn'], 3);
+    expect(result.voices[2]).toBeGreaterThanOrEqual(3);
+    const [beat, bass, keys] = tracks(p);
+    const [kit, lead, poly] = cards(p);
+    const alloc = (card: typeof lead) => p.modules.find(m => m.type === 'alloc' && allModules(p, card).includes(m.id))!;
+    expect(keyFeed(p, p.modules.find(m => m.type === 'drummap')!)?.id).toBe(beat.id);
+    expect(keyFeed(p, alloc(lead))?.id).toBe(bass.id);
+    const arp = keyFeed(p, alloc(poly))!, harm = keyFeed(p, arp)!;
+    expect([arp.type, harm.type, keyFeed(p, harm)?.id]).toEqual(['arp', 'harm', keys.id]);
+    expect(drawerOf(p, kit.id)).toBeUndefined();
+    expect(drawerOf(p, lead.id)).toBeUndefined();
+    expect(effectsOf(p, drawerOf(p, poly.id)!)[0].label).toBe('Compressor');
+  });
+
+  it('distinguishes non-adjacent duplicates and arms the last of four tracks by itself', () => {
+    const mono = choice('Mono Lead');
+    const parts = [mono, { ...choice('Basic Poly'), arp: true }, { ...mono, harmony: true },
+      { ...mono, sidechainIn: true, arp: true }];
+    expect(canFitGroup(parts)).toBe(true);
+    const p = reopen(solveGroup(parts), ['arp', 'harm', 'dyn'], 4);
+    expect(cards(p).map(a => a.label)).toEqual(['Mono Lead', 'Basic Poly', 'Mono Lead 2', 'Mono Lead 3']);
+    expect(new Set(tracks(p).map(t => t.name)).size).toBe(4);
+    expect(new Set(tracks(p).map(t => JSON.stringify(t.notes))).size).toBe(4);
+    const armed = armView(p, [`m${tracks(p)[3].id}`]);
+    expect(tracks(p).map(t => keyFeed(armed, t)?.type)).toEqual([undefined, undefined, undefined, 'fm1']);
+    expect(cards(p).map(a => !!drawerOf(p, a.id))).toEqual([false, false, false, true]);
+  });
+
+  it('balances four polyphonic tracks without dropping a requested voice floor', () => {
+    const poly = choice('Basic Poly', 2);
+    const parts = [poly, choice('Algo Four', 3), poly, poly];
+    expect(canFitGroup(parts)).toBe(true);
+    const result = solveGroup(parts);
+    const p = reopen(result, [], 4);
+    expect(result.changes.join(' ')).toContain('voices reduced');
+    for (const [i, card] of cards(p).entries()) {
+      const members = allModules(p, card);
+      const alloc = p.modules.find(m => members.includes(m.id) && m.type === 'alloc')!;
+      expect(alloc.params.voices).toBe(result.voices[i]);
+      expect(alloc.params.voices).toBeGreaterThanOrEqual(parts[i].minVoices);
+    }
+  });
+
+  it('keeps the third original drawer when all four do not fit', () => {
+    const silver = choice('Silver Box');
+    const parts = [silver, silver, { ...silver, keepFx: true }, silver];
+    const result = solveGroup(parts);
+    const p = reopen(result, [], 4);
+    expect(drawerOf(p, cards(p)[2].id)).toBeDefined();
+    expect(cards(p).some(a => !drawerOf(p, a.id))).toBe(true);
+    expect(result.effects).toContain('Silver Box 3 keeps its effects');
+    expect(canFitGroup(parts.map(c => ({ ...c, keepFx: true })))).toBe(false);
+  });
+
+  it('rejects empty, oversized, incompatible and over-budget groups in both searches', () => {
+    const lead = choice('Mono Lead'), harmony = { ...lead, harmony: true };
+    for (const parts of [[], Array(5).fill(lead), [lead, lead, { ...lead, sidechainOut: true }],
+      [lead, lead, lead, choice('Basic Poly', 5)], [harmony, harmony, harmony],
+      [choice('Silver Box'), choice('Meridian 8')], Array(3).fill(choice('Verona Drum 1'))]) {
+      expect(canFitGroup(parts)).toBe(false);
+      const result = solveGroup(parts);
+      expect(result.patch).toBeNull();
+      expect(result.reasons).not.toEqual([]);
+    }
+  });
+});
+
+describe('two instruments on one older FM-1', () => {
+  beforeEach(() => setPatchCapacity(false));
+  afterEach(() => setPatchCapacity(true));
+  it('gives duplicate instruments different music and lets either track hear the keys alone', () => {
+    const mono = choice('Monolith D');
+    const p = reopen(solvePair(mono, mono));
+    expect(sharedEffects(p)).toEqual(['Delay bus', 'Reverb bus']);
+    expect(outputDrawer(p)).toBeUndefined();
+    expect(cards(p).map(a => a.label)).toEqual(['MD', 'MD2']);
+    const [bass, lead] = tracks(p);
+    expect(bass.notes![0].note).toBeLessThan(lead.notes![0].note);
+    for (const [i, t] of [bass, lead].entries()) {
+      const armed = armView(p, [`m${t.id}`]);
+      expect(keyFeed(armed, t)?.type).toBe('fm1');
+      expect(keyFeed(armed, i ? bass : lead)).toBeNull();
+      const members = allModules(p, cards(p)[i]);
+      const alloc = p.modules.find(m => m.type === 'alloc' && members.includes(m.id))!;
+      expect(keyFeed(armed, alloc)?.id).toBe(t.id);
+    }
+    const pinned = solvePair(mono, choice('Monolith D', 1, true));
+    expect(pinned.patch).toBeNull();
+    expect(pinned.reasons.join(' ')).toContain('patch bytes');
+  });
+
+  it('protects either original drawer independently and keeps both when both are required', () => {
+    for (const [left, right] of [[true, false], [false, true], [true, true]]) {
+      const p = solvePair(choice('Monolith D', 1, left), choice('Silver Box', 1, right)).patch!;
+      expect(cards(p).map(a => !!drawerOf(p, a.id))).toEqual([left, right]);
+      expect(outputDrawer(p)).toBeUndefined();
+    }
+  });
+
+  it('keeps the caller’s order and voice floor alongside the 4 Track Test drums', () => {
+    const kit = choice('Light Kit');
+    const result = solvePair(kit, choice('Hera 6', 4));
+    const p = reopen(result);
+    expect(result.voices[0]).toBeNull();
+    expect(result.voices[1]).toBeGreaterThanOrEqual(4);
+    const [beat, pad] = tracks(p);
+    expect(pad.notes!.map(n => n.note)).toEqual([57, 60, 64, 67]);
+    const map = p.modules.find(m => m.type === 'drummap')!;
+    expect(keyFeed(p, map)?.id).toBe(beat.id);
+    expect(new Set(beat.notes!.map(n => n.note))).toEqual(new Set([36, 38, 42]));
+    expect(cards(p)[0].params.map(r => r.label)).toEqual(['kick', 'snare', 'clap', 'hats']);
+    const pinned = solvePair(choice('Hera 6', 6, true), kit);
+    expect(pinned.patch).toBeNull();
+    expect(pinned.voices).toEqual([6, null]);
+    expect(pinned.reasons.join(' ')).toContain('CPU');
+  });
+
+  it('keeps music and both name reserves on a pair that needs short labels and sparse notes', () => {
+    const result = solvePair(choice('Hera 6', 4), choice('Vernon 100'));
+    const p = reopen(result);
+    expect(result.room).toBe(false);
+    expect(result.changes.join(' ')).toMatch(/labels.*notes.*bytes/);
+    for (const card of cards(p)) card.preset = 'Long name 12';
+    expect(encodePatch(p, false, 0, 1).length).toBeLessThanOrEqual(DEVICE.bytes);
+    const players = { arp: true, harmony: true };
+    const full = solvePair({ ...choice('Hera 6', 4), ...players }, { ...choice('Vernon 100'), ...players });
+    expect(full.patch).toBeNull();
+    expect(full.reasons.join(' ')).toContain('patch bytes');
+  });
+
+  it('reuses the 909 track and drives all three maps, without the original patterns', () => {
+    const p = reopen(solvePair(choice('909 Kit', 1, true), choice('Mono Lead')));
+    const [beat] = tracks(p);
+    expect(beat.patterns).toBeUndefined();
+    expect(beat.factoryPatterns).toBeUndefined();
+    const maps = p.modules.filter(m => m.type === 'drummap');
+    expect(maps).toHaveLength(3);
+    for (const map of maps) expect(keyFeed(p, map)?.id).toBe(beat.id);
+  });
+
+  it('connects the kick sender and a second instrument’s performers, with each switch off but costed', () => {
+    const beat = { ...choice('Light Kit'), sidechainOut: true };
+    const pad = { ...choice('Basic Poly'), harmony: true, arp: true, sidechainIn: true };
+    const result = solvePair(beat, pad);
+    const p = reopen(result, ['harm', 'arp', 'nout', 'dyn']);
+    const [drums, keys] = tracks(p);
+    const map = p.modules.find(m => m.type === 'drummap')!, sc = p.modules.find(m => m.type === 'nout')!;
+    expect(keyFeed(p, map)?.id).toBe(drums.id);
+    expect(sc).toMatchObject({ name: 'SC OUT', params: { send: 1, channel: 16, cc: 119 } });
+    for (const [port, input] of [['g1', 'gate'], ['v1', 'vel']])
+      expect(p.cables).toContainEqual({ from: { module: map.id, port }, to: { module: sc.id, port: input } });
+    const arp = keyFeed(p, p.modules.find(m => m.type === 'alloc')!)!, harm = keyFeed(p, arp)!;
+    expect(arp.type).toBe('arp');
+    expect(harm.type).toBe('harm');
+    expect(keyFeed(p, harm)?.id).toBe(keys.id);
+    expect(drawerOf(p, cards(p)[0].id)).toBeUndefined();
+    const drawer = drawerOf(p, cards(p)[1].id)!;
+    const [effect] = effectsOf(p, drawer);
+    expect(effect.bypass).toBe(true);
+    const compressor = p.modules.find(m => m.id === effect.modules[0])!;
+    expect(compressor).toMatchObject({ type: 'dyn', params: { ...FACTORY_COMPRESSOR_PARAMS, sidech: 16, sidemsg: 119 } });
+    expect(p.cables.some(c => c.to.module === compressor.id && c.from.module === drawer.drawer!.taps![0].module)).toBe(true);
+    expect(p.cables.filter(c => c.from.module === compressor.id).map(c => c.to.port).sort()).toEqual(['l', 'r']);
+    expect(bypassAssembly(p, effect, false)).toEqual([compressor.id]);
+    expect(result.effects).toContain('Basic Poly: MIDI Compressor');
+    // The newer patch format can be smaller even with more features. Compare the actual FM-1 slots.
+    const budget = deviceBudget(p, 1);
+    for (const key of ['arps', 'harms']) expect(budget.items.find(i => i.key === key)?.used).toBe(1);
+  });
+
+  it('preserves the factory Arp clock and feeds every Voicing from the requested player', () => {
+    const p = reopen(solvePair({ ...choice('Io 4'), arp: true, harmony: true }, choice('Mono Lead')), ['arp', 'harm']);
+    const arp = p.modules.find(m => m.type === 'arp')!, card = cards(p)[0];
+    const members = allModules(p, card);
+    const inputs = p.modules.filter(m => members.includes(m.id) && m.type === 'alloc');
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) expect(keyFeed(p, input)?.id).toBe(arp.id);
+    expect(keyFeed(p, arp)?.type).toBe('harm');
+    const clk = p.cables.find(c => c.to.module === arp.id && c.to.port === 'clk')!;
+    expect(members).toContain(clk.from.module);
+  });
+
+  it('returns an embedded 808 track through Arp to both maps and preserves its kick level', () => {
+    const p = reopen(solvePair({ ...choice('808 Kit'), arp: true, sidechainOut: true }, choice('Mono Lead')), ['arp', 'nout']);
+    const [beat] = tracks(p), arp = p.modules.find(m => m.type === 'arp')!;
+    expect(keyFeed(p, arp)?.id).toBe(beat.id);
+    const maps = p.modules.filter(m => m.type === 'drummap');
+    expect(maps).toHaveLength(2);
+    for (const map of maps) expect(keyFeed(p, map)?.id).toBe(arp.id);
+    const sc = p.modules.find(m => m.type === 'nout')!;
+    const feeds = p.cables.filter(c => c.to.module === sc.id);
+    expect(feeds.find(c => c.to.port === 'gate')!.from).toEqual({ module: maps.find(m => m.params.n1 === 53)!.id, port: 'g1' });
+    const level = feeds.find(c => c.to.port === 'vel')!;
+    expect(level.gain).toBe(2);
+    expect(p.modules.find(m => m.id === level.from.module)?.type).toBe('sh');
+    expect(devicesOf(p, DEFS).find(d => d.module === arp.id)?.track).toBe(beat.id);
+  });
+
+  it('keeps duplicate players and receiving drawers independently switchable', () => {
+    const part = { ...choice('Mono Lead'), harmony: true, arp: true, sidechainIn: true };
+    const p = reopen(solvePair(part, part), ['harm', 'arp', 'dyn']);
+    const devices = devicesOf(p, DEFS);
+    for (const [i, card] of cards(p).entries()) {
+      const alloc = p.modules.find(m => m.type === 'alloc' && card.modules.includes(m.id))!;
+      const arp = keyFeed(p, alloc)!, harm = keyFeed(p, arp)!;
+      expect(devices.find(d => d.module === arp.id)?.kind).toBe('arp');
+      expect(devices.find(d => d.module === harm.id)?.kind).toBe('harm');
+      expect(keyFeed(p, harm)?.id).toBe(tracks(p)[i].id);
+      const [effect] = effectsOf(p, drawerOf(p, card.id)!);
+      const id = effect.modules[0];
+      expect(p.cables.filter(c => c.from.module === id).map(c => c.to.port).sort()).toEqual(['l', 'r']);
+      expect(p.cables.filter(c => c.to.module === id).map(c => c.from.module)).toEqual([card.outputs[0].module]);
+      expect(bypassAssembly(p, effect, false)).toEqual([id]);
+      expect(p.modules.filter(m => m.type === 'dyn' && !m.bypass)).toHaveLength(i + 1);
+    }
+  });
+
+  it('preserves the MIDI Compressor when other FX must go and never doubles a protected receiver', () => {
+    const pair = { ...choice('Monolith D'), sidechainIn: true };
+    const result = solvePair(pair, choice('Monolith D'));
+    const p = reopen(result, ['dyn']);
+    expect(effectsOf(p, drawerOf(p, cards(p)[0].id)!).map(e => e.label)).toEqual(['Compressor']);
+    expect(drawerOf(p, cards(p)[1].id)).toBeUndefined();
+    expect(result.changes.join(' ')).toContain('only the MIDI Compressor');
+    expect(solvePair({ ...pair, keepFx: true }, choice('Monolith D')).patch).toBeNull();
+    const kept = reopen(solvePair({ ...pair, keepFx: true }, choice('Mono Lead')), ['dyn']);
+    const effects = effectsOf(kept, drawerOf(kept, cards(kept)[0].id)!);
+    expect(effects.length).toBeGreaterThan(1);
+    expect(effects.at(-1)?.label).toBe('Compressor');
+    expect(kept.modules.filter(m => m.type === 'dyn')).toHaveLength(1);
+  });
+
+  it('refuses a feature that does not match the sound rather than giving it to the other part', () => {
+    const noHarmony = solvePair({ ...choice('Drum Kit'), harmony: true }, choice('Basic Poly'));
+    expect(noHarmony.patch).toBeNull();
+    expect(noHarmony.reasons.join(' ')).toMatch(/Drum Kit.*Harmony/);
+    const noKick = solvePair(choice('Light Kit'), { ...choice('8 Lire'), sidechainOut: true });
+    expect(noKick.patch).toBeNull();
+    expect(noKick.reasons.join(' ')).toMatch(/8 Lire.*Sidechain Out/);
+  });
+
+  it('keeps the external modulation matrix connected on both sides', () => {
+    const p = solvePair(choice('Silver Box'), choice('Briefcase 3')).patch!;
+    const matrices = p.modules.filter(m => m.type === 'matrix');
+    expect(matrices).toHaveLength(16);
+    for (const m of matrices) {
+      expect(p.cables.some(c => c.to.module === m.id)).toBe(true);
+      expect(p.cables.some(c => c.from.module === m.id)).toBe(true);
+    }
+  });
+
+  it('reports non-storage limits even when the music fits', () => {
+    const result = solvePair(choice('Silver Box'), choice('Meridian 8'));
+    expect(result.patch).toBeNull();
+    expect(result.free).toBeGreaterThan(0);
+    expect(result.reasons.join(' ')).toContain('cables');
+  });
+
+  it('refuses a minimum above the instrument’s range rather than lowering it', () => {
+    const poly = instruments().find(s => s.name === 'Basic Poly')!;
+    const result = solvePair(choice('Mono Lead'), choice(poly.name, poly.voices! + 1));
+    expect(result.patch).toBeNull();
+    expect(result.reasons.join(' ')).toContain(poly.name);
+  });
+});

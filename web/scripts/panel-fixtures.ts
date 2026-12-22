@@ -12,6 +12,7 @@ import { FACTORY } from '../src/assemblies';
 import { wireEngine } from '../src/engines';
 import { setKind, setSwitches, setTarget } from '../src/buttons';
 import { addDrawer, EFFECT_CATALOG, insertEffect, takeOut } from '../src/fx-drawer';
+import { addSharedEffects } from '../src/groove-sends';
 import { FM1_PRESETS } from '../src/presets';
 import { decodeShare } from '../src/share';
 import COMMUNITY from '../src/community.json';
@@ -50,6 +51,13 @@ export function writeFxPanelFixtures(out: URL): void {
     insertEffect(p, addDrawer(p, b.id), { type: 'shape' });
     insertEffect(p, addDrawer(p, 'output'), { type: 'chorus' });
     write('fx-layers', p);
+  }
+  {
+    // fx-sends: two instruments with no drawer and a groovebox's shared Delay and Reverb (D-1531), effects on the canvas
+    const p = newPatch(DEFS), [main, out] = p.modules;
+    const parts = [300, 900].map((x) => instrument(p, 'Silver Box', x));
+    addSharedEffects(p, parts.map((card) => ({ card, label: card.label })), main, out);
+    write('fx-sends', p);
   }
   {
     // fx-empty: Monolith D with an empty drawer, no Output drawer

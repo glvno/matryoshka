@@ -173,7 +173,7 @@ int main(void)
                                                                                      * where it starts, so a turn up from there asks for no more) */
                     midi_drain();
                     int told = param_now;
-                    arena_size = ENG_ARENA - arena_free();   /* (#649: the arena holds Cassia's eight voices; as small as one takes) */
+                    arena_size = loaded_arena_size();
                     midi_enqueue(0x0Bu | 0xB0u << 8 | (16u + k) << 16 | 127u << 24, 1);
                     midi_enqueue(9u | 0x90u << 8 | 72u << 16 | 100u << 24, 1);
                     midi_drain();

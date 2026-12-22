@@ -68,7 +68,7 @@ typedef struct {
     uint32_t rsv2[2];        /* 0xFFFFFFFF */
 } pt_shdr_t;
 _Static_assert(sizeof(pt_shdr_t) == PT_SHDR, "pattern sector header");
-_Static_assert(2u * PT_TAB <= M1_PATCH_MAX, "the scan's table fits in sl_buf and m1_up");
+_Static_assert(2u * PT_TAB <= sizeof sl_buf && 2u * PT_TAB <= sizeof m1_up, "the scan's table fits in sl_buf and m1_up");
 _Static_assert(PT_NSEC_MAX * PT_SEC <= 1u << 16, "a record's place in the store fits 16 bits");
 
 typedef struct { uint16_t id, len; uint32_t hash; char name[PT_NAME + 1]; uint8_t kept; } pt_info_t;

@@ -13,7 +13,7 @@
 
 #define M1_NAME 20u
 #define M1_SLOTS 64u
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 #define ENG_POOL
 static uint32_t bank_slots = M1_SLOTS;          /* (proto.c's) */
 static uint8_t m1_up[M1_PATCH_MAX];             /* (proto.c's: the store's scan keeps half its table there) */
@@ -24,6 +24,7 @@ static uint8_t flash[FLASH_HI], saved[FLASH_HI];
 static long cut_after = -1;                     /* bytes the next programs may write before the "power" goes, -1 no cut */
 static int cut_hit;                             /* a program or erase was refused for the cut */
 static uint32_t erases;
+static int cut_in_erase;                         /* the bank tests also cut partway through an erase */
 
 static void fm1_wdt_feed(void) {}
 static int st_read(uint32_t off, void *dst, uint32_t n)
@@ -35,12 +36,20 @@ static int st_read(uint32_t off, void *dst, uint32_t n)
 }
 static int st_erase(uint32_t off)
 {
-    if (cut_after == 0) {                       /* (the power is gone: an erase is not modelled half done) */
+    if (cut_after == 0) {
         cut_hit = 1;
         return -9;
     }
     if (off < FLASH_LO || off + 0x1000u > FLASH_HI || (off & 0xFFFu))
         return -8;
+    if (cut_in_erase && cut_after > 0) {
+        memset(flash + off, 0xFF, 16);
+        if (!--cut_after) {
+            cut_hit = 1;
+            return -9;
+        }
+        cut_after--;
+    }
     memset(flash + off, 0xFF, 0x1000u);
     erases++;
     return 0;
@@ -1165,8 +1174,195 @@ static void claim_tests(void)
     printf("ok    the claim: more than 60 patches, freed slots, FACTORY RESET\n");
 }
 
+/* ---- two-sector patches ---- */
+
+static uint8_t first[M1_PATCH_MAX], second[M1_PATCH_MAX];
+static const char alpha[M1_NAME] = "FIRST", beta[M1_NAME] = "SECOND";
+
+static int matches(uint32_t id, const char *name, const uint8_t *bytes, uint32_t n)
+{
+    sl_hdr_t h;
+    if (!n)
+        return sl_sec[id] == SL_NONE && !(bank_mask >> id & 1u);
+    return !sl_head(id, &h, 1) && h.len == n && !memcmp(h.name, name, M1_NAME) && !memcmp(sl_buf, bytes, n);
+}
+
+static uint32_t occupied(void)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < SL_NSEC; i++)
+        n += !!sl_live[i];
+    return n;
+}
+
+static void patch_cuts(uint32_t before, uint32_t after)
+{
+    fresh();
+    CHECK(!sl_write(8, beta, second, 21), "neighbour written");
+    if (before)
+        CHECK(!sl_write(6, alpha, first, before), "old patch written");
+    save();
+    cut_in_erase = 1;
+    for (uint32_t cut = 0;; cut++) {
+        restore();
+        boot();
+        cut_hit = 0;
+        cut_after = cut;
+        int rc = after ? sl_write(6, beta, second, after) : sl_erase(6);
+        int done = !cut_hit;
+        boot();
+        int old = matches(6, alpha, first, before), newer = matches(6, beta, second, after);
+        uint32_t n = old ? before : after;
+        CHECK(old != newer && (!done || (newer && !rc)) && matches(8, beta, second, 21) &&
+              occupied() == 1u + (n != 0) + (n > SL_HALF), "patch %u -> %u cut at %u", before, after, cut);
+        if (done) {
+            printf("ok    patch %u -> %u, cut at %u program and erase steps\n", before, after, cut);
+            break;
+        }
+    }
+    cut_in_erase = 0;
+}
+
+static void patch_layout(void)
+{
+    sl_hdr_t h;
+    uint8_t ext[SL_EXT_MAX], got[SL_EXT_MAX];
+    memset(ext, 0x5a, sizeof ext);
+    fresh();
+    /* A record left by the one-sector writer, without calling today's writer. */
+    h = (sl_hdr_t){0x3253314Du, 10, 7, 3840, m1_crc16(first, 3840), "FIRST", {0, 0}};
+    uint32_t a = sl_sector_addr(0);
+    memcpy(flash + a, &h, 48);
+    memcpy(flash + a + 256, first, 3840);
+    boot();
+    CHECK(matches(10, alpha, first, SL_HALF), "the full old single-sector record still plays");
+    CHECK(!sl_write(6, beta, second, M1_PATCH_MAX) && !sl_write_ext(SL_SETTINGS, 0, first, 16, ext, sizeof ext),
+          "wide patch and settings");
+    CHECK(!sl_write(7, alpha, first, SL_HALF) && !sl_head(7, &h, 0) && h.magic == 0x3253314Du &&
+          !h.rsv[0] && !h.rsv[1], "a single still uses the old header");
+    boot();
+    CHECK(matches(6, beta, second, M1_PATCH_MAX) && matches(10, alpha, first, SL_HALF) &&
+          !sl_ext(SL_SETTINGS, got, sizeof got) && !memcmp(got, ext, sizeof ext), "single, pair and extension coexist");
+    uint32_t len;
+    char name[M1_NAME + 1];
+    CHECK(!sl_read(6, m1_up, &len, name) && !sl_write(11, name, m1_up, len) && !sl_erase(6), "copy and delete source");
+    boot();
+    CHECK(matches(11, beta, second, M1_PATCH_MAX) && matches(6, 0, 0, 0), "copy owns both sectors independently");
+    save();
+    CHECK(sl_write(11, alpha, first, M1_PATCH_MAX + 1) && sl_write(SL_SETTINGS, 0, first, SL_HALF + 1) &&
+          sl_put(9, SL_MAGIC_SMP, alpha, first, SL_HALF + 1, 0, 0) && !memcmp(saved + FLASH_LO, flash + FLASH_LO, FLASH_HI - FLASH_LO),
+          "oversize requests never mutate the bank");
+
+    fresh();
+    CHECK(!sl_write(SL_SETTINGS, 0, first, 16), "settings");
+    for (uint32_t i = 0; i < 47; i++)
+        CHECK(!sl_write(i, alpha, first, 24), "fill slot %u", i);
+    CHECK(!sl_erase(12), "make a hole");
+    sl_next = 49;
+    CHECK(sl_room(47, sizeof second) && !sl_write(47, beta, second, sizeof second), "non-adjacent allocation");
+    boot();
+    CHECK(sl_sec[47] == 49 && sl_tail(49) == 13 && occupied() == 49 && matches(47, beta, second, sizeof second),
+          "a continuation before the head in a full bank");
+    save();
+    uint32_t was = erases;
+    CHECK(!sl_room(12, 1) && sl_write(12, alpha, first, 1) && !sl_room(47, sizeof first) &&
+          sl_write(47, alpha, first, sizeof first) && sl_write(0, beta, second, sizeof second) &&
+          erases == was && !memcmp(saved + FLASH_LO, flash + FLASH_LO, FLASH_HI - FLASH_LO),
+          "one spare: refuse a new patch, a wide replacement and growth before any erase");
+    CHECK(sl_room(47, SL_HALF) && !sl_write(47, alpha, first, SL_HALF) && !sl_write(12, beta, second, 100),
+          "one spare suffices to shrink, then fill the hole");
+    boot();
+    CHECK(matches(47, alpha, first, SL_HALF) && matches(12, beta, second, 100) && occupied() == 49, "shrink survives boot");
+
+    fresh();
+    for (uint32_t i = 0; i < 24; i++)
+        CHECK(!sl_write(i, alpha, first, sizeof first), "fill pair %u", i);
+    CHECK(!sl_room(24, 1) && !sl_write(SL_SETTINGS, 0, first, 16), "settings space reserved");
+    CHECK(!sl_erase(23) && !sl_write(38, beta, second, sizeof second), "delete and reuse both sectors");
+    boot();
+    CHECK(sl_count(48) == 48 && occupied() == 49 && matches(38, beta, second, sizeof second), "24 pairs and settings");
+}
+
+static void patch_integrity(void)
+{
+    fresh();
+    CHECK(!sl_write(8, alpha, first, sizeof first), "write initial pair");
+    uint32_t s = sl_sec[8], t = sl_tail(s), a = sl_sector_addr(s), b = sl_sector_addr(t);
+    uint8_t tail[4096];
+    memcpy(tail, flash + b, sizeof tail);
+    CHECK(!sl_erase(8), "erase pair");
+    memcpy(flash + b, tail, sizeof tail);
+    boot();
+    CHECK(!occupied() && !bank_mask, "orphan is free");
+    CHECK(!sl_write(10, beta, second, 13) && !sl_erase(10), "advance generation");
+    sl_next = s;
+    CHECK(!sl_write(8, alpha, first, sizeof first) && sl_sec[8] == s && sl_tail(s) == t, "reuse the same sectors");
+    save();
+    for (int k = 0; k < 7; k++) {
+        restore();
+        switch (k) {
+        case 0: memcpy(flash + b, tail, sizeof tail); break; /* same bytes, different generation */
+        case 1: flash[b + 4095] ^= 1; break;
+        case 2: flash[a + SL_PAYLOAD] ^= 1; break;
+        case 3: flash[a + 40] = 255; break;
+        case 4: flash[a + 40] = (uint8_t)s; break;
+        case 5: flash[b + 4] ^= 1; break;
+        case 6: flash[a + 20] ^= 1; break;
+        }
+        boot();
+        CHECK(!occupied() && !bank_mask, "bad pair %d never wins", k);
+    }
+}
+
+static int moved_pair(void)
+{
+    return bank_slots == 48 && sl_font_room() && occupied() == 4 && sl_count(48) == 4 &&
+           matches(5, alpha, first, SL_HALF + 1) && matches(0, beta, second, sizeof second);
+}
+
+static void patch_moves(void)
+{
+    fresh();
+    sl_layout(&SL_L60);
+    sl_next = 49;                                      /* only the continuation outside the destination layout */
+    CHECK(!sl_write(5, alpha, first, SL_HALF + 1), "crossing pair");
+    sl_next = 55;
+    CHECK(!sl_write(58, beta, second, sizeof second), "high pair");
+    save();
+    uint32_t n = claim_cuts(moved_pair, "two-sector migration");
+    printf("ok    move and deduplicate pairs, cut at %u steps\n", n);
+
+    fresh();
+    sl_layout(&SL_L60);
+    CHECK(!sl_write(SL_SETTINGS, 0, first, 16) && !sl_write(58, beta, second, sizeof second), "high id, low sectors");
+    for (uint32_t i = 0; i < 23; i++)
+        CHECK(!sl_write(i, alpha, first, sizeof first), "fill low pair %u", i);
+    CHECK(!sl_write(24, beta, second, 9), "49th unit");
+    boot();
+    CHECK(bank_slots == 60 && sl_count(60) == 49, "49 units still need the 60-slot layout");
+    CHECK(!sl_erase(24), "free one unit");
+    boot();
+    CHECK(bank_slots == 48 && sl_count(48) == 48 && sl_font_room() && matches(23, beta, second, sizeof second),
+          "high pair moves into a full 48-slot layout even with one spare");
+}
+
+static void wide_tests(void)
+{
+    mk(first, sizeof first, 51);
+    mk(second, sizeof second, 143);
+    patch_layout();
+    patch_integrity();
+    patch_moves();
+    patch_cuts(0, M1_PATCH_MAX);
+    patch_cuts(SL_HALF, SL_HALF + 1);
+    patch_cuts(M1_PATCH_MAX, M1_PATCH_MAX);
+    patch_cuts(M1_PATCH_MAX, SL_HALF);
+    patch_cuts(M1_PATCH_MAX, 0);
+}
+
 int main(void)
 {
+    wide_tests();
     api_tests();
     kept_tests();
     full_tests();

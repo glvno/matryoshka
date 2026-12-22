@@ -1,0 +1,6 @@
+pair-mm-o	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/pair-mm-o.m1p
+pair-mm-s	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/pair-mm-s.m1p
+pair-mv-o	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/pair-mv-o.m1p
+pair-mv-s	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/pair-mv-s.m1p
+pair-mh-o	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/pair-mh-o.m1p
+pair-mh-s	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/pair-mh-s.m1p

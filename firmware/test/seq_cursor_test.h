@@ -187,7 +187,7 @@ static void seq_cursor_suite(void)
     check("  PRESET on the last track: round to the first (the drum grid), armed", seq_trk == 0u && seq_map() >= 0
           && seq_mod_armed(mod));
 
-    /* one track: PATTERNS: HOLD PLAY */
+    /* one track: PATTERNS: HOLD SEQ */
     if (!ct_load("808 KIT")) {
         ct_seq(0, 0, 0);
         later(NUDGE_MS + 100u);
@@ -195,8 +195,8 @@ static void seq_cursor_suite(void)
         later(100u);
         n = band_dashes(&lit);
         held_snap("sc-one-track");
-        check("  a patch of one Steps track: PRESET says PATTERNS: HOLD PLAY, the track stays; one dash in the band, lit "
-              "(D-1997, D-2004)", seq_trk == 0u && msg_until && !strcmp(msg_text, "PATTERNS: HOLD PLAY") && n == 1u && lit == 0);
+        check("  a patch of one Steps track: PRESET says PATTERNS: HOLD SEQ, the track stays; one dash in the band, lit "
+              "(D-1997, D-2004)", seq_trk == 0u && msg_until && !strcmp(msg_text, "PATTERNS: HOLD SEQ") && n == 1u && lit == 0);
         later(NUDGE_MS + 100u);
     }
 
@@ -334,8 +334,8 @@ static void roll_sel_suite(void)
     later(HL_VIEW_MS + 100u);
     memset(&h, 0, sizeof h);
     seq_head(&h);
-    check("MODERN roll, a step in hand: the step's own four first (STEP NOTE in the header, two device dashes: STEP, Silver "
-          "Box)", seq_lpg == 0u && !strcmp(h.a, "STEP") && h.nd == 2u && h.cd == 0u);
+    check("MODERN roll: STEP 06 and ALL NOTES, two device dashes for STEP and Silver Box",
+          seq_lpg == 0u && !strcmp(h.a, "STEP 06") && !strcmp(h.b, "ALL NOTES") && h.nd == 2u && h.cd == 0u);
     enc(0, 1);
     enc(1, 1);
     later(100u);

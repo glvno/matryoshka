@@ -260,11 +260,7 @@ static void plock_suite(void)
     ct_reset();
 }
 
-/* #519 Q2: live P-lock recording. While REC records, K1..K4 on a page of a device the armed track drives lock the turned
- * row on the step playing (the row's normal value kept); while the knob moves (LREC_MS after a click) each step the
- * playhead reaches gets the same value; a rested knob writes nothing more; a full pattern refuses with a message and
- * changes nothing; SEQ held + the knob erases the row's locks on the steps it crosses, and SEQ's release opens no SEQ
- * page; REC off: the knob moves the row as ever */
+/* #519 Q2, #2131: the live knob is heard until it rests. Only turns make motion points. Erasing still visits each step. */
 static int lr_mod;
 static const ppage_t *lr_pg;
 /* the engine on until the track's step changes (at most n blocks): the new step */
@@ -278,11 +274,164 @@ static int lr_next_step(uint32_t n)
     return pos;
 }
 static int lr_lock(int pos, int32_t *v) { return eng_lock_get((uint32_t)lr_mod, seq_lock_pat(lr_mod), (uint32_t)pos, lr_pg->mod[0], lr_pg->par[0], v); }
+static uint32_t lr_tick(void) { return 8u * (uint32_t)eng_steps_pos(lr_mod) + eng_motion_phase(lr_mod); }
+static int lr_point(uint32_t tick, int32_t *v)
+{
+    return eng_lock_get(lr_mod, seq_lock_pat(lr_mod), ENG_MOTION | (tick >> 3), lr_pg->mod[0], lr_pg->par[0] | ((tick & 7u) << 5), v);
+}
+
+/* Feed the same recorder as the panel precise turns on the eighth grid, independent of the tempo and encoder acceleration. */
+static void lr_shape(uint32_t p)
+{
+    lrec_t *s = &seq_lrec[0];
+    uint32_t m = lr_pg->mod[0], j = lr_pg->par[0], t = lr_tick(), len = (uint32_t)eng_steps_len(lr_mod) * 8u;
+    const def_t *d = &DEFS[eng_type(m)];
+    int32_t v = 0, x, step = (int32_t)(((int64_t)DEF_TOP(d, j) - def_pmin(d, j)) / 512);
+    int ok;
+    eng_locks_clear(p);
+    enc(2, 1);
+    ok = lr_point(t, &v) == 1 && step > 0;
+    if ((int64_t)v + 256 * (int64_t)step > DEF_TOP(d, j))
+        step = -step;
+    for (uint32_t i = 1; i <= 63u; i++)
+        ok &= seq_lrec_write(s, (t + i) % len, v + (int32_t)i * step);
+    check("  a straight sweep of 64 turns fits in two points, joined only forward",
+          ok && eng_locks_count() == 2 && lr_point(t, &x) == 2 && x == v
+          && lr_point((t + 63u) % len, &x) == 1 && x == v + 63 * step);
+    check("  replacing the last eighth with a reversal restores the peak that was simplified out",
+          seq_lrec_write(s, (t + 63u) % len, v + 61 * step) && eng_locks_count() == 3
+          && lr_point((t + 62u) % len, &x) == 2 && x == v + 62 * step
+          && lr_point((t + 63u) % len, &x) == 1 && x == v + 61 * step);
+    check("  a jump holds right up to its destination instead of ramping across the gap",
+          seq_lrec_write(s, (t + 69u) % len, v + 200 * step) && lr_point((t + 63u) % len, &x) == 1
+          && !lr_point((t + 68u) % len, &x) && eng_locks_count() == 4
+          && lr_point((t + 69u) % len, &x) == 1 && x == v + 200 * step);
+    later(LREC_MS + 1u);
+    eng_locks_clear(p);
+
+    /* A manual lock and a point can share a step. Leave room for the start but not its destination. */
+    for (uint32_t i = 0; i < ENG_PAT_LOCKS - 1u; i++)
+        (void)eng_lock_set(lr_mod, p, i, m, j, 0, v, 1);
+    enc(2, 1);
+    ok = lr_point(t, &x) == 1;
+    int32_t far = (int64_t)x - def_pmin(d, j) > (int64_t)DEF_TOP(d, j) - x ? def_pmin(d, j) : DEF_TOP(d, j);
+    check("  a refused jump leaves no stray hold or outgoing link and keeps the manual lock",
+          ok && !seq_lrec_write(s, (t + 4u) % len, far) && eng_locks_count() == ENG_PAT_LOCKS
+          && lr_point(t, &v) == 1 && v == x && !lr_point((t + 3u) % len, &v) && lr_lock(0, &v));
+    later(LREC_MS + 1u);
+    eng_locks_clear(p);
+}
+/* Punch into a rising line. At REC off the old slope resumes at the next eighth, not at the next stored point.
+ * With REC left on, it must instead stay out of the way all the way to the loop boundary. */
+static void lr_overdub(uint32_t p)
+{
+    uint32_t m = lr_pg->mod[0], j = lr_pg->par[0], t, pass = eng_motion_pass(lr_mod);
+    int32_t v, held, base = eng_get_param(m, j);
+    uint32_t before = host_locks_told;
+    lrec_t *s = &seq_lrec[0];
+    (void)eng_lock_set(lr_mod, p, ENG_MOTION | ENG_JOIN, m, j, 0, base, 1);
+    (void)eng_lock_set(lr_mod, p, ENG_MOTION | 12u, m, j, 0, base + 96, 1);
+    blocks(1);
+    t = lr_tick();
+    enc(2, 1);
+    held = s->v;
+    later(LREC_MS + 1u);
+    lr_next_step(200);
+    blocks(1);
+    loop();
+    check("  a slow turn replaces a ramp without changing the portion before it",
+          lr_point(t - 1u, &v) == 1 && v == base + (int32_t)t - 1
+          && eng_motion_get(lr_mod, m, j, &v) && v == held);
+    uint32_t resume = lr_tick() + 1u;
+    tap(BTN_REC);
+    check("  REC off: the original ramp comes back just after the playhead, and syncs",
+          !seq_rec && lr_point(resume, &v) == 2 && v == base + (int32_t)resume && host_locks_told >= before + 2u);
+    tap(BTN_REC);
+    blocks(1);
+    enc(2, 1);
+    held = s->v;
+    later(LREC_MS + 1u);
+    int ok = 1;
+    for (int k = 0; k <= eng_steps_len(lr_mod) && pass == eng_motion_pass(lr_mod); k++) {
+        lr_next_step(200);
+        loop();
+        if (pass == eng_motion_pass(lr_mod))
+            ok &= eng_motion_get(lr_mod, m, j, &v) && v == held;
+    }
+    blocks(1);
+    check("  a hands-off overdub holds to loop end, removes the old tail, then replays from the start",
+          ok && pass != eng_motion_pass(lr_mod) && !lr_point(96u, &v)
+          && eng_motion_get(lr_mod, m, j, &v) && v == base && eng_get_param(m, j) == base);
+    eng_locks_clear(p);
+}
+static void lrec_feedback_suite(void)
+{
+    cfg.layout = 1;
+    if (!ct_enter(HS_DEVICE, 8)) {
+        check("MODERN: kit starts a take for the erase feedback", 0);
+        cfg.layout = 0;
+        return;
+    }
+    lr_pg = pages_now();
+    lr_mod = seq_module();
+    uint32_t m = lr_pg->mod[0], j = lr_pg->par[0], p = (uint32_t)eng_locks_pattern(lr_mod);
+    int32_t base = eng_get_param(m, j), v;
+    eng_set_param(lr_mod, STEPS_P_LEN, 64 << 16);
+    blocks(1);
+    uint32_t pos = (uint32_t)eng_steps_pos(lr_mod), next = (pos + 1u) % 64u;
+    (void)eng_lock_set(lr_mod, p, next, m, j, 0, base, 1);
+    (void)eng_lock_set(lr_mod, p, ENG_MOTION | next, m, j, 0, base, 1);
+    ct_down(BTN_HOME);
+    ct_down(BTN_LFO);
+    enc(2, 1);
+    check("MODERN: HOME re-held on the recording device points to LFO alone, never changes the row",
+          on_screen("HOLD LFO ALONE") && eng_get_param(m, j) == base && eng_locks_count() == 2);
+    ct_up(BTN_LFO);
+    ct_up(BTN_HOME);
+    ct_down(BTN_LFO);
+    check("  LFO alone warns on the device before a turn", on_screen("ERASE?") && eng_locks_count() == 2);
+    enc(2, 1);
+    check("  turn on an empty step: still hold through the loop", on_screen("1/64") && on_screen("HOLD LFO"));
+    held_snap("erase-start");
+    ct_up(BTN_LFO);
+    lr_next_step(200);
+    loop();
+    check("  early release reports no change and leaves the next step intact",
+          on_screen("1/64") && on_screen("NO CHANGE") && lr_lock(next, &v) && lr_point(next * 8u, &v));
+    ct_down(BTN_LFO);
+    enc(2, 1);
+    later(LREC_MS + 1u);
+    enc(2, -1);
+    lr_next_step(200);
+    loop();
+    ct_up(BTN_LFO);
+    check("  a second click does not lose the first step's lock and motion receipt",
+          on_screen("2/64") && on_screen("CUT LOCKS+MOTION") && !eng_locks_count());
+    held_snap("erase-cut");
+    tap(BTN_SEQ);
+    ct_down(BTN_HOME);
+    ct_down(BTN_LFO);
+    (void)eng_lock_set(lr_mod, p, 63, m, j, 0, base, 1);
+    enc(2, 1);
+    for (int i = 0; i < 65; i++) {
+        lr_next_step(200);
+        loop();
+    }
+    check("  under HOME the hold reaches 64 distinct steps and stays there past wrap",
+          on_screen("64/64") && on_screen("HOLD LFO") && !eng_locks_count());
+    held_snap("erase-loop");
+    ct_up(BTN_HOME);
+    check("  HOME up reports only the manual locks removed, on the grid",
+          !home_view() && on_screen("64/64") && on_screen("CUT LOCKS") && !on_screen("MOTION"));
+    ct_up(BTN_LFO);
+    ct_reset();
+    cfg.layout = 0;
+}
 static void lrec_suite(void)
 {
     uint16_t l[PG_PAGES];
-    uint32_t n, q, d, s, before;
-    int32_t normal, v, w, x;
+    uint32_t n, q, d, s, before, tick, tick2, told, m, j;
+    int32_t normal, v = 0, w, x;
     int pos, pos2, p, len;
     const uint32_t *ws;
     printf("live P-lock recording (#519 Q2)\n");
@@ -294,7 +443,9 @@ static void lrec_suite(void)
     n = seq_lock_pages(l, PG_PAGES);
     for (q = 0; q < n && !lr_pg; q++)
         if (pages_lock_turn(&pg_page[l[q]], 0, 0, 1, 0, &x) >= 0 && pages_lock_turn(&pg_page[l[q]], 0, eng_get_param(pg_page[l[q]].mod[0], pg_page[l[q]].par[0]), 1, 0, &x) >= 0
-            && x != eng_get_param(pg_page[l[q]].mod[0], pg_page[l[q]].par[0]))
+            && x != eng_get_param(pg_page[l[q]].mod[0], pg_page[l[q]].par[0])
+            && !eng_motion_stepped(pg_page[l[q]].mod[0], pg_page[l[q]].par[0])
+            && !pages_lock_turn(&pg_page[l[q]], 0, x, 1, 0, &w) && w != x)
             lr_pg = &pg_page[l[q]];
     check("the 808 Kit's drums drive a page whose K1 locks (one click up moves it)", lr_mod >= 0 && lr_pg);
     if (lr_mod < 0 || !lr_pg)
@@ -304,7 +455,9 @@ static void lrec_suite(void)
     page_show(0);
     (void)pages_focus(d, (uint32_t)(lr_pg - pg_page) - pg_dev[d].pg0);
     later(500);
-    normal = eng_get_param(lr_pg->mod[0], lr_pg->par[0]);
+    m = lr_pg->mod[0];
+    j = lr_pg->par[0];
+    normal = eng_get_param(m, j);
     check("REC off: no live recording on the device page", !hc_live_rec());
     tap(BTN_PLAY);
     tap(BTN_REC);
@@ -312,25 +465,42 @@ static void lrec_suite(void)
     later(100);
     check("PLAY, REC: the device page of the armed drums records (live_rec)", seq_rec && hc_live_rec() && page == 0u);
     before = (uint32_t)eng_locks_count();
+    told = host_locks_told;
     pos = eng_steps_pos((uint32_t)lr_mod);
+    tick = lr_tick();
     enc(2, 1);
-    check("K1: a lock on the step playing, a click from the normal value, the normal value kept",
-          (uint32_t)eng_locks_count() == before + 1u && lr_lock(pos, &v) && v != normal && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) == normal
-          && !strncmp(msg_text, "LOCK ", 5));
+    check("K1: a point in the eighth playing, a click from normal, no manual lock or change to normal",
+          (uint32_t)eng_locks_count() == before + 1u && lr_point(tick, &v) == 1 && v != normal
+          && !lr_lock(pos, &x) && eng_get_param(m, j) == normal && !strncmp(msg_text, "LOCK ", 5));
     pos2 = lr_next_step(200);
+    eng_note_on(36, ENG_ONE, 1);
+    blocks(1);
+    eng_note_off(36, 1);
     loop();
-    check("  the knob still moving: the next step the playhead reaches gets the same value", pos2 != pos && lr_lock(pos2, &w) && w == v
-          && (uint32_t)eng_locks_count() == before + 2u);
+    check("  a step boundary and an incoming note cannot pull back the live knob or add a point",
+          pos2 != pos && eng_motion_get(lr_mod, m, j, &x) && x == v && (uint32_t)eng_locks_count() == before + 1u);
+    p = eng_locks_pattern((uint32_t)lr_mod);
+    (void)eng_lock_set(lr_mod, p, pos2, m, j, 0, normal, 1);
+    tick2 = lr_tick();
     enc(2, 1);
-    check("  another click on that step: its lock takes the new value, no new lock", lr_lock(pos2, &w) && w != v
-          && (uint32_t)eng_locks_count() == before + 2u && lr_lock(pos, &x) && x == v);
+    check("  the next turn joins the first to the new point, leaving a manual lock on the same step intact",
+          lr_point(tick2, &w) == 1 && w != v && lr_point(tick, &x) == 2 && x == v
+          && lr_lock(pos2, &x) && x == normal && (uint32_t)eng_locks_count() == before + 3u);
+    blocks(1);
+    check("  while turning, hear the knob even on the manually locked step", eng_motion_get(lr_mod, m, j, &x) && x == w);
     later(LREC_MS + 10u);
+    blocks(1);
+    check("  after idle the manual value plays again and the editor received one completed sweep",
+          eng_motion_get(lr_mod, m, j, &x) && x == normal && host_locks_told == told + 1u);
     pos = lr_next_step(200);
     loop();
-    check("  the knob rested LREC_MS: the next step stays as it was", pos != pos2 && !lr_lock(pos, &x) && (uint32_t)eng_locks_count() == before + 2u);
+    check("  after a pause and a manual exception, the last turn holds without extra points",
+          pos != pos2 && eng_motion_get(lr_mod, m, j, &x) && x == w
+          && !lr_lock(pos, &x) && (uint32_t)eng_locks_count() == before + 3u);
+    lr_shape((uint32_t)p);
+    lr_overdub((uint32_t)p);
 
-    p = eng_locks_pattern((uint32_t)lr_mod);           /* a full pattern: another row of the track's pages on 64 steps */
-    eng_locks_clear((uint32_t)p);
+    /* A full pattern: another row of the track's pages on 64 steps. */
     {
         const ppage_t *o = 0;
         uint32_t r = 0, kk;
@@ -353,15 +523,22 @@ static void lrec_suite(void)
     before = (uint32_t)eng_locks_count();
     pos = eng_steps_pos((uint32_t)lr_mod);
     enc(2, 1);
-    check("a full pattern: K1 refused, NO ROOM FOR MORE LOCKS, nothing changed", (uint32_t)eng_locks_count() == before && !lr_lock(pos, &x)
-          && !strcmp(msg_text, "NO ROOM FOR MORE LOCKS") && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) == normal);
+    check("a full pattern: K1 refused, NO ROOM FOR MORE LOCKS, nothing changed", (uint32_t)eng_locks_count() == before
+          && !lr_lock(pos, &x) && !lr_point(lr_tick(), &x) && !eng_motion_get(lr_mod, m, j, &x)
+          && !strcmp(msg_text, "NO ROOM FOR MORE LOCKS") && eng_get_param(m, j) == normal);
     eng_locks_clear((uint32_t)p);
 
     for (s = 0; s < 16u; s++)                           /* the erase: K1's row locked on every step */
         (void)eng_lock_set((uint32_t)lr_mod, (uint32_t)p, s, lr_pg->mod[0], lr_pg->par[0], 0, v, 1);
     later(LREC_MS + 10u);
-    before = (uint32_t)eng_locks_count();
     pos = eng_steps_pos((uint32_t)lr_mod);
+    len = eng_steps_len(lr_mod);
+    tick = (uint32_t)((pos + len - 1) % len) * 8u;
+    tick2 = (uint32_t)((pos + 2) % len) * 8u;
+    (void)eng_lock_set(lr_mod, p, ENG_MOTION | ENG_JOIN | (tick >> 3), m, j, 0, v, 1);
+    (void)eng_lock_set(lr_mod, p, ENG_MOTION | ENG_JOIN | (uint32_t)pos, m, j | (5u << 5), 0, v, 1);
+    (void)eng_lock_set(lr_mod, p, ENG_MOTION | (tick2 >> 3), m, j, 0, v, 1);
+    before = (uint32_t)eng_locks_count();
     ct_down(BTN_SEQ);
     enc(2, 1);
     pos2 = lr_next_step(200);
@@ -369,7 +546,9 @@ static void lrec_suite(void)
     ct_up(BTN_SEQ);
     later(50);
     check("SEQ held + K1: the row's lock erased on the step playing and the next one it reached, ERASE ... LOCKS",
-          before == 16u && !lr_lock(pos, &x) && !lr_lock(pos2, &x) && (uint32_t)eng_locks_count() == before - 2u && strstr(msg_text, "LOCKS"));
+          before == 19u && !lr_lock(pos, &x) && !lr_lock(pos2, &x) && (uint32_t)eng_locks_count() == before - 3u && strstr(msg_text, "LOCKS"));
+    check("  erase removes the point inside the step and cuts the incoming curve, keeping the next untouched point",
+          !lr_point((uint32_t)pos * 8u + 5u, &x) && lr_point(tick, &x) == 1 && lr_point(tick2, &x) == 1);
     check("  SEQ's release opened no SEQ page; the normal value as it was", page == 0u && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) == normal);
 
     len = eng_steps_len((uint32_t)lr_mod);              /* the notes' erase (#1900, D-1564): a note on every step */
@@ -396,11 +575,21 @@ static void lrec_suite(void)
     check("  LFO let go: the erase ends, a pass later the notes put since are all there", !seq_erase
           && eng_steps_notes((uint32_t)lr_mod, &ws) == len);
 
-    tap(BTN_REC);
     later(LREC_MS + 10u);
+    eng_locks_clear(p);
+    enc(2, 1);
+    check("  a fresh turn is monitored", eng_motion_get(lr_mod, m, j, &v) && v != normal);
+    pos = eng_steps_pos((uint32_t)lr_mod);
+    (void)eng_lock_set(lr_mod, p, pos, m, j, 0, normal, 1);
+    tap(BTN_REC);
+    blocks(1);
+    check("  ending the take immediately lets the manual lock through", eng_motion_get(lr_mod, m, j, &x) && x == normal);
+    pos2 = lr_next_step(200);
+    check("  the recorded value plays again after the manual lock", pos2 > pos && eng_motion_get(lr_mod, m, j, &x) && x == v);
     before = (uint32_t)eng_locks_count();
     enc(2, 1);
     check("REC off: K1 moves the row as ever, no lock", !seq_rec && !hc_live_rec() && (uint32_t)eng_locks_count() == before
           && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) != normal);
     ct_reset();
+    lrec_feedback_suite();
 }

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
-/* MODERN under a card, the hold ring and the held step (the statechart spike's agreement run, F1..F5): each a directed
+/* MODERN under a card, track arming and the held step (the statechart spike's agreement run, F1..F5): each a directed
  * path from that run, checked on the FM-1's state. Included by panel_test.c after held_test.h (its helpers, g1_notes) and
  * controls_test.h (ct_enter, ct_key) */
 
@@ -14,7 +14,7 @@ static int card_notes_out(void)
 
 static void card_ring_suite(void)
 {
-    uint32_t B1, W, l0;
+    uint32_t B1, W;
     int n0, ok;
     cfg.layout = 1;
 
@@ -36,77 +36,57 @@ static void card_ring_suite(void)
     } else
         check("MODERN under a card: the drum grid opens", 0);
 
-    /* F3: on TRACKS, REC + black key's ring, the sheet opened over it: REC let go there stops it; the sheet's close finishes
-     * nothing (D-1916) */
-    if (ct_enter(HS_ENV, 1)) {
+    /* F3: a track armed on TRACKS stays changed just once, whether REC comes up under the sheet or stays down. */
+    for (int release = 0; release < 2; release++) {
+        if (!ct_enter(HS_ENV, 1)) {
+            check("MODERN under a card: TRACKS opens", 0);
+            continue;
+        }
         B1 = ct_black(0);
         n0 = g1_notes();
+        int mod = eng_steps_module(0), armed = seq_mod_armed(mod);
         held_down(BTN_OCT_DOWN, 40u);
         held_down(BTN_REC, 40u);
         ct_key(B1, 1);
-        held_down(BTN_OCT_UP, 40u);                 /* (the pair: the sheet over the ring) */
-        ok = help_on == HELP_SHEET && g1s.ring_t0;
-        held_up(BTN_REC);
-        later(2500u);
-        held_down(BTN_REC, 40u);
-        tap(BTN_HOME);
-        later(100u);
-        check("MODERN: TRACKS, REC + black key held, the sheet opened over the ring; REC let go under it, held again 2.5 s "
-              "later, the sheet closed: nothing cleared, the ring stopped", ok && n0 > 0 && g1_notes() == n0 && !g1s.ring_t0);
-        held_up(BTN_REC);
-        held_up(BTN_OCT_UP);
-        held_up(BTN_OCT_DOWN);
-        ct_key(B1, 0);
-    } else
-        check("MODERN under a card: TRACKS opens", 0);
-    if (ct_enter(HS_ENV, 1)) {                      /* .. REC held through the sheet: it stands still, and finishes after */
-        B1 = ct_black(0);
-        n0 = g1_notes();
-        held_down(BTN_OCT_DOWN, 40u);
-        held_down(BTN_REC, 40u);
-        ct_key(B1, 1);
+        ok = seq_mod_armed(mod) != armed;
         held_down(BTN_OCT_UP, 40u);
         held_up(BTN_OCT_UP);
         held_up(BTN_OCT_DOWN);
+        if (release)
+            held_up(BTN_REC);
         later(2500u);
-        ok = help_on == HELP_SHEET && g1_notes() == n0;
+        ok &= help_on == HELP_SHEET && g1_notes() == n0;
         tap(BTN_HOME);
-        later(100u);
-        ok &= help_on == 0 && g1_notes() == n0 && g1s.ring_t0;
-        later(RING_MS + 100u);
-        check("  REC held through the sheet: the ring stands still under it (nothing cleared as it closes), then fills and "
-              "clears the track's pattern", ok && n0 > 0 && g1_notes() == 0);
-        held_up(BTN_REC);
+        later(2500u);
+        if (!release)
+            held_up(BTN_REC);
         ct_key(B1, 0);
+        check(release ? "MODERN: REC released under the sheet leaves the one arm change and the pattern"
+                      : "MODERN: REC + track held through the sheet and 2.5 s more leaves one arm change, never a clear",
+              ok && !help_on && seq_mod_armed(mod) != armed && n0 > 0 && g1_notes() == n0 && !seq_rec);
     }
 
-    /* F4: a ring begun on TRACKS clears that track's pattern on whatever page it ends, a step in hand there or not */
+    /* F4: a locked REC layer must not carry a delayed clear across pages. */
     if (ct_enter(HS_ENV, 1)) {
         B1 = ct_black(0);
-        W = ct_white(CT_STEP);
         n0 = g1_notes();
-        l0 = (uint32_t)eng_locks_count();
+        int locks = eng_locks_count();
         held_down(BTN_REC, 40u);
-        held_down(BTN_SEL, 40u);
-        tap(BTN_HOME);                              /* (REC's layer locked open: REC counts as held) */
+        tap(BTN_HOME);
         ok = lay_lock_bit == 1u << BTN_REC;
         held_up(BTN_REC);
         ct_key(B1, 1);
-        tap(BTN_SEQ);                               /* (TRACKS to STEPS, the ring going on) */
-        ct_key(W, 1);                               /* (SEL + white key: a step in hand) */
-        ok &= page == PAGE_SEQ && hand_on() && g1s.ring_t0;
-        later(RING_MS + 100u);
-        check("MODERN: a ring begun on TRACKS (REC's layer locked) and ended on STEPS with a step in hand clears the "
-              "track's pattern, not the step's locks; the step stays in hand", ok && n0 > 0 && g1_notes() == 0
-              && (uint32_t)eng_locks_count() == l0 && hand_on());
-        ct_key(W, 0);
+        tap(BTN_SEQ);
+        later(2500u);
+        check("MODERN: a track key under locked REC on TRACKS, still held on STEPS, never clears the pattern or locks",
+              ok && page == PAGE_SEQ && n0 > 0 && g1_notes() == n0 && eng_locks_count() == locks);
         ct_key(B1, 0);
-        held_up(BTN_SEL);
         tap(BTN_HOME);
     } else
         check("MODERN: TRACKS opens", 0);
 
-    /* F5: OCT under a verb held after HOME: HOME's layer stays shut, its tap still goes home */
+    /* F5: OCT under a verb held after HOME: HOME's layer stays shut; SEQ pressed while HOME is held used HOME, so its
+     * release goes nowhere (the tap rule, D-2041) */
     if (ct_enter(HS_DRUM, 0)) {
         held_down(BTN_HOME, 40u);
         held_down(BTN_SEQ, 40u);
@@ -115,44 +95,49 @@ static void card_ring_suite(void)
         later(HL_VIEW_MS + 100u);
         held_up(BTN_HOME);
         later(100u);
-        check("MODERN: HOME held, SEQ + OCT+ (its keys' page), SEQ let go: HOME's layer does not open, its release goes to "
-              "the device page", page == 0u && hl_b == HL_NONE);
+        check("MODERN: HOME held, SEQ + OCT+ (its keys' page), SEQ let go: HOME's layer does not open, and HOME used by SEQ "
+              "goes nowhere when let go (D-2041)", page == PAGE_SEQ && hl_b == HL_NONE);
     }
 
-    /* F6: ARP's fill (MODERN, G1) let go under a card ends, as FX's FILL does in CLASSIC; FX let go there ends none */
+    /* F6: a card can interrupt either order of release during a fill. */
     if (ct_enter(HS_DRUM, 0)) {
-        held_down(BTN_ARP, 40u);
+        held_down(BTN_PLAY, 40u);
+        held_down(BTN_ACC, 40u);
         ok = seq_fill == 1u;
         held_down(BTN_OCT_DOWN, 40u);
         held_down(BTN_OCT_UP, 40u);                 /* (the pair: the sheet over the fill) */
         ok = ok && help_on == HELP_SHEET;
-        held_down(BTN_ACC, 40u);
+        held_up(BTN_PLAY);
+        ok = ok && seq_fill == 1u && !eng_transport_running();
         held_up(BTN_ACC);
-        ok = ok && seq_fill == 1u;                  /* (FX let go under the sheet: ARP's fill goes on) */
-        held_up(BTN_ARP);
         later(100u);
         held_up(BTN_OCT_UP);
         held_up(BTN_OCT_DOWN);
         tap(BTN_HOME);
         later(100u);
-        check("MODERN: ARP held (a fill), the sheet over it; FX let go there leaves the fill, ARP let go there ends it, and "
-              "it stays ended once the sheet closes", ok && seq_fill == 0u && help_on == 0u);
+        check("MODERN: under the sheet PLAY up leaves the fill running, FX up ends it without latching or starting playback",
+              ok && !seq_fill && !eng_fill_on() && !help_on && !eng_transport_running());
     } else
-        check("MODERN: the drum grid opens for ARP's fill", 0);
+        check("MODERN: the drum grid opens for PLAY + FX", 0);
 
-    /* a latched fill (ARP tapped, #1903) ends with its pass, and a stop ends it: then there is no fill (FX accents again) */
+    /* A latched fill (#1903) ends with its pass, or when playback stops. */
     if (ct_enter(HS_DRUM, 0)) {
         tap(BTN_PLAY);
         later(100u);
-        held_down(BTN_ARP, 40u);
-        held_up(BTN_ARP);
+        held_down(BTN_PLAY, 40u);
+        held_down(BTN_ACC, 40u);
+        held_up(BTN_PLAY);
+        ok = eng_transport_running() && eng_fill_on() == 1;
+        held_up(BTN_ACC);
         later(100u);
-        ok = seq_fill == 2u && eng_fill_on() == 2;
+        ok &= eng_transport_running() && seq_fill == 2u && eng_fill_on() == 2 && (panel_lights() & 1u);
         blocks(3000);                               /* (8 s: past the end of the pass) */
         later(100u);
-        check("MODERN: ARP tapped running latches a fill, which ends with its pass", ok && eng_fill_on() == 0 && seq_fill == 0u);
-        held_down(BTN_ARP, 40u);
-        held_up(BTN_ARP);
+        check("MODERN: PLAY up first does not stop; a quick FX release latches and lights the fill until the pass ends",
+              ok && eng_transport_running() && !eng_fill_on() && !seq_fill && !(panel_lights() & 1u));
+        held_down(BTN_PLAY, 40u);
+        tap(BTN_ACC);
+        held_up(BTN_PLAY);
         later(100u);
         ok = seq_fill == 2u;
         tap(BTN_PLAY);
@@ -239,7 +224,7 @@ static void card_ring_suite(void)
     } else
         check("MODERN: the drum grid opens for SAVE's copy", 0);
 
-    /* F10: SEQ + REC's clear asks (D-534); a patch button pressed then cancels it, ARP too, and ARP starts no fill */
+    /* F10: SEQ + REC's clear asks (D-534); a patch button pressed then cancels it. */
     if (ct_enter(HS_DRUM, 0)) {
         uint32_t bs[4] = {BTN_ACC, BTN_LFO, BTN_EDIT, BTN_ARP};
         int i, all = 1;
@@ -254,19 +239,34 @@ static void card_ring_suite(void)
             held_up(BTN_SEQ);
             later(100u);
         }
-        check("MODERN: SEQ + REC's question; FX, LFO, EDIT or ARP pressed cancels it, and ARP starts no fill", all);
+        check("MODERN: SEQ + REC's question; FX, LFO, EDIT or ARP pressed cancels it without a fill", all);
     } else
         check("MODERN: the drum grid opens for the clear's question", 0);
 
-    /* F2: STEPS left with a white key down: no step held off its page */
+    /* F2: the wrong key under SEQ is consumed even if SEQ comes up first. */
     if (ct_enter(HS_DRUM, 0)) {
         W = ct_white(CT_STEP);
+        n0 = g1_notes();
         held_down(BTN_SEQ, 40u);
         ct_key(W, 1);
-        ok = seq_held >= 0;
+        ok = seq_held < 0;
         held_up(BTN_SEQ);
-        check("MODERN: SEQ + a white key on STEPS, SEQ let go: SONG (D-1981), and no step held there", ok && page == PAGE_SONG && seq_held < 0);
         ct_key(W, 0);
+        check("MODERN: SEQ + white, SEQ up first: stay on STEPS, no step held or switched",
+              ok && page == PAGE_SEQ && seq_held < 0 && g1_notes() == n0);
+    }
+    /* .. a white key held, SEQ tapped (SEQ pressed after the key: not used, the key is): SONG, and no step held there */
+    if (ct_enter(HS_DRUM, 0)) {
+        uint32_t n0 = g1_notes();
+        W = ct_white(CT_STEP);
+        ct_key(W, 1);
+        ok = seq_held >= 0;
+        tap(BTN_SEQ);
+        later(100u);
+        check("MODERN: a white key held on STEPS, SEQ tapped: SONG (D-1981), and no step held there", ok && page == PAGE_SONG
+              && seq_held < 0);
+        ct_key(W, 0);
+        check("  the key let go there: no step switched (D-2041)", g1_notes() == n0);
     }
 
     /* the sheet open and left alone reads nothing from the flash: every main-loop pass hands it the knobs (main.c
@@ -290,20 +290,18 @@ static void card_ring_suite(void)
     } else
         check("MODERN: the sheet on a device page: ORACLE V's device page opens", 0);
 
-    /* a Page button used in a combination does nothing when it is let go (the owner's cancel rule): LFO held, SEQ
-     * tapped, LFO let go on STEPS. It brought the device page back with LFO's list open */
-    if (ct_enter(HS_DEVICE, 1)) {
-        tap(BTN_HOME);                              /* (the list closes: the trail is empty) */
-        ok = page == 0u && pg_list_btn < 0;
+    /* Cross the page boundary with LFO held: its release must not act on the new page. */
+    if (ct_enter(HS_DEVICE, 2)) {
         held_down(BTN_LFO, 50u);
         tap(BTN_SEQ);
-        ok = ok && page == PAGE_SEQ;
+        uint32_t trail_before = trail_n;
+        ok = page == PAGE_SEQ;
         held_up(BTN_LFO);
-        check("MODERN: LFO (a Page button) held, SEQ tapped, LFO let go on STEPS: STEPS stays, no list, nothing on the trail",
-              ok && page == PAGE_SEQ && pg_list_btn < 0 && trail_n == l0 && !(eng_buttons_get() >> 3 & 1u));
+        check("MODERN: LFO held, SEQ tapped, LFO let go on STEPS: STEPS stays, no list or extra trail entry",
+              ok && page == PAGE_SEQ && pg_list_btn < 0 && trail_n == trail_before && !(eng_buttons_get() >> 3 & 1u));
         tap(BTN_HOME);
     } else
-        check("MODERN: a Page button used with SEQ: the 808 Kit with LFO a Page button opens", 0);
+        check("MODERN: a device page with tracks opens", 0);
     cfg.layout = 0;
     ct_reset();
 }

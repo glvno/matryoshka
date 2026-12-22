@@ -7,7 +7,7 @@ import type { BufferAllocation } from './signal-buffers';
 // patch is a sandbox patch and afterwards from the status line's SANDBOX pill.
 import { layers } from './escape';
 import type { Patch } from './patch';
-import { deviceBudget, type Budget, type BudgetStore } from './patchbin';
+import { DEVICE, deviceBudget, type Budget, type BudgetStore } from './patchbin';
 
 export interface Chip {
   fits: boolean;
@@ -25,7 +25,7 @@ const known = new Map<string, Chip>();
 /** a patch's chip (a patch that cannot be counted is a sandbox patch), counted for the open FM-1 (`store`: patchbin.ts
  *  BudgetStore) */
 export function chipOf(p: Patch, allocation: BufferAllocation = 0, store: BudgetStore = 'assume'): Chip {
-  const key = allocation + store + JSON.stringify(p);
+  const key = DEVICE.bytes + ':' + allocation + store + JSON.stringify(p);
   const had = known.get(key);
   if (had) return { ...had };
   let c: Chip;

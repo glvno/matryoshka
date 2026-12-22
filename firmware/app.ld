@@ -35,13 +35,15 @@ MEMORY
 }
 SECTIONS
 {
+    /* Only .text runs in place. build.py appends the other four initialized sections packed at _etext, checks the
+     * resulting app against the same XIP slot and proves the boot decoder restores exactly the linked bytes. */
+    _app_start = ORIGIN(XIP);
+    _app_limit = ORIGIN(XIP) + LENGTH(XIP);
     /* .text.near: the code that calls to or from .fast_text (tools/size_fns.py near_fast), first, within a call's reach of
      * it (4 MiB) */
     .text : { KEEP(*(.text.crt0)) *(.text.near.*) _near_end = .; *(.text*) *(.rodata*) . = ALIGN(4); _etext = .; } > XIP
-    .ram_text : { _rt_start = .; KEEP(*(.ram_text*)) . = ALIGN(4); _rt_end = .; } > RAMTEXT AT > XIP
-    _rt_load = LOADADDR(.ram_text);
-    .c1_text : { . = ALIGN(4); _c1_start = .; KEEP(*(.c1_text*)) . = ALIGN(4); _c1_end = .; } > RAMTEXT AT > XIP
-    _c1_load = LOADADDR(.c1_text);
+    .ram_text : { _rt_start = .; KEEP(*(.ram_text*)) . = ALIGN(4); _rt_end = .; } > RAMTEXT
+    .c1_text : { . = ALIGN(4); _c1_start = .; KEEP(*(.c1_text*)) . = ALIGN(4); _c1_end = .; } > RAMTEXT
     .lowram (NOLOAD) : { . = ALIGN(4); _lr_start = .; *(.lowram*) . = ALIGN(4); _lr_end = .; } > RAMTEXT
     _lr_limit = ORIGIN(RAMTEXT) + LENGTH(RAMTEXT);
     /* .bss first, at RAM's start (its 64-byte aligned core-1 mailbox, fm1_cpu1.h, then needs no padding before it), then
@@ -49,17 +51,15 @@ SECTIONS
     .bss (NOLOAD) : { _bss_start = .; *(SORT_BY_ALIGNMENT(.bss*)) *(SORT_BY_ALIGNMENT(.sbss*)) *(COMMON) . = ALIGN(4);
                       _bss_end = .; } > RAM
     .data : { . = ALIGN(4); _data_start = .; *(SORT_BY_ALIGNMENT(.data*)) *(SORT_BY_ALIGNMENT(.sdata*)) . = ALIGN(4);
-              _data_end = .; } > RAM AT > XIP
-    _data_load = LOADADDR(.data);
+              _data_end = .; } > RAM
     .pool (NOLOAD) : { _pool_start = .; *(.pool*) . = ALIGN(4); _pool_end = .; } > POOL
     .noinit (NOLOAD) : { *(.noinit*) } > NOINIT
     /* hot engine code (tools/build.py FAST_TEXT) in the rest of NOINIT, copied from its load address at every boot
      * (main.c fm1_cstart), so what the boot ROM leaves there does not matter. Within a call's reach (+-4 MiB) of the
      * code in XIP; the RAM below 0x01C80000 - 4 MiB is not. The section itself is word aligned (ALIGN(4) after the
-     * colon), so _ft_start is its first byte and the load address's: .noinit can end on any byte (tools/build.py
-     * checks). */
-    .fast_text : ALIGN(4) { _ft_start = .; KEEP(*(.fast_text*)) . = ALIGN(4); _ft_end = .; } > NOINIT AT > XIP
-    _ft_load = LOADADDR(.fast_text);
+     * colon), so _ft_start is its first byte: .noinit can end on any byte (tools/build.py checks). */
+    .fast_text : ALIGN(4) { _ft_start = .; KEEP(*(.fast_text*)) . = ALIGN(4); _ft_end = .; } > NOINIT
+    _ram_bytes = SIZEOF(.ram_text) + SIZEOF(.c1_text) + SIZEOF(.data) + SIZEOF(.fast_text);
     _c1_ustack = 0x01C76A00; _c1_ustack_top = 0x01C77800; _c1_sstack_top = 0x01C77A00;
     _guard0 = 0x01C77A00; _ustack_lo = 0x01C77B00; _ustack_top = 0x01C7A400;
     _guard1 = 0x01C7A400; _sstack_lo = 0x01C7A500; _sstack_top = 0x01C7C000;

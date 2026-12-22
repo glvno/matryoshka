@@ -43,8 +43,8 @@ export const BIND_CONDITIONS = [   // (at most 63: a row keeps one in 6 bits)
   'sb', 'fill', 'seq_rec', 'erase', 'browser', 'oct_banks', 'drum_banks', 'sr', 'sr_mapless', 'drum_nsr', 'play_keys',
   'npk_nsr', 'npk_nsr_held', 'keep', 'undo', 'learning', 'held_step', 'held_step_nsr', 'no_step_nsr', 'lock_page',
   'held_drum', 'held_roll', 'roll', 'module', 'sr_roll', 'menu_page', 'list', 'live_keys', 'rec_white', 'help',
-  'layer_held', 'locked', 'step_on', 'lock_page_m', 'take', 'live_rec', 'paged', 'verb_held', 'drum', 'hand', 'keys_free',
-  'roll_key',
+  'layer_held', 'locked', 'step_on', 'lock_page_m', 'take', 'home_view', 'paged', 'verb_held', 'drum', 'hand', 'keys_free',
+  'roll_key', 'sr_chord', 'fx_fill',
 ] as const;
 
 const ELSEWHERE: Page[] = ['device', 'menu', 'env', 'song', 'other'];
@@ -253,13 +253,17 @@ const HELD_STEP_IFS = ['held_step', 'held_step_nsr', 'npk_nsr_held', 'held_drum'
 /** a knob or an encoder turned needs at most one held control (owner, 2026-12-14): a held button, a held step or a
  *  drum row's key held. CLASSIC is exempt (1.43's gestures, frozen). Each row with a turn in its gesture: its `hold`, and
  *  the buttons its `do` holds together with the turn; each knob binding: its held button and a condition that needs a
- *  held step. Throws with the gestures over the limit */
+ *  held step. The optional HOME shortcut for LFO erase must keep its one-button device route (D-1908). */
 export function checkOneHeld(l: Layout): void {
   const name = LAYOUT_NAME[l.key], bad: string[] = [];
   for (const r of rowsOf(l.key)) {
     const g = r.gesture;
     if (!g.do.some((p) => 'knobs' in p || 'encoder' in p)) continue;
     const held = (g.hold ? 1 : 0) + (g.join === 'together' ? g.do.filter((p) => 'button' in p).length : 0);
+    if (held === 2 && r.effect === 'live_erase' && g.hold === 'HOME' && g.do.length === 2
+      && 'button' in g.do[0] && g.do[0].button === 'LFO' && 'knobs' in g.do[1] && g.do[1].knobs === '1234'
+      && l.knobs.some((b) => b.fire === 'erase_locks' && b.held === 'LFO' && b.pages?.includes('device')
+        && b.on === 'turn K1-K4' && b.if === '!sb')) continue;
     if (held > 1) bad.push(`row ${r.id} (${held} held)`);
   }
   l.knobs.forEach((b, i) => {

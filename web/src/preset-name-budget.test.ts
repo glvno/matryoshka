@@ -9,7 +9,7 @@ import { applyPreset, presetsOf } from './device-presets';
 import { instIsEngine } from './engines';
 import { DEFS } from './modules';
 import { devicesOf, NAME_MAX } from './pages';
-import { DEVICE, deviceBudget, deviceText, encodePatch, layout, presetNames } from './patchbin';
+import { DEVICE, deviceBudget, deviceText, encodePatch, layout, PATCH_HALF, presetNames } from './patchbin';
 import { PRESETS } from './presets';
 import { relocatedPatches } from './community-factory';
 import type { Patch } from './patch';
@@ -63,10 +63,12 @@ describe('preset names and the FM-1 budget (#452)', () => {
     const view = layout(p), index = view.devs.findIndex((d) => d.asm === drum.id);
     drum.preset = 'SNAPPY';
     // Reserve a synthetic tail to isolate the exact boundary from evolving factory structures and formats.
-    const namesWithRoom = (room: number) => presetNames(p, view.p, view.groups, view.devs,
-      view.kinds.length + DEVICE.bytes - view.bytes - room, view.v, view.keep).names;   // (the form written: view.v's bytes)
-    expect(namesWithRoom(5)[index]).toBe('');
-    expect(namesWithRoom(6)[index]).toBe('SNAPPY');
+    for (const limit of [PATCH_HALF, DEVICE.bytes]) {
+      const namesWithRoom = (room: number) => presetNames(p, view.p, view.groups, view.devs,
+        view.kinds.length + view.links.length + limit - view.bytes - room, view.v, view.keep, view.table).names;
+      expect(namesWithRoom(5)[index]).toBe('');
+      expect(namesWithRoom(6)[index]).toBe('SNAPPY');
+    }
     // with room: written
     const q = PRESETS['909 Kit']();
     const kick = q.assemblies!.find((x) => devicesOf(q, DEFS).some((d) => d.asm === x.id))!;

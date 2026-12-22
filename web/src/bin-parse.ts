@@ -10,9 +10,10 @@ import {
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
   FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, LABEL_RULES, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, NAMES_BUILT, OLD_MASKS, POLY_ROW,
   PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
-  typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS,
+  typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS, FORMAT_MOTION,
+  FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES,
 } from './patchbin';
-import { COUNT_ESC, type SongEntry } from './track';
+import { COUNT_ESC, lockMotion, type SongEntry } from './track';
 import { type WaveTable } from './wt-custom';
 import { readTables, type Scale } from './scales';
 
@@ -62,7 +63,7 @@ export interface BinPatternSet {
   tracks: { module: number; patterns: ({ words: number[]; short: boolean; len: number; rate: number } | null)[]; swing8?: bigint }[];
   songs: SongEntry[][];
 }
-export interface BinLocks { module: number; rows: [number, number][][]; pats: { p: number; locks: { at: number; row: number; value: number }[] }[] }
+export interface BinLocks { module: number; rows: [number, number][][]; pats: { p: number; locks: { at: number; row: number; value: number; motion?: number }[] }[] }
 export interface BinPatch {
   version: number;
   flags: number;
@@ -139,6 +140,8 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   const v = r.u8();
   if (v < WRITE_FLOOR || v > VERSION) return null;
   const nmod = r.u8(), ng = r.u8(), ncab = r.u16(), flags = r.u16();
+  const wideCables = v >= FORMAT_CABLE16;
+  if (bin.length > MAX_PATCH_BYTES || ncab > (wideCables ? MAX_CABLES : LEGACY_CABLES)) return null;
   const groups: BinGroup[] = [];
   for (let g = 0; g < ng; g++) {
     const parts = r.u8(), assign = r.u8(), legato = r.u8(), priority = r.u8();
@@ -200,12 +203,18 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
     for (let k = 0; k < ncab; k++) { const from = r.u8(), to = r.u8(); cables.push(port4(from, to, r.u8())); }
   } else for (let k = 0; k < ncab; k++) cables.push({ from: r.u8(), fromPort: r.u8(), to: r.u8(), toPort: r.u8() });
   if (cables.length !== ncab || cables.some((c) => c.from >= nmod || c.to >= nmod)) return null;
-  if (v >= FORMAT_1_27) for (let k = r.u8(); k > 0; k--) {
-    const at = r.u8(), b = r.u8(), side = v >= FORMAT_1_33 ? b & 3 : b;
-    if (!cables[at]) return null;
-    if (side) cables[at].side = side === 1 ? 'l' : 'r';
-    if (v >= FORMAT_1_33 && b & SIDE_GAIN) cables[at].gain = r.i32() / 65536;
-    if (v >= FORMAT_1_33 && b & SIDE_OFFSET) cables[at].offset = r.i32() / 65536;
+  if (v >= FORMAT_1_27) {
+    const count = wideCables ? r.u16() : r.u8();
+    if (count > ncab) return null;
+    let last = -1;
+    for (let k = 0; k < count; k++) {
+      const at = wideCables ? r.u16() : r.u8(), b = r.u8(), side = v >= FORMAT_1_33 ? b & 3 : b;
+      if (at <= last || at >= ncab || !b || side > 2 || (b & ~(3 | SIDE_GAIN | SIDE_OFFSET))) return null;
+      last = at;
+      if (side) cables[at].side = side === 1 ? 'l' : 'r';
+      if (v >= FORMAT_1_33 && b & SIDE_GAIN) cables[at].gain = r.i32() / 65536;
+      if (v >= FORMAT_1_33 && b & SIDE_OFFSET) cables[at].offset = r.i32() / 65536;
+    }
   }
   if (flags & FLAG_MORPH) {
     if (v < COUNTED) {
@@ -278,8 +287,14 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
       t.rows.push(row);
     }
     for (let n = r.u8(); n > 0; n--) {
-      const p = r.u8(), list: { at: number; row: number; value: number }[] = [];
-      for (let q = r.u8(); q > 0; q--) list.push({ at: r.u8(), row: r.u8(), value: r.i32() });
+      const p = r.u8(), list: BinLocks['pats'][number]['locks'] = [];
+      for (let q = r.u8(); q > 0; q--) {
+        const at = r.u8(), row = r.u8(), value = r.i32();
+        if (at & 0x80) {
+          if (v < FORMAT_MOTION) return null;
+          list.push({ at: at & 63, row: row & 31, value, ...lockMotion(at, row) });
+        } else list.push({ at, row, value });
+      }
       t.pats.push({ p, locks: list });
     }
     locks.push(t);

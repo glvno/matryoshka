@@ -71,7 +71,12 @@ describe('the HELP section (D-1466)', () => {
       expect(t.tabs).toEqual(both.tabs.map((l, i) => (Math.floor(i / half) === mine ? l : [])));
       const shown = new Set(t.tabs.flat());
       expect(t.strings.slice(0, t.nlines).every((s, i) => (shown.has(i) ? s === both.strings[i] : s === ''))).toBe(true);
-      expect(t.strings.slice(t.nlines)).toEqual(both.strings.slice(both.nlines));   // (the GUIDE in both)
+      const guide = t.strings.slice(t.nlines);
+      if (lay === 'legacy') expect(guide).toEqual(both.strings.slice(both.nlines));
+      else {
+        expect(guide).toContain('#TRACKS AND STEPS');
+        expect(guide).not.toContain('#THE ENVIRONMENT');
+      }
     }
   });
   it('changes its signature with any word, line or tab', () => {

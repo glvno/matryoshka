@@ -6,9 +6,11 @@
  * second before any patch loads; the boot-loop guard (one failed boot -> safe mode with the fallback patch, two -> update
  * mode); OCT- + OCT+ held at power-on and GLO > SYSTEM > UPDATE > UPDATE MODE -> update mode (USB + OTA only); the audio overload guard
  * (audio.c) keeps the main loop alive. The chip's mask-ROM mode only by its explicit SysEx (chip_boot). */
-extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
-extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], _c1_start[], _c1_end[], _c1_load[];
-extern uint32_t _ft_start[], _ft_end[], _ft_load[];
+#include "ram_unpack.h"
+extern uint32_t _data_start[], _data_end[], _bss_start[], _bss_end[];
+extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _c1_start[], _c1_end[];
+extern uint32_t _ft_start[], _ft_end[];
+extern const uint8_t _app_start[], _app_limit[], _ram_bytes[];
 
 
 /* Diagnostics for the device bring-up (#140), read with tools/m1_link.py diag: what the last run left behind. When the main
@@ -24,7 +26,7 @@ diag_t diag __attribute__((section(".noinit")));        /* (not static: see fm1_
 static volatile uint32_t diag_alive, diag_armed;      /* fm1_ms of the main loop's last pass; set once the loop runs */
 static struct { uint32_t p3, src, wdt; diag_t stall; fm1_crash_t crash; } diag_prev;   /* (m1_link.py diag reads it as u32s) */
 
-/* #273: the SRAM below the RAM region (app.ld .lowram: the reverb and chorus lines) and the two stacks. The boot proves
+/* #273: the SRAM below the RAM region (app.ld .lowram: patch buffers and cable index) and the two stacks. The boot proves
  * .lowram word by word (two patterns, then zero) and paints both stacks with STACK_PAINT (on the stack it runs on, only
  * below its own frame); DIAG page 124 (tools/m1_link.py mem) reports the proof and how deep each stack has gone since boot.
  * The emulator reads the same paint (tools/emu/src/machine.rs PAINT). */
@@ -73,7 +75,7 @@ static uint32_t stack_deepest(char *lo, char *top)     /* the most bytes the sta
  * mode, not after a failed boot, not when barred (fm1_c1_bar in .noinit: one core until power-off), not when the stock
  * supply setup failed (hal/fm1_power.h, #735: Melodee's rule). It renders the odd
  * parts of each poly segment (engine.c render_split, from the audio interrupt). Every C1_TEST_MS the main loop also
- * hands it the self-test (c1_sum: SIN_T read from the flash, the seed from the mailbox, the
+ * hands it the self-test (c1_sum: the sine quarter read from flash, the seed from the mailbox, the
  * answer written to RAM) and checks the answer against its own. A wrong answer, a job it refuses (a misread check
  * word) or one not back in 8 ms holds it for good and bars it: one core until power-off (Melodee's fallback, the owner's
  * ruling of 2026-11-04). Update mode and the chip's boot mode hold it first; fm1_reboot and fm1_enter_update hold it too
@@ -89,11 +91,11 @@ static uint32_t c1_pass, c1_fail, c1_wait_max, c1_last;
 static uint32_t c1_bad_xor, c1_bad_seed, c1_bad_out;   /* the wrong answer of the last failed self-test (DIAG page 115) */
 static uint8_t c1_skip, c1_inject;
 
-static uint32_t c1_sum(uint32_t seed)           /* both cores run this: 256 words of SIN_T (from the flash) into a hash */
+static uint32_t c1_sum(uint32_t seed)           /* both cores hash 256 flash words, starting at the seed's offset */
 {
-    uint32_t i, h = seed ^ 0x811C9DC5u, at = seed & 768u;
+    uint32_t i, h = seed ^ 0x811C9DC5u;
     for (i = 0; i < 256u; i++)
-        h = (h ^ (uint32_t)SIN_T[at + i]) * 0x01000193u;
+        h = (h ^ (uint32_t)SIN_QUARTER[(seed + i) & 255u]) * 0x01000193u;
     return h;
 }
 
@@ -906,7 +908,7 @@ static char label_buf[M1_NAME + 1];              /* the running patch's name (it
 /* SAVE, the editor's STORE: the running patch into its slot, its patterns 2..64 into the pattern store first (patlink.c
  * pl_commit, #1202), then the entries no patch links any more go (pl_gc). 0 saved; 1 saved with some pattern left in the
  * patch (the store full: STORE_FULL), 2 saved as it was before the patterns went (the patch could not take the links:
- * PATCH FULL); -1 / -2 not saved */
+ * PATCH FULL); -1 / -2 not saved, -3 not enough free bank space */
 static int m1_store(const uint8_t *patch, uint32_t len)
 {
     uint8_t set[SET_LEN];
@@ -923,6 +925,8 @@ static int m1_store(const uint8_t *patch, uint32_t len)
     for (i = 0; i < M1_NAME && src[i]; i++)
         name[i] = src[i];
     rc = pl_commit(name, cur_preset);
+    if (!sl_room(cur_preset, m1_cur_len))
+        return -3;
     if (store_write(cur_preset, name, m1_cur, m1_cur_len))
         return -2;
     pl_gc();
@@ -953,8 +957,8 @@ static void fallback_boot(void);
  * FM-1 Live's Big Screen (#1716, D-1376: borrowed, no RAM of its own) is to queue its rows here while
  * a viewer listens and bank_buf holds nothing (no palette switch, rebuilt drawer, SLOT_GET borrow or glide under way):
  * every other user takes it back first, bank_claim and m1_glide_area dropping the queue and asking for a full repaint,
- * which a patch change needs anyway. 3,840 bytes, of the 2 to 4 KB Big Screen asks */
-static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_POOL;
+ * which a patch change needs anyway. */
+static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_LOWRAM;
 _Static_assert(ENG_GLIDE_BYTES <= M1_PATCH_MAX, "a preset load's glides fit in bank_buf");
 static void drw_unwait(void);
 static void mir_drop(void);
@@ -1261,6 +1265,8 @@ static __attribute__((noinline)) int m1_slot_write(uint32_t slot, const char *na
     int rc;
     if (slot < M1_SLOTS && (smp_mask >> slot & 1u))
         return -2;                               /* (a sample's piece: SLOT answers S_USED, D-1601) */
+    if (!sl_room(slot, len))
+        return -3;
     rc = store_write(slot, name, p, len);
     if (!rc)
         pl_gc();
@@ -1280,12 +1286,16 @@ static int m1_slot_erase(uint32_t slot)
     pal_bank_changed();
     return rc;
 }
-static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uint32_t *len)   /* (not inlined: #1452) */
+static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format)
 {
     sl_hdr_t h;
     uint32_t i, piece = slot < bank_slots && (smp_mask >> slot & 1u);
-    if (!flash_ok || !(slot_used(slot) || piece) || sl_head(slot, &h, 0))
+    if (!flash_ok || !(slot_used(slot) || piece))
         return 0;
+    if (sl_head(slot, &h, 0))
+        return 1;                                /* occupied but unreadable: never offer to replace it as empty */
+    if (!piece)
+        (void)st_read(sl_sector_addr(sl_sec[slot]) + SL_PAYLOAD + 1u, format, 1u);
     *len = h.len;
     for (i = 0; i < M1_NAME; i++)
         name[i] = h.name[i];
@@ -1915,7 +1925,8 @@ static __attribute__((noinline)) void save_state(void)   /* (not inlined: off pa
     rc = m1_store(m1_cur, m1_cur_len);
     if (rc >= 0)
         dn_rebase();
-    ui_msg(rc < 0 ? "ERROR" : rc == 0 && msg[0] ? msg : SAVED[rc], rc > 0 || str_len(msg) > 5u ? 3000 : 1500);   /* (SAVED alone: as ever) */
+    ui_msg(rc == -3 ? MSG_PAL_BANK_FULL : rc < 0 ? "ERROR" : rc == 0 && msg[0] ? msg : SAVED[rc],
+           rc != 0 || str_len(msg) > 5u ? 3000 : 1500);
 }
 
 static void led_glow(uint32_t id, int on)           /* the HAL's dim glow (~1/30 of lit) for a button's LED */
@@ -2277,19 +2288,27 @@ void fm1_cstart(void)
     fm1_irq_init();
     for (d = _bss_start; d < _bss_end; d++)
         *d = 0;
-    for (d = _pool_start; d < _pool_end; d++)
-        *d = 0;
     lowram_prove();
     stack_paint(_ustack_lo, _ustack_top);
     stack_paint(_sstack_lo, _sstack_top);
-    for (s = _data_load, d = _data_start; d < _data_end; s++, d++)
-        *d = *s;
-    for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++)
-        *d = *s;                                /* flash driver code that must run from RAM */
-    for (s = _c1_load, d = _c1_start; d < _c1_end; s++, d++)
-        *d = *s;                                /* the second core's waiting loop (fm1_cpu1.h, #271) */
-    for (s = _ft_load, d = _ft_start; d < _ft_end; s++, d++)
-        *d = *s;                                /* hot engine code (build.py FAST_TEXT, app.ld .fast_text): before any render */
+    /* The pool is scratch until its clear. Decode and check the complete image there before copying any code.
+     * The order is tools/build.py's, the sizes the linker's. Neither interrupts nor core 1 can run yet. */
+    if (!ram_unpack(_app_start, (uintptr_t)_etext - (uintptr_t)_app_start, (uintptr_t)_app_limit - (uintptr_t)_etext,
+                    (uint8_t *)_pool_start, (uintptr_t)_ram_bytes))
+        for (;;)                                /* never execute damaged RAM code: watchdog reset */
+            ;
+    s = _pool_start;
+    for (d = _rt_start; d < _rt_end; d++)
+        *d = *s++;                               /* flash driver code that must run from RAM */
+    for (d = _c1_start; d < _c1_end; d++)
+        *d = *s++;                               /* the second core's waiting loop (fm1_cpu1.h, #271) */
+    for (d = _data_start; d < _data_end; d++)
+        *d = *s++;
+    for (d = _ft_start; d < _ft_end; d++)
+        *d = *s++;                               /* hot engine code (build.py FAST_TEXT, app.ld .fast_text) */
+    for (d = _pool_start; d < _pool_end; d++)
+        *d = 0;
+    sine_init();
     fm1_mailbox_clear();
     if (!update)                                /* the stock V15 supply setup (#735, Melodee's): interrupts off, the second
                                                  * core held, the RAM set up, before the peripherals. Update mode keeps the

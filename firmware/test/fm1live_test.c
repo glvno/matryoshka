@@ -90,7 +90,7 @@ static int ota_wire_send(const uint8_t *p, uint32_t n)
 
 /* ---- main.c, ui.c, engine.c: what fm1live.c reads ---- */
 static volatile uint32_t fm1_ms = 1000u;
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4)));
 #define PAL_NONE 0xFFu
 #define PAL_LABEL 66u

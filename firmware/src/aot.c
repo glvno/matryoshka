@@ -39,7 +39,7 @@ struct aot_x;
 typedef void (*aot_seg_fn)(struct aot_x *x, uint32_t v, uint32_t n);
 typedef struct {
     uint32_t structure;              /* structure.ts fingerprint */
-    uint8_t n, ncab, nseg;
+    uint16_t n, ncab, nseg;
     const uint8_t *type, *grp;       /* per member: its type, its group (0 runs once, k: the template's poly group k) */
     const aot_cab_t *cab;
     const uint8_t *xin, *xout;       /* the ports that may be cabled from / to outside: pairs (member, port), 0xFF ends */
@@ -560,7 +560,12 @@ static int aot_buffer_guard(const uint8_t *p, uint32_t len)
 static int aot_fits(const aot_tpl_t *t, const uint8_t *mem, uint8_t *loc, uint8_t *pos)
 {
     uint32_t i, c, q, first = 255u, last = 0;
-    uint8_t g[8] = {0}, seen[ENG_MAX_CABLES / 8u + 1u] = {0};
+    uint8_t g[8] = {0}, *seen = aot_cx[0].prep;    /* load scratch until aot_begin clears it */
+    _Static_assert(sizeof aot_cx[0].prep * 8u >= ENG_MAX_CABLES, "template cable bitmap");
+    if (t->ncab > E.ncab)
+        return AOT_WHY(7);
+    for (i = 0; i < (t->ncab + 7u) / 8u; i++)
+        seen[i] = 0;
     for (i = 0; i < E.nmod; i++)
         loc[i] = 0xFFu;
     for (i = 0; i < t->n; i++) {

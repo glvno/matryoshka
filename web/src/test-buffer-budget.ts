@@ -10,7 +10,7 @@ export const recoveredLines = () => make('recovered lines', (add, wire) => {
     const m = add('scale', 0, 0, { gain: 1 }); wire(previous, 'out', m, 'in'); previous = m;
   }
   for (let i = 0; i < 4; i++) {
-    const m = add('delay', 0, 0, { length: 850, time: 20, mix: .1 }); wire(previous, 'out', m, 'in'); previous = m;
+    const m = add('delay', 0, 0, { length: 790, time: 20, mix: .1 }); wire(previous, 'out', m, 'in'); previous = m;
   }
   wire(previous, 'out', out, 'l'); wire(previous, 'out', out, 'r');
 });

@@ -45,7 +45,7 @@ import { candidateTitle, countText, generateText, renderList, renderProgress, re
 import { OutputLoudness } from './loudness-view';
 import { LimiterMeters } from './limit-view';
 import { EnvScreens } from './env-view';
-import { addToBank, bankCandidates, bankPatches, buildPatchesSection, deviceName, inBank, type LibrarySection as LibraryPane } from './bank';
+import { addToBank, bankCandidates, bankPatches, binLength, buildPatchesSection, deviceName, inBank, type LibrarySection as LibraryPane } from './bank';
 import { askUpdatePalette } from './update-palette-view';
 import { updateNote } from './palette-update';
 import { idbPlans, memoryPlans, PalettePlans, workerRunner } from './palette-plans';
@@ -102,7 +102,7 @@ import { DeckControls } from './deck';
 import { releaseFocusAfterPointer } from './focus';
 import { CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_OFF, DEFS, METERS } from './modules';
 import { voiceBytes, voiceHex } from './dx7-voice';
-import { addModule, clampLine, clampPatch, loadClamps, newPatch, NOTE_NAMES, safeValue, trackLabel, validatePatch, type Patch, type SideKey } from './patch';
+import { addModule, clampLine, clampPatch, loadClamps, lockAllowed, newPatch, NOTE_NAMES, safeValue, trackLabel, validatePatch, type Patch, type SideKey } from './patch';
 import { diffCount, diffLines, diffPatches } from './diff';
 import { loadLibrary, summary } from './assemblies';
 import { assembliesOf, assemblyById, drawerOf, parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
@@ -130,7 +130,8 @@ import { inlineWordmarks } from './brand';
 import { clipText, parseClip, type Clip } from './clipboard';
 import { isGlobalTempo, patchTempo, readTempo, tempo, TEMPO_KEY, tempoNow } from './tempo';
 import { addableModules, assemblyShelves, openableByValue, openableGroups } from './catalog';
-import { binaryPage, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, FORMAT_1_41, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
+import { binaryPage, DEVICE, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, FORMAT_1_41, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
+import { LEGACY_CABLES, PATCH_HALF } from './patch-limits';
 import { WT_BUILTIN, WT_TABLE_BYTES } from './wt-custom';
 import { SCALE_ADAPT, SCALES_1_36 } from './scales';
 import { UploadGate } from './upload-gate';
@@ -225,6 +226,7 @@ let wtSineWas = false;   // (the last budget's: the patch plays a sine for its W
 /** the pattern store the budget last counted with (patchbin.ts BudgetStore: `every` while an FM-1 that stores every pattern
  *  is connected, #1202) */
 let budgetStore: BudgetStore = 'assume';
+let budgetBytes = DEVICE.bytes;
 /** the budget's cost list (#942, showBudget): its order, and whether every module is listed or the first CPU_ROWS */
 let cpuSort: 'cost' | 'name' = 'cost';
 let cpuAll = false;
@@ -658,15 +660,16 @@ device.onEvent = (e) => {
   if (e.kind === 'paletteEntry') return;
   if (e.kind === 'link') {   // the FM-1's SEQ page loaded, saved or linked a stored pattern, or its SAVE wrote one (#901)
     patternsPane?.deviceChanged(currentView === 'library' && librarySection === 'patterns');
-    if (live() && !linkBusy() && e.pattern >= 0 && e.pattern < PATTERNS_MAX) void linkFromDevice(e.pattern, e.id ? { id: e.id, hash: e.hash } : null);
+    if (live() && !linkBusy() && e.pattern >= 0 && e.pattern < PATTERNS_MAX) void linkFromDevice(e.pattern, e.id ? { id: e.id, hash: e.hash } : null, !!e.referenceOnly);
     return;
   }
   if (!live()) return;
   fm1Event(e, 'device');
 };
 /** pattern p's link as the FM-1 has it now (PAT_LINK_NOW): followed; a pattern it loaded from its store comes over with it */
-async function linkFromDevice(p: number, link: PatternLink | null): Promise<void> {
-  const payload = link && !payloadIs(editor.patch, p, link.hash) ? await device.getPattern(link.id).catch(() => null) : null;
+async function linkFromDevice(p: number, link: PatternLink | null, referenceOnly: boolean): Promise<void> {
+  // History sends the restored parts separately. Fetching the store here would lose any edits to a linked pattern.
+  const payload = !referenceOnly && link && !payloadIs(editor.patch, p, link.hash) ? await device.getPattern(link.id).catch(() => null) : null;
   fromDevice = true;
   try {
     if (payload) editor.loadStoredPattern(p, payload, link);
@@ -734,7 +737,7 @@ function fm1Event(e: DeviceEvent, from: 'device' | 'emu'): void {
     const locks = e.locks.flatMap((l) => {
       const m = dev.modules[l.module];
       const pd = m ? DEFS[m.type]?.params[l.param] : undefined;
-      return m && pd ? [{ at: l.at, module: m.id, param: pd.name, value: l.value }] : [];
+      return m && pd && lockAllowed(pd, l.motion) ? [{ ...l, module: m.id, param: pd.name }] : [];
     });
     mark(true);
     try { editor.locksFromDevice(id, locks, e.pat); } finally { mark(false); }
@@ -1383,6 +1386,20 @@ const editor = new Editor($('canvas'), firstPatch, {
     if (live() && indexedLiveReady()) { device.voice(editor.patch, id, voiceBytes(voice)); liveEdited(); }
     else if (live()) dirty = true;
   },
+  onLiveLocks(id, pat, module, param, value, playback) {
+    // Do not reload the synth under the player's fingers. Invalidate the upload gate now: a note sent during
+    // this sweep must not mark its still-unsent motion as already present on the FM-1.
+    host.liveLocks(playback ?? editor.patch, id, pat, module, param, value);
+    queueSave(editor.patch);
+    if (value !== null) {
+      uploadGate.changedThere();
+      return;
+    }
+    showBudget();
+    patternsPane?.refresh();
+    if (live() && !fromDevice) structureChanged();
+    if (!fromEmu) queueEmu();
+  },
   onTrack(id, notes, pat) {
     if (fromDevice) uploadGate.changedThere();
     host.send({ t: 'track', id, notes, pat });
@@ -1833,6 +1850,7 @@ const patchMenu = (): MenuItem[] => {
     { text: 'Save as\u2026', run: () => void saveCurrentAs($('patch-menu-btn')) },
     { text: 'Save as .json', run: () => savePatch() },
     { text: 'Load .json\u2026', run: () => $('load-file').click() },
+    { text: 'Build a groovebox…', run: () => void import('./groovebox').then(m => m.openGroovebox(p => loadNamed(p, { once: true }), savePatch)) },
     { text: 'Store to an FM-1 slot\u2026', run: toastResult(() => storeToSlot()) },
     { text: 'Add to palette', run: () => addCurrentToPalette($('patch-menu-btn')) },
     { text: 'Add to palette ▸', run: () => popMenu(paletteChoiceItems($('patch-menu-btn')), $('patch-menu-btn')) },
@@ -1895,7 +1913,8 @@ function wtSineText(left: number): string {
   return `WAVETABLE PLAYS SINE: the FM-1 builds the Wavetable's tables (${kb(WT_TABLE_BYTES)} KB) in what the patch leaves of its memory, and this patch leaves ${kb(left)} KB, so every Wavetable plays a sine there. Free ${kb(WT_TABLE_BYTES - left)} KB more: a shorter Delay, fewer voices or one line-type module less.`;
 }
 function showBudget(): void {
-  const countChanged = editor.bufferAllocation !== device.bufferAllocation || budgetStore !== device.budgetStore;
+  const countChanged = editor.bufferAllocation !== device.bufferAllocation || budgetStore !== device.budgetStore || budgetBytes !== DEVICE.bytes;
+  budgetBytes = DEVICE.bytes;
   editor.bufferAllocation = device.bufferAllocation;
   budgetStore = device.budgetStore;
   if (countChanged) fillPicker();
@@ -1971,7 +1990,8 @@ function showBudget(): void {
       { name: 'Wavetable tables', bytes: lb.wtTablesBytes, hint: 'Built when the patch loads, after everything else: every Wavetable of the patch reads them' },
     ];
     // (D-1475: the FM-1 builds the Wavetable's tables in what the patch leaves; without room every frame plays a sine)
-    const sine = lb.wtSine ? [budgetLine('Wavetable: a sine on the FM-1', 1.01, `${kb(lb.arenaLeft)} of ${kb(WT_TABLE_BYTES)} KB`, wtSineText(lb.arenaLeft), false)] : [];
+    const { wtSine, arenaLeft } = b.playbackLines;
+    const sine = wtSine ? [budgetLine('Wavetable: a sine on the FM-1', 1.01, `${kb(arenaLeft)} of ${kb(WT_TABLE_BYTES)} KB`, wtSineText(arenaLeft), false)] : [];
     return [top, ...sine, ...parts.filter((x) => x.bytes > 0).sort((x, y) => y.bytes - x.bytes).map((u) => {
       const line = budgetLine(`\u2003${u.name}`, u.bytes / lb.max, `${kb(u.bytes)} KB`, u.hint, false);
       if (u.id !== undefined) {
@@ -1981,8 +2001,11 @@ function showBudget(): void {
       return line;
     })];
   };
+  const twoSlots = b.items.some(i => i.key === 'bytes' && i.used > PATCH_HALF);
+  const expanded = twoSlots || b.items.some(i => i.key === 'cables' && i.used > LEGACY_CABLES);
   list.replaceChildren(
     head('Memory'),
+    ...(expanded && b.fits ? [head(twoSlots ? 'Needs new firmware · two bank slots' : 'Needs new firmware · one bank slot')] : []),
     ...b.items.filter((i) => i.used > 0 && (!SANITY_CAPS.has(i.key) || i.used > i.max)).flatMap((i) => (i.key === 'memory' ? lineLines() : [budgetLine(i.label, i.used / i.max, `${i.used} / ${i.max}`, '', i.max > 1)])),
     head('CPU, estimated'),
     ...costly,
@@ -1999,10 +2022,11 @@ function showBudget(): void {
     : 'A sandbox patch: it plays here in the browser with no FM-1 limits. It goes to the FM-1 once it fits under the bars; Library > Patches marks it SANDBOX.';
   list.append(note);
   showSandbox(b);
-  const sine = b.fits && b.lines.wtSine;
+  const sine = b.fits && b.playbackLines.wtSine;
   if (sine && !wtSineWas && device.connected) {
-    devStatus(wtSineText(b.lines.arenaLeft));
-    showToast(wtSineText(b.lines.arenaLeft), 8000);
+    const warning = wtSineText(b.playbackLines.arenaLeft);
+    devStatus(warning);
+    showToast(warning, 8000);
   }
   wtSineWas = sine;
   if (was && !b.fits && device.connected) {
@@ -4503,7 +4527,7 @@ async function storeToSlot(): Promise<void> {
     devStatus('reading the FM-1\u2019s slots\u2026');
     const slots = await device.readBank();
     devStatus('');
-    const pick = await chooseSlot($<HTMLDialogElement>('store-slot'), slots, editor.patch.name, deviceSlot?.slot);
+    const pick = await chooseSlot($<HTMLDialogElement>('store-slot'), slots, editor.patch.name, deviceSlot?.slot, binLength(editor.patch, device.budgetStore));
     if (pick === null) return devStatus('nothing stored');
     const n = pick + 1;
     // a used slot is overwritten only when the user says so (#148, D-580): the dialog's Replace said so for what it showed;
@@ -4591,11 +4615,11 @@ const saveCard = async (by?: string): Promise<void> => {
     status.textContent = `the card could not be saved: ${(e as Error).message}`;
   }
 };
-const savePatch = (): void => {
-  const blob = new Blob([JSON.stringify(portablePatch(editor.patch), null, 2)], { type: 'application/json' });   // (every pattern inside, no link: a link belongs to one FM-1, #1202)
+const savePatch = (patch = editor.patch): void => {
+  const blob = new Blob([JSON.stringify(portablePatch(patch), null, 2)], { type: 'application/json' });   // (every pattern inside, no link: a link belongs to one FM-1, #1202)
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${fileStem(editor.patch)}.json`;
+  a.download = `${fileStem(patch)}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
 };

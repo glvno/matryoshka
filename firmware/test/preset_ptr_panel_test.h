@@ -121,5 +121,39 @@ static void preset_ptr_suite(void)
         check("  the selected pattern (no PATTERN section) stays", ptr_holds(mod, sel, we, ce));
     } else
         check("pointers: the 808 Kit has song 0 empty and pattern 2 bare", 0);
+
+    /* #2131: a preset remaps the target by instrument member, not the phase bits of its parameter. */
+    {
+        const ppage_t *pg = &pg_page[pg_dev[d].pg0];
+        uint32_t target = pg->mod[0], j = pg->par[0], id = 0;
+        int32_t v;
+        pl_clear_all();
+        check("pointers: motion alone on the kit's first row",
+              !eng_lock_set(mod, sel, 0xC0, target, j | (6u << 5), 0, 12345, 1) &&
+              !eng_lock_set(mod, sel, 0x83, target, j | (2u << 5), 0, 23456, 1));
+        len = dp_pattern_payload(d, sel, pay, sizeof pay);
+        check("  store a preset with its motion", len && pay[0] == 5u && !pt_put(&id, "MOTION", pay, len, 0)
+              && !ptr_preset_put(d, "MOTION", id, 0, 0));
+        eng_locks_clear(sel);
+        k = fx_preset_index(d, dp_structure(d), "MOTION");
+        check("  load the preset over a bare pattern", k >= 0 && !dp_load(d, (uint32_t)k));
+        check("  both points return on the same row",
+              eng_lock_get(mod, sel, 0xC0, target, j | (6u << 5), &v) && v == 12345 &&
+              eng_lock_get(mod, sel, 0x83, target, j | (2u << 5), &v) && v == 23456);
+        check("  its payload still matches the preset", dp_pattern_unedited(d, sel));
+    }
+    /* A stored pattern the firmware cannot load must not be reported as a successful PRESET turn. */
+    {
+        uint32_t bad = 0;
+        pl_clear_all();
+        pay[0] = 0xFFu;
+        check("  (preset with an unreadable pattern)", !pt_put(&bad, "BAD PAT", pay, len, 0)
+              && !ptr_preset_put(d, "BAD PTR", bad, 0, 0));
+        k = fx_preset_index(d, dp_structure(d), "BAD PTR");
+        msg_text[0] = 0;
+        check("  unreadable preset pattern: NOT LOADED, the empty pattern stays empty",
+              k >= 0 && !dp_load(d, (uint32_t)k) && !strcmp(msg_text, MSG_NOT_LOADED)
+              && eng_pattern_notes(mod, sel, &w) == 0);
+    }
     pt_on = 0;
 }

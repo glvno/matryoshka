@@ -31,7 +31,10 @@ it('PATTERN_OP from the FM-1: the copy and clear all in the editor, each one und
   const ev: EditorEvents = { onStructure() {}, onParam() {}, onAtt() {}, onBypass() {}, onRange() {}, onTrack() {}, onTransport() {}, onLayout() {}, onError() {}, onSaveAssembly() {} };
   const patch = FM1_PRESETS['Meridian 8']();
   const editor = new Editor(document.getElementById('canvas')!, structuredClone(patch), ev);
-  const ui = await Fm1Ui.create(bytes, { patternOp: (op, from, to) => { editor.patternOpFromDevice(op, from, to); editor.endGesture(); } });
+  const ui = await Fm1Ui.create(bytes, {
+    patternOp: (op, from, to) => { editor.patternOpFromDevice(op, from, to); editor.endGesture(); },
+    pattern: (p, song) => editor.patternFromDevice(p, song),
+  });
   expect(ui.load(encodePatch(patch), 'MERIDIAN 8')).toBe(0);
   let t = 1000;
   const tap = (id: number): void => { ui.tick(t += 50); ui.button(id, true); ui.tick(t += 50); ui.button(id, false); ui.tick(t += 50); };
@@ -133,6 +136,44 @@ function editorOn(patch: Patch): { editor: Editor; said: string[] } {
   return { editor: new Editor(document.getElementById('canvas')!, patch, ev), said };
 }
 const sequence = (p: Patch) => ({ tracks: p.modules.filter((m) => m.type === 'steps').map(({ notes, patterns, locks, factoryPatterns }) => ({ notes, patterns, locks, factoryPatterns })), seq: p.modules.find((m) => m.type === 'fm1')?.seq });
+
+it('PATTERN_OP copy to P01 replaces its notes and link in one undo, without switching playback on SONG', () => {
+  const patch = FM1_PRESETS['Meridian 8']();
+  const track = patch.modules.find((m) => m.type === 'steps')!;
+  const notes = [{ at: 2, len: 1, note: 52, vel: 100 }];
+  track.patterns = [{ notes }];
+  patch.modules.find((m) => m.type === 'fm1')!.seq = { pattern: 1, links: { 0: { id: 7, hash: 3 } } };
+  const { editor } = editorOn(patch);
+  const before = structuredClone(sequence(editor.patch));
+  editor.patternOpFromDevice(PATTERN_OP.copy, 1, 0);
+  editor.endGesture();
+  expect(editor.patch.modules.find((m) => m.id === track.id)!.notes).toEqual(notes);
+  expect(editor.links[0]).toBeUndefined();
+  expect(editor.pattern).toBe(1);
+  editor.undo();
+  expect(sequence(editor.patch)).toEqual(before);
+});
+
+it('SAVE + black changes only the reported part and restores its link in one undo', () => {
+  const patch = FM1_PRESETS['Meridian 8']();
+  const track = patch.modules.find((m) => m.type === 'steps')!;
+  const source = { notes: [{ at: 2, len: 1, note: 52, vel: 100 }], len: 7, rate: 2, swing: 60, swingNote: 8 as const };
+  track.patterns = [source, { len: 12 }];
+  patch.modules.find((m) => m.type === 'fm1')!.seq = { pattern: 1, links: { 2: { id: 7, hash: 3 } } };
+  const { editor } = editorOn(patch);
+  const before = structuredClone(sequence(editor.patch));
+  const k = deviceView(editor.patch, true).patch.modules.findIndex((m) => m.id === track.id);
+  expect(k).toBeGreaterThanOrEqual(0);
+  editor.patternOpFromDevice(PATTERN_OP.copyScope, 1, 2, 255); // not a module: never widen the copy to all parts
+  expect(sequence(editor.patch)).toEqual(before);
+  editor.patternOpFromDevice(PATTERN_OP.copyScope, 1, 2, k + 1);
+  editor.endGesture();
+  expect(editor.patch.modules.find((m) => m.id === track.id)!.patterns?.[1]).toEqual(source);
+  expect(editor.links[2]).toBeUndefined();
+  expect(editor.pattern).toBe(1);
+  editor.undo();
+  expect(sequence(editor.patch)).toEqual(before);
+});
 
 it('PATTERN_OP op 3 (retired) changes nothing, says nothing and makes no undo step', () => {
   const { editor, said } = editorOn(FM1_PRESETS['909 Kit']());

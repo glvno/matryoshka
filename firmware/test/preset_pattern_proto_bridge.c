@@ -2,7 +2,6 @@
 /* Link the focused panel check to the real protocol writer and the panel's one engine. */
 #include <stdint.h>
 #define ENG_POOL
-#define ENG_MAX_CABLES 255
 uint32_t host_eng_rec_head(uint32_t ver);
 #define eng_rec_head host_eng_rec_head
 uint32_t host_eng_rec_npar(const uint8_t *p, uint32_t at);

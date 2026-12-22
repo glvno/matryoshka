@@ -60,8 +60,8 @@ typedef struct {
 } smp_info_t;
 _Static_assert(sizeof(smp_info_t) == 48u, "sample info");
 
-#define SMP_AUDIO0 (M1_PATCH_MAX - sizeof(smp_piece_t) - sizeof(smp_info_t))   /* piece 0's audio bytes at most */
-#define SMP_AUDIO (M1_PATCH_MAX - sizeof(smp_piece_t))                          /* any other piece's */
+#define SMP_AUDIO0 (SL_HALF - sizeof(smp_piece_t) - sizeof(smp_info_t))   /* piece 0's audio bytes at most */
+#define SMP_AUDIO (SL_HALF - sizeof(smp_piece_t))                          /* any other piece's */
 
 /* The store's tables (D-1620): which sample each slot's piece belongs to and its index, and which pieces belong to the
  * write that stands (smp_live). A piece's uid is read from flash when needed. The engine finds piece k through
@@ -284,7 +284,7 @@ static int smp_put(uint32_t s, const char *name, uint8_t *p, uint32_t len)
 {
     smp_piece_t h;
     uint32_t i;
-    if (!smp_w_num || s >= bank_slots || (bank_mask >> s & 1u) || len < sizeof h)
+    if (!smp_w_num || s >= bank_slots || (bank_mask >> s & 1u) || len < sizeof h || len > SL_HALF)
         return -1;
     if ((smp_mask >> s & 1u) && smp_slot_num[s] != smp_w_num)
         return -1;

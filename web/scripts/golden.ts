@@ -35,6 +35,8 @@ import { validatePatch, withinRange } from '../src/patch';
 import { packedListC } from './factory-lz';
 import { EQUAL, jiTable, tuneQ16 } from '../src/tuning';
 import { writeFxPanelFixtures, writeLabelFixtures } from './panel-fixtures';
+import { solvePair } from '../src/groove-pair';
+import { addSharedEffects } from '../src/groove-sends';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
 import { bankFrames, WT_BUILTIN } from '../src/wt-custom';
 import { builtinScale, parseScala, SCALE_ADAPT, SCALE_BUILTIN, SCALE_POOL, SCALES_1_36 } from '../src/scales';
@@ -495,6 +497,18 @@ const kit = (name: string, b: Build, voices = 1): void => {
   tests[name] = voices > 1 ? makeOld(name, b, voices) : make(name, b);
   if (voices > 1) events[name] = POLY_EVENTS;
 };
+// Format 82: the audible cable follows 256 scaled entries, even in grouped order.
+kit('cable16', (add, wire) => {
+  const zero = add('const', 0, 0, { value: 0 });
+  for (let i = 0; i < 64; i++) {
+    const mix = add('mixer', 0, 0);
+    for (let j = 1; j <= 4; j++) wire(zero, 'out', mix, 'in' + j);
+  }
+  const osc = add('osc', 0, 0, { level: 0.5 }), out = add('output', 0, 0);
+  wire(osc, 'out', out, 'l');
+});
+for (const cable of tests.cable16.cables) cable.gain = 0.5;
+
 /** the modules `ids` as a poly assembly with these settings (the rest of the patch plays the shared keyboard) */
 // (the kits add a 'part' module where the allocator goes: it becomes a Voice allocator with these settings, Main's keys in,
 // as an old patch's Part does on load; the binary the firmware gets has the Part back in its place, poly.ts deviceView)
@@ -3225,7 +3239,7 @@ kit(
 );
 
 // the most lines a patch had before the effect memory (D-375): 8 string lines (four strings, two voices), a 700 ms
-// Delay, a Granular, a reverb and a chorus, in a chain: the FM-1 places all of them in its two line areas
+// Delay, a Granular, a reverb and a chorus, in a chain: the FM-1 places all of them in its arena
 kit(
   'lines-full',
   (add, wire) => {
@@ -5041,6 +5055,52 @@ tests['steps-locks'] = make('steps-locks', (add, wire) => {
   ends['steps-locks'] = 128 * 700;
 }
 
+// Live motion (#2131): left, a ramp from mid-step, then a reversal and a hold. Manual locks mask one step of each.
+// Right, a segment across the end of the pass, ignoring a point beyond the playing length. Stop releases both.
+tests['steps-motion'] = make('steps-motion', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 180 });
+  add('steps', 200, 0, { len: 6, rate: 4 });
+  const a = add('const', 400, 0, { value: 0.125 }), b = add('const', 400, 200, { value: -0.125 });
+  const out = add('output', 600, 0, { level: 0.5 });
+  wire(a, 'out', out, 'l'); wire(b, 'out', out, 'r');
+});
+{
+  const p = tests['steps-motion'];
+  const [a, b] = p.modules.filter((m) => m.type === 'const');
+  p.modules.find((m) => m.type === 'steps')!.locks = [
+    { at: 0, module: a.id, param: 'value', value: -0.5, motion: 12 },
+    { at: 1, module: a.id, param: 'value', value: 0.75 },
+    { at: 1, module: b.id, param: 'value', value: -0.5, motion: 2 },
+    { at: 3, module: a.id, param: 'value', value: 0.5, motion: 11 },
+    { at: 3, module: a.id, param: 'value', value: -0.25, motion: 7 },
+    { at: 4, module: a.id, param: 'value', value: 0.375 },
+    { at: 4, module: b.id, param: 'value', value: 0.5, motion: 14 },
+    { at: 6, module: b.id, param: 'value', value: 1, motion: 0 },
+  ];
+}
+events['steps-motion'] = [[0, 'run', 0], [128 * 380, 'stop', 0]];
+ends['steps-motion'] = 128 * 400;
+
+// Unjoined choices (#2131): each change lands partway through a step and lasts until the next change or wrap.
+tests['steps-motion-wave'] = make('steps-motion-wave', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 180 });
+  add('steps', 200, 0, { len: 6, rate: 4 });
+  const osc = add('osc', 400, 0, { wave: 0, level: 0.5 });
+  const out = add('output', 600, 0, { level: 0.5 });
+  wire(osc, 'out', out, 'l');
+});
+{
+  const p = tests['steps-motion-wave'];
+  const row = { module: p.modules.find((m) => m.type === 'osc')!.id, param: 'wave' };
+  p.modules.find((m) => m.type === 'steps')!.locks = [
+    { ...row, at: 0, value: 3, motion: 6 },
+    { ...row, at: 2, value: 1 },
+    { ...row, at: 4, value: 2, motion: 3 },
+  ];
+}
+events['steps-motion-wave'] = [[0, 'run', 0]];
+ends['steps-motion-wave'] = 128 * 400;
+
 // P-locks on a poly device (#524, #519 Q5): a track of chords into three voices (an oscillator, two filters in series, an
 // envelope, a VCA); the device's cutoff row sets both filters (a row's further parameter, PageRow.also), so a lock on it
 // moves both, in every voice; a lock on the envelope's decay (no page row: it still plays)
@@ -5587,6 +5647,11 @@ for (const [mode, retrig] of [['all', 1], ['diff', 2]] as const) {
 if (process.argv.includes('--panel-fixtures')) {
   const out = new URL('../../build/panel-fixtures/', import.meta.url);
   mkdirSync(out, { recursive: true });
+  const part = { minVoices: 1, keepFx: false, arp: true };
+  const performance = solvePair({ ...part, name: 'Light Kit', sidechainOut: true },
+    { ...part, name: 'Basic Poly', harmony: true, sidechainIn: true });
+  if (!performance.patch) throw new Error(performance.reasons.join('; '));
+  writeFileSync(new URL('performance.m1p', out), encodePatch(performance.patch, false, 0, 1));
   // Panel regressions exercise the original graph/card shapes, not whichever audition ROM
   // export-defs last selected. Keep the real ROM's assembly presets and pattern tables.
   // The 808 Kit's own factory pattern provenance gives the section-splice regression a section after the Page-button
@@ -5687,8 +5752,7 @@ if (process.argv.includes('--panel-fixtures')) {
       const another = p.modules.find((m) => m.type === 'env' && m.id !== gate.module)!;
       p.cables.push({ from: { module: other.id, port: 'trig' }, to: { module: another.id, port: 'gate' } });
     }
-    // (pattern 1 alone, no linked patterns or songs: only pattern 1 is under test, and the ambiguous one's second track then
-    // fits the FM-1's 3,840 bytes; a binary past them is one the FM-1 never runs, and m1_set_current refuses it, #1134)
+    // Only pattern 1 is under test. Keep this fixture within one sector.
     delete p.modules.find((m) => m.type === 'fm1')!.seq;
     delete track.patterns;
     if (!deviceBudget(p).fits) throw new Error(`pattern-${mode}: past the FM-1's limits`);
@@ -5851,6 +5915,49 @@ for (const [key, fx] of [['fx-drawers', legacyFx], ['fx-drawers-stereo', (type: 
     [128 * 300, 'off', 48],
     [128 * 340, 'on', 55], [128 * 380, 'bon', 3], [128 * 400, 'off', 55],
     [128 * 1000, 'on', 52], [128 * 1060, 'off', 52],
+  ];
+  ends[key] = 128 * 1200;
+}
+
+// The groovebox's shared Delay and Reverb (D-1531): two parts, the second in stereo, each with its own send. EDIT switches
+// the Delay (its Crossfade with it) and LFO the Reverb: off while a note sounds, so the tail rings over the dry sound and
+// no dry sound comes back through the send, on again, and off for good.
+{
+  const key = 'fx-shared-sends';
+  const p = make(key, (add, wire) => {
+    const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.6 });
+    for (const [coarse, sides] of [[0, ['lr']], [12, ['l', 'r']]] as const) {
+      const osc = add('osc', 0, 0, { wave: 1, coarse, level: 0.4 }), env = add('adsr', 0, 0, { a: 0.004, d: 0.06, s: 0.7, r: 0.04 });
+      wire(kb, 'pitch', osc, 'pitch'); wire(kb, 'gate', env, 'gate');
+      for (const s of sides) {
+        const vca = add('vca', 0, 0);
+        wire(osc, 'out', vca, 'in'); wire(env, 'env', vca, 'cv');
+        for (const side of s) wire(vca, 'out', out, side);
+      }
+    }
+  });
+  const [main, out, ...rest] = p.modules;
+  const cards = [rest.slice(0, 3), rest.slice(3)].map((ms, i) => {
+    const card = makeAssembly(p, ms.map((m) => m.id), `Part ${i + 1}`);
+    for (const m of ms.filter((x) => x.type === 'vca')) exposePort(card, 'out', m.id, 'out');
+    return card;
+  });
+  const [delay, reverb] = addSharedEffects(p, cards.map((card) => ({ card, label: card.label })), main, out);
+  const level = (id: number, l1: number, l2: number) => Object.assign(p.modules.find((m) => m.id === id)!.params, { l1, l2 });
+  level(delay.params[0].module, 0.5, 0.2);
+  level(reverb.params[0].module, 0.1, 0.4);
+  for (const [button, effect] of [['edit', delay], ['lfo', reverb]] as const) {
+    setKind(p, button, 'bypass');
+    setTarget(p, button, { asm: effect.id });
+    setSwitches(p, button, true);
+  }
+  tests[key] = p;
+  events[key] = [
+    [0, 'on', 48],
+    [128 * 120, 'bon', 3], [128 * 160, 'bon', 4],
+    [128 * 300, 'boff', 3], [128 * 340, 'boff', 4],
+    [128 * 420, 'off', 48],
+    [128 * 460, 'on', 55], [128 * 500, 'bon', 3], [128 * 510, 'bon', 4], [128 * 560, 'off', 55],
   ];
   ends[key] = 128 * 1200;
 }

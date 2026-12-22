@@ -28,7 +28,7 @@
 
 #define M1_NAME 20u
 #define M1_SLOTS 64u
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 #define ENG_POOL
 enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED };
 static uint32_t bank_slots = M1_SLOTS;          /* (proto.c's) */

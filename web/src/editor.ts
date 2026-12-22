@@ -64,6 +64,7 @@ import {
   type Patch,
   type PortDef,
   type ParamDef,
+  motionRow,
   flawOf,
   isFlawless,
   type PolyCards,
@@ -91,7 +92,8 @@ import { patternStrip, type PatternStrip } from './pattern-strip';
 import { SongView } from './song';
 import type { PatternView } from './engine';
 import { fixLocks, fixNotes, fixPatterns, fixSeq, overdub, PATTERNS_MAX, patternLocks as patternLocksOf, patternOf, swingLevel, SWING_LEVELS, SONGS_MAX, STEPS_MAX, STEPS_RATES, type Pattern, type PatternLink, type SeqState, type SongEntry, type StepLock, type StepNote } from './track';
-import { liveLock, LIVE_LOCK_MS } from './live-locks';
+import { LIVE_LOCK_MS, MotionTake, playedLocks } from './live-locks';
+import { motionValue } from './motion';
 import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
 import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, setTrackTiming, type ResizeRefusal } from './pattern-ops';
@@ -251,6 +253,9 @@ export interface EditorEvents {
   onBypass(id: number, on: boolean): void;
   /** a Steps module's notes changed (#133, ModuleInst.notes), of pattern `pat` (0-based, #375), a Steps module muted (not saved) */
   onTrack?(id: number, notes: StepNote[] | undefined, pat: number): void;
+  /** Monitor a live turn until it pauses (null). While latched, playback omits the old motion ahead of the
+   * playhead; the patch itself stays ready to save if REC stops now. */
+  onLiveLocks?(id: number, pat: number, module: number, param: string, value: number | null, playback?: Patch): void;
   /** a DX7's voice changed (#1338, ModuleInst.voice as hex): the engines and a Live FM-1 take it without a reload (VOICE);
    *  without this handler the change goes out as onStructure */
   onVoice?(id: number, voice: string): void;
@@ -353,9 +358,12 @@ const MARK_GAP = 12;
 const TYPE_GAP_MS = 400;
 /** a gesture made without a pointer (arrow keys, the wheel) ends this long after its last change */
 const GESTURE_IDLE_MS = 600;
-/** a live P-lock recording sweep (#519 Q2, Editor.liveLock): the track, the row, the value it locks, the step it last
- * wrote, the timer that ends it (LIVE_LOCK_MS after its last change), what puts the row's control back */
-type Sweep = { id: number; module: number; param: string; value: number; step: number; timer: number; done?: () => void };
+type Playhead = { pos: number; phase: number; pat: number };
+/** A latched row. The timer covers only active turning, not the hold that follows. */
+type Sweep = {
+  id: number; pat: number; module: number; param: string; pd: ParamDef; value: number;
+  motion: MotionTake; provisional: boolean; timer: number; done?: (value: number) => void;
+};
 type Pt = { x: number; y: number };
 /** where a card's menu opens: a canvas point (a right-click's), or under the button that opened it (`from`: its next press
  *  closes it; `end`: the menu's right edge on the button's) */
@@ -710,6 +718,7 @@ export class Editor {
   private leaveLoad(): void {
     stopEntry();
     this.armTrack(null);
+    this.stepsAt.clear();
     this.closeRoll();
     this.dropGesture();
   }
@@ -1135,6 +1144,7 @@ export class Editor {
   }
 
   private restore(s: string): void {
+    this.endSweeps();
     this.fxMarks.clear();
     this.dropNote();
     this.dropGesture();
@@ -1771,7 +1781,7 @@ export class Editor {
 
   /** where the Steps modules are (Engine.stepsView through the worklet): their grids' playheads and mute switches; the
    * pattern each plays and the one it waits for, the song entry (Engine.patternView, #375) */
-  showSteps(view: { id: number; pos: number; mute: boolean; rows?: readonly number[] }[], pats?: PatternView): void {
+  showSteps(view: { id: number; pos: number; phase?: number; mute: boolean; rows?: readonly number[] }[], pats?: PatternView): void {
     for (const v of view) this.mutesShown.set(v.id, v.mute);
     for (const v of view) this.stepGrids.get(v.id)?.show(v.pos, v.mute, view.length > 1 && !v.mute && view.every((o) => o === v || o.mute));
     let rowsMoved = false;
@@ -1787,69 +1797,125 @@ export class Editor {
       for (const t of pats.tracks) for (const s of this.strips.get(t.id) ?? []) s.show(t.pat, t.queued);
       this.songView?.showLive(pats.song, pats.tracks.map((t) => t.entry));
     }
-    for (const v of view) this.stepsAt.set(v.id, { pos: v.pos, pat: pats?.tracks.find((t) => t.id === v.id)?.pat ?? this.stepsAt.get(v.id)?.pat ?? 0 });
-    for (const [key, s] of this.sweeps) {   // (live P-lock recording: each step the playhead reaches while the knob moves)
-      const at = this.stepsAt.get(s.id);
-      if (!this.recOn || this.armedTrack !== s.id || !at || at.pos < 0) this.endSweep(key);
-      else if (at.pos !== s.step) this.sweepWrite(s, at.pos, at.pat);
+    for (const v of view) this.stepsAt.set(v.id, { pos: v.pos, phase: v.phase ?? 0, pat: pats?.tracks.find((t) => t.id === v.id)?.pat ?? this.stepsAt.get(v.id)?.pat ?? 0 });
+    if (!this.sweeps.size) return;
+    const armed = this.armedTrack;
+    const t = this.patch.modules.find((m) => m.id === armed && m.type === 'steps');
+    const at = t && this.stepsAt.get(t.id);
+    if (!t || !at || at.pos < 0 || !view.some((v) => v.id === armed)) return this.endSweeps();
+    const tick = at.pos * 8 + at.phase;
+    let redraw = false;
+    for (const [key, s] of this.sweeps) {
+      const prev = s.motion.through >> 3;
+      const jump = t.params.dir && at.pos !== prev && at.pos !== prev + 1;
+      const end = at.pat !== s.pat || tick < s.motion.through;
+      // Finish even the last unreported eighths of a forward loop. Never draw across a backwards/random jump.
+      if (s.id === armed && !jump) {
+        const locks = s.motion.advance(t, s.pat, end ? patternOf(t, s.pat).len * 8 - 1 : tick);
+        if (locks) this.setLocks(t, locks, s.pat);
+      }
+      if (end || jump || s.id !== armed) this.endSweep(key);
+      else if (at.pos !== prev && !s.timer) redraw = true;
     }
+    if (!this.sweeps.size) this.endPass();
+    else if (redraw) this.syncDials();
   }
 
-  /** each track's step playing (-1 none) and the pattern it plays, as showSteps last heard */
-  private stepsAt = new Map<number, { pos: number; pat: number }>();
-  /** live P-lock recording's sweeps (#519 Q2, live-locks.ts), by row (`module/param`): the track, the value it locks, the
-   * step it last wrote, the timer that ends it, what puts the row's control back on its normal value */
+  private stepsAt = new Map<number, Playhead>();
   private sweeps = new Map<string, Sweep>();
 
-  /** a row's control turned to `v` (`done` puts it back on the row's normal value when the sweep ends): true when live
-   * P-lock recording took it, so the normal value stays. It does while REC records, the armed track plays, and the row is
-   * on a device the track drives (lockRows) */
-  private liveLock(module: number, param: string, v: number, done?: () => void): boolean {
+  /** Record a control on a device the armed track drives, without changing its normal value. */
+  private liveLock(module: number, param: string, v: number, done?: (value: number) => void): boolean {
     const id = this.armedTrack;
     const at = id === null ? undefined : this.stepsAt.get(id);
     if (!this.recOn || id === null || !at || at.pos < 0) return false;
+    const t = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
+    if (!t) return false;
     const key = `${module}/${param}`;
     let s = this.sweeps.get(key);
-    if (!s || s.id !== id) {
-      if (!this.lockRows(id).some((r) => r.module === module && r.param === param)) return false;
-      s = { id, module, param, value: v, step: -1, timer: 0 };
-      this.sweeps.set(key, s);
+    if (!s) {
+      const row = this.lockRows(id).find((r) => r.module === module && r.param === param);
+      if (!row || row.pd.fixed) return false;
+      const { pd } = row;
+      const motion = new MotionTake(module, param, motionRow(pd) ? (pd.top ?? pd.max) - pd.min : 0);
+      s = { id, pat: at.pat, module, param, pd, value: row.value, motion, provisional: false, timer: 0 };
     }
-    s.value = v;
+    const value = lockValue(s.pd, v);
+    if (s.timer && s.value === value) return true;
+    const step = s.motion.through >> 3;
+    const r = s.motion.write(this.patch, t, s.pat, at.pos, at.phase, value);
+    if (r && 'refused' in r) {
+      showToast(r.refused, 3000);
+      return true;
+    }
+    if (!r) return true;
+    if (!this.pass) {
+      this.endGesture();
+      this.pass = { id, before: this.snap() };
+    }
+    this.setLocks(t, r.locks, s.pat);
+    this.sweeps.set(key, s);
+    s.value = value;
     if (done) s.done = done;
     window.clearTimeout(s.timer);
-    s.timer = window.setTimeout(() => this.endSweep(key), LIVE_LOCK_MS);
-    this.sweepWrite(s, at.pos, at.pat);
+    s.timer = window.setTimeout(() => {
+      s.timer = 0;
+      s.motion.pause();
+      this.sendSweep(s, null);
+      this.stepGrids.get(s.id)?.refresh();
+      this.syncDials();
+    }, LIVE_LOCK_MS);
+    this.sendSweep(s, value);
+    if (step !== at.pos) this.stepGrids.get(id)?.refresh();
+    this.syncDials();
     return true;
   }
-  /** a sweep's value locked on step `step` of pattern `pat` (an undo step with the gesture), or refused with a note */
-  private sweepWrite(s: Sweep, step: number, pat: number): void {
-    s.step = step;
-    const t = this.patch.modules.find((x) => x.id === s.id && x.type === 'steps');
-    const target = this.patch.modules.find((x) => x.id === s.module);
-    const pd = target && DEFS[target.type]?.params.find((q) => q.name === s.param);
-    if (!t || !target || !pd) return;
-    const r = liveLock(this.patch, t, pat, step, s.module, s.param, lockValue(pd, s.value), target.params[s.param] ?? pd.default);
-    if (!r) return;
-    if ('refused' in r) {
-      showToast(r.refused, 3000);
-      return;
+
+  /** Audio runs ahead of the editor's playhead reports. While REC is latched it must hear the new hold,
+   * never the restore point just ahead of the playhead. Only overdubs with a tail need a different view. */
+  private sendSweep(s: Sweep, value: number | null): void {
+    if (!this.ev.onLiveLocks) return this.ev.onStructure(this.patch);
+    let playback: Patch | undefined;
+    s.provisional = s.motion.hasTail;
+    for (const row of this.sweeps.values()) {
+      if (!row.motion.hasTail) continue;
+      const t = this.patch.modules.find((m) => m.id === s.id);
+      if (!t) break;
+      const locks = playedLocks(t, s.pat)?.filter((l) => !this.sweeps.get(`${l.module}/${l.param}`)?.motion.inTail(l));
+      const track = { ...t };
+      if (s.pat) {
+        track.patterns = t.patterns!.slice();
+        track.patterns[s.pat - 1] = { ...track.patterns[s.pat - 1], locks };
+      } else track.locks = locks;
+      playback = { ...this.patch, modules: this.patch.modules.map((m) => m === t ? track : m) };
+      break;
     }
-    this.touch();
-    this.setLocks(t, r.locks, pat);
-    this.ev.onStructure(this.patch);
-    this.stepGrids.get(t.id)?.refresh();
+    this.ev.onLiveLocks(s.id, s.pat, s.module, s.param, value, playback);
+  }
+
+  /** Finish before replacing a pattern so the next playhead report cannot restore its old motion. */
+  private endSweeps(id?: number, pat?: number): void {
+    if (!this.sweeps.size) return;
+    for (const [key, s] of this.sweeps)
+      if ((id === undefined || s.id === id) && (pat === undefined || s.pat === pat)) this.endSweep(key);
+    if (!this.sweeps.size) this.endPass();
   }
   private endSweep(key: string): void {
     const s = this.sweeps.get(key);
     if (!s) return;
     window.clearTimeout(s.timer);
     this.sweeps.delete(key);
-    s.done?.();
+    if (s.timer || s.provisional) {
+      this.sendSweep(s, null);
+      this.stepGrids.get(s.id)?.refresh();
+    }
+    const m = this.patch.modules.find((x) => x.id === s.module);
+    if (m && (!this.playing || this.recOn)) s.done?.(this.playing ? this.shownParam(m, s.param) : m.params[s.param]);
+    this.syncDials();
   }
   /** a knob of the deck turned a row (K1..K4 and the wheel): a live P-lock while REC records (liveLock), else its value */
   private turnRow(id: number, name: string, v: number): void {
-    if (!this.liveLock(id, name, v, () => this.syncDials())) this.setParam(id, name, v);
+    if (!this.liveLock(id, name, v)) this.setParam(id, name, v);
   }
   /** each Steps track's mute as the engine last reported it (showSteps), by module id */
   private mutesShown = new Map<number, boolean>();
@@ -1961,6 +2027,7 @@ export class Editor {
       clear: (p) => {
         const t = m();
         if (!t) return;
+        this.endSweeps(id, p);
         this.touch();
         const locked = !!patternLocksOf(t, p)?.length;
         this.setNotes(t, undefined, p);
@@ -2051,6 +2118,7 @@ export class Editor {
   locksFromDevice(id: number, locks: StepLock[], pat = 0): void {
     const m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
     if (!m) return;
+    this.endSweeps(id, pat);
     this.touch();
     this.setLocks(m, locks, pat);
     this.ev.onStructure(this.patch);
@@ -2067,7 +2135,7 @@ export class Editor {
     } else {
       const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
       while (pats.length < p) pats.push(null);
-      const x: Pattern = { ...(pats[p - 1] ?? {}) };
+      const x: Pattern = { ...(pats[p - 1] ?? (m.locks ? { locks: m.locks } : {})) };
       if (n) x.notes = n;
       else delete x.notes;
       pats[p - 1] = x;
@@ -2110,7 +2178,7 @@ export class Editor {
     if (l) x.locks = l;
     else delete x.locks;
     pats[p - 1] = x;
-    m.patterns = fixPatterns(pats);
+    m.patterns = pats;
   }
 
   /* ---- patterns and songs (#375; track.ts SeqState on Main: the selected pattern, the song playing, the songs) */
@@ -2271,14 +2339,17 @@ export class Editor {
     this.stepGrids.get(id)?.refresh();
     this.roll?.view.render();
   }
-  /** copy pattern `from` of every track to pattern `to` (pattern-ops.ts copyPattern): an undo step */
-  copyPattern(from: number, to: number): void {
+  /** Copy every track or one part without changing the pattern in view. */
+  copyPattern(from: number, to: number, scope?: number | 'all'): void {
     if (from === to || to < 0 || to >= PATTERNS_MAX) return;
+    this.endSweeps(typeof scope === 'number' ? scope : undefined, to);
     this.touch();
-    copyPatternIn(this.patch, from, to);
+    copyPatternIn(this.patch, from, to, scope);
     this.ev.onStructure(this.patch);
+    if (scope !== undefined && !to) this.rebuild(); // P01's timing lives on the track cards.
     for (const g of this.stepGrids.values()) g.refresh();
     this.roll?.view.render();
+    this.songView?.render();
   }
   /** the first empty pattern after `from`, round from pattern 2 (pattern-ops.ts): where Copy copies to; -1 when all 64 are
    *  used */
@@ -2289,6 +2360,7 @@ export class Editor {
    *  step; nothing when there is nothing to clear */
   clearAllPatterns(): void {
     if (patternsEmpty(this.patch)) return;
+    this.endSweeps();
     this.touch();
     clearAllPatternsIn(this.patch);
     this.ev.onStructure(this.patch);
@@ -2304,6 +2376,7 @@ export class Editor {
     const r = run(trial, p, id);
     if ('refused' in r) return this.ev.onError(RESIZE_REFUSED[how][r.refused]);
     if (!fromDevice && encodedSize(trial) > Math.max(DEVICE.bytes, encodedSize(this.patch))) return this.ev.onError(RESIZE_REFUSED[how].full);
+    this.endSweeps(id, p);
     this.touch();
     run(this.patch, p, id);
     this.ev.onStructure(this.patch);
@@ -2316,6 +2389,7 @@ export class Editor {
   rotatePattern(p: number, id: number, d: number, note?: number): void {
     const trial = structuredClone(this.patch);
     if ('refused' in rotatePatternIn(trial, p, id, d, note)) return;
+    if (note === undefined) this.endSweeps(id, p);
     this.touch();
     rotatePatternIn(this.patch, p, id, d, note);
     this.ev.onStructure(this.patch);
@@ -2323,7 +2397,8 @@ export class Editor {
     this.roll?.view.render();
   }
   /** the FM-1's SEQ page ran a pattern command (PATTERN_OP, #1177, #1178, D-838, D-841, D-848): the same here, an undo
-   *  step, not sent back (main.ts marks it). op 1: pattern `from` copied to `to`, which is selected; op 2: everything
+   *  step, not sent back (main.ts marks it). op 1: pattern `from` copied to `to`. PATTERN_NOW gives the selection.
+   *  Op 10 copies all or one part without selecting the copy. Op 2: everything
    *  cleared; op 4: pattern `from` of every track doubled (hash bit 0: of the Steps module `to` alone, device form); op 5:
    *  halved; op 6: pattern `from` of the Steps module `to`
    *  (device form) shifted by the hash's low byte (signed), only the drum row of note (byte 1) - 1 when byte 1 is set; op
@@ -2335,9 +2410,14 @@ export class Editor {
    *  made it, #333). Any other op
    *  (3, retired) does nothing */
   patternOpFromDevice(op: number, from: number, to: number, hash = 0): void {
-    if (op === PATTERN_OP.copy && from >= 0 && from < PATTERNS_MAX && to > 0 && to < PATTERNS_MAX) {
+    if (op === PATTERN_OP.copy && from >= 0 && from < PATTERNS_MAX && to >= 0 && to < PATTERNS_MAX) {
       this.copyPattern(from, to);
-      this.selectPattern(to);
+    } else if (op === PATTERN_OP.copyScope && from >= 0 && from < PATTERNS_MAX) {
+      if (!hash) this.copyPattern(from, to, 'all');
+      else {
+        const m = deviceView(this.patch, true).patch.modules[hash - 1];
+        if (m?.type === 'steps') this.copyPattern(from, to, m.id);
+      }
     } else if (op === PATTERN_OP.clearAll) this.clearAllPatterns();
     else if ((op === PATTERN_OP.double || op === PATTERN_OP.halve) && from >= 0 && from < PATTERNS_MAX) {
       const id = hash & 1 ? deviceView(this.patch, true).patch.modules[to]?.id : undefined;
@@ -2421,6 +2501,7 @@ export class Editor {
       roll: () => (this.roll?.id === m.id ? this.closeRoll() : this.openRoll(m.id)),
       lockRows: () => this.lockRows(m.id),
       locks: (l) => {
+        this.endSweeps(m.id, this.pattern);
         this.touch();
         this.setLocks(m, l);
         this.ev.onStructure(this.patch);
@@ -2598,7 +2679,7 @@ export class Editor {
     this.recOn = on;
     if (!on) {
       this.endPass();
-      for (const key of [...this.sweeps.keys()]) this.endSweep(key);   // (live P-lock recording ends with REC)
+      this.endSweeps();
     }
     const id = this.armedTrack;
     if (id === null) return;
@@ -2615,7 +2696,7 @@ export class Editor {
   }
 
   /** the pass being recorded live: its track, the time round the pattern, the patch before it (one undo step per pass) */
-  private pass: { id: number; loop: number; before: string } | null = null;
+  private pass: { id: number; loop?: number; before: string } | null = null;
 
   private endPass(): void {
     const p = this.pass;
@@ -2629,11 +2710,12 @@ export class Editor {
     for (const { id, loop, note, timed } of took) {
       const m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
       if (!m) continue;
-      if (this.pass && (this.pass.id !== id || this.pass.loop !== loop)) this.endPass();
+      // A knob can start this pass before the first recorded note tells us its loop number.
+      if (this.pass && (this.pass.id !== id || (this.pass.loop !== undefined && this.pass.loop !== loop))) this.endPass();
       if (!this.pass) {
         this.endGesture();
         this.pass = { id, loop, before: this.snap() };
-      }
+      } else this.pass.loop = loop;
       this.setNotes(m, overdub(patternOf(m, this.pattern).notes, [note], timed));
       this.stepGrids.get(id)?.refresh();
     }
@@ -3168,7 +3250,11 @@ export class Editor {
     /** a value's place on the slider, 0..1 (its track spans the browser-only stretch too) */
     const trackOf = (v: number): number => (pd.log ? toUnit(pd, v) : (v - pd.min) / (topOf(range()) - pd.min));
     const begin = (): void => {
-      if (!editing) offset = Number(input.value) - posOf(m.params[pd.name]);
+      if (!editing) {
+        const id = this.recOn ? this.armedTrack : null;
+        const live = id !== null && (this.stepsAt.get(id)?.pos ?? -1) >= 0 && this.lockRows(id).some((r) => r.module === m.id && r.param === pd.name && !r.pd.fixed);
+        offset = live ? 0 : Number(input.value) - posOf(m.params[pd.name]);
+      }
       editing = true;
     };
     input.onpointerdown = (e) => {
@@ -3184,7 +3270,7 @@ export class Editor {
       // a row without a grid: a key moves the value by a step from where it is, a tenth of one with Shift (#538); Page
       // keys a tenth of the range
       e.preventDefault();
-      const rd = range(), from = m.params[pd.name], hi = pd.log ? pd.max : topOf(rd);
+      const rd = range(), from = this.shownParam(m, pd.name), hi = pd.log ? pd.max : topOf(rd);
       const dir = ['ArrowRight', 'ArrowUp', 'PageUp'].includes(e.key) ? 1 : -1;
       const page = e.key.startsWith('Page'), fine = e.shiftKey && !page;
       const to = e.key === 'Home' ? rd.min : e.key === 'End' ? hi
@@ -3230,9 +3316,10 @@ export class Editor {
         input.value = String(at);
         if (v === m.params[pd.name]) return;
       }
-      // REC records and the armed track drives this row (#519 Q2): a P-lock on the step playing, the base kept; the thumb
-      // goes back to the base when the sweep ends
-      if (this.liveLock(m.id, pd.name, v, () => { input.value = String(posOf(m.params[pd.name]) + offset); show(m.params[pd.name]); })) {
+      // REC keeps the base. On wrap, show the value playing at the start of the next loop.
+      if (this.liveLock(m.id, pd.name, v, (playing) => {
+        if (!editing) { input.value = String(posOf(playing) + offset); show(playing); }
+      })) {
         show(v);
         return;
       }
@@ -3258,7 +3345,7 @@ export class Editor {
       input.checked = m.params[pd.name] >= 0.5;
       input.oninput = () => {
         const v = input.checked ? 1 : 0;
-        if (this.liveLock(m.id, pd.name, v, () => { input.checked = m.params[pd.name] >= 0.5; show(m.params[pd.name]); })) {   // (#519 Q2)
+        if (this.liveLock(m.id, pd.name, v, (playing) => { input.checked = playing >= 0.5; show(playing); })) {   // (#519 Q2)
           show(v);
           return;
         }
@@ -3334,7 +3421,8 @@ export class Editor {
     let jackWas = jackAt(m.params[pd.name]);
     this.parameterDisplays.push({ id: m.id, jack: thumb?.jack ?? sel?.jack ?? pickJack ?? undefined, update: (values) => {
       const base = m.params[pd.name];
-      const v = values?.[pd.name] ?? base;
+      const sweep = this.sweeps.size ? this.sweeps.get(`${m.id}/${pd.name}`) : undefined;
+      const v = sweep ? this.shownParam(m, pd.name) : values?.[pd.name] ?? base;
       if (!Number.isFinite(v)) return false;
       const automated = Math.abs(v - base) > 1e-6;
       const text = fmt(v, values ?? m.params);
@@ -3596,7 +3684,16 @@ export class Editor {
   }
 
   /** the transport runs (editor state: the Play switch, Space) */
-  playing = false;
+  private running = false;
+  get playing(): boolean { return this.running; }
+  set playing(on: boolean) {
+    this.running = on;
+    if (!on) {
+      this.endSweeps();
+      this.endPass();
+      this.stepsAt.clear();
+    }
+  }
 
   // ---- zoom and touch: the cards and cables are scaled by `zoom`; offsets stay in layout pixels, pointer deltas are divided by it
 
@@ -5565,6 +5662,7 @@ export class Editor {
   /** put `target` on screen with the canvas layout kept (ab.ts flipPlan): live messages when only values differ, else a
    *  full load; `silence` (a switch, D-970): both engines silenced first (onSilence); no undo step */
   private swapTo(target: Patch, silence = false): void {
+    this.endSweeps();
     if (silence) this.ev.onSilence?.(this.patch);
     const plan = flipPlan(this.patch, target);
     this.patch = plan.patch;
@@ -9461,7 +9559,7 @@ export class Editor {
     const m = r && this.patch.modules.find((x) => x.id === r.module);
     const pd = m && DEFS[m.type].params.find((q) => q.name === r!.param);
     if (!r || !m || !pd) return false;
-    const v = this.sweeps.get(`${m.id}/${r.param}`)?.value ?? this.shownParam(m, r.param);   // (a live P-lock sweep: from its value)
+    const v = this.shownParam(m, r.param);
     const rd = rowRange(m.type, m.params, pd);   // (a Selector's positions in use, #358)
     const w = fine ? v + notches * stepOf(pd) * FINE : fromUnit(rd, Math.min(1, Math.max(0, toUnit(rd, v) + notches / 100)));
     this.turnRow(m.id, r.param, pd.toggle ? (notches > 0 ? 1 : 0)
@@ -10349,9 +10447,23 @@ export class Editor {
     return row;
   }
 
-  /** a parameter's value as the rows and knobs show it: Main's tempo is the global tempo while that is on (D-907) */
+  /** Relative turns start from the sweep or the value playing on the armed track, not the underlying base. */
   private shownParam(m: ModuleInst, name: string): number {
-    return isGlobalTempo(m.type, name) ? tempo.bpm : m.params[name];
+    if (isGlobalTempo(m.type, name)) return tempo.bpm;
+    if (this.recOn) {
+      const sweep = this.sweeps.get(`${m.id}/${name}`);
+      if (sweep?.timer) return sweep.value;
+      const id = this.armedTrack;
+      const at = id === null ? undefined : this.stepsAt.get(id);
+      if (at && at.pos >= 0) {
+        const t = this.patch.modules.find((x) => x.id === id)!;
+        const locks = playedLocks(t, at.pat);
+        if (sweep) return locks?.find((l) => l.at === at.pos && l.motion === undefined && l.module === m.id && l.param === name)?.value ?? sweep.value;
+        const row = locks?.filter((l) => l.module === m.id && l.param === name);
+        if (row?.length) return motionValue(row, patternOf(t, at.pat).len, at.pos, at.phase) ?? m.params[name];
+      }
+    }
+    return m.params[name];
   }
 
   /** the global tempo moved (its row elsewhere, the FM-1, the knobs): Main's tempo row and the knobs follow; the setting

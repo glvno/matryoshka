@@ -7,13 +7,20 @@ import { everywhereRows, FM1_NOTES, modernSheetLines, gestureText, HELP_STATES, 
 export interface HelpGroup { title: string | null; state?: HelpState; rows: { keys: string; text: string }[] }
 
 /** MODERN's controls sheet (D-1950), as its note says it */
-const SHEET_MODERN = 'the controls sheet: each control alone where the FM-1 is now (its tab) and everywhere (EVERYWHERE), a line for what each held button does, and the combinations that delete or overwrite; the other combinations are on a button’s layer (held alone a moment). Its header names the tabs and has a bar per page: SELECT turns the page, ALGO the tab, HOME closes it; the note keys and PLAY still work, the other controls do nothing meanwhile';
+const NOTES_MODERN = [
+  { keys: 'OCT- + OCT+', text: 'open the controls sheet for this page. SELECT changes tabs, ALGO turns pages and HOME closes the sheet' },
+  { keys: 'tap or hold', text: 'tap for less than 0.6 seconds. Hold a button to see its combinations. Releasing after a hold or a combination never taps the button' },
+  { keys: 'numbered keys', text: 'with a button held, black keys choose items and white keys choose positions. Where there are more, tap OCT- or OCT+ to page by eight black keys or sixteen white keys' },
+  { keys: 'FX on STEPS', text: 'order matters. Hold FX before playing a key for an accent. Hold or select a step first, then tap FX to repeat the hit. In step record, tap FX at the cursor. For a fill, hold PLAY first, then hold FX or tap it to fill to the end of the pass' },
+  { keys: 'save changes?', text: 'before switching patches with ENV + PRESET or the palette, SAVE saves and switches, REC switches without saving and HOME cancels' },
+  ...FM1_NOTES.filter((n) => n.keys === 'quick start' || n.keys === 'SAVE held at power-on'),
+];
 
 /** the section's groups in a layout (#552): the notes (no title), Everywhere, then one per state */
 export function fm1HelpGroups(l: LayoutKey = 'classic'): HelpGroup[] {
   const cap = (t: string): string => t[0].toUpperCase() + t.slice(1);
   return [
-    { title: null, rows: l === 'modern' ? FM1_NOTES.map((n) => (n.keys === 'OCT- + OCT+' ? { keys: n.keys, text: SHEET_MODERN } : n)) : FM1_NOTES },
+    { title: null, rows: l === 'modern' ? NOTES_MODERN : FM1_NOTES },
     ...(l === 'modern' ? [{ title: 'Held buttons', rows: modernSheetLines().filter((r) => r.id.startsWith('role-')).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) })) }] : []),
     { title: 'Everywhere', rows: everywhereRows(l).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) + onlyIn(r) })) },
     ...HELP_STATES.filter((s) => stateRows(s, l).length).map((s) => ({ title: cap(stateTitle(s, l)), state: s, rows: stateRows(s, l).map((r) => ({ keys: gestureText(r.gesture), text: rowHelp(r) })) })),   // (a state a layout never shows: none, CLASSIC's SOUNDS)

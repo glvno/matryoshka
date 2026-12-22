@@ -538,9 +538,13 @@ Up to 8 sounds collected for a project, in order, to switch among them. Each ent
 
 The two inputs `p1` and `p2` most modules have, each with an attenuverter, routed onto parameters by a matrix.
 
+### Knob motion
+
+The path a knob takes during recording. The track keeps points along that path, each with a time and a value. It plays the changes between connected points, even on steps without notes.
+
 ### P-lock
 
-A value of its own for one row of a device on one step of a Steps track's pattern (parameter lock, after Elektron's). The row plays it while the playhead is on that step and its normal value on the other steps. A knob turned while REC records writes P-locks on the steps it plays over.
+A value for one row of a device on one step of a Steps track's pattern (parameter lock, after Elektron's). It takes the place of the row's usual value or recorded knob motion for just that step.
 
 ### Paraphonic
 
@@ -691,6 +695,10 @@ In the MODERN controls layout, a step selected with SEL held and its white key o
 ### Selector
 
 The control for a choice parameter: a notched groove with the jack on the live choice.
+
+### Effect bus
+
+An effect that several instruments share in a groovebox: Delay bus or Reverb bus. Its card has one send row per instrument, how much of that instrument goes into the effect. The effect's sound is added to the instruments' dry sound. Unlike the [Output drawer](#output-drawer), which takes the whole mix, each instrument sets its own amount.
 
 ### Send mode
 
@@ -882,7 +890,7 @@ A saved copy of the learner's patch kept by the tutorial, so work replaced by a 
 
 ### Verb
 
-In the MODERN controls layout, a button held with a key: it acts on that key's thing on the page on screen. SEL, PLAY, REC, SAVE and SEQ are verbs; ENV held with a black key is the palette ([D-1915](device-ui.md#D-1915)).
+In the MODERN controls layout, a button held with a key: it acts on that key's thing on the page on screen. For example, hold FX to switch a device, REC to arm a track or PLAY to mute one ([D-2050](device-ui.md#D-2050), [D-2051](device-ui.md#D-2051)). ENV held with a black key is the palette ([D-1914](device-ui.md#D-1914)).
 
 ### Version map
 

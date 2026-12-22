@@ -9,7 +9,7 @@
  *   static int  m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len);   preset bank: 0 = ok,
  *                                                               -2 = the slot holds a stored sample's piece
  *   static int  m1_slot_erase(uint32_t slot);
- *   static int  m1_slot_info(uint32_t slot, char *name, uint32_t *len);                          1 = the slot holds a preset,
+ *   static int  m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format);         1 = the slot holds a patch,
  *                                                               2 = a stored sample's piece (D-1601), 0 = empty
  *   static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len);   SLOT_GET: the slot's
  *                                                               patch binary (mode 0 as stored, mode 1 with every pattern
@@ -116,7 +116,7 @@
 #include "dev_text.h"
 #include "crc16.h"
 
-#define M1_PATCH_MAX 3840u                                   /* a bank slot is one 4 KB sector: 256 B of header, the patch */
+#define M1_PATCH_MAX 7680u                                   /* up to two sectors, each with 256 B of header */
 #define M1_VERSION 1
 
 enum { C_HELLO = 0x01, C_CHUNK = 0x10, C_COMMIT = 0x11, C_STORE = 0x12, C_PARAM = 0x20, C_ATT = 0x21, C_BYPASS = 0x22, C_RANGE = 0x23, C_TRANSPORT = 0x25, C_MUTE = 0x27, C_FOCUS = 0x29, C_TRACK = 0x2A, C_DIAG = 0x2B, C_LIVE = 0x2C, C_PRESETS = 0x2D, C_PRESET_GET = 0x2E, C_PRESET_PUT = 0x2F, C_PRESET_DEL = 0x30, C_SANDBOX = 0x31, C_TEST_KEY = 0x32, C_TEST_TURN = 0x33, C_TEST_SCREEN = 0x34, C_TEST_PEAK = 0x35, C_PATTERN = 0x36, C_SONG = 0x37, C_TEMPO = 0x38, C_ARMS = 0x39, C_DEVICE_SETTINGS = 0x3A, C_PATS = 0x3B, C_PAT_GET = 0x3C, C_PAT_PUT = 0x3D, C_PAT_DEL = 0x3E, C_SLOT = 0x13, C_SLOT_ERASE = 0x14, C_SLOT_INFO = 0x15, R_ACK = 0x40, R_INFO = 0x41, R_SLOT = 0x42, R_SLOT_NOW = 0x43, R_MUTE = 0x45, R_PARAM_NOW = 0x47, R_FOCUS_NOW = 0x48, R_TRACK = 0x49, R_DIAG = 0x4B, R_PRESET = 0x4C, R_PRESET_DATA = 0x4D, R_PRESET_STORED = 0x4E, R_SCREEN = 0x50, R_PEAK = 0x51, R_PATTERN_NOW = 0x52, R_SONG_NOW = 0x53, R_ARMS_NOW = 0x54, R_TEMPO_NOW = 0x55, R_LOCKS_NOW = 0x56, R_KEYS_NOW = 0x57, R_GUIDE_NOW = 0x58, R_DEVICE_SETTINGS = 0x59, R_PATTERN_ORIGIN = 0x5A, R_PAT = 0x5B, R_PAT_DATA = 0x5C, R_PAT_STORED = 0x5D, R_PAT_LINK_NOW = 0x5E };
@@ -145,7 +145,7 @@ enum { C_PADS = 0x1D, R_PADS_NOW = 0x64 };                  /* the global pad ma
 enum { R_PATTERN_OP = 0x65 };                               /* unasked (#1177, #1178, D-838, D-841, D-848): the SEQ page copied
                                                              * a pattern, cleared every pattern and song, doubled, halved or
                                                              * shifted a pattern; op u8, from u8, to u8, hash u32 LE (0 but for
-                                                             * op 6's shift; op 3 is retired; m1_pattern_op_now) */
+                                                             * shifts and scope; op 3 is retired; m1_pattern_op_now) */
 enum { C_VOICE = 0x03, R_VOICE_NOW = 0x6A };               /* a DX7's voice (#1338, feature bit 37): VOICE module u8 + its
                                                              * DX7_NDATA packed bytes, from the editor, into the running patch
                                                              * live, no answer; unasked VOICE_NOW the same after a voice row
@@ -233,7 +233,11 @@ enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, 
 static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len);   /* smp_link.c: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET (0x08 .. 0x0B) */
 #endif
 
-static uint8_t m1_up[M1_PATCH_MAX] ENG_POOL, m1_cur[M1_PATCH_MAX] ENG_POOL;     /* the patch as it runs (parameter edits included) */
+#ifndef ENG_LOWRAM
+#define ENG_LOWRAM
+#endif
+static uint8_t m1_up[M1_PATCH_MAX] ENG_LOWRAM __attribute__((aligned(4)));   /* also pl_copy's rollback words */
+static uint8_t m1_cur[M1_PATCH_MAX] ENG_LOWRAM;                              /* the patch as it runs (parameter edits included) */
 static uint32_t m1_up_got, m1_up_total, m1_cur_len;
 
 static uint16_t m1_crc16(const uint8_t *d, uint32_t n) { return (uint16_t)crc16_from(0xFFFFu, d, n); }   /* (crc16.h) */
@@ -319,13 +323,13 @@ static void m1_slot_now(uint32_t slot, const char *name)
  * carry the drum row mutes, #1510). Byte 26: feature bits 40..47 (M1_FEATURES6, 1.34). Byte 27: feature bits 48..55
  * (M1_FEATURES7, 1.36). Byte 28 (#1702): why the second core is barred until power-off (hal/fm1_cpu1.h FM1_C1_*: 1 a job
  * refused, 2 a job late, 4 a wrong self-test answer, 5 a crash beside it), 0 when it is not. Older firmware ends at byte
- * 19 and has its type compiled in. */
+ * 19 and has its type compiled in. Bytes 29..32: patch bytes and cable limit, u16 LE each. */
 static void m1_info(void)
 {
-    uint8_t p[29] = { 0 };
+    uint8_t p[33] = { 0 };
     p[0] = M1_VERSION;
     p[1] = ENG_MAX_MODULES;
-    p[2] = ENG_MAX_CABLES;
+    p[2] = 255;                              /* older editors read only this byte */
     p[3] = (uint8_t)((m1_flash_ok() ? 1u : 0u) | (m1_cur_len ? 2u : 0u) | (m1_midi_out() ? M1_INFO_MIDI_OUT : 0u)
                      | m1_panel_flags());
     p[4] = 255u;                                             /* (was the delay count: any number since 1.10, the effect memory holds their lines) */
@@ -343,6 +347,10 @@ static void m1_info(void)
     p[26] = M1_FEATURES6;
     p[27] = M1_FEATURES7;
     p[28] = (uint8_t)m1_one_core();
+    p[29] = (uint8_t)M1_PATCH_MAX;
+    p[30] = M1_PATCH_MAX >> 8;
+    p[31] = (uint8_t)ENG_MAX_CABLES;
+    p[32] = ENG_MAX_CABLES >> 8;
     m1_pat_info(p + 14);
     m1_font_info(p + 20);
     m1_reply(R_INFO, p, sizeof p);
@@ -910,6 +918,11 @@ static int m1_wide_due(uint32_t s)
         return 0;
     return m1_can_wide() ? 1 : -1;
 }
+/* Do not reinterpret an old header: e.g. the same flag can mean disabled inputs or wavetables. */
+static int m1_motion_ready(void)
+{
+    return m1_cur[1] >= ENG_MOTION_FMT || !eng_raise(m1_cur, &m1_cur_len, M1_PATCH_MAX, ENG_MOTION_FMT);
+}
 /* a Steps section as the engine has it into the binary (SAVE keeps it): s ENG_SEC_NOTES the notes (pattern 1 of each
  * track), ENG_SEC_PATTERNS the patterns and songs (format 48), ENG_SEC_LOCKS the P-locks (format 49, #524), the patterns
  * of bit mask omit left out (the clean linked ones, m1_pat_clean: their content is the store's, #901; bit 0, pattern 1,
@@ -920,6 +933,8 @@ static int m1_steps_write(uint32_t s, uint64_t omit)
 {
     uint32_t sec, old;
     int n, up;
+    if (s == ENG_SEC_LOCKS && m1_cur[1] < ENG_MOTION_FMT && eng_has_motion() && !m1_motion_ready())
+        return 0;
     if (m1_steps_size(s, omit, &sec, &old, &n))
         return 0;
     up = n > 0 ? m1_wide_due(s) : 0;
@@ -977,6 +992,8 @@ static void m1_patch_patterns(void)
     if (!ok)
         m1_patch_full();
 }
+/* A pre-48 patch that could not be upgraded at load cannot store a copy (as in m1_steps_size). */
+static int m1_can_copy(void) { return m1_cur[1] >= 48u; }
 /* the patterns, songs and P-locks into the binary, saying whether they went in (#1177): 0 when it could not hold them
  * (it keeps its old sections then, and the caller undoes the engine's change) */
 static int m1_patterns_fit(void)
@@ -1132,7 +1149,8 @@ static int m1_patch_links(const uint8_t *s, uint32_t n)
     return 1;
 }
 /* unasked (#901): the running patch's link of pattern p changed on the FM-1 (the SEQ page's load, save and save as new,
- * SAVE writing it back): u8 pattern, u16 id (0 none), u32 the payload's hash as stored */
+ * SAVE writing it back): u8 pattern (bit 7: history restores just the link, not its payload), u16 id
+ * (0 none), u32 the payload's hash as stored */
 static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash)
 {
     uint8_t b[7];
@@ -1145,7 +1163,7 @@ static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash)
     m1_reply(R_PAT_LINK_NOW, b, sizeof b);
 }
 /* unasked (#1177, #1178): the SEQ page ran a pattern command the editor runs on its copy too, as one undo step there:
- * op u8 (patlink.c PATTERN_OP_*), from u8, to u8, hash u32 LE (0; the shift: its steps and row, protocol.ts PATTERN_OP) */
+ * op u8 (patlink.c PATTERN_OP_*), from u8, to u8, hash u32 LE (op 10: 0 all tracks, else module + 1; protocol.ts PATTERN_OP) */
 static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to, uint32_t hash)
 {
     uint8_t b[7], k;
@@ -1538,8 +1556,10 @@ static int m1_handle(const uint8_t *f, uint32_t n)
     case C_STORE:
         if (!m1_cur_len)
             m1_ack(C_STORE, 0, S_NONE, 0);
-        else
-            m1_ack(C_STORE, 0, m1_store(m1_cur, m1_cur_len) < 0 ? S_FLASH : S_OK, 0);
+        else {
+            int rc = m1_store(m1_cur, m1_cur_len);
+            m1_ack(C_STORE, 0, rc == -3 ? S_FULL : rc < 0 ? S_FLASH : S_OK, 0);
+        }
         break;
     case C_PARAM:
         if (len >= 6u) {
@@ -1594,7 +1614,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             break;
         }
         i = (uint32_t)m1_slot_write(slot, name, m1_up, total);
-        m1_ack(C_SLOT, slot, i == (uint32_t)-2 ? S_USED : i ? S_FLASH : S_OK, 0);   /* (S_USED: a sample's piece, D-1601) */
+        m1_ack(C_SLOT, slot, i == (uint32_t)-2 ? S_USED : i == (uint32_t)-3 ? S_FULL : i ? S_FLASH : S_OK, 0);
         m1_up_got = m1_up_total = 0;
         break;
     }
@@ -1605,7 +1625,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             m1_ack(C_SLOT_ERASE, d[0], m1_slot_erase(d[0]) ? S_FLASH : S_OK, 0);
         break;
     case C_SLOT_INFO: {
-        uint8_t r[4 + M1_NAME];
+        uint8_t r[5 + M1_NAME];
         char name[M1_NAME + 1];
         uint32_t n = 0, i, ok;
         if (len < 1u || d[0] >= bank_slots) {
@@ -1614,7 +1634,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         }
         for (i = 0; i <= M1_NAME; i++)
             name[i] = 0;
-        ok = (uint32_t)m1_slot_info(d[0], name, &n);
+        r[4 + M1_NAME] = 0;                 /* patch format for downgrade checks, 0 for samples and empty slots */
+        ok = (uint32_t)m1_slot_info(d[0], name, &n, r + 4 + M1_NAME);
         r[0] = d[0];
         r[1] = (uint8_t)ok;
         r[2] = (uint8_t)n;

@@ -242,7 +242,7 @@ describe('#1738: a user drawer preset of another factory instrument\'s chain, it
   }
 });
 
-describe('#1735: the FM-1 rebuilds a drawer exactly when the editor counts the rebuilt patch within 3,840 B, its preset name kept (D-284, D-1807)', () => {
+describe('#1735: the FM-1 rebuilds a drawer exactly when the editor counts the rebuilt patch within 7,680 B, its preset name kept (D-284, D-1807)', () => {
   // (Cassia 1 as the editor sends it (format 73, no text table), Monolith D's chain picked on the FM-1 as its PRESET turn
   // picks it; each MIDI map adds 5 B, so the rebuilt patch walks across the edge. The editor counts 12 B for the
   // instrument's preset name whatever its length; the FM-1 used to rebuild a copy that fitted only without the name and
@@ -252,16 +252,27 @@ describe('#1735: the FM-1 rebuilds a drawer exactly when the editor counts the r
     const mono = PRESETS['Monolith D'](), ma = mono.assemblies!.find((a) => drawerScope(mono, a)?.effects.length)!;
     const fx = resolveEffects(mono, ma, presetsOf(mono, ma).find((x) => x.factory && drawerPresetInfo(x))!, drawerScope(mono, ma)!);
     if (typeof fx === 'string') throw new Error(fx);
-    const make = PRESETS['Cassia 1'], probe = make(), id = probe.assemblies!.find((a) => drawerScope(probe, a)?.effects.length)!.id;
+    // Leave enough audio memory for the added compressor: this exercises storage, not the voice limit.
+    const make = () => {
+      const patch = PRESETS['Cassia 1']();
+      patch.modules.find(m => m.type === 'alloc')!.params.voices = 4;
+      return patch;
+    };
+    const probe = make(), id = probe.assemblies!.find((a) => drawerScope(probe, a)?.effects.length)!.id;
     const made = make();
     rebuildDrawer(made, drawerScope(made, made.assemblies!.find((x) => x.id === id)!)!, fx);
     const preset = capturePreset(made, made.assemblies!.find((x) => x.id === id)!, 'ZZ CHAIN');
     const words = encodePresetV2({ values: preset.values, drawer: fx.map((e) => e.structure), settings: preset.settings });
     const rows = layout(probe).devs.find((d) => d.asm === id)!.pages.flatMap((pg) => pg.rows);
     const diffs: string[] = [];
+    // Fill exactly the extra sector: 6 header bytes, 2 empty patterns, 4 × 3 pattern bytes and 955 four-byte notes.
+    const patterns = [null, null, ...[238, 239, 239, 239].map(length => ({
+      notes: Array.from({ length }, (_, i) => ({ at: i >> 4, len: 1, note: 48 + (i & 15), vel: 90 })),
+    }))];
     let fits = 0, over = 0;
     for (let k = 0; k <= 8; k++) {
       const before = make();
+      before.modules.find((m) => m.type === 'steps')!.patterns = patterns;
       before.midiLearn = rows.slice(0, k).map((r, i) => ({ src: i + 1, module: r.module, param: r.param }));
       const ed = structuredClone(before);
       expect(applyPreset(ed, ed.assemblies!.find((x) => x.id === id)!, preset, true)).toBe(true);

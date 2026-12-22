@@ -1,0 +1,272 @@
+[
+ {
+  "analog": true,
+  "mode": "fixed",
+  "track": "BASS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.0342
+ },
+ {
+  "analog": true,
+  "mode": "fixed",
+  "track": "LEAD",
+  "identical": false,
+  "differing": 165856,
+  "maxDiff": 0.002808,
+  "peak": 0.0362
+ },
+ {
+  "analog": true,
+  "mode": "fixed",
+  "track": "PAD",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1808
+ },
+ {
+  "analog": true,
+  "mode": "fixed",
+  "track": "DRUMS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1501
+ },
+ {
+  "analog": true,
+  "mode": "fixed",
+  "track": "MIX",
+  "identical": false,
+  "differing": 165908,
+  "maxDiff": 0.002808,
+  "peak": 0.2234
+ },
+ {
+  "analog": true,
+  "mode": "two",
+  "track": "BASS",
+  "identical": false,
+  "differing": 127232,
+  "maxDiff": 0.00029,
+  "peak": 0.0325
+ },
+ {
+  "analog": true,
+  "mode": "two",
+  "track": "LEAD",
+  "identical": false,
+  "differing": 159012,
+  "maxDiff": 0.000229,
+  "peak": 0.0339
+ },
+ {
+  "analog": true,
+  "mode": "two",
+  "track": "PAD",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1808
+ },
+ {
+  "analog": true,
+  "mode": "two",
+  "track": "DRUMS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1501
+ },
+ {
+  "analog": true,
+  "mode": "two",
+  "track": "MIX",
+  "identical": false,
+  "differing": 161556,
+  "maxDiff": 0.000443,
+  "peak": 0.2279
+ },
+ {
+  "analog": true,
+  "mode": "fold",
+  "track": "BASS",
+  "identical": false,
+  "differing": 138022,
+  "maxDiff": 0.000336,
+  "peak": 0.0325
+ },
+ {
+  "analog": true,
+  "mode": "fold",
+  "track": "LEAD",
+  "identical": false,
+  "differing": 160736,
+  "maxDiff": 0.00029,
+  "peak": 0.0339
+ },
+ {
+  "analog": true,
+  "mode": "fold",
+  "track": "PAD",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1808
+ },
+ {
+  "analog": true,
+  "mode": "fold",
+  "track": "DRUMS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1501
+ },
+ {
+  "analog": true,
+  "mode": "fold",
+  "track": "MIX",
+  "identical": false,
+  "differing": 163031,
+  "maxDiff": 0.00058,
+  "peak": 0.2279
+ },
+ {
+  "analog": false,
+  "mode": "fixed",
+  "track": "BASS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.0352
+ },
+ {
+  "analog": false,
+  "mode": "fixed",
+  "track": "LEAD",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.037
+ },
+ {
+  "analog": false,
+  "mode": "fixed",
+  "track": "PAD",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1808
+ },
+ {
+  "analog": false,
+  "mode": "fixed",
+  "track": "DRUMS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1501
+ },
+ {
+  "analog": false,
+  "mode": "fixed",
+  "track": "MIX",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.2245
+ },
+ {
+  "analog": false,
+  "mode": "two",
+  "track": "BASS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.0318
+ },
+ {
+  "analog": false,
+  "mode": "two",
+  "track": "LEAD",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.0326
+ },
+ {
+  "analog": false,
+  "mode": "two",
+  "track": "PAD",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1808
+ },
+ {
+  "analog": false,
+  "mode": "two",
+  "track": "DRUMS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1501
+ },
+ {
+  "analog": false,
+  "mode": "two",
+  "track": "MIX",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.2283
+ },
+ {
+  "analog": false,
+  "mode": "fold",
+  "track": "BASS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.0318
+ },
+ {
+  "analog": false,
+  "mode": "fold",
+  "track": "LEAD",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.0326
+ },
+ {
+  "analog": false,
+  "mode": "fold",
+  "track": "PAD",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1808
+ },
+ {
+  "analog": false,
+  "mode": "fold",
+  "track": "DRUMS",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.1501
+ },
+ {
+  "analog": false,
+  "mode": "fold",
+  "track": "MIX",
+  "identical": true,
+  "differing": 0,
+  "maxDiff": 0,
+  "peak": 0.2283
+ }
+]

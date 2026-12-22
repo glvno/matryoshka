@@ -253,7 +253,7 @@ static void ops(void)
         uint32_t from = PATTERN_OPS[c].from, to = PATTERN_OPS[c].to;
         OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
         OK(to > 0u && to < ENG_PATTERNS && pl_free(to) && pl_has_notes(from));
-        OK(pl_copy(from, to) == 0);
+        OK(pl_copy(from, to, 1) == 0);
         eng_pattern_set(to);
         m1_patch_patterns();
         na = content(m1_cur, m1_cur_len, a);
@@ -332,6 +332,44 @@ static int refused(int (*op)(uint32_t, uint32_t *, uint32_t, uint32_t), uint32_t
     nb = state(b);
     return m1_cur_len == len && !memcmp(bin, m1_cur, len) && na == nb && !memcmp(a, b, na);
 }
+/* #2066: use real records, not more patterns (those can spill, or exhaust the note pool before the patch fills).
+ * Append unconnected Matrix modules to these counted, single-part patches. Each holds up to 16 gains; an explicit
+ * empty presence byte instead of the template flag lets the last few bytes reach the exact SLOT_GET boundary. */
+static uint32_t add_matrices(uint8_t *b, uint32_t len, uint32_t extra)
+{
+    uint32_t count = extra <= SL_HALF ? 64u : 128u, at = eng_records_end(b, len, 0);
+    uint32_t groups = eng_cables_grouped(b) ? count / 2u : 0u;
+    uint32_t values = extra - groups - 2u * count, i, j;
+    if (!at || b[1] < ENG_COUNTED || b[3] || (b[6] & 5u) || b[2] + count > ENG_MAX_MODULES ||
+        len + extra > M1_PATCH_MAX || values / 4u > count * MATRIX_NPAR)
+        return 0;
+    if (groups) {
+        uint32_t end = at + (b[2] + 1u) / 2u;
+        eng_gap(b, &len, end, groups);
+        memset(b + end, 0, groups);
+    }
+    eng_gap(b, &len, at, extra - groups);
+    b[2] += count;
+    for (i = 0; i < count; i++) {
+        uint32_t held = (values / 4u + i) / count;
+        b[at++] = T_MATRIX;
+        b[at++] = (uint8_t)(held | (i < values % 4u ? 0u : ENG_REC_TEMPLATE));
+        for (j = 0; j < held; j++, at += 4u)
+            eng_put32(b + at, ENG_ONE / 2);
+        if (i < values % 4u)
+            b[at++] = 0;
+    }
+    return len;
+}
+/* Give a one-sector case the same room for edits under the two-sector limit, keeping its cable format. */
+static int load_large(const uint8_t *p, uint32_t len)
+{
+    uint8_t b[M1_PATCH_MAX];
+    memcpy(b, p, len);
+    if (eng_upgrade(b, &len, sizeof b) || !(len = add_matrices(b, len, SL_HALF)))
+        return -1;
+    return load_patch(b, len);
+}
 /* the binary filled with patterns of the first track from pattern `first` on until it holds no more: 100 long words each,
  * then single notes */
 static void fill_bytes(uint32_t first)
@@ -389,14 +427,133 @@ static void doubles(void)
     OK(!eng_lock_set(m, 0, 0, (uint32_t)eng_find(T_OUTPUT), 0, 0, 0, 1));
     OK(refused(pl_double, 0, -3));
     pt_on = 0;
-    OK(!load_patch(PATTERN_CASES[all].patch, PATTERN_CASES[all].patch_len));
+    OK(!load_large(PATTERN_CASES[all].patch, PATTERN_CASES[all].patch_len));
     fill_bytes(5);
     OK(refused(pl_double, 1, -4));
-    OK(!load_patch(PATTERN_CASES[one].patch, PATTERN_CASES[one].patch_len));
+    OK(!load_large(PATTERN_CASES[one].patch, PATTERN_CASES[one].patch_len));
     fill_bytes(5);
     OK(refused(pl_double, 0, -4));
     pt_on = 1;
     printf("patlink: doubled twice to 64 steps, the doubled pattern repeated; each refusal leaves the binary as it was (D-838)\n");
+}
+
+/* #2131: a manual lock and two eighth-step points on one step survive the store, the link and pattern edits. */
+static void motion_store(void)
+{
+    uint32_t c = case_of("LOCKS P2"), m, target, n, id = 0, len, h;
+    int32_t v;
+    char name[PT_NAME + 1u];
+    OK(c < N_PATTERN_CASES);
+    if (c == N_PATTERN_CASES)
+        return;
+    OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    m = (uint32_t)eng_steps_module(0);
+    target = (uint32_t)eng_find(T_CONST);
+    eng_locks_clear(1);
+    OK(!eng_lock_set(m, 1, 2, target, 0, 0, 1234, 1));
+    OK(!eng_lock_set(m, 1, 0xC2, target, 0, 0, 2345, 1));
+    OK(!eng_lock_set(m, 1, 0xC2, target, 7u << 5, 0, 3456, 1));
+    OK(!eng_lock_set(m, 1, 0x8F, target, 3u << 5, 0, -4567, 1));
+    OK(!eng_lock_set(m, 1, 0x91, target, 1u << 5, 0, 5678, 1));   /* replaced by a double */
+    OK(!eng_lock_set(m, 1, 0xBF, target, 2u << 5, 0, 6789, 1));   /* stays hidden */
+    n = encode(1, pay);
+    OK(pay[0] == 5u && !rd16(pay + 6) && !pl_check(pay, n));
+    OK(pl_check(pay, n - 1u));
+    pay[0] = 4;
+    OK(m1_pat_put(&id, "MOTION", pay, n) == S_RANGE);
+    pay[0] = 5;
+    pay[n - 7u] = 63;                             /* phase without motion */
+    OK(m1_pat_put(&id, "MOTION", pay, n) == S_RANGE);
+    pay[n - 7u] = 127;                            /* outgoing without motion */
+    pay[n - 5u] = 0;
+    OK(m1_pat_put(&id, "MOTION", pay, n) == S_RANGE);
+    n = encode(1, pay);
+    h = pt_fnv(PT_FNV0, pay, n);
+    OK(m1_pat_put(&id, "MOTION", pay, n) == S_OK);
+    clear(1);
+    OK(!pl_load_entry(1, id, name) && m1_cur[1] >= ENG_MOTION_FMT && inline_has(1) == 0);
+    OK(pl_hash_of(1) == h && (m1_pat_clean() & 2u));
+    OK(!pl_copy(1, 2, 0) && pl_hash_of(2) == h);
+    OK(!pl_double(2, &len, 0, 1) && len == 32u && eng_locks_list(m, 2, 0, 0) == 9);
+    OK(!eng_lock_get(m, 2, 0x91, target, 1u << 5, &v));
+    OK(eng_lock_get(m, 2, 18, target, 0, &v) && v == 1234);
+    OK(eng_lock_get(m, 2, 0xD2, target, 0, &v) && v == 2345);
+    OK(eng_lock_get(m, 2, 0xD2, target, 7u << 5, &v) && v == 3456);
+    OK(!pl_rotate(m, 2, -1, 1, &len) && !load_patch(m1_cur, m1_cur_len));
+    OK(eng_lock_get(m, 2, 0x80, target, 3u << 5, &v) && v == -4567);
+    OK(eng_lock_get(m, 2, 0xBF, target, 2u << 5, &v) && v == 6789);
+    OK(!pt_del(id));
+}
+
+/* Transfer a chord over motion on the same row. A lock without a note also occupies a step. */
+static void step_transfer(void)
+{
+    uint32_t c = case_of("LOCKS P2"), m, target, i, h, j = 5u << 5;
+    uint32_t a = NW(2, 3, 48, 92, ENG_NOTE_COND), b = NW(2, 64, 67, 73, 5) | ENG_NOTE_WRAP;
+    uint32_t w[TRACK_NOTES_MAX] = { NW(1, 7, 44, 85, 0), a, ENG_COND_WORD(a, 65u), ENG_TIME_WORD(a, 3, -7), b };
+    const uint32_t *notes;
+    int32_t l[ENG_BLOCK], r[ENG_BLOCK], v;
+    OK(c < N_PATTERN_CASES);
+    if (c == N_PATTERN_CASES)
+        return;
+    OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    m = (uint32_t)eng_steps_module(0);
+    target = (uint32_t)eng_find(T_CONST);
+    eng_locks_clear(1);
+    OK(eng_pattern_set_notes(m, 1, w, 5) && !eng_pattern_shape(m, 1, 8, 0x34));
+    eng_pattern_set(1);
+    eng_render(l, r, ENG_BLOCK);
+    OK(eng_pattern_playing(m) == 1);
+    OK(!eng_lock_set(m, 1, 2, target, 0, 0, 1234, 1));
+    OK(!eng_lock_set(m, 1, 0, target, 0, 0, 5678, 1));
+    OK(!eng_lock_set(m, 1, ENG_MOTION | ENG_JOIN | 2u, target, j, 0, 3456, 1));
+    OK(!eng_lock_set(m, 1, ENG_MOTION | 7u, target, j, 0, -4567, 1));
+    OK(eng_step_occupied(m, 0) && eng_step_occupied(m, 1) && !eng_step_occupied(m, 7));
+    h = pl_hash_of(1);
+    eng_undo_begin(0);
+    OK(eng_step_transfer(m, 2, 7, 1) == 3);
+    eng_undo_end();
+    OK(eng_steps_notes(m, &notes) == 9 && !memcmp(notes, w, 5 * sizeof *w)
+       && notes[5] == ((a + 5u) | ENG_NOTE_WRAP) && notes[8] == b + 5u);
+    OK(eng_steps_cond(m, 7, 48) == 65u && eng_steps_time(m, 7, 48) == ENG_TIME_WORD(a + 5u, 3, -7));
+    OK(eng_lock_get(m, 1, 7, target, 0, &v) && v == 1234);
+    OK(eng_lock_get(m, 1, ENG_MOTION | 7u, target, j, &v) == 1 && v == -4567);
+    OK(eng_step_transfer(m, 7, 1, 0) == 0 && eng_step_transfer(m, 7, 0, 1) == 0);
+    OK(eng_step_transfer(m, 7, 8, 0) == -3 && eng_undo_swap() == 1 && pl_hash_of(1) == h);
+    OK(eng_step_transfer(m, 7, 3, 0) == -3 && eng_undo_swap() == 1);
+    OK(eng_step_transfer(m, 7, 4, 0) == 3 && eng_steps_note(m, 4, 48) == a + 2u && !eng_step_occupied(m, 7));
+    OK(eng_lock_get(m, 1, 4, target, 0, &v) && v == 1234);
+    OK(eng_lock_get(m, 1, ENG_MOTION | 7u, target, j, &v) == 1 && v == -4567);
+    OK(eng_step_transfer(m, 0, 7, 0) == 2 && eng_lock_get(m, 1, 7, target, 0, &v) && v == 5678);
+
+    /* A refusal cannot spend the pattern chosen as a copy. Its first edit takes the whole slice,
+     * including the motion as it was, not a second copy of the points under the chord. */
+    h = pl_hash_of(1);
+    eng_pattern_set_view(3);
+    OK(!eng_step_transfer(m, 2, 7, 1) && !eng_pattern_has(m, 3));
+    OK(eng_step_transfer(m, 2, 0, 1) == 3 && eng_pattern_len(m, 3) == 8 && eng_pattern_rt(m, 3) == 0x34);
+    OK(eng_steps_notes(m, &notes) == 13 && notes[0] == a - 2u && notes[4] == w[0] && pl_hash_of(1) == h);
+    OK(eng_lock_get(m, 3, ENG_MOTION | 2u, target, j, &v) == 2 && v == 3456);
+    OK(!eng_lock_get(m, 3, ENG_MOTION, target, j, 0) && eng_lock_get(m, 3, 0, target, 0, &v) && v == 1234);
+
+    /* No partial copy in either pool, even if only a timing word would overflow. Moves still fit. */
+    eng_locks_clear(3);
+    for (i = 1; i < ENG_PAT_LOCKS; i++)
+        OK(!eng_lock_set(m, 3, ENG_MOTION | i, target, 0, 0, (int32_t)i, 1));
+    OK(!eng_lock_set(m, 3, 2, target, 0, 0, 1234, 1));
+    h = pl_hash_of(3);
+    OK(eng_step_transfer(m, 2, 6, 1) == -2 && pl_hash_of(3) == h);
+    OK(eng_step_transfer(m, 2, 3, 0) == 3 && eng_lock_get(m, 3, 3, target, 0, &v) && v == 1234);
+    eng_locks_clear(3);
+    OK(!eng_lock_set(m, 3, 2, target, 0, 0, 1234, 1));
+    w[0] = a;
+    w[1] = ENG_COND_WORD(a, 65u);
+    w[2] = ENG_TIME_WORD(a, 3, -7);
+    for (i = 3; i < TRACK_NOTES_MAX - 2u; i++)
+        w[i] = NW(i / 128u, 1, i % 128u, 80, 0);
+    OK(eng_steps_set_notes(m, w, TRACK_NOTES_MAX - 2u));
+    h = pl_hash_of(3);
+    OK(eng_step_transfer(m, 2, 6, 1) == -1 && pl_hash_of(3) == h);
 }
 
 /* the running patch's note words, every pattern of every track */
@@ -461,7 +618,7 @@ static void halves(void)
     OK(eng_locks_count() == ENG_MAX_LOCKS);
     OK(refused(pl_halve, 1, -3));
     pt_on = 0;
-    OK(!load_patch(PATTERN_CASES[odd].patch, PATTERN_CASES[odd].patch_len));
+    OK(!load_large(PATTERN_CASES[odd].patch, PATTERN_CASES[odd].patch_len));
     fill_bytes(5);
     OK(refused(pl_halve, 1, -4));                /* (track 2's new pattern 2 does not fit) */
     pt_on = 1;
@@ -603,7 +760,8 @@ static void link_frames(void)
         return;
     frame(C_HELLO, 0, 0);
     n = reply(0, R_INFO, b, sizeof b);
-    OK(n == 29u && (b[14] & 2u) && b[15] == 48u && rd16(b + 16) > 0u && rd16(b + 18) == pt_total_bytes() && (b[25] & 7u) == 7u && (b[20] & 1u));
+    OK(n == 33u && (b[14] & 2u) && b[15] == 48u && rd16(b + 16) > 0u && rd16(b + 18) == pt_total_bytes() && (b[25] & 7u) == 7u && (b[20] & 1u));
+    OK(n == 33u && b[2] == 255u && rd16(b + 29) == 7680u && rd16(b + 31) == 512u);
     /* PUT in two chunks */
     memset(b, 0, sizeof b);
     b[2] = (uint8_t)PATTERN_CASES[c].payload_len;
@@ -628,7 +786,7 @@ static void link_frames(void)
     OK(reply(0, R_PAT_DATA, b, sizeof b) == 6u && rd16(b + 2) == 0xFFFFu);
     /* PUT with total's bit 15 (PAT_KEPT, #1202 P1): a kept copy; a plain PUT over it is refused, a kept one is not */
     {
-        uint32_t kid;
+        uint32_t kid = 0;
         pt_info_t in;
         memset(b, 0, sizeof b);
         b[2] = (uint8_t)PATTERN_CASES[c].payload_len;
@@ -921,7 +1079,7 @@ static int grow_one(uint32_t m, uint32_t *cnt)
 static void store(void)
 {
     static uint8_t a5[PT_MAX + 64u], b5[PT_MAX + 64u], w2[PT_MAX + 64u], bin[M1_PATCH_MAX];
-    uint32_t c, m, p, id3, id5, idc = 0, n5, n2, len, cnt = 0, k, full;
+    uint32_t c, m, p, id3, id5, idc = 0, n5, n2, len, cnt = 0;
     const uint32_t *w;
     pt_info_t in;
     char name[PT_NAME + 1u];
@@ -990,6 +1148,8 @@ static void store(void)
      * engine keeps what the binary has, the bar says so) */
     OK((len = patterned_bin("808 Kit", bin)) != 0 && !load_patch(bin, len));
     m = (uint32_t)eng_steps_module(0);
+    OK(!grow_one(m, &cnt) && cnt == TRACK_NOTES_MAX && !pl_link(0) && m1_cur_len > SL_HALF && m1_valid(m1_cur, m1_cur_len));
+    OK((len = add_matrices(bin, len, SL_HALF)) != 0 && !load_patch(bin, len));
     OK(!grow_one(m, &cnt) && cnt == TRACK_NOTES_MAX && pl_link(0) && m1_valid(m1_cur, m1_cur_len));
     pt_on = 0;
     OK(!load_patch(bin, len));
@@ -998,14 +1158,14 @@ static void store(void)
     /* a pattern 2..64 past it (a copy of the full pattern 1) goes to the store (an entry only this patch links), and SAVE
      * keeps that entry */
     OK(!load_patch(bin, len) && !grow_one(m, &cnt) && pl_link(0));
-    OK(pl_copy(0, 24) == 0 && (idc = pl_link(24)) && (pl_priv >> 24 & 1u));
+    OK(pl_copy(0, 24, 0) == 0 && (idc = pl_link(24)) && (pl_priv >> 24 & 1u));
     OK(pl_commit("808 Kit", 0) == 0 && pl_link(24) == idc && !pl_priv);
     pl_name(name, "a very long patch name", 63);
     OK(!strcmp(name, "A VERY LONG P64"));
     printf("patlink: a full patch stores pattern 1 as the others, refuses its edit with the store off (#1199, #1292)\n");
 }
 
-/* the 909 Kit loaded: 0. shipped: as 1.29.0 to 1.32.0 shipped it (pattern_cases.h PTC_KIT909_1_32: its FX drawer, format
+/* the 909 Kit loaded with an extra sector of modules: 0. shipped: as 1.29.0 to 1.32.0 shipped it (pattern_cases.h PTC_KIT909_1_32: its FX drawer, format
  * 67, D-1055; today's, refitted with its flams, leaves pattern 1 room enough), else as 1.25 saved it (pattern_cases.h
  * PATTERNED_CASES: no drawer, format 64) with pattern 1 alone, its links to the legacy factory patterns dropped */
 static int kit_909(int shipped)
@@ -1014,7 +1174,7 @@ static int kit_909(int shipped)
     uint32_t p;
     int32_t n;
     if (!shipped) {
-        if (!(n = (int32_t)patterned_bin("909 Kit", b)) || load_patch(b, (uint32_t)n))
+        if (!(n = (int32_t)patterned_bin("909 Kit", b)) || load_large(b, (uint32_t)n))
             return -1;
         for (p = 1; p < ENG_PATTERNS; p++) {
             clear(p);
@@ -1023,8 +1183,7 @@ static int kit_909(int shipped)
         m1_patch_patterns();
         return m1_patch_locks() ? 0 : -1;
     }
-    memcpy(b, PTC_KIT909_1_32, sizeof PTC_KIT909_1_32);
-    return load_patch(b, sizeof PTC_KIT909_1_32);
+    return load_large(PTC_KIT909_1_32, sizeof PTC_KIT909_1_32);
 }
 /* pattern p of the first track: n notes on 16 steps, then c P-locks over 10 rows (another module's parameter 1 each, a
  * step's rows first), each into the binary as the SEQ page puts it */
@@ -1093,6 +1252,126 @@ static void store_unfill(void)
 {
     while (junks)
         (void)pt_del(junk_id[--junks]);
+}
+/* SAVE + black over an occupied number (#2129). An unsuccessful copy is not an edit, even when the destination
+ * is too large for HOME + OCT-. Check the playing data, the saved bytes, the links and the preceding undo. */
+static void copy_refused(uint32_t p, uint32_t q)
+{
+    static uint8_t bin[M1_PATCH_MAX], before[24576], after[24576];
+    uint32_t n = state(before), len = m1_cur_len, hash[ENG_PATTERNS];
+    uint64_t priv = pl_priv;
+    int edited = m1_edited;
+    memcpy(bin, m1_cur, len);
+    memcpy(hash, pl_hash, sizeof hash);
+    nreplies = 0;
+    eng_undo_begin(0);
+    OK(pl_copy(p, q, 1) == -2);
+    eng_undo_end();
+    OK(state(after) == n && !memcmp(before, after, n));
+    OK(m1_cur_len == len && !memcmp(bin, m1_cur, len) && m1_edited == edited);
+    OK(pl_priv == priv && !memcmp(hash, pl_hash, sizeof hash) && !links_told());
+}
+
+static void copy_capacity(void)
+{
+    uint32_t c = case_of("HALVE ODD"), m, m2, id, j, w[TRACK_NOTES_MAX], n;
+    const uint32_t *x;
+    static uint8_t dest[PT_MAX + 64u];
+    memset(nor, 0xFF, sizeof nor);
+    boot();
+    OK(!load_large(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    m = (uint32_t)eng_steps_module(0);
+    m2 = (uint32_t)eng_steps_module(1);
+    for (j = 0; j < TRACK_NOTES_MAX; j++)
+        w[j] = NW(j % 16u, 1u, 30u + j / 16u, 90u, 0u);
+    /* P04 has a track larger than the undo memory, a second track with its own timing, and a lock. Keep it
+     * linked, then make an unrelated edit and fill both the patch and the store before replacing P04. */
+    OK(eng_pattern_set_notes(m, 3, w, TRACK_NOTES_MAX) && eng_pattern_set_notes(m2, 3, w, 2));
+    OK(!eng_pattern_shape(m2, 3, 13, 0x52) && !eng_swing8_set(m2, 3, 1));
+    OK(!eng_lock_set(m2, 3, 4, (uint32_t)eng_find(T_CONST), 0, 0, 12345, 1));
+    OK(!pl_commit("COPY", 0));
+    OK((id = pl_link(3)) != 0);
+    n = encode(3, dest);
+    eng_undo_begin(0);
+    OK(eng_pattern_set_notes(m, 4, w, 5));
+    eng_undo_end();
+    OK(m1_patterns_fit());
+    store_fill(0, 0);
+    fill_bytes(5);
+    OK(eng_pattern_has(m, 4) && eng_undo_state() == ENG_UNDO_UNDO);
+    copy_refused(0, 3);
+    OK(pl_link(3) == id && encode(3, pay) == n && !memcmp(dest, pay, n));
+    OK(eng_undo_swap() == 1 && !eng_pattern_has(m, 4));
+    OK(eng_undo_swap() == 1 && eng_pattern_has(m, 4));
+    /* Free the store: the same replacement now fits, independently of the smaller undo memory. */
+    store_unfill();
+    eng_undo_begin(0);
+    OK(!pl_copy(0, 3, 1));
+    eng_undo_end();
+    n = encode(0, dest);
+    OK(encode(3, pay) == n && !memcmp(dest, pay, n) && eng_undo_state() == ENG_UNDO_BIG);
+    OK(!load_patch(m1_cur, m1_cur_len) && encode(3, pay) == n && !memcmp(dest, pay, n));
+
+    /* P01's notes are a different patch section. Its replacement must fit that section too. */
+    OK(!load_large(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    OK(eng_pattern_set_notes(m, 1, w, 100) && m1_patterns_fit());
+    store_fill(0, 0);
+    fill_bytes(5);
+    copy_refused(1, 0);
+    n = pl_hash_of(0);
+    eng_undo_begin(0);
+    OK(pl_copy_scope(1, 0, -1, 1) == PL_FULL);
+    eng_undo_end();
+    OK(pl_hash_of(0) == n && pl_len(m, 0) == 16u && !nreplies);
+    store_unfill();
+    eng_undo_begin(0);
+    OK(!pl_copy(1, 0, 1));
+    eng_undo_end();
+    OK(eng_pattern_notes(m, 0, &x) == 100 && eng_undo_state() == ENG_UNDO_UNDO);
+    OK(!load_patch(m1_cur, m1_cur_len) && eng_pattern_notes(m, 0, &x) == 100);
+
+    /* The engine can run out of note words before the store does. The first track shrinks; the second still
+     * falls one word short. At exact capacity, undo must free track two's space before growing track one. */
+    OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    clear(1);
+    OK(eng_pattern_set_notes(m, 1, w, 1) && eng_pattern_set_notes(m2, 1, w, 6));
+    OK(eng_pattern_set_notes(m, 3, w, 2) && eng_pattern_set_notes(m2, 3, w, 0));
+    OK(!eng_lock_set(m2, 3, 4, (uint32_t)eng_find(T_CONST), 0, 0, 345, 1));
+    for (j = 4; words_all() < ENG_MAX_NOTES - 4u; j++) {
+        n = ENG_MAX_NOTES - 4u - words_all();
+        if (n > TRACK_NOTES_MAX)
+            n = TRACK_NOTES_MAX;
+        if (!eng_pattern_set_notes(m, j, w, n))
+            break;
+    }
+    OK(words_all() == ENG_MAX_NOTES - 4u && m1_patterns_fit());
+    n = encode(3, dest);
+    copy_refused(1, 3);
+    OK(eng_pattern_set_notes(m, 4, w, TRACK_NOTES_MAX - 1u));
+    eng_undo_begin(0);
+    OK(!pl_copy(1, 3, 1));
+    eng_undo_end();
+    OK(words_all() == ENG_MAX_NOTES && eng_undo_swap() == 1);
+    OK(encode(3, pay) == n && !memcmp(dest, pay, n));
+
+    /* The notes fit but the last P-lock does not. Reclaiming the destination lock makes all but one fit. */
+    OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    clear(1);
+    OK(eng_pattern_set_notes(m, 1, w, 4) && eng_pattern_set_notes(m2, 3, w, 1));
+    id = (uint32_t)eng_find(T_CONST);
+    OK(!eng_lock_set(m2, 3, 4, id, 0, 0, 345, 1));
+    OK(!eng_lock_set(m, 1, 1, id, 0, 0, 456, 1) && !eng_lock_set(m, 1, 2, id, 0, 0, 567, 1));
+    for (j = 4; j < ENG_PATTERNS && eng_locks_count() < ENG_MAX_LOCKS; j++) {
+        OK(eng_pattern_set_notes(m, j, w, 1));
+        for (n = 0; n < ENG_PAT_LOCKS && eng_locks_count() < ENG_MAX_LOCKS; n++)
+            OK(!eng_lock_set(m, j, n, id, 0, 0, 678, 1));
+    }
+    OK(eng_locks_count() == ENG_MAX_LOCKS && m1_patterns_fit());
+    copy_refused(1, 3);
+    OK(!eng_lock_set(m, 4, 0, id, 0, 0, 0, 0));
+    OK(!pl_copy(1, 3, 1) && eng_locks_count() == ENG_MAX_LOCKS);
+    OK(eng_locks_list(m, 3, 0, 0) == 2 && !eng_pattern_has(m2, 3) && !eng_locks_list(m2, 3, 0, 0));
+    printf("patlink: occupied copy at patch, store, note and lock limits, including P01 and a destination past undo\n");
 }
 /* a double the binary refuses after the patterns it holds went to the store to make room (#1199, #1292, D-838): the
  * binary byte for byte, the engine, the links and m1_edited as they were, and the editor told nothing. The store on but
@@ -1173,7 +1452,7 @@ static uint32_t render_of(const uint8_t *b, uint32_t len)
 static void pattern1_spill(void)
 {
     static uint8_t a[24576], b[24576], st[M1_PATCH_MAX], got[M1_PATCH_MAX], was[ENG_PATTERNS * 400u], now[ENG_PATTERNS * 400u];
-    uint32_t most = 0, id, na, nb, nw, len, total, r1;
+    uint32_t most = 0, id = 0, na, nb, nw, len = 0, total, r1 = 0;
     memset(nor, 0xFF, sizeof nor);
     boot();
     OK(!kit_909(1));
@@ -1239,6 +1518,78 @@ static int told_any(uint32_t op)
             return 1;
     return 0;
 }
+/* HALVE ODD: P02 on tracks 1 and 3 only, two locks on the first. P01 has music only on track 2. */
+static void scoped_copy(void)
+{
+    uint32_t c = case_of("HALVE ODD"), a, b, id, old, copied, j, w[ENG_NOTES_1_26], rate;
+    const uint32_t *notes;
+    pt_info_t in;
+    int selected;
+    memset(nor, 0xFF, sizeof nor);
+    boot();
+    OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    a = (uint32_t)eng_steps_module(0);
+    b = (uint32_t)eng_steps_module(1);
+    selected = eng_pattern();
+    for (j = 0; j < ENG_NOTES_1_26; j++)
+        w[j] = NW(j % 16u, 1u, 30u + j / 16u, 90u, 0u);
+    OK(!eng_pattern_shape(a, 1, 15, 0x53) && !eng_swing8_set(a, 1, 1));
+    OK(eng_pattern_set_notes(b, 3, w, 0) && !eng_pattern_shape(b, 3, 7, 0xFF));
+    OK(!pl_commit("SCOPE", 0));
+    id = pl_link(3);
+    old = pl_hash_of(3);
+    OK(id && pl_hash[3] == old);
+    nreplies = 0;
+    eng_undo_begin(0);
+    OK(pl_copy_scope(1, 3, 1, 0) == PL_EMPTY);        /* the absent part must not fall back to P01 */
+    OK(pl_copy_scope(1, 3, -1, 0) == PL_ASK);        /* settings alone occupy a part */
+    OK(!nreplies && pl_hash_of(3) == old);
+    OK(!pl_copy_scope(1, 3, 0, 0));                  /* no confirmation for the absent part on track 1 */
+    eng_undo_end();
+    copied = pl_hash_of(3);
+    OK(eng_pattern() == selected && op_told(PATTERN_OP_COPY_SCOPE, 3, a + 1u) && !pl_link(3));
+    OK(eng_pattern_notes(a, 3, &notes) == 4 && eng_locks_list(a, 3, 0, 0) == 2);
+    OK(pl_shape_word(a, 3) == pl_shape_word(a, 1) && eng_pattern_len(b, 3) == 7);
+    OK(!eng_pattern_has((uint32_t)eng_steps_module(2), 3));
+    pl_gc();                                        /* no saved slot links the destination any more */
+    OK(pl_undo_swap() == 1 && pl_hash_of(3) == old && pl_link(3) == id && pl_hash[3] == old);
+    OK(link_told(3 | 128u, id) && !pt_stat(id, &in));
+    OK(pl_undo_swap() == 1 && pl_hash_of(3) == copied && !pl_link(3));
+    eng_undo_begin(0);
+    OK(pl_copy_scope(1, 3, -1, 0) == PL_ASK);
+    OK(!pl_copy_scope(1, 3, -1, 1));
+    eng_undo_end();
+    OK(eng_pattern() == selected && op_told(PATTERN_OP_COPY_SCOPE, 3, 0));
+    OK(!eng_pattern_has(b, 3) && pl_hash_of(3) == pl_hash_of(1));
+    OK(pl_undo_swap() == 1 && pl_hash_of(3) == copied);
+    OK(pl_undo_swap() == 1 && pl_hash_of(3) == pl_hash_of(1));
+    /* No undo or redo space: don't consume the existing all-track undo, even on a free destination. */
+    /* Two full parts fit this pre-WIDE binary, but together exceed undo's 248 words. */
+    OK(eng_pattern_set_notes(a, 4, w, ENG_NOTES_1_26) && eng_pattern_set_notes(b, 4, w, ENG_NOTES_1_26));
+    OK(m1_patterns_fit());
+    nreplies = 0;
+    eng_undo_begin(0);
+    OK(pl_copy_scope(4, 5, -1, 0) == PL_NO_UNDO && !has(5));
+    OK(pl_copy_scope(1, 4, -1, 1) == PL_NO_UNDO && eng_pattern_notes(a, 4, &notes) == (int)ENG_NOTES_1_26
+       && eng_pattern_notes(b, 4, &notes) == (int)ENG_NOTES_1_26);
+    eng_undo_end();
+    OK(!nreplies && pl_undo_swap() == 1 && pl_hash_of(3) == copied);
+    /* Copying into P01 must not retime a different part that follows the track's defaults. */
+    OK(eng_pattern_set_notes(a, 4, w, 1));
+    old = pl_hash_of(0);
+    rate = pl_rate(a, 0);
+    eng_undo_begin(0);
+    OK(!pl_copy_scope(1, 0, 0, 0));
+    eng_undo_end();
+    copied = pl_hash_of(0);
+    OK(pl_len(a, 0) == 15u && pl_rate(a, 0) == 3u && pl_swing(a, 0) == 5u && eng_swing8(a, 0));
+    OK(eng_pattern_len(a, 4) == 16 && pl_rate(a, 4) == rate && !eng_swing8(a, 4));
+    OK(eng_locks_list(a, 0, 0, 0) == 2 && eng_locks_list(b, 0, 0, 0) == 1);
+    OK(pl_undo_swap() == 1 && pl_hash_of(0) == old && pl_shape_word(a, 4) == 0xFF00u);
+    OK(pl_undo_swap() == 1 && pl_hash_of(0) == copied);
+    OK(!load_patch(m1_cur, m1_cur_len) && pl_hash_of(0) == copied && pl_len(a, 4) == 16u);
+}
+
 static void lengths(void)
 {
     static uint8_t bin[M1_PATCH_MAX];
@@ -1504,8 +1855,16 @@ static void slot_get(void)
     drw_len = 0;
     OK(slot_all(9, 1, got, &total) == 0 && total == 0xFFFFu && slot_all(60, 0, got, &total) == 0 && total == 0xFFFFu);
     OK(m1_cur_len == rlen && !memcmp(m1_cur, run, rlen));
+    /* The same backup at exactly two sectors. Save with links, then recover the entire format 82 patch without
+     * them, including the last chunk. A larger pattern set still fits with links, but not as a backup. */
+    OK(slot_all(4, 1, st, &total) == len && !eng_raise(st, &len, sizeof st, ENG_CABLE16));
+    OK(add_matrices(st, len, M1_PATCH_MAX - len) == M1_PATCH_MAX && !load_patch(st, M1_PATCH_MAX));
+    OK(pl_commit("BIG", 6) == 0 && pl_link(2) && m1_cur_len > SL_HALF && m1_cur_len < M1_PATCH_MAX);
+    OK(!sl_write(6, "BIG", m1_cur, m1_cur_len) && !load_slot(0));
+    OK(slot_all(6, 1, got, &total) == M1_PATCH_MAX && !memcmp(got, st, M1_PATCH_MAX));
+    OK(!slot_bk && m1_cur_len == rlen && !memcmp(m1_cur, run, rlen) && !snd_muted && eng_run);
     /* too big with every pattern inside: 0xFFFE, the running patch back */
-    OK(!load_slot(4));
+    OK(!load_slot(6));
     for (p = 1; p < ENG_PATTERNS; p++) {
         for (k = 0; k < 64u; k++)
             words[k] = NW(k % 16u, 1u, 30u + k, 77u, 0u);
@@ -1534,6 +1893,8 @@ int main(void)
     vectors();
     ops();
     doubles();
+    motion_store();
+    step_transfer();
     halves();
     links();
     seq_page();
@@ -1543,6 +1904,8 @@ int main(void)
     cuts();
     store();
     double_spill();
+    copy_capacity();
+    scoped_copy();
     pattern1_spill();
     lengths();
     if (fails) {

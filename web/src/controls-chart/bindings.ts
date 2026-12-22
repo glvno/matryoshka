@@ -8,9 +8,9 @@
 //   #fires:<table>.<fire>@<e>   a row with that effect fired
 //   #marks:<BUTTON>@<e>         a row (held / trig, or its effect: FireSem.marks) used the button: its release then does
 //                               nothing of its own
-//   #reaches:<table>.<fire>@<e> the walk reached that row with e's control still there (an every-pass row: ring, clear_cancel)
+//   #reaches:<table>.<fire>@<e> the walk reached that row with e's control still there (an every-pass row: poll, clear_cancel)
 //   #taken@<e>                  a key row stopped the key (panel_key returns: no step, no note)
-// What a row's effect does beyond that (a step taken in hand, a page left, a ring started) is a rule of the region it
+// What a row's effect does beyond that (a step taken in hand, a page left, an erase started) is a rule of the region it
 // changes, guarded by #fires (common.ts, slices/*.ts).
 import { BUTTON_ID, ENCODER_ID, type Button } from '../controls.ts';
 import type { Binding, Layout, Page, Table } from '../controls-layout.ts';
@@ -54,7 +54,7 @@ export function settle(g: Guard, def: (name: string) => Guard | undefined): Guar
 /** what an effect does that the row alone does not say */
 export interface FireSem {
   kind?: 'job' | 'side';       // side: bookkeeping (fresh), an eater (none); default job
-  machine?: boolean;           // an every-pass row whose work the chart's regions model (ring, clear_cancel, page_hold ..)
+  machine?: boolean;           // an every-pass row whose work the chart's regions model (poll, clear_cancel ..)
   acts?: Guard;                // the effect does something only when this holds (else it is called and does nothing)
   eats?: Guard;                // the effect takes its trigger itself when this holds (BF_EDGES_ROW_OFFSET: rel &= ~OCT)
   marks?: Record<string, Guard>;   // buttons it marks used (bind_mark inside the effect), when the guard holds

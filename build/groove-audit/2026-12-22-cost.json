@@ -1,0 +1,322 @@
+{
+ "rows": [
+  {
+   "name": "Monolith D",
+   "estimate": 40.9,
+   "oneCore": 44.5,
+   "modules": 33.2,
+   "polyVoices": 0,
+   "alwaysOn": 85,
+   "fx": 15,
+   "glue": 30,
+   "glueCopies": "31/54",
+   "top": "osc 30, ladder 18, adsr 9, select 9, math 7"
+  },
+  {
+   "name": "Oracle V",
+   "estimate": 77.7,
+   "oneCore": 97.9,
+   "modules": 74.1,
+   "polyVoices": 81,
+   "alwaysOn": 12,
+   "fx": 6,
+   "glue": 51,
+   "glueCopies": "157/202",
+   "top": "osc 22, ladder 13, math 13, select 12, scale 10"
+  },
+  {
+   "name": "Silver Box",
+   "estimate": 31.9,
+   "oneCore": 32.2,
+   "modules": 20.9,
+   "polyVoices": 0,
+   "alwaysOn": 76,
+   "fx": 24,
+   "glue": 41,
+   "glueCopies": "18/38",
+   "top": "ladder 16, osc 14, glide 14, math 11, adsr 11"
+  },
+  {
+   "name": "Hera 6",
+   "estimate": 75.7,
+   "oneCore": 96.9,
+   "modules": 74.2,
+   "polyVoices": 75,
+   "alwaysOn": 20,
+   "fx": 5,
+   "glue": 32,
+   "glueCopies": "112/168",
+   "top": "filter 29, osc 25, scale 9, select 6, chorus 5"
+  },
+  {
+   "name": "Sallen 20",
+   "estimate": 51.3,
+   "oneCore": 55.2,
+   "modules": 43.9,
+   "polyVoices": 0,
+   "alwaysOn": 89,
+   "fx": 11,
+   "glue": 33,
+   "glueCopies": "38/64",
+   "top": "filter 21, osc 15, lfo 8, math 8, esp 7"
+  },
+  {
+   "name": "Expander S",
+   "estimate": 82.4,
+   "oneCore": 110.1,
+   "modules": 88.3,
+   "polyVoices": 91,
+   "alwaysOn": 2,
+   "fx": 7,
+   "glue": 37,
+   "glueCopies": "139/202",
+   "top": "osc 30, filter 20, pan 8, select 7, scale 7"
+  },
+  {
+   "name": "Algo Four",
+   "estimate": 77,
+   "oneCore": 104.3,
+   "modules": 86.9,
+   "polyVoices": 91,
+   "alwaysOn": 3,
+   "fx": 6,
+   "glue": 27,
+   "glueCopies": "107/197",
+   "top": "osc 55, vca 12, select 9, env 6, adsr 6"
+  },
+  {
+   "name": "Canvas",
+   "estimate": 53.8,
+   "oneCore": 65,
+   "modules": 53.7,
+   "polyVoices": 0,
+   "alwaysOn": 97,
+   "fx": 3,
+   "glue": 36,
+   "glueCopies": "62/86",
+   "top": "osc 21, reverb 20, math 11, select 9, ladder 7"
+  },
+  {
+   "name": "Wanderer",
+   "estimate": 48.3,
+   "oneCore": 57.2,
+   "modules": 45.9,
+   "polyVoices": 0,
+   "alwaysOn": 89,
+   "fx": 11,
+   "glue": 46,
+   "glueCopies": "50/76",
+   "top": "osc 26, select 14, math 11, glide 8, ladder 7"
+  },
+  {
+   "name": "Briefcase 3",
+   "estimate": 55.9,
+   "oneCore": 67,
+   "modules": 55.7,
+   "polyVoices": 0,
+   "alwaysOn": 94,
+   "fx": 6,
+   "glue": 42,
+   "glueCopies": "52/77",
+   "top": "matrix 18, reverb 18, filter 14, osc 14, math 8"
+  },
+  {
+   "name": "Io 4",
+   "estimate": 58,
+   "oneCore": 65.9,
+   "modules": 37.9,
+   "polyVoices": 64,
+   "alwaysOn": 27,
+   "fx": 9,
+   "glue": 36,
+   "glueCopies": "65/108",
+   "top": "osc 23, ladder 16, scale 8, math 7, glide 7"
+  },
+  {
+   "name": "Vernon 100",
+   "estimate": 44.2,
+   "oneCore": 50,
+   "modules": 38.7,
+   "polyVoices": 0,
+   "alwaysOn": 87,
+   "fx": 13,
+   "glue": 58,
+   "glueCopies": "54/78",
+   "top": "math 41, wavetable 12, filter 9, select 6, osc 5"
+  },
+  {
+   "name": "8 Lire",
+   "estimate": 53.2,
+   "oneCore": 65.8,
+   "modules": 54.5,
+   "polyVoices": 0,
+   "alwaysOn": 100,
+   "fx": 0,
+   "glue": 46,
+   "glueCopies": "72/112",
+   "top": "math 26, osc 13, adsr 13, delay 9, shape 8"
+  },
+  {
+   "name": "Elvira 2",
+   "estimate": 86.4,
+   "oneCore": 105.3,
+   "modules": 94,
+   "polyVoices": 0,
+   "alwaysOn": 100,
+   "fx": 0,
+   "glue": 12,
+   "glueCopies": "38/82",
+   "top": "filter 24, reverb 13, osc 9, wavetable 8, seq 7"
+  },
+  {
+   "name": "Scrounge",
+   "estimate": 82.2,
+   "oneCore": 95.1,
+   "modules": 83.8,
+   "polyVoices": 0,
+   "alwaysOn": 100,
+   "fx": 0,
+   "glue": 27,
+   "glueCopies": "57/101",
+   "top": "steps 32, osc 15, env 8, glide 7, crush 5"
+  },
+  {
+   "name": "Meridian 8",
+   "estimate": 66.4,
+   "oneCore": 87.1,
+   "modules": 75.8,
+   "polyVoices": 0,
+   "alwaysOn": 100,
+   "fx": 0,
+   "glue": 40,
+   "glueCopies": "92/129",
+   "top": "osc 16, vca 13, filter 11, scale 11, math 9"
+  },
+  {
+   "name": "808 Kit",
+   "estimate": 82.6,
+   "oneCore": 113.5,
+   "modules": 102.2,
+   "polyVoices": 0,
+   "alwaysOn": 98,
+   "fx": 2,
+   "glue": 33,
+   "glueCopies": "69/126",
+   "top": "modal 20, filter 16, osc 13, env 9, vca 8"
+  },
+  {
+   "name": "909 Kit",
+   "estimate": 73,
+   "oneCore": 94.9,
+   "modules": 83.6,
+   "polyVoices": 0,
+   "alwaysOn": 98,
+   "fx": 2,
+   "glue": 36,
+   "glueCopies": "65/116",
+   "top": "osc 28, filter 17, env 12, vca 10, sh 8"
+  },
+  {
+   "name": "Cassia 1",
+   "estimate": 77.5,
+   "oneCore": 100.6,
+   "modules": 79.7,
+   "polyVoices": 88,
+   "alwaysOn": 7,
+   "fx": 4,
+   "glue": 47,
+   "glueCopies": "157/222",
+   "top": "pd 30, xfade 14, env8 13, scale 13, vca 10"
+  },
+  {
+   "name": "Verona Drum 1",
+   "estimate": 65.6,
+   "oneCore": 87.6,
+   "modules": 76.3,
+   "polyVoices": 0,
+   "alwaysOn": 100,
+   "fx": 0,
+   "glue": 33,
+   "glueCopies": "66/117",
+   "top": "osc 27, env 13, vca 13, filter 12, lfo 5"
+  },
+  {
+   "name": "Shush 101",
+   "estimate": 40,
+   "oneCore": 45.1,
+   "modules": 33.8,
+   "polyVoices": 0,
+   "alwaysOn": 85,
+   "fx": 15,
+   "glue": 38,
+   "glueCopies": "31/53",
+   "top": "osc 23, lfo 13, scale 9, ladder 9, math 7"
+  }
+ ],
+ "types": [
+  {
+   "type": "osc",
+   "share": 20.7
+  },
+  {
+   "type": "filter",
+   "share": 10.2
+  },
+  {
+   "type": "math",
+   "share": 7.1
+  },
+  {
+   "type": "vca",
+   "share": 6.1
+  },
+  {
+   "type": "scale",
+   "share": 5.4
+  },
+  {
+   "type": "select",
+   "share": 5.1
+  },
+  {
+   "type": "adsr",
+   "share": 3.4
+  },
+  {
+   "type": "env",
+   "share": 3.2
+  },
+  {
+   "type": "ladder",
+   "share": 3.1
+  },
+  {
+   "type": "steps",
+   "share": 3.1
+  },
+  {
+   "type": "glide",
+   "share": 2.9
+  },
+  {
+   "type": "reverb",
+   "share": 2.6
+  },
+  {
+   "type": "xfade",
+   "share": 1.9
+  },
+  {
+   "type": "lfo",
+   "share": 1.8
+  },
+  {
+   "type": "pd",
+   "share": 1.8
+  },
+  {
+   "type": "modal",
+   "share": 1.8
+  }
+ ]
+}

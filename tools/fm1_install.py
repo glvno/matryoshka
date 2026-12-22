@@ -55,6 +55,8 @@ Felucca-type one everything else), 8 the FM-1's boot code is not the one in this
 was sent: free slots in the editor's Library > Patches first, #1202), 11 a Matryoshka package older than 1.26 and a
 running FM-1 that keeps patterns 2 to 64 in its pattern store (1.26: older firmware cannot read them; nothing was sent
 without --force, #1202).
+A package without verified support for large patches cannot replace Matryoshka while the bank contains one.
+Copy these patches to the editor and erase them from the FM-1 first. This check also applies with --force.
 
 Before a package of Matryoshka 1.26 or later goes onto a running Matryoshka FM-1 whose older firmware has more than 48
 slots, the tool reads the bank (SLOT_INFO, as the editor's Install panel does): slots 49 and up empty, it installs; used,
@@ -490,6 +492,48 @@ def moves_text(moving):
             f"slot{'' if one else 's'} {slot_list(moving)} to free slots below {BANK_SLOTS + 1}.")
 
 
+def wide_package(path, raw):
+    """Dev packages share one identity. Trust only the capacity recorded for these exact bytes."""
+    try:
+        with open(os.path.splitext(path)[0] + ".json") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return (isinstance(meta, dict) and meta.get("patchBytes") == 7680
+            and meta.get("sha256") == hashlib.sha256(raw).hexdigest())
+
+
+def check_wide_slots(dev, product, wide):
+    """An older bank scan would reclaim the sectors of an unrecognized two-sector patch."""
+    if wide or dev.id.loader or matryoshka_version(product) is None:
+        return
+    source = matryoshka_version(dev.id.text)
+    if source is None or (source != "dev" and source[:2] < (1, 44)):
+        return
+
+    def refuse(why):
+        dev.link.close()
+        raise InstallError("bank", f"nothing was sent. {why}")
+
+    info = editor_ask(dev.link, C_HELLO, (), R_INFO)
+    if not info or len(info) < 9:
+        refuse("Cannot check for large patches. Reconnect the FM-1 and try again.")
+    if info[8] < 82:
+        return
+    if len(info) < 33 or not 1 <= info[15] <= 64:
+        refuse("The FM-1 did not report its bank capacity.")
+    large = []
+    for slot in range(info[15]):
+        p = editor_ask(dev.link, C_SLOT_INFO, [slot], R_SLOT, slot)
+        if not p or len(p) < 24 or (p[1] == 1 and (len(p) < 25 or not p[24])):
+            refuse(f"Could not check the patch in slot {slot + 1:02d}.")
+        if p[1] == 1 and (p[24] >= 82 or (p[2] | p[3] << 8) > 3840):
+            large.append((slot, printable(p[4:24].rstrip(b"\0"))))
+    if large:
+        refuse(f"This package may not read {slot_list(large)}. Copy those patches to the editor in Library > Patches, "
+               "then erase them from the FM-1 before installing.")
+
+
 def bank_check(dev, product, out):
     """#1202, G9: before a 1.26 or later package goes onto a running Matryoshka whose older firmware has more than 48
     slots, its bank: refused (InstallError "bank") with more than 48 patches; told which move with slots 49 and up used"""
@@ -899,7 +943,7 @@ def workbench_packages(raw):
 
 
 def load_package(path, force):
-    """-> (product, logical image, target): target "v15" / "open" for M-VAVE's packages, else None"""
+    """-> (product, logical image, target, supports large patches)."""
     try:
         raw = open(path, "rb").read()
     except OSError as e:
@@ -908,7 +952,7 @@ def load_package(path, force):
     for pkg in workbench_packages(raw):
         why = open_problem(pkg)
         if why is None:
-            return product_of(pkg), logical_image(pkg), "open"
+            return product_of(pkg), logical_image(pkg), "open", False
     if is_page(raw):
         raise InstallError("badpkg", f"{path}: no M-VAVE Official Open in this page ({why or 'no packages'})")
     product = product_of(raw)
@@ -921,7 +965,7 @@ def load_package(path, force):
         raise InstallError("badpkg", f"{path}: no Felucca update loader in this package; only Felucca's own "
                                      "packages, the unmodified official V15 (FM-1.fwsc) and M-VAVE Official Open "
                                      "are installed (--force overrides)")
-    return product, logical_image(raw), "v15" if official else None
+    return product, logical_image(raw), "v15" if official else None, wide_package(path, raw)
 
 
 def not_found(up):
@@ -1190,8 +1234,8 @@ def run(a, backend, out, ask, factory=None, font_step=None):
             print(f"saved to {a.save_head} ({len(head)} bytes)", file=out)
         return 0
     def take(path, picked=False):                         # (the package, its font, its image's layout and factory
-        nonlocal product, image, target, font               # region; `picked`: the bundled one of a.controls)
-        product, image, target = load_package(path, a.force)
+        nonlocal product, image, target, font, wide
+        product, image, target, wide = load_package(path, a.force)
         print(f"package: {product}  ({path})", file=out)
         font = package_font(path) if product.startswith("FM-1_7") else None   # (#602: refused here, before any write)
         if font:
@@ -1204,6 +1248,7 @@ def run(a, backend, out, ask, factory=None, font_step=None):
         if lay:
             print(f"controls: the {lay} layout (its factory region: {os.path.basename(a.factory_bin)})", file=out)
     product = image = target = font = None
+    wide = False
     if a.package:
         take(a.package)
     dev = up.find()
@@ -1231,6 +1276,7 @@ def run(a, backend, out, ask, factory=None, font_step=None):
         except InstallError:
             dev.link.close()
             raise
+    check_wide_slots(dev, product, wide)
     bank_check(dev, product, out)
     older_check(dev, product, a.force, out)
     if a.dry_run:

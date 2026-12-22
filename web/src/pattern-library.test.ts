@@ -119,6 +119,23 @@ it('Save as new stores the selected pattern under the name given and links it; S
   expect(Array.from(store.get(1)!.payload)).toEqual(Array.from(encodePayload(p, 2)));
 });
 
+it.each([false, true])('reports a pattern pushed over the byte limit by motion before saving (store every pattern: %s)', async (every) => {
+  const { p, root, pane, store } = section(true, 2, every);
+  const a = p.modules.find((m) => m.type === 'steps')!, b = addModule(p, DEFS.steps, 0, 0);
+  connect(p, DEFS, { module: b.id, port: 'pitch' }, { module: p.modules.find((m) => m.type === 'output')!.id, port: 'r' });
+  // 503 long notes and three locks fit exactly until the motion header adds its two bytes.
+  const notes = Array.from({ length: 252 }, (_, i) => ({ at: i % 64, len: 1, note: 40 + Math.floor(i / 64), vel: 90 }));
+  a.patterns = [null, { notes, locks: [0, 1, 2].map((at) => ({ at, module: a.id, param: 'gate', value: 0.5 })) }];
+  b.patterns = [null, { notes: notes.slice(1) }];
+  expect(encodePayload(p, 2)).toHaveLength(2048);
+  a.patterns[1]!.locks![0].motion = 0;
+  pane.enter();
+  await flush();
+  button(root, every ? 'Keep a copy' : 'Save as new').click();
+  expect(root.textContent).toContain('2050 bytes');
+  expect(store.size).toBe(0);
+});
+
 it('Load links a user entry into pattern 2..64 when it comes out as stored, and says when locks were left out', async () => {
   const { root, pane, store, loads } = section(true);
   const other = patch();

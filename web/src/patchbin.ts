@@ -52,7 +52,7 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 //                cable order, ascending, u8 its side: 1 L, 2 R); a side cable carries only that side of a stereo source, and
 //                into a stereo module feeds only that copy; format 73 (#1475): the side byte may be 0 (no side), bit 2 of it
 //                (SIDE_GAIN): an i32 LE gain (Q16.16) follows, bit 3 (SIDE_OFFSET): an i32 LE offset (Q16.16) follows (after
-//                the gain); the cable carries gain × its source + offset
+//                the gain); the cable carries gain × its source + offset. Format 82: n and the cable indices are u16 LE.
 //   with flag bit 0, per module: one i32 LE per parameter its record holds (Q16.16), the B side of the morph (the Main module's morph
 //                parameter and input fade every parameter from the record's value to this one)
 //   with flag bit 9, after the B values: ceil(module count / 8) bytes, bit i marks module i as having a B side.
@@ -95,7 +95,8 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 //                u8 n (1..LOCK_PAIRS_MAX) and n (u8 module index, u8 parameter index): the parameters it sets, its own
 //                first, then the further ones its device page row sets (PageRow.also); then u8 P patterns with locks, per
 //                pattern u8 its number (0-based), u8 L (1..LOCKS_MAX), L locks: u8 step, u8 row (0..T-1), i32 LE value
-//                (Q16.16, the parameter's own units)
+//                (Q16.16, the parameter's own units). Format 81: step bit 7 marks a motion point, bit 6 connects it to
+//                the next point, row bits 5..7 hold the eighth of the step. Manual locks keep the old bytes.
 //   with flag bit 15 (format 59, #901, written only when a pattern is linked to the FM-1's pattern store: linkPlan): the
 //                stored pattern links, right after the P-locks: u8 count (1..63; 64 in format 67), then per link, ascending and
 //                unique: u8 pattern index (1..63; format 67 (#1292) 0..63: pattern 1 too, linked only when the patch cannot
@@ -155,7 +156,7 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 import { CODED_CHOICES, DEFS, delayLine, DELAY_LENGTH_DEFAULT, DEVICE_SR, DRUM_MAP_DEFAULT, DRUM_ROWS, drumRowName, LIMIT_AHEAD, PANEL_BUTTONS, RIGHT_IN, stuLineLen } from './modules';
 import { KIND_CODE, kindOf, mainOf, switches, toggleEngaged, toggleTargets } from './buttons';
 import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, withinRange, type ModuleInst, type ParamDef, type Patch } from './patch';
-import { countBytes, hasTiming, noteWords, patternWords, rtByte, swingLevel, TRACK_NOTES_1_26, wordCount, type Pattern } from './track';
+import { countBytes, hasTiming, lockAtByte, lockIndexByte, noteWords, patternWords, rtByte, swingLevel, TRACK_NOTES_1_26, wordCount, type Pattern } from './track';
 import { payloadIs } from './pattern-store';
 import { lockPlan, PATCH_LOCKS_MAX } from './locks';
 import { deviceView, keysInto, MAX_POLY, type DeviceGroup, VOICING_CABLE_INPUTS } from './poly';
@@ -173,6 +174,7 @@ import { voiceBytes } from './dx7-voice';
 import { SPEAK_LINE, speakBytes } from './speak';
 import { WT_BUILTIN, WT_TABLE_BYTES, wavetableBytes } from './wt-custom';
 import { scaleArenaBytes, scaleBytes, SCALES_1_36 } from './scales';
+import { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PATCH_HALF } from './patch-limits';
 
 export const TYPE_ORDER: string[] = Object.keys(DEFS).filter((t) => !EDITOR_ONLY.has(t));
 /** bytes of a poly group record: parts, assign, legato, priority, five flaw bytes per part, the note source, the MIDI
@@ -180,8 +182,10 @@ export const TYPE_ORDER: string[] = Object.keys(DEFS).filter((t) => !EDITOR_ONLY
 export const GROUP_REC = 4 + 5 * MAX_PARTS + 4;
 /** bytes of the panel section before format 64 (engine.h ENG_PANEL_BYTES): two masks and the labels (since: panelBytes) */
 export const PANEL_BYTES = 4 + PANEL_LABEL_KEYS.length * PANEL_LABEL_MAX;
-export const MAX_CABLES = 255;
-export const VERSION = 80; // 80 (1.44, FORMAT_1_44): SWING NOTE, a track's 8THS mask in the patterns section (patternRecord, PAT_8THS, #1930), written only by a patch with a SWING NOTE of 8THS (usesSwing8); 79 (1.43, FORMAT_1_43): a pattern's own swing in its rate byte and a song entry's repeat count in its pattern byte (patternRecord, rtByte, #1898), written only by a patch that has one (usesSwingRepeat); 78 (1.41, FORMAT_1_41): the Quantizer's `root` input, `move` and `order` appended (the root moved along the chromatic or fifths order, stepped or gliding, #1830), written only by a patch that cables that input (PortDef.since, cabledSince) or turns one of those rows off its default (ParamDef.since); 77 (1.40, FORMAT_1_40): the label rules in the device pages section (P, T, C and the text table D: LABEL_RULES, TEXT_TYPE, NAMES_BUILT, DEV_TABLE, TEXT_REF, D-1707), written only by a patch that would not fit the FM-1's bytes otherwise (the LABEL_RULES and TABLE forms of layout) or that needs format 77 for something else; 76 (1.39, FORMAT_1_39): the Quantizer's custom scales in the tables section (tablesRecord, #1710) and its scales past the eleven of format 75, written only by a patch that has or plays one (usesScales); 75 (1.36, FORMAT_1_36): the Sampler module type (sampler, docs/ledger/samples.md D-1612), written only by a patch with one (ModuleDef.since, typesSince); 74 (1.34, FORMAT_1_34): the Speak module type (speak, #1553, D-1275), its phoneme string the record's data, written only by a patch with one (ModuleDef.since, typesSince); 73 (1.33, FORMAT_1_33): the Note Out module type (nout, D-1271), written only by a patch with one (ModuleDef.since, typesSince), the cables' gains and offsets in the side section (#1475, SIDE_GAIN, SIDE_OFFSET), written only by a patch with a scaled cable (cableScaled), the Waveshaper's `dc` appended (its DC filter, #1469), written only by a patch that turns it on (ParamDef.since), and the Steps `flam` appended and a note's flam (FLAM_CODE in its timing word, D-1550), written only by a patch that turns `flam` or has a flam note (ParamDef.since, usesFlam); 72 (1.31, FORMAT_1_31): the Stereo utility module type (#1324), written only by a patch with one (ModuleDef.since, typesSince), and the Voicing's / Part's `bend`, `pressure` and `timbre` outputs appended (MPE, #1404), written only by a patch that cables one (PortDef.since, cabledSince); 71 (1.30, FORMAT_1_30): the DX7 module type (#1338), its packed voice the record's data, written only by a patch with a DX7 (ModuleDef.since, typesSince); 70 (1.29, FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (any signal as a phase modulation carrier, #1337), written only by a patch that cables that input (PortDef.since, cabledSince) or turns that parameter (ParamDef.since); 69 (1.28.1, FORMAT_1_28_1): the Harmonizer's `retrig` appended (#1329), written only by a patch that turns it on (ParamDef.since); 68 (1.28, FORMAT_1_28): the Harmonizer's `invkeys` appended (the inversion keys, #1311), written only by a patch that turns it on (ParamDef.since); 67 (1.27, FORMAT_1_27): more than 128 modules (MAX_MODULES 254, #1286; a device's member count past 127, MEMBER_WIDE), written only by a patch that uses it (uses127); 66 (1.26.3, FORMAT_RACK): flag bit 14 is the FX rack, the patch's effects and FX drawers (rackRecord, #1214), written only by a patch with one; 65 (the release after 1.22, FORMAT_1_23): the MIDI learn mappings, the binary's last section (mapRecord, #1067), written only by a patch with MIDI learn; 64 (the release after 1.21, FORMAT_1_22): the EQ module (eq, #1107) appended after the Euclid, written only by patches that use it (ModuleDef.since); and the panel labels by length, the cables grouped by the module they go into, only the Drum map row names off their default (SLIM, D-1025), for a patch that fits no older format; 63 (release 1.20, FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid module (euclid, #1018) appended after the Limiter, Steps notes' timing words, ratchets and micro timing (#675, #677); 62 (release 1.19, FORMAT_1_19): the 1.19 module types, the Low pass gate (lpg, #1018) and the Limiter (limit, #1019), appended after the Harmonizer, written only by patches that use them (ModuleDef.since); 61: a cable into a Part's priority input (#976); 60: trig conditions, a note's condition word after it (#674); 59: stored pattern links, flag bit 15 (#901); 58: the Oscillator's `phase` appended (where sync restarts the cycle, #691); 57: the ADSR's `ads` appended (the SEM's release at the decay's time, D-745); 56: Env L/R `curve` appended (a linear fall, #689); 55: optional graph-proven master FX record, flag bit 14 (no longer written: the editor turns a master FX bus into FX drawers, fx-legacy.ts); ordinary patches retain their lowest format
+export { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PATCH_HALF };
+export const VERSION = FORMAT_CABLE16; // 82: a u16 count and u16 cable indices in the side section, only past 255 cables.
+// 81 (FORMAT_MOTION): continuous motion in the P-locks section and linked patterns (#2131).
+// 80 (1.44, FORMAT_1_44): SWING NOTE, a track's 8THS mask in the patterns section (patternRecord, PAT_8THS, #1930), written only by a patch with a SWING NOTE of 8THS (usesSwing8); 79 (1.43, FORMAT_1_43): a pattern's own swing in its rate byte and a song entry's repeat count in its pattern byte (patternRecord, rtByte, #1898), written only by a patch that has one (usesSwingRepeat); 78 (1.41, FORMAT_1_41): the Quantizer's `root` input, `move` and `order` appended (the root moved along the chromatic or fifths order, stepped or gliding, #1830), written only by a patch that cables that input (PortDef.since, cabledSince) or turns one of those rows off its default (ParamDef.since); 77 (1.40, FORMAT_1_40): the label rules in the device pages section (P, T, C and the text table D: LABEL_RULES, TEXT_TYPE, NAMES_BUILT, DEV_TABLE, TEXT_REF, D-1707), written only by a patch that would not fit the FM-1's bytes otherwise (the LABEL_RULES and TABLE forms of layout) or that needs format 77 for something else; 76 (1.39, FORMAT_1_39): the Quantizer's custom scales in the tables section (tablesRecord, #1710) and its scales past the eleven of format 75, written only by a patch that has or plays one (usesScales); 75 (1.36, FORMAT_1_36): the Sampler module type (sampler, docs/ledger/samples.md D-1612), written only by a patch with one (ModuleDef.since, typesSince); 74 (1.34, FORMAT_1_34): the Speak module type (speak, #1553, D-1275), its phoneme string the record's data, written only by a patch with one (ModuleDef.since, typesSince); 73 (1.33, FORMAT_1_33): the Note Out module type (nout, D-1271), written only by a patch with one (ModuleDef.since, typesSince), the cables' gains and offsets in the side section (#1475, SIDE_GAIN, SIDE_OFFSET), written only by a patch with a scaled cable (cableScaled), the Waveshaper's `dc` appended (its DC filter, #1469), written only by a patch that turns it on (ParamDef.since), and the Steps `flam` appended and a note's flam (FLAM_CODE in its timing word, D-1550), written only by a patch that turns `flam` or has a flam note (ParamDef.since, usesFlam); 72 (1.31, FORMAT_1_31): the Stereo utility module type (#1324), written only by a patch with one (ModuleDef.since, typesSince), and the Voicing's / Part's `bend`, `pressure` and `timbre` outputs appended (MPE, #1404), written only by a patch that cables one (PortDef.since, cabledSince); 71 (1.30, FORMAT_1_30): the DX7 module type (#1338), its packed voice the record's data, written only by a patch with a DX7 (ModuleDef.since, typesSince); 70 (1.29, FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (any signal as a phase modulation carrier, #1337), written only by a patch that cables that input (PortDef.since, cabledSince) or turns that parameter (ParamDef.since); 69 (1.28.1, FORMAT_1_28_1): the Harmonizer's `retrig` appended (#1329), written only by a patch that turns it on (ParamDef.since); 68 (1.28, FORMAT_1_28): the Harmonizer's `invkeys` appended (the inversion keys, #1311), written only by a patch that turns it on (ParamDef.since); 67 (1.27, FORMAT_1_27): more than 128 modules (MAX_MODULES 254, #1286; a device's member count past 127, MEMBER_WIDE), written only by a patch that uses it (uses127); 66 (1.26.3, FORMAT_RACK): flag bit 14 is the FX rack, the patch's effects and FX drawers (rackRecord, #1214), written only by a patch with one; 65 (the release after 1.22, FORMAT_1_23): the MIDI learn mappings, the binary's last section (mapRecord, #1067), written only by a patch with MIDI learn; 64 (the release after 1.21, FORMAT_1_22): the EQ module (eq, #1107) appended after the Euclid, written only by patches that use it (ModuleDef.since); and the panel labels by length, the cables grouped by the module they go into, only the Drum map row names off their default (SLIM, D-1025), for a patch that fits no older format; 63 (release 1.20, FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid module (euclid, #1018) appended after the Limiter, Steps notes' timing words, ratchets and micro timing (#675, #677); 62 (release 1.19, FORMAT_1_19): the 1.19 module types, the Low pass gate (lpg, #1018) and the Limiter (limit, #1019), appended after the Harmonizer, written only by patches that use them (ModuleDef.since); 61: a cable into a Part's priority input (#976); 60: trig conditions, a note's condition word after it (#674); 59: stored pattern links, flag bit 15 (#901); 58: the Oscillator's `phase` appended (where sync restarts the cycle, #691); 57: the ADSR's `ads` appended (the SEM's release at the decay's time, D-745); 56: Env L/R `curve` appended (a linear fall, #689); 55: optional graph-proven master FX record, flag bit 14 (no longer written: the editor turns a master FX bus into FX drawers, fx-legacy.ts); ordinary patches retain their lowest format
 /**
  * The lowest format the encoder writes: a patch that uses no parameter appended after it (ParamDef.since past it: a value
  * off its default on either morph side, a pin, macro range, input route or card row on it) is written in this format, its
@@ -197,7 +201,7 @@ export const WRITE_FLOOR = 46;
  * 63: the 1.20 module types, FORMAT_1_20; format 64: the EQ module, and the shorter panel labels, cables and Drum map row
  * names when the patch would not fit otherwise, FORMAT_1_22, SLIM; format 66: the FX rack, FORMAT_RACK; format 67: the
  * 1.27 things, FORMAT_1_27, uses127); every other format past WRITE_FLOOR appends parameters (ParamDef.since) */
-export const SECTION_FORMATS: Record<number, string> = { 48: 'patterns and songs', 50: 'notes tied across the loop point', 51: 'counted records', 52: 'the Harmonizer module', 53: 'chained Harmonizer keys routes', 54: 'factory pattern origins', 55: 'master FX stages', 56: 'the linear envelope fall', 57: 'the ADS envelope', 58: 'the oscillator start phase', 59: 'stored pattern links', 60: 'trig conditions', 61: 'note priority on a cable', 62: 'the 1.19 modules', 63: 'the 1.20 features', 64: 'the EQ module and the shorter panel labels, cables and row names', 65: 'MIDI learn mappings', 66: 'FX drawers', 67: 'more than 128 modules', 71: 'the DX7 module', 72: 'the Stereo utility module', 73: 'the Note Out module, cable gains and flams', 74: 'the Speak module', 75: 'the Sampler module', 76: 'the Quantizer\'s new and custom scales', 77: 'the shorter device page names, labels and position names', 79: 'a pattern\'s own swing and a song entry\'s repeat count', 80: 'SWING NOTE' };
+export const SECTION_FORMATS: Record<number, string> = { 48: 'patterns and songs', 50: 'notes tied across the loop point', 51: 'counted records', 52: 'the Harmonizer module', 53: 'chained Harmonizer keys routes', 54: 'factory pattern origins', 55: 'master FX stages', 56: 'the linear envelope fall', 57: 'the ADS envelope', 58: 'the oscillator start phase', 59: 'stored pattern links', 60: 'trig conditions', 61: 'note priority on a cable', 62: 'the 1.19 modules', 63: 'the 1.20 features', 64: 'the EQ module and the shorter panel labels, cables and row names', 65: 'MIDI learn mappings', 66: 'FX drawers', 67: 'more than 128 modules', 71: 'the DX7 module', 72: 'the Stereo utility module', 73: 'the Note Out module, cable gains and flams', 74: 'the Speak module', 75: 'the Sampler module', 76: 'the Quantizer\'s new and custom scales', 77: 'the shorter device page names, labels and position names', 79: 'a pattern\'s own swing and a song entry\'s repeat count', 80: 'SWING NOTE', 81: 'recorded knob motion', 82: 'more than 255 cables' };
 /** the flag (u16 at offset 6) of the P-locks section (format 49, #524) */
 export const FLAG_LOCKS = 2048;
 
@@ -214,7 +218,7 @@ export function lockRecord(source: Patch, dev: Patch): number[] {
       out.push(x.p, x.locks.length);
       for (const l of x.locks) {
         const v = toQ16(l.value);
-        out.push(l.at, l.row, v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
+        out.push(lockAtByte(l.at, l.motion), lockIndexByte(l.row, l.motion), v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
       }
     }
   }
@@ -470,6 +474,10 @@ export function swing8Mask(m: ModuleInst, pats: readonly (Pattern | null)[] = m.
 }
 /** a track of the patch has a SWING NOTE of 8THS (format 80) */
 export const usesSwing8 = (dev: Patch): boolean => dev.modules.some((m) => m.type === 'steps' && swing8Mask(m) !== 0n);
+/** A patch with recorded motion needs an FM-1 that reads it even if its only points live in a linked pattern. */
+export const FORMAT_MOTION = 81;
+export const usesMotion = (source: Patch): boolean => source.modules.some((m) => m.type === 'steps' &&
+  (m.locks?.some((l) => l.motion !== undefined) || m.patterns?.some((p) => p?.locks?.some((l) => l.motion !== undefined))));
 /** the first format with the label rules (engine.h ENG_LABELS): every binary of it has rules P, T and C; the text table
  *  only when its device count says so (DEV_TABLE) */
 export const LABEL_RULES = FORMAT_1_40;
@@ -577,19 +585,25 @@ const cableOrder = (p: Patch, v: number): Patch['cables'] =>
  *  the binary's cable order u8 its place there, u8 its side (1 L, 2 R); a side between two mono modules is left out (it
  *  means nothing there). Format 73 (#1475) lists a scaled cable too (cableScaled): side 0 when it has none, bit 2 of that
  *  byte (SIDE_GAIN) with its gain and bit 3 (SIDE_OFFSET) with its offset, each an i32 LE (Q16.16) after it, gain first.
- *  [] before format 67 (`p`: the device form) */
+ *  Format 82 widens the count and each index to u16 LE. [] before format 67 (`p`: the device form) */
 export function sideRecord(p: Patch, groups: readonly DeviceGroup[], v: number): number[] {
   if (v < FORMAT_1_27) return [];
   const st = new Set(p.modules.filter((m) => stereoIn(m, groups)).map((m) => m.id));
-  const out = [0];
+  const wide = v >= FORMAT_CABLE16;
+  const out = wide ? [0, 0] : [0];
+  let count = 0;
   const q32 = (x: number): number[] => { const q = toQ16(x); return [q & 255, q >> 8 & 255, q >> 16 & 255, q >>> 24]; };
   cableOrder(p, v).forEach((c, i) => {
     const side = c.side && (st.has(c.from.module) || st.has(c.to.module)) ? (c.side === 'l' ? 1 : 2) : 0;
     const g = v >= FORMAT_1_33 && (c.gain ?? 1) !== 1, o = v >= FORMAT_1_33 && (c.offset ?? 0) !== 0;
     if (!side && !g && !o) return;
-    out[0]++;
-    out.push(i, side | (g ? SIDE_GAIN : 0) | (o ? SIDE_OFFSET : 0), ...(g ? q32(c.gain!) : []), ...(o ? q32(c.offset!) : []));
+    count++;
+    out.push(i & 255);
+    if (wide) out.push(i >>> 8);
+    out.push(side | (g ? SIDE_GAIN : 0) | (o ? SIDE_OFFSET : 0), ...(g ? q32(c.gain!) : []), ...(o ? q32(c.offset!) : []));
   });
+  out[0] = count & 255;
+  if (wide) out[1] = count >>> 8;
   return out;
 }
 /**
@@ -683,8 +697,10 @@ export function cabledSince(dev: Patch): number {
 }
 /** the lowest format that holds what this patch uses: VERSION, or WRITE_FLOOR when it uses nothing appended since (`dev`: its device form) */
 export function baseFormat(source: Patch, dev: Patch = deviceView(source, true).patch, groups: readonly DeviceGroup[] = deviceView(source, true).groups): number {
+  if (dev.cables.length > LEGACY_CABLES) return FORMAT_CABLE16;
+  // Check motion on source: layoutWith omits the linked patterns from dev.
   const late = (type: string): ParamDef[] => DEFS[type].params.filter((q) => (q.since ?? 0) > WRITE_FLOOR || (q.grew?.since ?? 0) > WRITE_FLOOR);
-  const floor = Math.max(usesSwing8(dev) ? FORMAT_1_44 : usesSwingRepeat(source, dev) ? FORMAT_1_43 : 0, cabledSince(dev), typesSince(dev), usesScales(dev) ? FORMAT_1_39 : 0, dev.cables.some(cableScaled) || usesWavetables(dev) || usesFlam(dev) ? FORMAT_1_33 : 0, uses127(source, dev, groups) ? FORMAT_1_27 : rackPlan(source, { patch: dev, groups: [] }) ? FORMAT_RACK : source.midiLearn?.length ? FORMAT_1_23 : uses122(dev) ? FORMAT_1_22 : uses120(dev) ? FORMAT_1_20 : uses119(dev) ? FORMAT_1_19 : usesPriorityCable(dev) ? FORMAT_PRIORITY_CABLE : usesConds(dev) ? FORMAT_CONDS : harmonyLfo(source, dev) ? 55 : originRecord(dev).length ? 54 : chainedHarmonizer(source) ? 53 : uses112(dev) ? FORMAT_1_12 : uses111(source, dev) ? FORMAT_1_11 : uses110(dev) ? FORMAT_1_10 : uses19(source, dev) ? FORMAT_1_9 : patternRecord(source, dev).length ? 48 : WRITE_FLOOR);
+  const floor = Math.max(usesMotion(source) ? FORMAT_MOTION : usesSwing8(dev) ? FORMAT_1_44 : usesSwingRepeat(source, dev) ? FORMAT_1_43 : 0, cabledSince(dev), typesSince(dev), usesScales(dev) ? FORMAT_1_39 : 0, dev.cables.some(cableScaled) || usesWavetables(dev) || usesFlam(dev) ? FORMAT_1_33 : 0, uses127(source, dev, groups) ? FORMAT_1_27 : rackPlan(source, { patch: dev, groups: [] }) ? FORMAT_RACK : source.midiLearn?.length ? FORMAT_1_23 : uses122(dev) ? FORMAT_1_22 : uses120(dev) ? FORMAT_1_20 : uses119(dev) ? FORMAT_1_19 : usesPriorityCable(dev) ? FORMAT_PRIORITY_CABLE : usesConds(dev) ? FORMAT_CONDS : harmonyLfo(source, dev) ? 55 : originRecord(dev).length ? 54 : chainedHarmonizer(source) ? 53 : uses112(dev) ? FORMAT_1_12 : uses111(source, dev) ? FORMAT_1_11 : uses110(dev) ? FORMAT_1_10 : uses19(source, dev) ? FORMAT_1_9 : patternRecord(source, dev).length ? 48 : WRITE_FLOOR);
   if (!dev.modules.some((m) => late(m.type).length)) return floor;
   let v = floor;
   const rows = new Set<string>();
@@ -1181,7 +1197,9 @@ export function presetNames(source: Patch, p: Patch, dg: DeviceGroup[], devs: De
   const names = full.map((n, i) => (kept[i] ? n : ''));
   const reserve = names.reduce((k, n, i) => k + (kept[i] ? NAME_MAX - n.length : 0), 0);
   if (full.every((n, i) => kept[i] || !n)) return { names, reserve };
-  let room = DEVICE.bytes - sizeOf(p, dg, devs, v, keep, source, names, table) - tail - reserve;
+  // An optional name never costs another bank sector.
+  const used = sizeOf(p, dg, devs, v, keep, source, names, table) + tail + reserve;
+  let room = (used <= PATCH_HALF ? PATCH_HALF : DEVICE.bytes) - used;
   full.forEach((n, i) => {
     if (kept[i] || !n || n.length > room) return;
     names[i] = n;
@@ -1332,7 +1350,7 @@ export const encodedSize = (source: Patch): number => layout(source).size;
  * How a patch is written (`view`: its device form): its format `v`, the lowest of these that fits the FM-1's bytes with
  * the room kept (#667, D-1025, D-1707): the lowest that holds it (baseFormat), then COUNTED (counted records), then SLIM
  * (also the shorter panel labels, cables and row names), then LABEL_RULES (format 77's label rules P, T and C), then that form
- * with the text table (`table`, rule D); when none fits, the smallest. Also
+ * with the text table (`table`, rule D). Try all forms in one sector before using two; when none fits, use the smallest. Also
  * the preset names the device extras carry and the room kept for them (presetNames), the binary's `size` and the device
  * pages and button kinds it holds. `need`: the bytes the budget counts, the smallest of the forms with the room kept, so
  * the room the newer forms free shows in every patch while a patch that fits an older format is still written in it.
@@ -1354,7 +1372,9 @@ export function layout(source: Patch, view: ReturnType<typeof deviceView> = devi
 }
 function layoutOf(source: Patch, view: ReturnType<typeof deviceView>, force: number, store: LinkStore) {
   const w = layoutWith(source, view, force, store, false);
-  return store === 'spill' && w.need > DEVICE.bytes && patternOneHasContent(view.patch) ? layoutWith(source, view, force, store, true) : w;
+  if (store !== 'spill' || w.need <= PATCH_HALF || !patternOneHasContent(view.patch)) return w;
+  const linked = layoutWith(source, view, force, store, true);
+  return linked.need <= PATCH_HALF || w.need > DEVICE.bytes ? linked : w;
 }
 function layoutWith(source: Patch, view: ReturnType<typeof deviceView>, force: number, store: LinkStore, one: boolean) {
   const plan = linkPlan(source, view.patch, store, one);
@@ -1366,7 +1386,7 @@ function layoutWith(source: Patch, view: ReturnType<typeof deviceView>, force: n
   const edits = hasMorph(p) ? fm1Edits(source, p, devs) : new Map<number, Set<number>>();
   const at = (v: number, table = false) => {
     const room = morphRoom(p, v, edits, keep);
-    const named = presetNames(source, p, groups, devs, kinds.length + room, v, keep, table);
+    const named = presetNames(source, p, groups, devs, kinds.length + links.length + room, v, keep, table);
     const size = sizeOf(p, groups, devs, v, keep, source, named.names, table) + kinds.length + links.length;
     return { v, table, names: named.names, reserve: named.reserve + room, size, bytes: size + named.reserve + room };
   };
@@ -1378,7 +1398,7 @@ function layoutWith(source: Patch, view: ReturnType<typeof deviceView>, force: n
   const forms = [base, counted, slim, labels, table];
   const need = Math.min(...forms.map((f) => f.bytes));
   const w = force >= LABEL_RULES ? table : force >= SLIM ? slim : force ? counted
-    : forms.find((f) => f.bytes <= DEVICE.bytes) ?? forms.find((f) => f.bytes === need)!;
+    : forms.find((f) => f.bytes <= (need <= PATCH_HALF ? PATCH_HALF : DEVICE.bytes)) ?? forms.find((f) => f.bytes === need)!;
   return { p, groups, devs, kinds, keep, links, ...w, need, base: { v: base.v, bytes: base.bytes }, counted: counted.bytes, slim: slim.bytes, labels: labels.bytes, tabled: table.bytes, one: plan.refs.includes(0) };
 }
 /** a patch sent to an FM-1 that spills pattern 1 (LinkStore 'spill', #1292) puts its pattern 1 into the store: the patch
@@ -1668,13 +1688,15 @@ export const TABLE_BYTES_128 = 2 * 128;
  * lines and a granular line, D-375, and the spare copy: every patch that fitted before fits), and since #721 the table of
  * 64 modules (NODE_BYTES each) it took over: a patch's modules come from it, and since 1.27 the order and Output tables
  * (TABLE_BYTES_128). Modules, their tables, module copies (and the spare copy the
- * FM-1 keeps), signal buffers and parameter values take their bytes first; the lines go into what is left or into `LINE_LOW`, the area in the RAM below the RAM
- * region (.lowram, D-373: what the reverb and chorus lines took there and 8 KiB more). A line goes whole into one area
- * (linePlace).
+ * FM-1 keeps), signal buffers and parameter values take their bytes first. Lines share the remaining space.
+ * Before format 82 a second area in low RAM held whole lines. It now holds patch buffers and the cable index.
  */
-export const ARENA = delayBytes(DELAY_LENGTH_DEFAULT) + 8 * LINES.string + LINES.grain + 255 * BUF_BYTES + 129 * INST_BYTES + 1536 * PAR_BYTES + 64 * NODE_BYTES
+const LEGACY_ARENA = delayBytes(DELAY_LENGTH_DEFAULT) + 8 * LINES.string + LINES.grain + 255 * BUF_BYTES + 129 * INST_BYTES + 1536 * PAR_BYTES + 64 * NODE_BYTES
   + TABLE_BYTES_128;
-export const LINE_LOW = lineBytes(2 * 8074) + LINES.chorus + 8192;   /* (engine.c LINE_LOW: the reverb's lines before its ring) */
+const WIDE_ARENA = LEGACY_ARENA - 2184; // engine.c WIDE_RESERVE
+const LEGACY_LOW = lineBytes(2 * 8074) + LINES.chorus + 8192;
+export let ARENA = WIDE_ARENA;
+export let LINE_LOW = 0;
 /** the FM-1's limits (firmware/src/engine.c: ENG_MAX_MODULES, ENG_MAX_CABLES, POLY_MAX_GROUPS, POLY_MAX_PARTS, ENG_MAX_ARPS, ENG_MAX_HARMS,
  * ENG_MAX_TRACKS, ENG_MAX_NOTES; proto.c M1_PATCH_MAX). `memory`: the arena and the low line area, bytes (memoryBudget):
  * the module copies, signal buffers, parameter values and lines share it. `instances` and `buffers` are sanity caps
@@ -1682,8 +1704,24 @@ export const LINE_LOW = lineBytes(2 * 8074) + LINES.chorus + 8192;   /* (engine.
  */
 export const DEVICE = {
   modules: MAX_MODULES, cables: MAX_CABLES, poly: MAX_POLY, parts: MAX_PARTS, instances: 254, buffers: 1023,
-  memory: ARENA + LINE_LOW, arps: 2, harms: 2, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: 3840,
-} as const;
+  memory: ARENA + LINE_LOW, arps: 2, harms: 2, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: MAX_PATCH_BYTES,
+};
+
+/** Budget for the connected FM-1; use the latest limits when disconnected. */
+export function setPatchCapacity(wide: boolean): void {
+  ARENA = wide ? WIDE_ARENA : LEGACY_ARENA;
+  LINE_LOW = wide ? 0 : LEGACY_LOW;
+  DEVICE.memory = ARENA + LINE_LOW;
+  DEVICE.cables = wide ? MAX_CABLES : LEGACY_CABLES;
+  DEVICE.bytes = wide ? MAX_PATCH_BYTES : PATCH_HALF;
+}
+
+/** Read the offline bank synchronously without applying an older connected FM-1's limits. */
+export function withLatestPatchCapacity<T>(read: () => T): T {
+  if (DEVICE.bytes === MAX_PATCH_BYTES) return read();
+  setPatchCapacity(true);
+  try { return read(); } finally { setPatchCapacity(false); }
+}
 
 export type BudgetKey = keyof typeof DEVICE;
 /** one line of the budget: what the patch uses of one FM-1 limit (`cpu`: the estimated load in percent of 100; `browser`: a
@@ -1705,11 +1743,12 @@ const FIXED_LINE: Record<string, number> = { string: LINES.string, comb: LINES.s
 export const stutilBytes = (params: Record<string, number>): number => lineBytes(8 * stuLineLen(params.dl ?? 0, params.dr ?? 0, DEVICE_SR));
 
 /**
- * Where the FM-1 puts lines of these sizes (bytes), as engine.c line_place does when a patch loads: the largest first (of
+ * Where the FM-1 puts lines of these sizes (bytes). Older firmware places the largest first (of
  * equal ones the first), each into the area with the least room that holds it (`low` when both have the same). The area of
  * each line (0 low, 1 what the arena has left: `pool` bytes), or null when one does not fit.
  */
 export function linePlace(sizes: number[], pool: number = ARENA): (0 | 1)[] | null {
+  if (!LINE_LOW) return sizes.reduce((sum, size) => sum + size, 0) <= pool ? Array(sizes.length).fill(1) : null;
   const free = [LINE_LOW, pool];
   const out: (0 | 1)[] = new Array(sizes.length);
   const order = sizes.map((b, i) => i).sort((x, y) => sizes[y] - sizes[x] || x - y);
@@ -1789,10 +1828,9 @@ export function lineBudget(source: Patch, allocation: BufferAllocation = 0): Lin
   const { patch: p, groups } = deviceView(source, true);
   return linesOf(p, copiesOf(p, groups), poolUse(p, groups, allocation));
 }
-/** does a two-core schedule's allocation fit (#802, engine.c eng_load): its buffers (the lanes' own) and the lines, beside
- * the copies and values of allocation rule 1. Input: deviceView(source, true) */
-export function scheduleFits(p: Patch, groups: DeviceGroup[], s: Schedule): boolean {
-  return linesOf(p, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical }).fits;
+/** eng_load tries the schedule's buffers and effect lines together, then builds wavetables in what remains. */
+function scheduledLines(p: Patch, groups: DeviceGroup[], s: Schedule, pool: PoolUse, ninst: (id: number) => number): LineBudget {
+  return linesOf(p, ninst, { ...pool, physicalBuffers: signalBuffers(p, groups, false, s).physical });
 }
 /** the physical signal buffers engine.c allocates (rule 1): its two-core schedule's while they fit, else the one-core
  * allocation's */
@@ -1800,7 +1838,11 @@ export function deviceBuffers(source: Patch): number {
   const { patch: p, groups } = deviceView(source, true);
   const { rig, table } = planCosts(CPU);
   const s = schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source));
-  return signalBuffers(p, groups, false, s.on && scheduleFits(p, groups, s) ? s : undefined).physical;
+  if (s.on) {
+    const lines = scheduledLines(p, groups, s, poolUse(p, groups), copiesOf(p, groups));
+    if (lines.fits) return lines.pool.physicalBuffers!;
+  }
+  return signalBuffers(p, groups).physical;
 }
 export const KEY_ROUTING_BYTES = 8040;
 function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBudget {
@@ -1824,9 +1866,13 @@ function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBu
   const scalesBytes = scaleArenaBytes(p.scales);
   const scaledBytes = pool.scaled;   // (#1475: engine.c E.scab and E.sclw)
   const taken = copiesBytes + buffersBytes + paramsBytes + nodesBytes + tablesBytes + keyBytes + wavesBytes + scalesBytes + scaledBytes;
-  const placed = taken <= ARENA && sizes.length <= MAX_LINES ? linePlace(sizes, ARENA - taken) : null;
-  const fits = placed !== null;
-  const arenaLeft = placed ? ARENA - taken - sizes.reduce((n, b, i) => n + (placed[i] ? b : 0), 0) : 0;
+  let arenaLeft = ARENA - taken - lines;
+  if (LINE_LOW && taken <= ARENA) {
+    const placed = linePlace(sizes, ARENA - taken);
+    arenaLeft = placed ? ARENA - taken - sizes.reduce((n, b, i) => n + (placed[i] ? b : 0), 0) : -1;
+  }
+  const fits = arenaLeft >= 0 && sizes.length <= MAX_LINES;
+  if (!fits) arenaLeft = 0;
   const wavetable = fits && p.modules.some((m) => m.type === 'wavetable');
   const wtTablesBytes = wavetable && arenaLeft >= WT_TABLE_BYTES ? WT_TABLE_BYTES : 0;
   return { modules, pool, used: taken + lines + wtTablesBytes, max: DEVICE.memory, fits, lines, copiesBytes, buffersBytes, paramsBytes, nodes, nodesBytes, keyBytes, tablesBytes, wavesBytes, scalesBytes, scaledBytes,
@@ -1931,8 +1977,10 @@ export interface Budget {
   fullest: BudgetItem | undefined;
   cpu: CpuEstimate;
   use: number;
-  /** the memory: what takes it (lineBudget) */
+  /** Admission uses the fallback allocation: the FM-1 can drop a schedule that needs too much memory. */
   lines: LineBudget;
+  /** What remains for wavetables with the actual schedule under allocation rule 1. */
+  playbackLines: LineBudget;
 }
 
 /** the patch bytes the budget counts: the binary's, plus the room kept for the engine devices' preset names (presetNames) */
@@ -1966,9 +2014,14 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
   const counted = items.filter((i) => (i.max > 2 && !SANITY_CAPS.has(i.key)) || i.used > i.max);
   const fullest = counted.reduce<BudgetItem | undefined>((a, i) => (!a || i.used / i.max > a.used / a.max ? i : a), undefined);
   const memory = fullest ? fullest.used / fullest.max : 0;
-  const cpu = cpuEstimate(source, CPU, 2, (s) => scheduleFits(p, groups, s));
+  let playbackLines = lines;
+  const cpu = cpuEstimate(source, CPU, 2, s => {
+    const scheduled = scheduledLines(p, groups, s, pool, ninst);
+    if (allocation === 1 && scheduled.fits) playbackLines = scheduled;
+    return scheduled.fits;
+  });
   if (cpu.use > 1) over.push({ key: 'cpu', label: 'CPU (estimate)', used: Math.round(cpu.use * 100), max: 100 });
   for (const label of browserOnly(source)) over.push({ key: 'browser', label, used: 1, max: 0 });
-  return { buffers, instances, params, fits: !over.length, items, over, memory, fullest, cpu, use: Math.max(memory, cpu.use), lines };
+  return { buffers, instances, params, fits: !over.length, items, over, memory, fullest, cpu, use: Math.max(memory, cpu.use), lines, playbackLines };
 }
 

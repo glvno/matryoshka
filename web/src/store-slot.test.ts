@@ -2,7 +2,7 @@
 // "Store to an FM-1 slot…" (#635): the slots with their names or EMPTY, the first empty one offered
 import { describe, expect, it } from 'vitest';
 import { SLOTS_MAX as SLOTS, type SlotInfo } from './protocol';
-import { firstFree, slotNote, slotText } from './store-slot';
+import { firstFree, orderWrites, slotNote, slotText } from './store-slot';
 
 const bank = (used: Record<number, string>): SlotInfo[] =>
   Array.from({ length: SLOTS }, (_, slot) => ({ slot, used: slot in used, length: slot in used ? 100 : 0, name: used[slot] ?? '' }));
@@ -18,6 +18,21 @@ describe('Store to an FM-1 slot (#635)', () => {
     expect(firstFree(full, 7)).toBe(7);
     expect(firstFree(full)).toBe(0);
     expect(firstFree(full, 99)).toBe(0);
+  });
+
+  it('offers a replacement rather than an empty number without enough space', () => {
+    const b = bank({ 0: 'SAMPLE', 1: 'LARGE', 2: 'SMALL' }).slice(0, 5);
+    b[0].sample = true;
+    b[1].length = 4096;
+    expect(slotText(b[1])).toContain('2 slots');
+    expect(firstFree(b, 2, 3840)).toBe(3);
+    expect(firstFree(b, 2, 3841)).toBe(2);
+    expect(firstFree(b.slice(0, 4), 0)).toBe(1);
+    const writes = [{ slot: 2, length: 3841 }, { slot: 1, length: 3840 }];
+    orderWrites(b.slice(0, 4), writes);
+    expect(writes.map((w) => w.slot)).toEqual([1, 2]);
+    expect(() => orderWrites(b.slice(0, 4), [{ slot: 1, length: 4096 }])).toThrow(/Not enough room/);
+    expect(() => orderWrites(b, [{ slot: 0, length: 10 }])).toThrow(/sample/);
   });
 
   it('lists each slot by its number and name, or EMPTY', () => {

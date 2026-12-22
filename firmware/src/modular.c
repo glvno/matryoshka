@@ -122,6 +122,7 @@ static int eng_lane_wait(void)             /* -1: given up (held, barred): core 
 }
 static const uint8_t *smp_xip_piece(uint32_t n, uint32_t k);   /* samplestore.c: the Sampler's pieces in place (D-1620) */
 #define ENG_SMP_PIECE(num, k) smp_xip_piece(num, k)
+#define SIN_AT_BOOT 1           /* dsp_tables.h: expand the flash quarter before either core renders */
 #include "engine.c"
 typedef char mt_modules_check[MT_MODULES <= ENG_MAX_MODULES ? 1 : -1];   /* (ENG_ITEM_END meters modules below MT_MODULES) */
 static void bt_parts(uint32_t arg)         /* the awake items handed over, per lane: the schedule's (#802), or a poly */
@@ -166,7 +167,7 @@ static int m1_flash_ok(void);
 static void m1_send(const uint8_t *f, uint32_t n);
 static int m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len);
 static int m1_slot_erase(uint32_t slot);
-static int m1_slot_info(uint32_t slot, char *name, uint32_t *len);
+static int m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format);
 static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len);   /* main.c: SLOT_GET (#1202 P2) */
 static void m1_slot_back(void);
 static uint32_t m1_diag(uint32_t page, uint8_t *out);          /* main.c: the DIAG command's pages */

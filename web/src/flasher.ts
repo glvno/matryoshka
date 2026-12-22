@@ -8,11 +8,11 @@ import { OPEN_RELEASES, logicalImage, productOf, validateOpenPackage, validateSt
 import { FELUCCA_WARNING, firmwareKind, runsFelucca } from './felucca-store';
 import { runningVersion, updateOffer } from './fm1-version';
 import { type MvaveTarget, TARGET_NAME, WHICH_TARGET, rememberTarget, targetGuard } from './mvave-target';
-import { BANK_SLOTS, CMD, editorSkips, FEATURE_FACTORY, helloFrame, parse, parseInfo, parsePatEntry, parseSlot, patsFrame, readSlotBinary, readStoredPattern, slotCount, slotEraseFrame, slotInfoFrame, slotLabel, type SlotInfo, type StoredPatternEntry } from './protocol';
+import { BANK_SLOTS, CMD, editorSkips, FEATURE_FACTORY, helloFrame, parse, parseInfo, parsePatEntry, parseSlot, patsFrame, readSlotBinary, readStoredPattern, slotCount, slotEraseFrame, slotInfoFrame, slotLabel, type Info, type SlotInfo, type StoredPatternEntry } from './protocol';
 import { factoryInfo, fetchFactoryImage, installFactory, linkAsk, loadFactorySets, pickSet, staleFactoryPart, type Ask } from './factory-content';
 import { fetchFont, fontId, fontOffer, installFont } from './font-content';
 import { fm1Label, installPlan, OTHER_CHANGED, readFm1Id, type Fm1Choice, type FoundFm1, type InstallPlan } from './fm1-choice';
-import { BACKUP_TEXT, BackupHeld, bankBackup, bankPlan, movesText, needsBankCheck, NO_BACKUP_TEXT, OLDER_FIRMWARE_TEXT, onlyNewText, packageBeforeStore, packageHasSmallBank, sendsBank, slotList, storesEveryPattern, tooManyText, type BankBackup } from './install-bank';
+import { BACKUP_TEXT, BackupHeld, bankBackup, bankPlan, checkWideBank, movesText, needsBankCheck, NO_BACKUP_TEXT, OLDER_FIRMWARE_TEXT, onlyNewText, packageBeforeStore, packageHasSmallBank, sendsBank, slotList, storesEveryPattern, tooManyText, type BankBackup } from './install-bank';
 import { BANK_BACKUP_KEY, keepBackup, KEPT_PATTERNS_KEY, keptJson, slotsJson } from './bank-backup';
 import { bankCandidates, knownCopy } from './bank';
 import { backupFile } from './migrate';
@@ -259,6 +259,8 @@ interface Bundle {
   file: string;
   size: number;
   sha256: string;
+  /** Maximum patch size in this exact build. Absent on older packages. */
+  patchBytes?: number;
   /** the dev server's branch build (dev/branch-firmware.ts): where it comes from */
   dev?: string;
   /** set while it cannot be installed yet (the dev server's smoke test running or failed): why */
@@ -464,9 +466,9 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     log(`installing over Felucca (${dev.id.text}): its projects and samples in the shared sectors will be overwritten`);
   };
 
-  /** `factory`: the factory sounds box as it was when the install button was pressed; `font`: the id of the screen font
-   *  the package's sidecar names (the bundled package's matryoshka.json), undefined for a chosen file */
-  const install = async (raw: Uint8Array, factory: boolean, font?: number): Promise<void> => {
+  /** Only a bundled package verified against its checksum gets the sidecar's font and patch limits. */
+  const install = async (raw: Uint8Array, factory: boolean, bundle?: Bundle): Promise<void> => {
+    const font = bundle?.font;
     const product = productOf(raw);
     log(`package: ${product}, ${raw.length} bytes`);
     const mark = new TextEncoder().encode('FELUCCA-LOADER-1');
@@ -478,30 +480,35 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     if (font !== undefined && (!fontImage || fontId(fontImage) !== font))
       throw new Error(`nothing was sent: this firmware needs screen font ${fontHex(font)}, which does not come with this copy of the app`);
     await overFelucca();
-    if (matryoshka && packageHasSmallBank(product)) await checkBank();
-    else if (packageBeforeStore(product)) await checkOlder();
+    if (matryoshka) await checkBank(product, bundle?.patchBytes);
     meter = installMeter(show, !matryoshka ? 1 : factory ? 3 : 2);
     await installImage(logicalImage(raw), product);
     if (matryoshka) await installAfter(fontImage, factory);
   };
 
-  /** before firmware 1.26 or later (#1202, G9): the bank of an FM-1 that runs older firmware with more than 48 slots. Its
-   *  slots past 48 move to free lower slots at the first start, which the log says; with more than 48 patches the user
-   *  keeps 48 (chooseKept) and the rest are erased, or nothing is installed */
-  const checkBank = async (): Promise<void> => {
+  /** Protect larger patches before offering either the pre-1.26 backup or the move to 48 slots (#1202). */
+  const checkBank = async (product: string, patchBytes?: number): Promise<void> => {
     const dev = await (await access()).find();
-    if (!dev) return;   // (install() reports a missing device itself)
+    if (!dev) throw new Error('Nothing was installed. Connect the FM-1 and try again.');
     try {
-      if (/^ota-/i.test(dev.id.model)) return log(`the bank was not checked: the FM-1 waits in update mode. Firmware 1.26 has ${BANK_SLOTS} slots: an FM-1 that holds more patches keeps its old bank until slots are freed`);
+      if (/^ota-/i.test(dev.id.model)) return log('the bank could not be checked in update mode: finishing the interrupted install');
       if (firmwareKind(dev.id.text) !== 'matryoshka') return;   // (no Matryoshka bank on it)
       const ask = linkAsk(dev.link);
       const hello = await ask(helloFrame(), (p) => p?.cmd === CMD.info, 800, 2).catch(() => null);
       const info = hello && parseInfo(hello);
-      if (!info) return log(`the bank was not checked: the FM-1 did not answer. Firmware 1.26 has ${BANK_SLOTS} slots: an FM-1 that holds more patches keeps its old bank until slots are freed`);
-      if (!needsBankCheck(info)) return;
-      log('reading the bank…');
-      const slots = await readSlots(ask, slotCount(info));
-      const plan = bankPlan(slots);
+      if (!info) throw new Error('Nothing was installed. The FM-1 did not answer, so its bank could not be checked. Reconnect the FM-1 and try again.');
+      let slots: SlotInfo[] | undefined;
+      const read = async (): Promise<SlotInfo[]> => {
+        if (!slots) {
+          log('reading the bank…');
+          slots = await readSlots(ask, slotCount(info));
+        }
+        return slots;
+      };
+      await checkWideBank(info, patchBytes, read);
+      if (packageBeforeStore(product) && storesEveryPattern(info)) return await checkOlder(dev.link, ask, info, read);
+      if (!packageHasSmallBank(product) || !needsBankCheck(info)) return;
+      const plan = bankPlan(await read());
       if (plan.kind === 'install') return;
       if (plan.kind === 'moves') return log(movesText(plan.moving));
       const erase = await chooseKept(plan.used);
@@ -580,42 +587,28 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
   /** before firmware older than 1.26 (#1202, P2): over an FM-1 that keeps every pattern 2..64 in its pattern store, the
    *  warning first, with a backup of the bank read from the FM-1 offered (bankBackup: every slot by SLOT_GET, the kept
    *  copies; while the FM-1 cannot lend its running patch, it says why and offers Retry); firmware without SLOT_GET gets
-   *  the warning alone. Nothing is installed until the user presses Install anyway. An FM-1 in update mode or one that does
-   *  not answer cannot be asked: the log says so, and the install goes on, as the bank check of 1.26 does */
-  const checkOlder = async (): Promise<void> => {
-    const dev = await (await access()).find();
-    if (!dev) return;   // (install() reports a missing device itself)
-    try {
-      if (/^ota-/i.test(dev.id.model)) return log('the patterns were not checked: the FM-1 waits in update mode. Firmware older than 1.26 cannot read the patterns 2 to 64 that firmware 1.26 keeps in the pattern store');
-      if (firmwareKind(dev.id.text) !== 'matryoshka') return;
-      const ask = linkAsk(dev.link);
-      const hello = await ask(helloFrame(), (p) => p?.cmd === CMD.info, 800, 2).catch(() => null);
-      const info = hello && parseInfo(hello);
-      if (!info) return log('the patterns were not checked: the FM-1 did not answer. Firmware older than 1.26 cannot read the patterns 2 to 64 that firmware 1.26 keeps in the pattern store');
-      if (!storesEveryPattern(info)) return;
-      let backup: BankBackup | null = null;
-      if (sendsBank(info)) {
-        log('this FM-1 keeps its patterns in the pattern store: reading its bank, its patterns and kept copies for a backup…');
-        const slots = await readSlots(ask, slotCount(info));
-        const read = {
-          slot: (s: number, mode: number) => readSlotBinary((f, m) => ask(f, m, 800, 3), s, mode),
-          list: () => readPatList(dev.link),
-          pattern: (id: number) => readStoredPattern((f, m) => ask(f, m, 800, 3), id),
-        };
-        while (!backup) {
-          try {
-            backup = await bankBackup(slots, bankCandidates(), read, bufferAllocation(info.bufferAllocation));
-          } catch (e) {
-            if (!(e instanceof BackupHeld)) throw e;
-            if (!(await retryAsk(e.message))) throw new Error(`nothing was installed: ${e.message}`);
-          }
+   *  the warning alone. Nothing is installed until the user presses Install anyway. */
+  const checkOlder = async (link: OtaDevice['link'], ask: Ask, info: Info, readSlots: () => Promise<SlotInfo[]>): Promise<void> => {
+    let backup: BankBackup | null = null;
+    if (sendsBank(info)) {
+      log('this FM-1 keeps its patterns in the pattern store: reading its bank, its patterns and kept copies for a backup…');
+      const slots = await readSlots();
+      const read = {
+        slot: (s: number, mode: number) => readSlotBinary((f, m) => ask(f, m, 800, 3), s, mode),
+        list: () => readPatList(link),
+        pattern: (id: number) => readStoredPattern((f, m) => ask(f, m, 800, 3), id),
+      };
+      while (!backup) {
+        try {
+          backup = await bankBackup(slots, bankCandidates(), read, bufferAllocation(info.bufferAllocation));
+        } catch (e) {
+          if (!(e instanceof BackupHeld)) throw e;
+          if (!(await retryAsk(e.message))) throw new Error(`nothing was installed: ${e.message}`);
         }
       }
-      if (!(await olderAsk(backup))) throw new Error(`nothing was installed: ${OLDER_FIRMWARE_TEXT}`);
-      log('installing firmware older than 1.26 anyway: it does not read the patterns in the pattern store');
-    } finally {
-      dev.link.close();
     }
+    if (!(await olderAsk(backup))) throw new Error(`nothing was installed: ${OLDER_FIRMWARE_TEXT}`);
+    log('installing firmware older than 1.26 anyway: it does not read the patterns in the pattern store');
   };
 
   /** a dialog that shows `text` before the bank backup with Retry (true) and Cancel */
@@ -766,7 +759,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       const raw = new Uint8Array(await r.arrayBuffer());
       const sum = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)), (b) => b.toString(16).padStart(2, '0')).join('');
       if (sum !== b.sha256) throw new Error('the bundled firmware package does not match its checksum');
-      await install(raw, factory, b.font);
+      await install(raw, factory, b);
       switchNote.hidden = true;
     }, true);
   };

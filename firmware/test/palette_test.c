@@ -64,7 +64,7 @@ static uint16_t m1_crc16(const uint8_t *d, uint32_t n)         /* proto.c's */
     return (uint16_t)c;
 }
 #define M1_NAME 20u
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 /* proto.c's names */
 #define M1_SLOTS 64u
 enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED };

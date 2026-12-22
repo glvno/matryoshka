@@ -2,7 +2,7 @@
 // The FM-1 bank backup (#1202 P2, G8): what the Flash tab saves before firmware older than 1.26 goes onto a 1.26 FM-1
 // (install-bank.ts bankBackup reads it), kept in this browser or in a browser backup file, and written back to an FM-1.
 // - The slots: per used slot its number, name and binary. Normally the binary is the patch with every linked pattern
-//   inside and no links (SLOT_GET mode 1), which any firmware reads. A slot too big for that is kept as the 1.26 FM-1
+//   inside and no links (SLOT_GET mode 1). A slot too big for older firmware that way is kept as the FM-1
 //   stores it, with links, beside the patterns it links (`patterns`: id, name, payload): it goes back only onto a 1.26 FM-1,
 //   whose store takes the patterns first (an entry with the same payload is reused) and the binary's links are rewritten
 //   to their ids there (bin-links.ts). localStorage BANK_BACKUP_KEY, a JSON array of { slot, name, binary (hex),
@@ -16,7 +16,9 @@
 import type { DeviceLink } from './device';
 import { fromHex, fnv, FNV0, hexBytes } from './pattern-store';
 import { withLinkIds } from './bin-links';
-import { slotLabel, type StoredPatternEntry } from './protocol';
+import { slotLabel, widePatches, type StoredPatternEntry } from './protocol';
+import { FORMAT_CABLE16, PATCH_HALF } from './patch-limits';
+import { orderWrites } from './store-slot';
 import { LINK_ID_MAX } from './track';
 
 export const BANK_BACKUP_KEY = 'matryoshka.bank-backup';
@@ -78,7 +80,7 @@ export function keepBackup(slots: readonly SlotBackup[], kept: readonly KeptCopy
 }
 
 /** the parts of the editor link a restore takes */
-export type RestoreLink = Pick<DeviceLink, 'connected' | 'bankSlots' | 'hasPatternStore' | 'patternsStored' | 'listPatterns' | 'putPattern' | 'uploadSlotBin'>;
+export type RestoreLink = Pick<DeviceLink, 'connected' | 'info' | 'bankSlots' | 'readBank' | 'hasPatternStore' | 'patternsStored' | 'listPatterns' | 'putPattern' | 'uploadSlotBin'>;
 
 /** a payload's id in the FM-1's store: an entry with the same payload (not read-only), else a new one under `name`
  *  (`entries` learns it) */
@@ -103,6 +105,8 @@ export function restorePlan(slots: readonly SlotBackup[], bankSlots: number): { 
  *  that stores every pattern only) and its links name their ids there */
 export async function restoreSlot(link: RestoreLink, s: SlotBackup, entries: StoredPatternEntry[]): Promise<void> {
   let bin = s.binary;
+  if ((bin.length > PATCH_HALF || bin[1] >= FORMAT_CABLE16) && (!link.info || !widePatches(link.info)))
+    throw new Error(`Update the FM-1 firmware to restore larger patches such as "${s.name}".`);
   if (s.patterns) {
     if (!link.patternsStored) throw new Error(`slot ${slotLabel(s.slot)} "${s.name}" goes back only onto an FM-1 with firmware 1.26 or later`);
     const ids = new Map<number, number>();
@@ -136,9 +140,15 @@ export async function restoreBankBackup(link: RestoreLink, ask: (question: strin
   const pastText = past.length ? ` ${past.map((s) => `${slotLabel(s.slot)} ${s.name}`).join(', ')}: past this FM-1's ${link.bankSlots} slots, not written.` : '';
   if (!write.length) return past.length ? `Nothing restored.${pastText}` : 'This browser keeps no FM-1 bank backup (the Flash tab makes one before installing older firmware).';
   if (!ask(`Write the bank backup into slot${write.length === 1 ? '' : 's'} ${write.map((s) => `${slotLabel(s.slot)} ${s.name}`).join(', ')}? What ${write.length === 1 ? 'it holds' : 'they hold'} now is replaced.${pastText}`)) return 'Nothing restored.';
+  const writes = write.map((s) => ({ slot: s.slot, length: s.binary.length, s }));
+  try {
+    orderWrites(await link.readBank(), writes);
+  } catch (e) {
+    return `Nothing restored. ${(e as Error).message}${pastText}`;
+  }
   const entries = write.some((s) => s.patterns) && link.hasPatternStore ? await link.listPatterns() : [];
   const done: string[] = [], failed: string[] = [];
-  for (const s of write) {
+  for (const { s } of writes) {
     try {
       await restoreSlot(link, s, entries);
       done.push(slotLabel(s.slot));

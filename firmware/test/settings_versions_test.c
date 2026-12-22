@@ -24,8 +24,8 @@
 #define M1_NAME 20u
 #define M1_SLOTS 64u
 static uint32_t bank_slots = M1_SLOTS;  /* (proto.c's) */
-static uint8_t m1_up[3840];             /* (proto.c's: the store's scan keeps half its table there) */
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
+static uint8_t m1_up[M1_PATCH_MAX];
 #define ENG_POOL
 #include "../src/device_identity.h"
 static uint8_t flash[0x100000];
@@ -352,6 +352,7 @@ int main(void)
         char nm[17];
         wipe();
         cur_boot();
+        sl_layout(&SL_L60);
         for (uint32_t id = 0; id < 49u; id++) {       /* (each its own: two alike past slot 48 count once, sl_twin) */
             patch[1] = (uint8_t)id;
             assert(!sl_write(id, "P", patch, sizeof patch));

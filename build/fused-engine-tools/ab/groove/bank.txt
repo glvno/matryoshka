@@ -1,0 +1,4 @@
+verona	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/verona.m1p
+mono	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/mono.m1p
+hera5	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/hera5.m1p
+hera3	/Users/mg/projects/music/fm1/wt/fused-engine/build/ab/groove/hera3.m1p

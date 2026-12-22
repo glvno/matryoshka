@@ -7,7 +7,7 @@
 // back with new ids and rewrites its links to them (#1202 G8).
 import { DEFS } from './modules';
 import { PANEL_LABEL_KEYS, PANEL_LABEL_MAX } from './patch';
-import { COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
+import { COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, FORMAT_CABLE16, GROUP_REC, LEGACY_CABLES, MAX_CABLES, PANEL_BYTES, paramsAt, PAT_8THS, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
 import { COUNT_ESC } from './track';
 import { readTables } from './scales';
 
@@ -76,6 +76,8 @@ function records(p: Uint8Array): { at: number[]; end: number } | null {
  * SIDE_OFFSET, never an entry that says nothing, each value 4 bytes after it), 0 when malformed */
 function cablesTo(p: Uint8Array, at: number): number {
   const ncab = p[4] | p[5] << 8;
+  const width = p[1] >= FORMAT_CABLE16 ? 2 : 1;
+  if (ncab > (width === 2 ? MAX_CABLES : LEGACY_CABLES)) return 0;
   if (!(p[1] >= SLIM && p[7] & F7_CABLES3)) at += (p[7] & F7_CABLES3 && p[1] < SLIM ? 3 : 4) * ncab;
   else {
     const nb = (p[2] + 1) >> 1;
@@ -86,14 +88,16 @@ function cablesTo(p: Uint8Array, at: number): number {
     at += nb + 2 * ncab;
   }
   if (p[1] >= FORMAT_1_27) {
-    if (at >= p.length) return 0;
-    const n = p[at++], scaled = p[1] >= FORMAT_1_33;
+    if (at + width > p.length) return 0;
+    const n = p[at] | (width === 2 ? p[at + 1] << 8 : 0), scaled = p[1] >= FORMAT_1_33;
+    at += width;
     for (let k = 0, last = -1; k < n; k++) {
-      if (at + 2 > p.length) return 0;
-      const b = p[at + 1], side = scaled ? b & 3 : b;
-      if (p[at] >= ncab || p[at] <= last || side > 2 || (scaled ? b & ~(3 | SIDE_GAIN | SIDE_OFFSET) || !b : side < 1)) return 0;
-      last = p[at];
-      at += 2 + (scaled && b & SIDE_GAIN ? 4 : 0) + (scaled && b & SIDE_OFFSET ? 4 : 0);
+      if (at + width >= p.length) return 0;
+      const index = p[at] | (width === 2 ? p[at + 1] << 8 : 0);
+      const b = p[at + width], side = scaled ? b & 3 : b;
+      if (index >= ncab || index <= last || side > 2 || (scaled ? b & ~(3 | SIDE_GAIN | SIDE_OFFSET) || !b : side < 1)) return 0;
+      last = index;
+      at += width + 1 + (scaled && b & SIDE_GAIN ? 4 : 0) + (scaled && b & SIDE_OFFSET ? 4 : 0);
     }
   }
   return at <= p.length ? at : 0;
@@ -145,8 +149,8 @@ const patternsEnd: End = (p, at) => {
   at += 3;
   for (let t = 0; t < nt; t++) {
     if (at + 2 > p.length) return 0;
-    const np = p[at + 1];
-    at += 2;
+    const b = p[at + 1], np = b & ~PAT_8THS;
+    at += 2 + (b & PAT_8THS ? 8 : 0);
     for (let k = 0; k < np; k++) {
       if (at + 1 >= p.length) return 0;
       if (p[at] === 0xff) {

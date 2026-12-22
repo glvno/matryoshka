@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { binLength } from './bank';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, type Patch } from './patch';
-import { BackupHeld, bankBackup, bankPlan, BACKUP_TEXT, movesText, needsBankCheck, OLDER_FIRMWARE_TEXT, packageBeforeStore, packageHasSmallBank, sendsBank, storesEveryPattern, tooManyText } from './install-bank';
+import { BackupHeld, bankBackup, bankPlan, BACKUP_TEXT, checkWideBank, movesText, needsBankCheck, OLDER_FIRMWARE_TEXT, packageBeforeStore, packageHasSmallBank, sendsBank, storesEveryPattern, tooManyText } from './install-bank';
 import { encodePatch } from './patchbin';
 import { encodePayload, fnv, FNV0 } from './pattern-store';
 import { CMD, parseInfo, SLOT_INLINE, type SlotInfo, type SlotRefusal, type StoredPatternEntry } from './protocol';
@@ -57,6 +57,21 @@ describe('the bank before firmware 1.26', () => {
     expect(text).toContain('51 PATCH 51, 60 PATCH 60');
     expect(text).toContain('Free 2 slots');
   });
+});
+
+it('protects both kinds of larger patch even when two dev builds have the same product id', async () => {
+  const info = parseInfo({ cmd: CMD.info, payload: [1, 254, 255, 3, 1, 0, 0, 31, 82, ...Array(20).fill(0), 0, 30, 0, 2] })!;
+  const slots = bank(6, [0, 1, 2, 3, 4]);
+  Object.assign(slots[0], { format: 81, length: 3840 });
+  Object.assign(slots[1], { format: 64, length: 3841 });
+  Object.assign(slots[2], { format: 82 });
+  slots[3].sample = true;
+  // Slot 5 is a patch but its format is missing, so it is unsafe to downgrade.
+  for (const target of [undefined, 3840]) {
+    await expect(checkWideBank(info, target, async () => slots)).rejects.toThrow(/02 PATCH 2, 03 PATCH 3, 05 PATCH 5/);
+  }
+  await expect(checkWideBank(info, 7680, async () => slots)).resolves.toBeUndefined();
+  await expect(checkWideBank(info, undefined, async () => [slots[0], slots[3], slots[5]])).resolves.toBeUndefined();
 });
 
 describe('older firmware over a 1.26 FM-1 (#1202 P2)', () => {
@@ -124,6 +139,23 @@ describe('older firmware over a 1.26 FM-1 (#1202 P2)', () => {
     expect(b.patches.map((p) => p.name)).toEqual(['Groove']);
     expect(b.patches[0].modules.find((m) => m.type === 'fm1')!.seq?.links).toBeUndefined();
     expect(Array.from(encodePayload(b.patches[0], 2))).toEqual(Array.from(onFm1));
+  });
+
+  it('keeps the linked one-slot copy when the inline answer crosses the old limit', async () => {
+    const p = groove('Groove', 45);
+    const payload = encodePayload(p, 2), hash = fnv(FNV0, payload);
+    p.modules.find((m) => m.type === 'fm1')!.seq = { links: { 2: { id: 5, hash } } };
+    const stored = encodePatch(p, true, 0, 0, new Map([[5, hash]]));
+    const slots = [{ slot: 0, name: 'GROOVE', length: stored.length, used: true }];
+    const read = {
+      slot: async (_s: number, mode: number) => mode === SLOT_INLINE ? new Uint8Array(3841) : stored,
+      list: async () => [entry(5, 'P03', payload)],
+      pattern: async () => payload,
+    };
+    const b = await bankBackup(slots, [], read);
+    expect(b.onlyNew).toEqual(slots);
+    expect(b.slots[0].binary).toEqual(stored);
+    expect(b.slots[0].patterns).toEqual([{ id: 5, name: 'P03', payload }]);
   });
 
   it('stops with a reason to retry while the FM-1 cannot lend its running patch', async () => {

@@ -33,7 +33,7 @@ eng_step_entry_t *eng_steps_entry_memory(void); /* NULL for legacy routes */
 
 #define ENG_BLOCK 128u
 #define ENG_ONE 65536
-#define ENG_PATCH_VERSION 80   /* 80 (1.44, patchbin.ts FORMAT_1_44): SWING NOTE, the 8THS mask of a track in the patterns section (ENG_PAT_8THS, ENG_SWING8_FMT); 79 (1.43, patchbin.ts FORMAT_1_43): a pattern's own swing in its rate byte's top half and a song entry's repeat count in its pattern byte's top bits (ENG_RT, ENG_SONG_REP, ENG_SWING_FMT); 78 (1.41, patchbin.ts FORMAT_1_41): the Quantizer's root input, move and order appended (QUANT_I_ROOT, QUANT_P_MOVE, QUANT_P_ORDER, quant_glide); 77 (1.40, patchbin.ts FORMAT_1_40): the label rules in the device pages section (ENG_LABELS: rules P, T, C and the text table D, D-1707); 76 (1.39, patchbin.ts FORMAT_1_39): the Quantizer's custom scales after the wavetables (ENG_SCALES, #1710) and its scales past format 75's eleven; 75 (1.36, patchbin.ts FORMAT_1_36): the Sampler module type (T_SAMPLER, docs/ledger/samples.md D-1612); 74 (1.34, patchbin.ts FORMAT_1_34): the Speak module type, its phrases the record's data (T_SPEAK, #1553); 73 (1.33, patchbin.ts FORMAT_1_33): the Note Out module type (T_NOUT, D-1271) and the cables' gains and offsets in the side section (ENG_SCALED, #1475); 72 (1.31, patchbin.ts FORMAT_1_31): the Stereo utility module type (T_STUTIL, #1324); 71 (1.30, patchbin.ts FORMAT_1_30): the DX7 module type, its packed voice the record's data (T_DX7, #1338); 70 (1.29, patchbin.ts FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (SHIFT_I_PM, SHIFT_P_PM, #1337); 69 (1.28.1, patchbin.ts FORMAT_1_28_1): the Harmonizer's `retrig` appended (HARM_P_RETRIG, #1329); 68 (1.28, patchbin.ts FORMAT_1_28): the Harmonizer's `invkeys` appended (HARM_P_INVKEYS, the inversion keys, #1311); 67 (1.27, patchbin.ts FORMAT_1_27): more than 128 modules (ENG_MAX_MODULES 254, #1286) and a device's member count past 127 (ENG_MEMBER_WIDE); 66 (1.26.3, patchbin.ts FORMAT_RACK): flag bit 14 is the FX rack instead of the master FX bus: the patch's effects and FX drawers (eng_rack_end, ENG_FX_EFFECTS, #1214); 65 (the release after 1.22, patchbin.ts FORMAT_1_23): the MIDI learn mappings as the binary's last section (eng_maps, ENG_MAPS, #1067); 64 (the release after 1.21, patchbin.ts FORMAT_1_22): the EQ type (T_EQ, #1107) appended after the Euclid, and the shorter panel labels, cables and Drum map row names (ENG_SLIM, D-1025); 63 (release 1.20, patchbin.ts FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid type (T_EUCLID, #1018) appended after the Limiter, and Steps notes' timing words, ratchets and micro timing (ENG_TIME_BIT, #675, #677); 62 (release 1.19, patchbin.ts FORMAT_1_19): the Low pass gate (T_LPG, #1018) and the Limiter (T_LIMIT, #1019) types appended after the Harmonizer; 61: a cable into a Part's priority input (PART_I_PRIORITY, #976); 60: trig conditions, a note's condition word after it (ENG_NOTE_COND, #674); 59: the stored pattern links (ENG_FLAG_LINKS, #901) after the P-locks; 58: the Oscillator's `phase` (where sync restarts the cycle, #691) appended; 57: the ADSR's `ads` (release at the decay's time, D-745) appended; 56: Env L/R's `curve` (a linear fall, #689) appended; 55: optional validated master FX bus after format54 origins and before macro ranges */
+#define ENG_PATCH_VERSION 82   /* 82: 16-bit cable indices (ENG_CABLE16, #2066); 81: live knob motion in the lock records (ENG_MOTION_FMT, #2131); 80 (1.44, patchbin.ts FORMAT_1_44): SWING NOTE, the 8THS mask of a track in the patterns section (ENG_PAT_8THS, ENG_SWING8_FMT); 79 (1.43, patchbin.ts FORMAT_1_43): a pattern's own swing in its rate byte's top half and a song entry's repeat count in its pattern byte's top bits (ENG_RT, ENG_SONG_REP, ENG_SWING_FMT); 78 (1.41, patchbin.ts FORMAT_1_41): the Quantizer's root input, move and order appended (QUANT_I_ROOT, QUANT_P_MOVE, QUANT_P_ORDER, quant_glide); 77 (1.40, patchbin.ts FORMAT_1_40): the label rules in the device pages section (ENG_LABELS: rules P, T, C and the text table D, D-1707); 76 (1.39, patchbin.ts FORMAT_1_39): the Quantizer's custom scales after the wavetables (ENG_SCALES, #1710) and its scales past format 75's eleven; 75 (1.36, patchbin.ts FORMAT_1_36): the Sampler module type (T_SAMPLER, docs/ledger/samples.md D-1612); 74 (1.34, patchbin.ts FORMAT_1_34): the Speak module type, its phrases the record's data (T_SPEAK, #1553); 73 (1.33, patchbin.ts FORMAT_1_33): the Note Out module type (T_NOUT, D-1271) and the cables' gains and offsets in the side section (ENG_SCALED, #1475); 72 (1.31, patchbin.ts FORMAT_1_31): the Stereo utility module type (T_STUTIL, #1324); 71 (1.30, patchbin.ts FORMAT_1_30): the DX7 module type, its packed voice the record's data (T_DX7, #1338); 70 (1.29, patchbin.ts FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (SHIFT_I_PM, SHIFT_P_PM, #1337); 69 (1.28.1, patchbin.ts FORMAT_1_28_1): the Harmonizer's `retrig` appended (HARM_P_RETRIG, #1329); 68 (1.28, patchbin.ts FORMAT_1_28): the Harmonizer's `invkeys` appended (HARM_P_INVKEYS, the inversion keys, #1311); 67 (1.27, patchbin.ts FORMAT_1_27): more than 128 modules (ENG_MAX_MODULES 254, #1286) and a device's member count past 127 (ENG_MEMBER_WIDE); 66 (1.26.3, patchbin.ts FORMAT_RACK): flag bit 14 is the FX rack instead of the master FX bus: the patch's effects and FX drawers (eng_rack_end, ENG_FX_EFFECTS, #1214); 65 (the release after 1.22, patchbin.ts FORMAT_1_23): the MIDI learn mappings as the binary's last section (eng_maps, ENG_MAPS, #1067); 64 (the release after 1.21, patchbin.ts FORMAT_1_22): the EQ type (T_EQ, #1107) appended after the Euclid, and the shorter panel labels, cables and Drum map row names (ENG_SLIM, D-1025); 63 (release 1.20, patchbin.ts FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid type (T_EUCLID, #1018) appended after the Limiter, and Steps notes' timing words, ratchets and micro timing (ENG_TIME_BIT, #675, #677); 62 (release 1.19, patchbin.ts FORMAT_1_19): the Low pass gate (T_LPG, #1018) and the Limiter (T_LIMIT, #1019) types appended after the Harmonizer; 61: a cable into a Part's priority input (PART_I_PRIORITY, #976); 60: trig conditions, a note's condition word after it (ENG_NOTE_COND, #674); 59: the stored pattern links (ENG_FLAG_LINKS, #901) after the P-locks; 58: the Oscillator's `phase` (where sync restarts the cycle, #691) appended; 57: the ADSR's `ads` (release at the decay's time, D-745) appended; 56: Env L/R's `curve` (a linear fall, #689) appended; 55: optional validated master FX bus after format54 origins and before macro ranges */
 #define ENG_LABELS 77                 /* the first format with the label rules in the device pages section (patchbin.ts
                                        * LABEL_RULES, D-1707): an empty page name on a later page of its device's group (part
                                        * > 0) is the page before's (rule P); a text may be ENG_TEXT_TYPE (rule T) or a reference
@@ -45,8 +45,8 @@ eng_step_entry_t *eng_steps_entry_memory(void); /* NULL for legacy routes */
                                        * grouped by the module they go into (eng_cables_grouped) and only the Drum map row
                                        * names off their default (eng_names_end): patchbin.ts SLIM, D-1025 */
 #define ENG_SIDES 67                  /* the first format with stereo modules (ENG_REC_STEREO) and the side section right after
-                                       * the cables (eng_cables_to, #1141, patchbin.ts sideRecord): in every binary of it, u8 n
-                                       * (0: no side cable) */
+                                       * the cables (eng_cables_to, #1141, patchbin.ts sideRecord): in every binary of it,
+                                       * a count (0: no side cable) then the entries in cable order */
 #define ENG_WIDE 67                   /* the first format with patterns of more than ENG_NOTES_1_26 words (ENG_COUNT_ESC) and a
                                        * link of pattern 1 (index 0) to the pattern store (#1292, patchbin.ts FORMAT_1_27) */
 #define ENG_WTABS 73                  /* the first format where flag bit 2 (p[6] & 4, before it the disabled-input masks) says
@@ -72,6 +72,17 @@ eng_step_entry_t *eng_steps_entry_memory(void); /* NULL for legacy routes */
                                        * offset (Q16.16): the cable carries gain x its source + offset */
 #define ENG_SIDE_GAIN 4u
 #define ENG_SIDE_OFFSET 8u
+#define ENG_CABLE16 82u               /* the side count and each entry's cable index are u16 LE instead of u8 (#2066) */
+#define ENG_MAX_CABLES 512u
+static inline uint32_t eng_side_width(const uint8_t *p) { return p[1] >= ENG_CABLE16 ? 2u : 1u; }
+static inline uint32_t eng_side_word(const uint8_t *p, uint32_t at, uint32_t width)
+{
+    return p[at] | (width == 2u ? (uint32_t)p[at + 1u] << 8 : 0u);
+}
+static inline uint32_t eng_side_size(uint32_t width, uint32_t flags)
+{
+    return width + 1u + ((flags & ENG_SIDE_GAIN) ? 4u : 0u) + ((flags & ENG_SIDE_OFFSET) ? 4u : 0u);
+}
 #define ENG_SWING_FMT 79              /* the first format with a pattern's own swing and a song entry's repeat count (#1898,
                                        * patchbin.ts FORMAT_1_43). The bytes of format 48's patterns section read the same in
                                        * every format, so the FM-1 writes its sections into a binary as its format stands
@@ -92,6 +103,7 @@ uint32_t eng_swing_level(int32_t q16);   /* the level nearest a swing of 50..80 
  * firmware before 1.44 refuses a track with that bit (P past 63), so the FM-1 writes it into a binary as its format
  * stands, as ENG_SWING_FMT. The engine keeps it in bit 7 of a pattern's length byte (E.pat_len, ENG_LEN_8THS) */
 #define ENG_SWING8_FMT 80
+#define ENG_MOTION_FMT 81u
 #define ENG_PAT_8THS 0x80u
 #define ENG_LEN_8THS 0x80u
 /* A song entry's pattern byte: bits 0..5 the pattern, bits 6..7 its repeat count r (2^r passes: x1, x2, x4, x8) */
@@ -782,6 +794,8 @@ static inline int eng_can_raise(const uint8_t *p)
     return p[1] >= ENG_COUNTED && (p[1] >= 66u || !(p[7] & (ENG_FLAG_FX_BUS >> 8)));
 }
 void eng_narrow(uint8_t *p, uint32_t *len, uint32_t v);
+/* Raise a counted patch in place. Crossing ENG_CABLE16 grows the side count and every index by one byte each. */
+int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v);
 /* A counted binary's (ENG_COUNTED) record of module `mod` holds at least `npar` parameters (at most its type's): the
  * missing ones go in at their defaults (and its morph B bitmap grows: their B is their A), so an edit of one can be
  * written in place. A parameter appended after the binary's format raises the binary to that format first
@@ -1092,6 +1106,11 @@ int eng_steps_hit(uint32_t module, int accent, int record);
 int eng_steps_notes(uint32_t module, const uint32_t **w);
 int eng_steps_set_notes(uint32_t module, const uint32_t *notes, uint32_t n);
 int eng_steps_put_notes(uint32_t module, uint32_t *w, uint32_t n);   /* as set, w (the caller's scratch) sorted in place */
+/* On the playing pattern a step holds the notes starting there and its manual locks, never motion or a tie
+ * through it. Transfer to an empty step, leaving the original too if copy. Positive: sync notes (1), locks (2)
+ * or both (3). No change: 0 occupied, -1 notes full, -2 locks full, -3 empty source or invalid step/track. */
+int eng_step_occupied(uint32_t module, uint32_t step);
+int eng_step_transfer(uint32_t module, uint32_t from, uint32_t to, int copy);
 /* Patterns and songs (format 48; modules.ts StepsState, engine.ts setPattern / setSong): the patch's pattern (0-based)
  * plays on each track from the end of its pass (at once while the transport is stopped); a song (1..ENG_SONGS, 0 none)
  * plays its entries, a pattern and a shift each, a pass each, from its first again after its last. */
@@ -1173,7 +1192,24 @@ void eng_patterns_omit(uint64_t mask);
 #define ENG_LOCK_TARGETS 32
 #define ENG_LOCK_PAIRS 6
 int eng_locks_count(void);                           /* the patch's locks, all tracks and patterns */
-/* track `module`'s lock on step k of pattern p on module m's parameter j: 1 and its value in *v (Q16), 0 none */
+/* Motion uses the same record as a step lock. In both eng_lock_set/get and eng_locks_list the step byte has bit 7 set
+ * for a point, bit 6 to join it to the next one. The high three bits of j (of the row in the binary) give the eighth.
+ * The join is not part of the address: eng_lock_get returns 2 for a joined point, 1 for an end or manual lock, 0 absent. */
+#define ENG_MOTION 128u
+#define ENG_JOIN 64u
+int eng_has_motion(void);
+int eng_motion_stepped(uint32_t m, uint32_t j);
+uint32_t eng_motion_phase(uint32_t module);
+uint32_t eng_motion_pass(uint32_t module);
+/* Preserve the previous performance beyond this turn until we know where REC stops. Latch only after the
+ * point fits the patch. Finish returns the pattern to sync, or -1 if no tail changed. */
+int eng_motion_splice(uint32_t module, uint32_t p, uint32_t m, uint32_t j, uint32_t tick);
+void eng_motion_latch(uint32_t module, uint32_t p, uint32_t m, uint32_t j, uint32_t tick);
+int eng_motion_finish(uint32_t module, int recording);
+int eng_motion_get(uint32_t module, uint32_t m, uint32_t j, int32_t *value);
+void eng_motion_monitor(uint32_t module, uint32_t m, uint32_t j, int32_t value, int on);
+/* Remove points in [first,end), in eighths round the playing pattern. cut also ends the incoming segment. */
+int eng_motion_clear(uint32_t module, uint32_t p, uint32_t m, uint32_t j, uint32_t first, uint32_t end, int cut);
 int eng_lock_get(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j, int32_t *v);
 /* the locks on step k of pattern p */
 int eng_locks_step(uint32_t module, uint32_t p, uint32_t k);

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, oneCoreText, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
-import { GUIDE_BYTES, panelOffBy, parseGuideNow, type PanelState } from './protocol';
+import { GUIDE_BYTES, panelOffBy, parseGuideNow, type PanelState, usedSlots, widePatches } from './protocol';
 import { FEATURE25_TRACK_CARD, FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, withPad } from './protocol';
 import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, FEATURE_PALETTE, hasPaletteFeature, PAL_LOAD, PAL_STATUS, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, SCENE_DEV, SCENE_DEVS, SCENE_STRUCTURE, type PaletteEntry } from './protocol';
 
@@ -76,6 +76,15 @@ describe('SysEx protocol', () => {
     expect(parse(slotInfoFrame(31))!.payload).toEqual([31]);
     const reply = frame(CMD.slotReply, [5, 1, 200, 0, ...Array.from('KICK', (c) => c.charCodeAt(0)), ...new Array(16).fill(0)]);
     expect(parseSlot(parse(reply)!)).toEqual({ slot: 5, used: true, length: 200, name: 'KICK' });
+  });
+
+  it('counts sectors independently of slot numbers and reads a patch format even from a short patch', () => {
+    const slot = (i: number, type: number, size: number, format: number) =>
+      parseSlot(parse(frame(CMD.slotReply, [i, type, size & 255, size >> 8, ...Array(20).fill(0), format]))!)!;
+    const short = slot(7, 1, 3840, 82), long = slot(3, 1, 3841, 81);
+    expect(short.format).toBe(82);
+    expect(long.format).toBe(81);
+    expect(usedSlots([short, long, slot(5, 2, 3840, 0), slot(6, 0, 0, 0)])).toBe(4);
   });
 });
 
@@ -163,6 +172,21 @@ describe('sandbox mode on the wire', () => {
     expect(editorSkips(info(1 | 8, 15), false)).toBe(true);
     expect(editorSkips(info(1 | 8, 15), true)).toBe(false);   // (the test tools' page: the rig is set to IGNORE)
     expect(editorSkips(null, false)).toBe(false);
+  });
+
+  it('INFO: needs the complete pair of 16-bit limits and format 82 before using the larger budget', () => {
+    const info = (v: number, ...limits: number[]) =>
+      parseInfo(parse(frame(CMD.info, [1, 254, 255, 3, 1, 0, 0, 31, v, ...Array(20).fill(0), ...limits]))!)!;
+    const old = info(81), current = info(82, 0, 30, 0, 2);
+    expect(old).toMatchObject({ maxPatchBytes: 3840, maxCables: 255 });
+    expect(current).toMatchObject({ maxPatchBytes: 7680, maxCables: 512 });
+    expect(widePatches(null)).toBe(true);
+    expect(widePatches(current)).toBe(true);
+    expect(widePatches(old)).toBe(false);
+    expect(widePatches(info(81, 0, 30, 0, 2))).toBe(false);
+    expect(widePatches(info(82, 0, 30, 0))).toBe(false);
+    expect(widePatches(info(82, 0, 30, 255, 1))).toBe(false);
+    expect(widePatches(info(82, 255, 29, 0, 2))).toBe(false);
   });
 
   it('INFO byte 28 (#1702): why the FM-1 is on one core until power-off, and the status line\'s words for it', () => {
@@ -256,6 +280,11 @@ describe('patterns and songs on the wire (#375, format 48)', () => {
     const p = parse(frame(CMD.locksNow, [4, 2, 2, 0, 7, 1, 0, 0, 0x64, 0, 5, 9, 3, v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, v >>> 24]))!;
     expect(parseLocksNow(p.payload)).toEqual({ module: 4, pat: 2, locks: [{ at: 0, module: 7, param: 1, value: 100 }, { at: 5, module: 9, param: 3, value: -1.5 }] });
     expect(parseLocksNow([4, 2, 2, 0, 7])).toBeNull();
+    const motion = parse(frame(CMD.locksNow, [4, 2, 2, 0xff, 201, 0xfd, 0, 0x80, 0xfe, 0xff, 0x80, 201, 29, 0, 0, 1, 0]))!;
+    expect(parseLocksNow(motion.payload)?.locks).toEqual([
+      { at: 63, module: 201, param: 29, value: -1.5, motion: 15 },
+      { at: 0, module: 201, param: 29, value: 1, motion: 0 },
+    ]);
   });
   it('KEYS_NOW and GUIDE_NOW (#549): a key edge with the keys and buttons held; the panel state, compared', async () => {
     const { parseKeysNow, parseGuideNow, panelOffBy } = await import('./protocol');

@@ -59,6 +59,7 @@ static void held_wire(int b)
 }
 
 static int ct_enter(uint32_t s, uint32_t v);
+static int ct_load(const char *name);
 static int ct_load_factory(const char *name);
 static void ct_seq(uint32_t t, int longer, int empty);
 static void ct_reset(void);
@@ -74,8 +75,7 @@ static void held_overlay_suite(void)
 {
     static uint16_t was[240 * 240];
     static scr_text_t full[SCR_N];
-    uint8_t it[HL_MAX];
-    uint32_t x, y, bad = 0, i, j, nt = 0, miss = 0, hid = 0, lines, sides, sig;
+    uint32_t x, y, bad = 0, i, j, nt = 0, miss = 0, hid = 0;
     char m[128];
     held_seq_page(0);
     if (eng_transport_running())
@@ -86,10 +86,11 @@ static void held_overlay_suite(void)
     memcpy(was, fb, sizeof was);
     memcpy(full, scr_text, sizeof full);
     held_down(BTN_SEQ, HL_VIEW_MS + 100u);
-    check("(SEQ held on the drum grid: its key side alone over the page, G1)", hl_b == HL_SEQ && hl_side == HL_KEYS
+    check("SEQ held on the drum grid: the header explains REC twice, the key side still names patterns",
+          hl_b == HL_SEQ && hl_side == HL_KEYS && on_screen_whole("REC TWICE") && on_screen("CLEAR P") && on_screen("pattern")
           && lcd_ovl == OVL_HELD && lcd_ovl_kx == OVL_SX && lcd_ovl_by == 240u);
-    for (y = 0; y < 240u; y++)
-        for (x = 0; x < (y < OVL_SY0 ? 240u : OVL_SX); x++)
+    for (y = OVL_SY0; y < 240u; y++)
+        for (x = 0; x < OVL_SX; x++)
             bad += fb[y * 240u + x] != was[y * 240u + x];
     snprintf(m, sizeof m, "the page full size under the key side: every pixel left of the keys as unheld (%u differ)", (unsigned)bad);
     check(m, bad == 0u);
@@ -122,7 +123,7 @@ static void held_overlay_suite(void)
     held_up(BTN_SEQ);
     bad = fb_stale();
     snprintf(m, sizeof m, "  SEQ let go: the page whole again, as a whole redraw draws it (%u differ)", (unsigned)bad);
-    check(m, hl_b == HL_NONE && lcd_ovl == OVL_NONE && bad == 0u);
+    check(m, hl_b == HL_NONE && lcd_ovl == OVL_NONE && !on_screen("REC TWICE") && bad == 0u);
     later(NUDGE_MS + 100u);
 
     ui_full = 1;                                        /* EDIT held on STEPS: its bar alone, as tall as its lines */
@@ -132,11 +133,11 @@ static void held_overlay_suite(void)
     {
         head_t hh;
         head_layout(&hh);
-        snprintf(m, sizeof m, "EDIT held on the drum grid: no bar of its own; the knob row under the header its four, the header "
-                 "%s > %s (D-1946)", hh.a, hh.b);
-        check(m, hl_b == HL_NONE && lcd_ovl == OVL_NONE && hv_krow() == HL_EDIT && !strcmp(hh.a, "EDIT") && on_screen("SHIFT"));
+        snprintf(m, sizeof m, "EDIT held on the drum grid: history under the grid, tools under %s > %s", hh.a, hh.b);
+        check(m, hl_b == HL_EDIT && hl_side == HL_BAR && hv_krow() == HL_EDIT && !strcmp(hh.a, "EDIT") && on_screen("SHIFT")
+              && on_screen("OCT- undo") && on_screen("OCT+ redo"));
     }
-    for (y = SEQ_KROW_Y + SEQ_KROW_H, bad = 0; y < 240u; y++)
+    for (y = SEQ_KROW_Y + SEQ_KROW_H, bad = 0; y < lcd_ovl_by; y++)
         for (x = 0; x < 240u; x++)
             bad += fb[y * 240u + x] != was[y * 240u + x];
     snprintf(m, sizeof m, "  the grid under the knob row: every pixel as unheld (%u differ)", (unsigned)bad);
@@ -293,10 +294,13 @@ static void g1_steps_suite(void)
         held_up(BTN_REC);
         later(NUDGE_MS + 100u);
         ok &= g1_notes() == n0 && !sr_on && page == PAGE_SEQ;
-        held_down(BTN_SEQ, 50u);                        /* (SEQ let go before the second REC: not cleared) */
+        held_down(BTN_SEQ, HL_VIEW_MS + 1u);            /* (SEQ let go before the second REC: not cleared) */
+        ok &= on_screen_whole("REC TWICE") && on_screen_whole("CLEAR P01") && hl_side == HL_KEYS;
+        if (!i)
+            held_snap("seq-clear-roll");
         tap(BTN_REC);
         later(100u);
-        ok &= on_screen("CLEAR") && g1_notes() == n0;
+        ok &= !on_screen("REC TWICE") && on_screen("CLEAR P01?") && on_screen("REC AGAIN") && g1_notes() == n0;
         held_up(BTN_SEQ);
         later(100u);
         held_down(BTN_SEQ, 50u);
@@ -316,12 +320,12 @@ static void g1_steps_suite(void)
         check(i ? "  the drum grid: the same" : "G1 STEPS (the roll): a REC tap step records (again ends it); REC held 2 s alone "
               "changes nothing; SEQ + REC asks, SEQ let go cancels; SEQ + REC twice clears the pattern, SEQ's release opening "
               "nothing (D-1948)", ok && n0 > 0 && g1_notes() == 0 && !sr_on && page == PAGE_SEQ);
-        held_down(BTN_HOME, 50u);
+        held_down(BTN_EDIT, 50u);
         held_down(BTN_OCT_DOWN, 50u);
         held_up(BTN_OCT_DOWN);
-        held_up(BTN_HOME);
+        held_up(BTN_EDIT);
         later(NUDGE_MS + 100u);
-        check(i ? "  undo: back" : "  HOME + OCT- (undo): the pattern back", g1_notes() == n0);
+        check(i ? "  undo: back" : "  EDIT + OCT- (undo): the pattern back", g1_notes() == n0);
         held_down(BTN_REC, 300u);
         ct_key(ct_white(0), 1);
         later(2000u);
@@ -329,7 +333,7 @@ static void g1_steps_suite(void)
         held_up(BTN_REC);
         later(NUDGE_MS + 100u);
         if (!i)
-            check("  REC + a key held 2 s (a combination): the ring stops, nothing cleared", g1_notes() > 0);
+            check("  REC + white held 2 s: step record, nothing cleared", sr_on && g1_notes() == n0);
         if (sr_on) {
             tap(BTN_REC);
             later(300u);
@@ -410,6 +414,14 @@ static void hand_suite(void)
                   "step's own four (STEP, D-1933); a key adds its pitch to the step and again takes it off, the step staying in hand",
                   ok && seq_lpg == 0u && (seq_grid_hf & GRID_COLUMN) && played && g1_notes() == n0 && !msg_until && hand_on() && seq_held == (int)s0);
         }
+        held_down(BTN_SEQ, HL_VIEW_MS + 1u);
+        snprintf(m, sizeof m, "STEP %02u", (unsigned)s0 + 1u);
+        ok = on_screen_whole(m) && on_screen_whole("REC TWICE") && on_screen_whole("CLEAR ALL LOCKS") && hl_side == HL_KEYS;
+        if (grid)
+            held_snap("seq-clear-all-locks");
+        held_up(BTN_SEQ);
+        check("  SEQ on the selected step's own knobs names all its locks; release keeps the selection",
+              ok && hand_on() && !seq_lpg && !on_screen("REC TWICE") && !fb_stale());
         (void)seq_lock_where(&g0, &dn, &pi, &pn);
         enc(0, -1);
         later(100u);
@@ -429,6 +441,8 @@ static void hand_suite(void)
         ok &= !msg_until;                               /* (SELECT, ALGO: no LOCK toast, D-1944) */
         {                                               /* the page's header turned to the lock view, the knob row its page */
             head_t h;
+            char scope[24];
+            snprintf(scope, sizeof scope, "STEP %02u LOCKS", (unsigned)s0 + 1u);
             head_layout(&h);
             snprintf(m, sizeof m, "  %s: the page's own header turns to the lock view (D-1947): %s (a dash per device, %u, the %u. "
                      "lit) > %s (a dash per page group, %u); the knob row under it the page's four, the grid's 8 rows under it "
@@ -436,7 +450,8 @@ static void hand_suite(void)
                      h.b, (unsigned)h.ng);
             check(m, h.mode == HM_DEV && h.nd == dn && h.cd == g && h.a[0] && h.b[0] && strcmp(h.a, "STEP")
                   && hv_krow() == HL_STEP && lcd_ovl == OVL_NONE && GRID_Y >= SEQ_KROW_Y + SEQ_KROW_H
-                  && GRID_CUR_Y + 2u <= 240u && px(2u, 2u) == P_SEC1 && !on_screen("STEP "));
+                  && GRID_CUR_Y + 2u <= 240u && px(2u, 2u) == P_SEC1
+                  && (grid ? on_screen_whole(scope) : !on_screen("STEP ")));
         }
         enc(1, 5 * (int32_t)pn);
         later(100u);
@@ -469,10 +484,13 @@ static void hand_suite(void)
         held_up(BTN_REC);
         later(NUDGE_MS + 100u);
         ok = (uint32_t)eng_locks_count() == l1 && !sr_on;
-        held_down(BTN_SEQ, 50u);
+        held_down(BTN_SEQ, HL_VIEW_MS + 1u);
+        ok &= on_screen_whole("REC TWICE") && on_screen_whole("CLEAR PAGE LOCKS") && hl_side == HL_KEYS;
+        if (grid)
+            held_snap("seq-clear-page-locks");
         tap(BTN_REC);
         later(100u);
-        ok &= on_screen("LOCKS") && (uint32_t)eng_locks_count() == l1;
+        ok &= !on_screen("REC TWICE") && on_screen("CLEAR PAGE LOCKS?") && on_screen("REC AGAIN") && (uint32_t)eng_locks_count() == l1;
         tap(BTN_REC);
         later(100u);
         held_up(BTN_SEQ);
@@ -648,7 +666,7 @@ static void hl_bar_text(char *out, size_t size)
     uint32_t y0 = lcd_ovl_by, y1 = 240u;
     hb_segs = 0;
     hb_lit = -1;
-    if (y0 == 240u && ctl_modern && page == PAGE_SEQ) {   /* (STEPS: the knob row under the header, its fours the header's
+    if ((y0 == 240u || hl_b == HL_EDIT) && ctl_modern && page == PAGE_SEQ) {   /* (STEPS: the knob row under the header, its fours the header's
                                                      * second level's dashes, D-1946) */
         head_t h;
         head_layout(&h);
@@ -910,16 +928,21 @@ static void held_suite(void)
     held_overlay_suite();
     held_sized_suite();
 
-    /* ---- the jumps (D-1914, D-1932, D-1981): HOME with nothing to go back from to the first device page, as CLASSIC
-     * (D-243); SEQ to STEPS, again SONG, again STEPS; ENV on STEPS or SONG to TRACKS, again back; no SOUNDS page */
+    /* ---- the jumps: HOME to the instrument; SEQ to STEPS, again SONG, again STEPS; ENV on STEPS or SONG to TRACKS,
+     * again back; no SOUNDS page */
+    pages_focus(0, 0);                                 /* the editor had Main in focus */
     g1_set(3, 1);
+    focus_dev = focus_pg = -1;
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
-    check("MODERN: HOME tapped on STEPS, nothing to go back from: the first device page (the home device's first page)",
-          page == 0u && pg_cur_dev == pages_home() && pg_cur_page == 0u);
+    check("MODERN: HOME on PATTERN opens the Silver Box, not DRUMS or the Steps controller; the editor follows",
+          page == 0u && pg_dev[pg_cur_dev].module < 0 && pg_dev[pg_cur_dev].track < pg_ndev
+          && pg_track_mod(pg_dev[pg_cur_dev].track) == pat && pg_cur_page == 0u
+          && focus_dev == (int)pg_cur_dev && focus_pg == 0);
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
-    check("  HOME again on the first device page: it stays (no SOUNDS page)", page == 0u && !on_screen("SOUNDS") && !on_screen("SOUND "));
+    check("  HOME again on the instrument's first page: patch home (no SOUNDS page)",
+          page == 0u && pg_cur_dev == pages_home() && !pg_cur_page && !on_screen("SOUNDS") && !on_screen("SOUND "));
     tap(BTN_SEQ);
     later(NUDGE_MS + 100u);
     ok = page == PAGE_SEQ;
@@ -1198,23 +1221,25 @@ static void held_suite(void)
     /* ---- the verbs: held + black key n acts on thing n of the set on screen, + white key n on place n; each key side
      * names them (D-1915); ENV + a black key is the palette from any set (D-1914) */
     g1_set(1, 0);
-    check("G1 on a device page: SEL, PLAY, SAVE held: device n on the black keys (alone, on/off, store), the key side alone",
-          g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "alone") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "on/off")
-          && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "store"));
+    check("DEVICE: SEL, FX and SAVE name devices; PLAY mutes tracks",
+          g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "alone") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, "on/off")
+          && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "store") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "mute"));
     g1_set(2, 0);
-    check("G1 on TRACKS: REC arm, SEL solo, SEQ mute (track n on the black keys), SAVE copy to (pattern n on the white keys)",
+    check("TRACKS: REC arm, SEL solo, PLAY mute, SEQ pattern, SAVE all tracks",
           g1_layer(BTN_REC, HL_REC, HL_KEYS, "arm") && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "solo")
-          && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "mute") && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to"));
+          && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "pattern") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "mute")
+          && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "all tracks"));
     g1_set(3, 0);
-    check("G1 on STEPS (the drum grid): REC step rec, FX accent, SAVE copy to (step n on the white keys), SEL solo, SEQ mute (row n)",
+    check("STEPS: REC step rec, FX accent, SAVE part or hit, SEL solo, PLAY mute, SEQ pattern",
           g1_layer(BTN_REC, HL_REC, HL_KEYS, "step rec") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, "accent")
-          && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to") && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "solo")
-          && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "mute"));
+          && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "part") && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "hit")
+          && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "solo") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "mute")
+          && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "pattern"));
     held_down(BTN_EDIT, HL_VIEW_MS + 100u);
-    ok = hl_b == HL_NONE && hv_krow() == HL_EDIT && on_screen("SHIFT") && on_screen("SWING") && on_screen("SIZE");
+    ok = hl_side == HL_BAR && hv_krow() == HL_EDIT && on_screen("SHIFT") && on_screen("SWING") && on_screen("SIZE");
     held_up(BTN_EDIT);
     later(NUDGE_MS + 100u);
-    check("  EDIT held on STEPS: no bar of its own, the knob row its tools (SHIFT, ROW, SWING NOTE, SIZE; D-1946)", ok);
+    check("  EDIT held on STEPS: pattern tools in the knob row, history in the bar", ok);
     {                                                   /* the knob rows (D-1926) */
         char bar[400], b2[400], b3[400];
         int pt = pt_on;
@@ -1284,9 +1309,9 @@ static void held_suite(void)
     (void)eng_song_put(0, 0, 0, 0);
     (void)eng_song_put(0, 1, 1, 0);
     g1_set(4, 0);
-    check("G1 on SONG: PLAY next, SEL select, SAVE copy to (entry n on the white keys)",
+    check("SONG: PLAY next, SEL select, SAVE copy (entry n on the white keys), SEQ mute",
           page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_PEN, HL_SEL, HL_KEYS, "select")
-          && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy to"));
+          && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy") && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "mute"));
     for (n = 1, ok = 1; n < 5u; n++) {                  /* ENV held: the palette, from every page */
         g1_set(n, 0);
         held_down(BTN_ENV, HL_VIEW_MS + 100u);
@@ -1312,32 +1337,31 @@ static void held_suite(void)
     g1_set(2, 0);
     w = octave;
     held_down(BTN_SAVE, HL_VIEW_MS + 100u);
-    ok = hl_b == HL_SAVE && on_screen_whole("P01") && !on_screen_whole("P17");
+    ok = hl_b == HL_SAVE && on_screen_whole("P01") && !on_screen_whole("P09");
     tap(BTN_OCT_UP);
     later(100u);
-    check("G1: SAVE held on TRACKS + OCT+: its white keys patterns 17 .. (P17 shown, P01 gone), the octave as it was",
-          ok && g1s.verb_pg == 1u && hl_b == HL_SAVE && on_screen_whole("P17") && !on_screen_whole("P01") && octave == w);
+    check("G1: SAVE held on TRACKS + OCT+: its black keys patterns 9 .. (P09 shown, P01 gone), the octave as it was",
+          ok && g1s.verb_pg == 1u && hl_b == HL_SAVE && on_screen_whole("P09") && !on_screen_whole("P01") && octave == w);
     tap(BTN_OCT_DOWN);
     tap(BTN_OCT_DOWN);
     later(100u);
-    check("  OCT- twice: back to the first 16, and no further (P01)", g1s.verb_pg == 0u && on_screen_whole("P01") && octave == w);
+    check("  OCT- twice: back to the first 8, and no further (P01)", g1s.verb_pg == 0u && on_screen_whole("P01") && octave == w);
     tap(BTN_OCT_UP);
     later(100u);
-    ct_key(ct_white(0), 1);                             /* SAVE + white key 1 on the second 16: pattern 17 */
-    ct_key(ct_white(0), 0);
-    check("  SAVE + white key 1 there: the pattern copied to P17", strstr(msg_text, "P17") != 0);
-    w = (uint32_t)eng_pattern();
-    ct_key(ct_white(0), 1);                             /* .. again: P17 is the pattern showing, a copy onto itself */
-    ct_key(ct_white(0), 0);
-    check("  SAVE + white key 1 again (P17 shows): nothing copied, the bar says P17 is the pattern showing, not ALL 64 "
-          "PATTERNS USED", (uint32_t)eng_pattern() == w && w == 16u && strstr(msg_text, "P17" MSG_COPY_SELF) != 0
-          && !strstr(msg_text, MSG_ALL_USED));
+    w = eng_pattern();
+    ct_key(ct_black(0), 1);                             /* SAVE + black key 1 on the second 8: pattern 9 */
+    ct_key(ct_black(0), 0);
+    check("  SAVE + black key 1 there: copy to P09, playback stays put",
+          strstr(msg_text, "P09") && eng_pattern() == w && eng_pattern_has((uint32_t)drums, 8u));
+    ct_key(ct_black(0), 1);
+    ct_key(ct_black(0), 0);
+    check("  SAVE + black key 1 again: P09 now needs confirmation", eng_pattern() == w && strstr(msg_text, "P09") && strchr(msg_text, '?'));
     sv = (uint32_t)saved;
     held_up(BTN_SAVE);
     later(100u);
     check("  SAVE let go: its keys back on their first page; nothing saved (it was used)", g1s.verb_pg == 0u && (uint32_t)saved == sv);
     held_down(BTN_SAVE, HL_VIEW_MS + 100u);
-    check("  SAVE held again: P01 on its first white key", hl_b == HL_SAVE && on_screen_whole("P01") && !on_screen_whole("P17"));
+    check("  SAVE held again: P01 on its first black key", hl_b == HL_SAVE && on_screen_whole("P01") && !on_screen_whole("P09"));
     held_up(BTN_SAVE);
     later(NUDGE_MS + 100u);
 
@@ -1419,8 +1443,7 @@ static void held_suite(void)
     blocks(400);
     later(NUDGE_MS + 100u);
 
-    /* ---- REC + black key on TRACKS (D-1916): the track armed at the press, before REC's layer; the hold reaching the
-     * 2 s clear undoes the arm and clears the pattern */
+    /* REC + black key on TRACKS arms on the press, however long it stays down. */
     g1_set(2, 0);
     eng_arm_mask(s64(0));
     loop();
@@ -1442,15 +1465,13 @@ static void held_suite(void)
     later(100u);
     ok = !mset_has(eng_arm_mask_get(), (uint32_t)drums);
     later(900u);
-    ok &= on_screen("CLEAR P");
+    ok &= !on_screen("CLEAR P");
     later(1100u);
     ct_key(ct_black(0), 0);
     held_up(BTN_REC);
     later(NUDGE_MS + 100u);
-    check("  REC + black key 1 held 2 s: disarmed at the press, CLEAR P01 OF DRUMS? at 1 s, at 2 s its pattern cleared and its arm "
-          "back as before the press", n && ok && !eng_steps_notes((uint32_t)drums, &ws0) && mset_has(eng_arm_mask_get(), (uint32_t)drums));
-    seq_undo_only(0);                                   /* (the pattern back) */
-    later(NUDGE_MS + 100u);
+    check("  REC + black key 1 held 2 s: disarmed once, no clear prompt, pattern intact",
+          n && ok && (uint32_t)eng_steps_notes((uint32_t)drums, &ws0) == n && !mset_has(eng_arm_mask_get(), (uint32_t)drums));
 
     /* ---- a held step (D-1909): the grid stays, its bar names the step's values, the knobs act at once */
     g1_set(3, 0);
@@ -1487,7 +1508,7 @@ static void held_suite(void)
     }
     held_wire(2);
     held_down(BTN_ENV, HL_VIEW_MS + 100u);
-    check("ENV held while the patch wires ENV's jack (a Gate): no layer (D-1900)", hl_b == HL_NONE && !lcd_ovl);
+    check("ENV held while the patch wires ENV's jack: the palette still opens", hl_b == HL_ENV && pal_view);
     held_up(BTN_ENV);
     held_wire(-1);
     later(NUDGE_MS + 100u);
@@ -1498,11 +1519,11 @@ static void held_suite(void)
     screen_patch();
     later(2000);
     held_seq_page(0);
-    held_down(BTN_SEQ, HL_VIEW_MS + 100u);
-    check("SEQ held on the 909 Kit's drum grid: its rows on the black keys, LOW TOM and HI TOM whole (D-1902)",
-          hl_b == HL_SEQ && hl_side == HL_KEYS && on_screen_whole("LOW TOM") && on_screen_whole("HI TOM"));
-    held_snap("seq-drum-909");
-    held_up(BTN_SEQ);
+    held_down(BTN_PLAY, HL_VIEW_MS + 100u);
+    check("PLAY held on the 909 Kit's drum grid: its rows on the black keys, LOW TOM and HI TOM whole",
+          hl_b == HL_PLAY && hl_side == HL_KEYS && on_screen_whole("LOW TOM") && on_screen_whole("HI TOM"));
+    held_snap("play-drum-909");
+    held_up(BTN_PLAY);
     later(NUDGE_MS + 100u);
     check("(SCROUNGE: 8 tracks)", load("SCROUNGE") == 0 && eng_steps_count() == 8);
     pv_gen++;
@@ -1547,48 +1568,13 @@ static void hl_say(char *m, uint32_t mn, uint32_t b, uint32_t s, uint8_t e, cons
     scr_words(w, hl_word(e), -1);
     snprintf(m, mn, "MODERN: %.4s held in %s: \"%s %s\" %s", &HL_NAMES[4u * b], HS_NAME[s], k, w, how);
 }
-/* MODERN's ring (G1, D-1916: REC + a black key held 2 s on TRACKS): its question drawn once, then each pass only the line's
- * newly filled pixels, never the bar again (the owner on the test build, 2026-12-14); partway through, the screen is the
- * screen with the ring drawn whole */
-static void held_ring_suite(void)
-{
-    static uint16_t inc[240 * 240];
-    uint32_t i, n, most, passes, key;
-    char m[224];
-    cfg.layout = 1;
-    if (!ct_enter(HS_ENV, 0)) {
-        check("MODERN's ring: TRACKS opens", 0);
-        return;
-    }
-    later(NUDGE_MS + 100u);
-    key = ct_black(0);
-    held_down(BTN_REC, 40u);
-    ct_key(key, 1);
-    later(RING_ASK_MS + 40u);                           /* (its question) */
-    for (most = 0, passes = 0; passes < 20u; passes++) {
-        lcd_px = 0;
-        later(40u);
-        most = lcd_px > most ? lcd_px : most;
-    }
-    memcpy(inc, fb, sizeof inc);
-    g1s.ring_x = RING_UNDRAWN;                          /* (the ring drawn whole at the same moment) */
-    loop();
-    for (i = 0, n = 0; i < 240u * 240u; i++)
-        n += inc[i] != fb[i];
-    snprintf(m, sizeof m, "MODERN's ring on TRACKS: the question on show, each pass after it at most %u px (its line's new part), "
-             "drawn so the same as drawn whole (%u px differ)", (unsigned)most, (unsigned)n);
-    check(m, on_screen("CLEAR P") && most && most < 3u * 240u && !n);
-    ct_key(key, 0);
-    held_up(BTN_REC);
-    later(NUDGE_MS + 100u);
-}
 /* MODERN: PLAY held + HOME locks its layer open and says so; the layer reopening locked keeps that message */
 static void held_lock_suite(void)
 {
     int said, kept;
     cfg.layout = 1;
-    if (!ct_enter(HS_DEVICE, 0)) {
-        check("MODERN's lock: a device page opens", 0);
+    if (!ct_enter(HS_DEVICE, 2)) {
+        check("MODERN's lock: a device page with tracks opens", 0);
         return;
     }
     later(NUDGE_MS + 100u);
@@ -1598,8 +1584,8 @@ static void held_lock_suite(void)
     said = on_screen("PLAY LOCKED");
     held_up(BTN_PLAY);
     later(400u);
-    kept = on_screen("on/off") && lay_lock_bit;
-    check("MODERN: PLAY held + HOME on SOUND: PLAY LOCKED: HOME AGAIN CLOSES in the bar; PLAY let go, its key side stays open", said && kept);
+    kept = on_screen("mute") && lay_lock_bit;
+    check("MODERN: PLAY held + HOME on DEVICE: PLAY LOCKED; PLAY let go, its mute keys stay open", said && kept);
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
 }
@@ -1666,6 +1652,77 @@ static void lock_redraw_suite(void)
         }
         later(NUDGE_MS + 100u);
     }
+}
+/* MODERN: the empty piano roll says PRESS REC TO WRITE NOTES where its cells would be (the owner, 2026-12-20, D-2043).
+ * A note written takes it away in part, the pattern emptied again brings it back, step record and a selected step take
+ * it away; nothing stale each time. A drum grid and CLASSIC never say it */
+static int empty_roll_says(void)
+{
+    return on_screen("PRESS REC") && on_screen("TO WRITE NOTES");
+}
+static void empty_roll_suite(void)
+{
+    static const uint32_t none[1];
+    char m[400];
+    int mod, says[6];
+    uint32_t sends[3], stale[6];
+    cfg.layout = 1;
+    if (ct_load("<7PH"))
+        return;
+    ct_seq(1, 0, 1);
+    mod = seq_module();
+    later(NUDGE_MS + 100u);
+    ui_full = 1;
+    loop();
+    says[0] = seq_map() < 0 && empty_roll_says();
+    stale[0] = fb_stale();
+    fb_watch_reset();                                   /* a note written: the words go, the grid back */
+    eng_steps_toggle((uint32_t)mod, 2u, seq_grid_note(-1, seq_row), STEP_VEL);
+    seq_sync(mod);
+    ui_rows();
+    loop();
+    says[1] = !empty_roll_says();
+    sends[0] = fb_sends_in(0, 0, 240u, 240u);
+    stale[1] = fb_stale();
+    fb_watch_reset();                                   /* emptied again: the words back */
+    (void)eng_steps_set_notes((uint32_t)mod, none, 0);
+    seq_sync(mod);
+    ui_rows();
+    loop();
+    says[2] = empty_roll_says();
+    sends[1] = fb_sends_in(0, 0, 240u, 240u);
+    stale[2] = fb_stale();
+    fb_watch_reset();                                   /* step record: the words go */
+    tap(BTN_REC);
+    later(100u);
+    says[3] = sr_on && !empty_roll_says();
+    sends[2] = fb_sends_in(0, 0, 240u, 240u);
+    stale[3] = fb_stale();
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    held_key(BTN_SEL, ct_white(2));                     /* a step selected: the words go; HOME lets go, back */
+    later(100u);
+    says[4] = !sr_on && hand_on() && !empty_roll_says();
+    stale[4] = fb_stale();
+    tap(BTN_HOME);
+    later(NUDGE_MS + 100u);
+    says[4] = says[4] && !hand_on() && empty_roll_says();
+    cfg.layout = 0;                                     /* CLASSIC: never */
+    ct_load("<7PH");
+    ct_seq(1, 0, 1);
+    later(NUDGE_MS + 100u);
+    ui_full = 1;
+    loop();
+    says[5] = seq_map() < 0 && !empty_roll_says();
+    stale[5] = fb_stale();
+    snprintf(m, sizeof m, "MODERN's empty roll says PRESS REC TO WRITE NOTES (%d), a note takes it away (%d, %u px sent), emptied "
+             "it comes back (%d, %u px), step record (%d, %u px) and a selected step (%d) take it away; CLASSIC never (%d); "
+             "nothing stale (%u %u %u %u %u %u)", says[0], says[1], (unsigned)sends[0], says[2], (unsigned)sends[1], says[3],
+             (unsigned)sends[2], says[4], says[5], (unsigned)stale[0], (unsigned)stale[1], (unsigned)stale[2], (unsigned)stale[3],
+             (unsigned)stale[4], (unsigned)stale[5]);
+    check(m, says[0] && says[1] && says[2] && says[3] && says[4] && says[5] && sends[0] < 240u * 240u && sends[1] < 240u * 240u
+          && !stale[0] && !stale[1] && !stale[2] && !stale[3] && !stale[4] && !stale[5]);
+    cfg.layout = 1;
 }
 /* the header's dash row under section k (0 the first, 1 the second): its colour in the middle of the section's dashes */
 static uint16_t hd_dash(uint32_t k)
@@ -1762,7 +1819,11 @@ static void head_dash_suite(void)
           && hd_dash(1) == P_SEC2_OFF);
     check("  .. the page says Patch has no SEQ, no hint line (D-1971)", on_screen_whole("Patch has no SEQ")
           && !on_screen("SEQ tracks") && !on_screen("Steps module"));
-    page_show(0);
+    held_down(BTN_SEQ, HL_VIEW_MS + 1u);
+    check("  SEQ with no Steps track offers no pattern clear", !on_screen("REC TWICE"));
+    held_up(BTN_SEQ);
+    tap(BTN_HOME);
+    check("  HOME without a track falls back to patch home", page == 0u && pg_cur_dev == pages_home() && !pg_cur_page);
     later(NUDGE_MS + 100u);
     ui_full = 1;
     later(100u);
@@ -1868,8 +1929,9 @@ static void toast_suite(void)
     {   /* each refusal that says where to go, beside the longest first section the header gives it (104 px): at most
          * two lines, nothing cut (msg_slot's split) */
         static const char *const SAYS[] = {MSG_PATTERNS_M, MSG_PATTERNS_KEYS_M, MSG_NONE_PATCHES_M, MSG_NONE_YET_M, MSG_OLD_PATCH, MSG_FX_TOGGLE_ONLY,
-                                           MSG_REC_NO_TRACK_M, MSG_COPY_WHERE_M, MSG_STORE_WHERE_M,
-                                           MSG_STEP_WHERE_M};
+                                           MSG_REC_NO_TRACK_M, MSG_COPY_WHERE_M, MSG_COPY_KEYS_M, MSG_ENTRY_WHERE_M, MSG_STORE_WHERE_M,
+                                           MSG_STEP_WHERE_M, MSG_FX_WHERE_M, MSG_LFO_WHERE_M, MSG_OCT_WHERE_M,
+                                           MSG_BARS_M, MSG_NO_ROW_M, MSG_LOCK_PAGES_M};
         uint32_t i, max = 240u - 6u - ((104u * 16u + (LK_AD + 6u + MSG_PAD) * 16u + 8u) >> 4);
         char a[40], b[40], bad[64] = "";
         for (i = 0; i < sizeof SAYS / sizeof *SAYS; i++) {
@@ -1915,12 +1977,12 @@ static void toast_suite(void)
     later(100u);
     check("MODERN STEPS: SEQ + REC asks CLEAR P01? REC AGAIN beside the track; REC again clears, and the question goes "
           "with no message after it (the grid says it, D-1976)", ok && !msg_until && !on_screen("REC AGAIN") && !g1_notes());
-    held_down(BTN_HOME, 50u);
+    held_down(BTN_EDIT, 50u);
     tap(BTN_OCT_DOWN);
     later(100u);
-    held_up(BTN_HOME);
+    held_up(BTN_EDIT);
     later(100u);
-    check("  HOME + OCT- undoes it: UNDONE, no gesture named (D-1978)", !strcmp(msg_text, MSG_UNDONE_M) && g1_notes() > 0);
+    check("  EDIT + OCT- undoes it: UNDONE, no gesture named (D-1978)", !strcmp(msg_text, MSG_UNDONE_M) && g1_notes() > 0);
     later(1500u);
     memcpy(keep, fb, sizeof keep);
     ui_msg("NO TRACK ARMED", 1000);
@@ -1965,7 +2027,7 @@ static void held_modern_suite(void)
                     snprintf(m, sizeof m, "MODERN: %.4s held in %s: key side and bar together", &HL_NAMES[4u * b], HS_NAME[s]);
                     check(m, 0);
                 }
-                if (hl_b != b && page == PAGE_SEQ && (b == HL_EDIT || b == HL_GLO) && hv_krow() == b) {
+                if (hl_b != b && page == PAGE_SEQ && b == HL_GLO && hv_krow() == b) {
                     t = b * HS_COUNT + s;               /* (STEPS: their knobs the knob row's, their buttons the sheet's) */
                     seen[t] = 0xFFFFu;
                 }
@@ -1979,7 +2041,7 @@ static void held_modern_suite(void)
                         snprintf(nm, sizeof nm, "modern-held-%.4s-%s", &HL_NAMES[4u * b], HS_NAME[s]);
                         held_snap(nm);
                     }
-                    char ceb[HV_EB], ctg[HV_TAG], *ce = hv_make(b, ceb, ctg);
+                    char ceb[HV_EB], ctg[HV_TAG], *ce = hl_entries(b, ceb, ctg);
                     int caps = ce > ceb && (uint8_t)ceb[0] - 1u < 4u;   /* (a bar of caps: its buttons left to the sheet, D-1946) */
                     for (i = 0; i < n; i++) {
                         int key = (HL_COND[it[i]] & HL_KEYROW) != 0, ok;
@@ -2042,18 +2104,16 @@ static void held_modern_suite(void)
             ct_key(ct_black(1), 0);
             later(300u);
         }
-        if (ct_enter(HS_ENV, 0)) {                      /* (TRACKS: the track's first four, its second; REC + black key 1
-                                                         * held 1 s, the clear's question and line, D-1916) */
+        if (ct_enter(HS_ENV, 0)) {
             held_snap("modern-tracks-1");
             enc(1, 1);
             later(300u);
             held_snap("modern-tracks-2");
-            held_down(BTN_REC, 40u);
-            ct_key(ct_black(0), 1);
-            later(1000u);
-            held_snap("modern-clear-ring");
-            ct_key(ct_black(0), 0);
-            held_up(BTN_REC);
+            held_down(BTN_SEQ, 40u);
+            tap(BTN_REC);
+            later(100u);
+            held_snap("modern-clear-part");
+            held_up(BTN_SEQ);
             later(NUDGE_MS + 100u);
         }
         if (ct_enter(HS_DEVICE, 0)) {
@@ -2069,9 +2129,9 @@ static void held_modern_suite(void)
     snprintf(m, sizeof m, "MODERN's held layers: each of the %u entries drawn where its row works (%u layers opened, %u entries wrong)",
              (unsigned)entries, (unsigned)opened, (unsigned)bad);
     check(m, entries > 0u && shown == entries && !bad);
-    held_ring_suite();
     held_lock_suite();
     lock_redraw_suite();
+    empty_roll_suite();
     cfg.layout = 0;
     ct_reset();
 }

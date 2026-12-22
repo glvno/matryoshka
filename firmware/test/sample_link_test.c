@@ -14,7 +14,7 @@ static const uint8_t *smp_xip_piece(uint32_t n, uint32_t k);
 
 #define M1_NAME 20u
 #define M1_SLOTS 64u
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 static uint32_t bank_slots = M1_SLOTS;
 static uint8_t m1_up[M1_PATCH_MAX];
 static uint32_t m1_up_got, m1_up_total;

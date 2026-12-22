@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { beforeEach, expect, it } from 'vitest';
-import { addToBank, bankMatches, bankPatches, binLength, knownCopy, slotCopy, slotFor, uploadLoses } from './bank';
+import { addToBank, bankMatches, bankPatches, bankPrefix, binLength, knownCopy, slotCopy, slotFor, slotMoves, uploadLoses } from './bank';
 import { encodePatch } from './patchbin';
 import { readLabel } from './patch-reader';
-import type { Patch } from './patch';
+import { addModule, emptyPatch, type Patch } from './patch';
+import { DEFS } from './modules';
 import { FM1_PRESETS, PRESETS } from './presets';
 import { SLOTS_MAX as SLOTS, type SlotInfo } from './protocol';
 import { relocatedPatches } from './community-factory';
@@ -33,6 +34,25 @@ it('→ on the FM-1 replaces the slot of that name, else takes the first empty o
   expect(slotFor(bank(['ACID', null, 'PAD']), 'Pad')).toEqual({ slot: 2, replaces: expect.objectContaining({ name: 'PAD' }) });
   expect(slotFor(bank(['ACID', null, 'PAD']), 'Bass')).toEqual({ slot: 1, replaces: null });
   expect(slotFor(bank(Array.from({ length: SLOTS }, (_, i) => `P${i}`)), 'Bass')).toBeNull();
+});
+
+it('counts a long patch as two slots without consuming another slot number and leaves samples alone', () => {
+  const have = bank(['ACID', 'SAMPLE', 'PAD', null, null]).slice(0, 5);
+  have[0].length = 3841;
+  have[1].sample = true;
+  have[2].length = 3840;
+  expect(slotFor(have, 'NEW', 3841)).toBeNull();
+  expect(slotFor(have, 'NEW', 3840)?.slot).toBe(3);
+  expect(slotFor(have, 'PAD', 3841)?.slot).toBe(2);
+  expect(slotFor(have.slice(0, 4), 'NEW')).toBeNull();
+  expect(slotFor(have.slice(0, 4), 'ACID', 3841)).toBeNull();
+  expect(slotFor(have.slice(0, 4), 'ACID', 3840)?.slot).toBe(0);
+  const copy = [{ name: 'Acid', length: 3841 }, { name: 'Pad', length: 3840 }];
+  expect(bankMatches(have, copy)).toBe(true);
+  expect(uploadLoses(have, ['Pad', 'Acid'])).toEqual([]);
+  expect([...slotMoves(have, copy.reverse())]).toEqual([[0, 2], [2, 0]]);
+  expect(bankPrefix([3841, 3840, 3841, 100], 4)).toBe(2);
+  expect(bankPrefix([3841, 3840, 3841, 100], 5)).toBe(3);
 });
 
 it('the FM-1 holds the bank when its used slots are the list, in order, by name and binary length', () => {
@@ -84,6 +104,25 @@ it('the bank takes patches that fit, never one over the FM-1 budget', () => {
   huge.modules = [...huge.modules, ...Array.from({ length: 400 }, (_, i) => ({ ...huge.modules.find((m) => m.type === 'output')!, id: 1000 + i }))];
   expect(addToBank({ ...huge, name: 'Huge' })).toMatch(/too big/);
   expect(bankPatches().map((e) => e.name)).not.toContain('Huge');
+});
+
+it('rejects growth past the offline bank limit without losing the previous copy', () => {
+  const small = emptyPatch('Mine');
+  const large = emptyPatch('Mine');
+  for (let i = 0; i < 10; i++)
+    addModule(large, DEFS.steps, 0, 0).factoryPatterns = { version: 1, ids: Array(64).fill('12345678') };
+  const entries = Array.from({ length: 47 }, (_, i) => ({ name: `SMALL ${i}`, patch: small }));
+  mem.set('matryoshka.bank', JSON.stringify(entries));
+  expect(addToBank(small)).toContain('kept in the bank');
+  const before = mem.get('matryoshka.bank');
+  expect(addToBank(large)).toContain('Free 1 slot');
+  expect(mem.get('matryoshka.bank')).toBe(before);
+  entries.pop();
+  mem.set('matryoshka.bank', JSON.stringify(entries));
+  expect(addToBank(large)).toContain('kept in the bank');
+  expect(addToBank({ ...small, name: 'Extra' })).toContain('Free 1 slot');
+  expect(addToBank(small)).toContain('updated in');
+  expect(addToBank({ ...small, name: 'Extra' })).toContain('kept in');
 });
 
 it('retains old example-name bank entries and edited user graphs after examples leave the defaults', () => {

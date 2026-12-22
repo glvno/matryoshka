@@ -271,11 +271,19 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
   // then the state's), each a key row (labelling the keys on the key side) or a bar entry
   const heldAt = new Map<string, number>(), held: ControlRow[] = [];
   const l = 'modern' as const;
-  for (const r of rowsOf(l))
-    if (!r.onPage && r.side !== '-' && HELD_BUTTONS.some((h) => onLayer(r, h)) && !heldAt.has(hlKey(r))) {
-      heldAt.set(hlKey(r), held.length);
-      held.push(r);
+  const layerRows = HELD_BUTTONS.map((h) => HELP_STATES.map((s) => {
+    const rows = [...new Set([...sheetRows(s, 'everywhere', true, l), ...sheetRows(s, 'state', true, l)])]
+      .filter((r): r is ControlRow => 'gesture' in r && !r.onPage && r.side !== '-' && onLayer(r, h))
+      .map((r) => r.sideIn?.[s] ? { ...r, side: r.sideIn[s] } : r);
+    for (const r of rows) {
+      const key = hlKey(r);
+      if (!heldAt.has(key)) {
+        heldAt.set(key, held.length);
+        held.push(r);
+      }
     }
+    return rows;
+  }));
   const keyOf = (r: ControlRow): string => r.side!.slice(0, r.side!.indexOf(' ')).replace(/_/g, ' ');
   const wordOf = (r: ControlRow): string => r.side!.slice(r.side!.indexOf(' ') + 1);
   for (const r of held) {
@@ -285,9 +293,8 @@ export function controlsHeader(helpUi: string, fontH: string, panelC: string): s
     if (/ALGO/.test(r.side)) throw new Error(`controls: ${r.id}: held layer words "${r.side}" name ALGO, which a bar shows only as its page marker`);
   }
   if (CONDITIONS.length >= 64) throw new Error('controls: HL_COND keeps a condition in 6 bits');
-  const heldTabs = HELD_BUTTONS.map((h) => HELP_STATES.map((s) => {
-    const rows = [...new Set([...sheetRows(s, 'everywhere', true, l), ...sheetRows(s, 'state', true, l)])]
-      .filter((r): r is ControlRow => 'gesture' in r && !r.onPage && r.side !== '-' && onLayer(r, h));
+  const heldTabs = layerRows.map((states, i) => states.map((rows, j) => {
+    const h = HELD_BUTTONS[i], s = HELP_STATES[j];
     const keys = rows.filter(keySide), bar = rows.filter((r) => !keySide(r));
     // a held layer shows its key side or its bar, never both (D-1913): a button's key combinations and its knob or button
     // combinations are never held with the same button in one state (a bar of values, GLO's and EDIT's, is a bar)
