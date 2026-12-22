@@ -37,6 +37,7 @@ dialog.groove {
 .gb-status { font-size: 15px; }
 .gb-warn, .gb-fx.lost { color: var(--warning); }
 .gb-transport select { width: 128px; margin-left: auto; }
+.groove .gb-send { min-height: 40px; padding-inline: 16px; font-size: 15px; }
 
 .gb-deck { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .gb-slot { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0 10px 10px; border: 1px solid var(--line); border-top: 4px solid var(--kind); border-radius: 8px; background: var(--bg); }
@@ -88,9 +89,15 @@ dialog.groove {
 .gb-result[inert] { opacity: .5; }
 .gb-split { display: flex; align-items: center; gap: 8px; }
 .gb-split select { flex: 1; min-width: 0; }
-.gb-machine { display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 6px 18px; padding-top: 12px; border-top: 1px solid var(--line); }
-.gb-machine > b { font: 600 15px/1 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .06em; }
-.gb-machine details { grid-column: 2 / -1; }
+.gb-machine { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px 24px; padding-top: 12px; border-top: 1px solid var(--line); }
+.gb-name { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 32px; }
+.gb-name b { flex: none; font: 600 15px/1 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .06em; }
+.gb-name span { min-width: 0; color: var(--muted); font-size: 13px; }
+.gb-name select { width: 100%; }
+.gb-machine .gb-actions { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+.gb-machine details { grid-column: 1 / -1; }
+.gb-link { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 14px; }
+.gb-note:empty { display: none; }
 .gb-machine ul { padding: 6px 0 0 18px; font-size: 13px; color: var(--muted); }
 .gb-meter { display: grid; grid-template-columns: auto minmax(20px, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; }
 .gb-meter > i { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
@@ -125,10 +132,11 @@ dialog.groove {
   .gb-picker { order: 0; }
   .gb-slot.empty { padding-block: 0; }
   .gb-slot.empty .gb-pick { min-height: 44px; }
-  .gb-transport { gap: 10px; }
+  .gb-transport { flex-wrap: wrap; gap: 8px 10px; }
   .gb-status { flex: 1; min-width: 0; line-height: 1.2; }
-  .gb-transport select { width: 104px; }
-  .gb-transport button:not([hidden]) + select { display: none; }
+  .gb-transport select { flex: 1; order: 1; width: 0; min-height: 40px; }
+  .groove .gb-send { flex: 1; order: 1; padding-inline: 8px; }
+  .gb-transport::after { content: ''; order: 0; width: 100%; }
   .gb-seg { order: 1; width: 100%; }
   .gb-seg button { flex: 1; }
   .gb-groups { display: grid; }
@@ -136,5 +144,6 @@ dialog.groove {
   .gb-group h4 { grid-column: 1 / -1; }
   .gb-rest > div { grid-template-columns: 110px minmax(0, 1fr) auto; padding: 4px 0; }
   .gb-machine { grid-template-columns: minmax(0, 1fr); padding-top: 10px; }
-  .gb-machine details { grid-column: 1; }
+  .gb-machine .gb-actions { grid-row: auto; grid-column: 1; justify-content: flex-start; }
+  .gb-actions button { flex: auto; padding-inline: 6px; }
 }

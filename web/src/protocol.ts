@@ -1291,6 +1291,26 @@ export function parseDeviceSettingsAsk(p: Parsed | null): (DeviceSettings & { ve
   return { ...parseDeviceSettingsLimiter({ ...p, payload: p.payload.slice(0, 36) })!, askToSave: p.payload[36] === 1 };
 }
 
+/** What an FM-1 says of FM-1 LINK (D-1870): BLUETOOTH, whether it leads, broadcast sync's SYNC (0 OFF), the link's state
+ *  (FM1_LINK), its own Bluetooth address and the FM-1 it remembers, by their three lowest octets */
+export interface Fm1LinkNow { bluetooth: boolean; leads: boolean; sync: number; state: number; address: number[]; peer: number[] | null }
+/** firmware/src/ble_link.h BLK_* */
+export const FM1_LINK = { off: 0, search: 1, connect: 2, linked: 3, rest: 4 } as const;
+export type Fm1LinkRole = 'off' | 'follow' | { lead: readonly number[] };
+/** DEVICE_SETTINGS' read [5] ([4] set the controls layout on branch builds): read [3]'s 37 bytes, then the 8 of
+ *  Fm1LinkNow. With `role` it sets FM-1 LINK and saves: `lead` the FM-1 with that address and no other, `follow`, or `off`.
+ *  A firmware before it answers status 1 with the 34 bytes (parseDeviceSettingsLink: null), so read before a write */
+export const deviceSettingsLinkFrame = (role?: Fm1LinkRole): Uint8Array =>
+  frame(CMD.deviceSettings, role === undefined ? [5] : role === 'off' ? [5, 0] : role === 'follow' ? [5, 2] : [5, 1, ...role.lead]);
+export function parseDeviceSettingsLink(p: Parsed | null): Fm1LinkNow | null {
+  if (p?.cmd === CMD.deviceSettingsReply && p.payload.length === 34 && p.payload[0] === 1) return null;
+  if (p?.cmd !== CMD.deviceSettingsReply || p.payload.length !== 45) throw new Error('The FM-1 sent an incomplete settings reply.');
+  parseDeviceSettingsAsk({ ...p, payload: p.payload.slice(0, 37) });   // (throws what the status says)
+  const [flags, state] = p.payload.slice(37);
+  return { bluetooth: !!(flags & 1), leads: !!(flags & 2), sync: flags >> 4 & 3, state,
+    address: [...p.payload.slice(39, 42)], peer: flags & 4 ? [...p.payload.slice(42, 45)] : null };
+}
+
 // ---- the palette (#1196, feature bit 31): 8 entries, each a bank slot checked by name, its devices' presets and a pattern
 
 /** INFO feature bit 31 (byte 14 bit 7): the FM-1 keeps a palette (PALETTE, PALETTE_NOW, PALETTE_ENTRY). It is the sign

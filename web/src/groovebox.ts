@@ -3,6 +3,9 @@
 import type { Patch } from './patch';
 import { cpuSettings } from './cpu';
 import { DEVICE } from './patchbin';
+import type { DeviceLink } from './device';
+import { GrooveFm1s, labelOf, LINK_BY_HAND, linkedNow, linkFm1s, play as playOn, refusal } from './groove-fm1s';
+import { askReplace, sendOverUnsaved } from './send-ask';
 import type { Instrument, PairResult, PartChoice } from './groove-pair';
 import { newPart, patchesFor, type Lineup, type Plan } from './groove-plan';
 import type { Job, Reply } from './groove-worker';
@@ -42,12 +45,30 @@ const features = [
   ['arp', 'Arp'], ['harmony', 'Harmony'], ['sidechainOut', 'Sidechain out'], ['sidechainIn', 'Sidechain in'],
 ] as const;
 
+/** what the editor does for the builder (main.ts) */
+export interface GrooveHost {
+  open(p: Patch): void;
+  save(p: Patch): void;
+  /** the FM-1 the editor is linked to, or would be */
+  device: DeviceLink;
+  /** Connect FM-1 without offering to sync the open patch; '' or why it did not connect */
+  connect(): Promise<string>;
+  /** Live is on: the FM-1 plays the editor's patch, so a send loses nothing kept only there */
+  live(): boolean;
+  /** the linked FM-1 is about to play a patch the editor does not have open */
+  away(): Promise<void>;
+  /** asks for a slot and stores there; what happened */
+  store(link: DeviceLink, p: Patch): Promise<string>;
+}
+
 type Slots = (PartChoice | undefined)[];
 const fill = (names: string[]): Slots => kinds.map((_, i) => names[i] ? newPart(names[i]) : undefined);
 // Kept while the page is open, so closing the dialog loses nothing.
 let slots = fill(starts[0]), units = 1;
 /** the last choices that fit, for Undo */
 let good: { slots: Slots; units: number } | undefined;
+/** Send sets FM-1 LINK up between two FM-1s */
+let linkThem = true;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = '') => {
   const e = document.createElement(tag);
@@ -72,7 +93,7 @@ function effectsLine(v: PairResult, j: number): [text: string, lost: boolean] {
   return drawer === 'dry' ? ['Effects removed to fit', true] : ['No effects of its own', false];
 }
 
-export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void): void {
+export function openGroovebox(host: GrooveHost): void {
   const dialog = el('dialog', '', 'groove');
   dialog.setAttribute('aria-label', 'Build a groovebox');
   const head = el('header'), machines = el('div', '', 'gb-seg');
@@ -106,7 +127,8 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
     slots.forEach((_, i) => drawSlot(i));
     change();
   };
-  transport.append(play, status, undo, start);
+  const send1 = button('Send to FM-1', () => void sendTo(patches.map((_, i) => i)), 'gb-send primary');
+  transport.append(play, status, undo, start, send1);
 
   const deck = el('div', '', 'gb-deck'), result = el('div', '', 'gb-result'), body = el('div', '', 'gb-body');
   body.append(transport, deck, result);
@@ -119,7 +141,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
   let receive: ((r: Reply) => void) | undefined;
   // One job at a time, so a change or a preview goes ahead of the rest of the picker's checks.
   let queue = Promise.resolve();
-  function send(job: Job, live: () => boolean, done: (reply: Reply) => void): void {
+  function ask(job: Job, live: () => boolean, done: (reply: Reply) => void): void {
     queue = queue.then(() => {
       if (!live()) return;
       return new Promise<void>(resolve => {
@@ -150,6 +172,8 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
   }
   function drawHear() {
     play.disabled = !patches.length;
+    send1.disabled = sending || !patches.length;
+    send1.textContent = patches.length === 2 ? 'Send to both' : 'Send to FM-1';
     play.textContent = hearing === 'all' ? '■' : '▶';
     play.setAttribute('aria-label', hearing === 'all' ? 'Stop' : 'Hear the groovebox');
     play.classList.toggle('on', hearing === 'all');
@@ -165,7 +189,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
   function render() {
     const token = ++listening;
     const wasm = new URL(`${import.meta.env.BASE_URL}fm1-engine.wasm`, document.baseURI).href;
-    send({ patches: hearing === 'all' ? patches : [patches[hearing!]], wasm }, () => token === listening, r => {
+    ask({ patches: hearing === 'all' ? patches : [patches[hearing!]], wasm }, () => token === listening, r => {
       if (!('audio' in r) || !ctx) return;
       const buffer = ctx.createBuffer(2, r.audio[0].length, r.rate);
       r.audio.forEach((channel, i) => buffer.getChannelData(i).set(channel));
@@ -191,6 +215,107 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
       await ctx.resume();
       if (token === listening) render();
     } catch (e) { if (token === listening) { stop(); status.textContent = (e as Error).message; } }
+  }
+
+  // ---- the FM-1s: Send plays a patch there at once, Store… keeps it in a slot
+  const fm1s = new GrooveFm1s(host.device);
+  let sending = false, linking = 0;
+  /** each machine's row: its FM-1's name, or the list to choose from */
+  const targetCells: HTMLElement[] = [];
+  function drawTargets() {
+    targetCells.forEach((cell, i) => {
+      const { found, targets } = fm1s, now = targets[i];
+      if (found.length < 2) return cell.replaceChildren(now ? labelOf(now) : '');
+      const list = el('select');
+      list.setAttribute('aria-label', targetCells.length === 2 ? `FM-1 for ${'AB'[i]}` : 'FM-1 to send to');
+      if (!now) list.append(new Option('Choose…', ''));
+      found.forEach((l, k) => list.append(new Option(labelOf(l), String(k))));
+      list.value = now ? String(found.indexOf(now)) : '';
+      list.onchange = () => {
+        fm1s.choose(i, found[Number(list.value)]);
+        drawTargets();
+        targetCells[i].querySelector('select')!.focus();
+      };
+      cell.replaceChildren(list);
+    });
+  }
+  /** the FM-1s for these machines, connected first when none is; throws what is missing */
+  async function reach(which: number[]): Promise<DeviceLink[]> {
+    const missing = () => which.some(i => !fm1s.targets[i]?.connected);
+    if (!host.device.connected) {
+      status.textContent = 'Connecting…';
+      const why = await host.connect();
+      if (!host.device.connected) throw new Error(why || 'No FM-1 is connected.');
+    }
+    if (missing()) await fm1s.find();
+    // (one cable: A, then the other FM-1 plugged in for B, is the only one there)
+    if (which.length === 1 && fm1s.found.length === 1) fm1s.choose(which[0], fm1s.found[0]);
+    drawTargets();
+    if (missing()) throw new Error(fm1s.found.length > patches.length || fm1s.found.length === 2 ? 'Choose which FM-1 is which below, then send.'
+      : 'Only one FM-1 answered. Connect the other one by USB too, or send A and B one at a time.');
+    return which.map(i => fm1s.targets[i]!);
+  }
+  /** one FM-1 job at a time, with its outcome in the status line */
+  async function onFm1s(run: () => Promise<string>) {
+    if (sending) return;
+    sending = true;
+    linking++;
+    stop();
+    result.inert = true;
+    status.classList.remove('gb-warn');
+    try {
+      status.textContent = await run();
+    } catch (e) {
+      status.classList.add('gb-warn');
+      status.textContent = (e as Error).message;
+    } finally {
+      sending = false;
+      if (!deck.hasAttribute('aria-busy')) result.inert = false;
+      drawHear();
+    }
+  }
+  const sendTo = (which: number[]) => onFm1s(async () => {
+    const going = which.map(i => patches[i]), links = await reach(which);
+    for (const l of links) {
+      const no = refusal(l);
+      if (no) throw new Error(no);
+    }
+    status.textContent = `Ready to send to ${links.map(labelOf).join(' and ')}.`;
+    for (const l of links) {
+      const go = await sendOverUnsaved({
+        live: l === host.device && host.live(), readNow: l.hasPalette ? () => l.readPalette() : null, name: null,
+        ask: text => askReplace(links.length > 1 ? `${labelOf(l)}: ${text}` : text, send1),
+      });
+      if (!go) return 'Nothing was sent.';
+    }
+    status.textContent = 'Sending…';
+    if (links.includes(host.device)) await host.away();
+    const done = await Promise.allSettled(links.map((l, k) => playOn(l, going[k])));
+    const failed = done.flatMap((d, k) => d.status === 'rejected' ? [`${labelOf(links[k])}: ${(d.reason as Error).message}`] : []);
+    if (failed.length) throw new Error(failed.join(' '));
+    const notes = done.flatMap(d => d.status === 'fulfilled' && d.value ? [d.value] : []);
+    if (links.length === 2 && linkThem) void link(links[0], links[1]);
+    return [links.length === 2 ? 'Both have it, not stored yet.' : `${labelOf(links[0])} has it, not stored yet. Press PLAY there.`, ...notes].join(' ');
+  });
+  const store = (i: number) => onFm1s(async () => {
+    const patch = patches[i], [l] = await reach([i]), no = refusal(l);
+    if (no) throw new Error(no);
+    status.textContent = 'Reading the slots…';
+    return host.store(l, patch);
+  });
+  const linkNote = el('p', '', 'gb-note');
+  linkNote.setAttribute('role', 'status');
+  async function link(a: DeviceLink, b: DeviceLink) {
+    const token = ++linking, live = () => token === linking && dialog.open;
+    const say = (text: string) => { if (live()) linkNote.textContent = text; };
+    try {
+      say('Setting up FM-1 LINK…');
+      if (!await linkFm1s(a, b)) return say(LINK_BY_HAND);
+      say('Linking over Bluetooth. This starts once both FM-1s are stopped and silent.');
+      const ok = await linkedNow(a, live);
+      say(ok ? 'Linked. Press PLAY on A and both play together, also without the computer.'
+        : 'FM-1 LINK is set up, but they have not linked yet. Keep both stopped, silent and near each other.');
+    } catch (e) { say(`FM-1 LINK was not set up: ${(e as Error).message}`); }
   }
 
   // ---- the slots
@@ -324,7 +449,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
     function next(k: number) {
       if (k === choices.length) return finish();
       const a = choices[k], method = methodOf(a.name);
-      send(job(using(a.name), 'fits'), live, r => {
+      ask(job(using(a.name), 'fits'), live, r => {
         if (!('fits' in r)) return;
         if (r.fits) {
           let box = boxes.get(method);
@@ -360,7 +485,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
         row.append(el('b', a.name), why, ways);
         list.append(row);
         if (units === 2) why.textContent = 'No split fits';
-        else send(job(using(a.name), 'why'), live, r => { if ('why' in r) why.textContent = r.why.join(', '); });
+        else ask(job(using(a.name), 'why'), live, r => { if ('why' in r) why.textContent = r.why.join(', '); });
       }
     });
     /** Each single change that lets an instrument in: another slot cleared, or a second FM-1. */
@@ -371,7 +496,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
         p && j !== i ? [{ text: `Clear ${p.name}`, clear: j, units }] : []);
       if (units === 1) tries.push({ text: 'Use two FM-1s', units: 2 });
       const found: HTMLButtonElement[] = [];
-      tries.forEach((t, k) => send(job(using(name, t.clear), 'fits', t.units), live, r => {
+      tries.forEach((t, k) => ask(job(using(name, t.clear), 'fits', t.units), live, r => {
         if ('fits' in r && r.fits) found.push(button(t.text, () => {
           units = t.units;
           take(name, t.clear);
@@ -400,6 +525,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
     const at = slots.flatMap((p, i) => p ? [i] : []);
     result.replaceChildren();
     hearButtons.clear();
+    targetCells.length = 0;
     if (lineup.plans.length > 1) {
       const label = el('label', 'Split ', 'gb-split'), split = el('select');
       const names = (group: number[]) => group.map(i => slots[at[i]]!.name).join(' + ');
@@ -418,17 +544,19 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
     solved.forEach((v, i) => {
       const letter = units === 2 ? 'AB'[i] : '', patch = patches[i];
       plan.groups[i].forEach((part, j) => draw[at[part]](v, j, letter));
-      const box = el('div', '', 'gb-machine'), actions = el('div', '', 'gb-actions');
-      box.append(el('b', letter ? `FM-1 ${letter}` : 'FM-1'),
+      const box = el('div', '', 'gb-machine'), actions = el('div', '', 'gb-actions'), name = el('div', '', 'gb-name'), target = el('span');
+      name.append(el('b', letter ? `FM-1 ${letter}` : 'FM-1'), target);
+      targetCells.push(target);
+      box.append(name,
         meter('Patch', 1 - v.free / DEVICE.bytes, `${v.free} ${v.free === 1 ? 'byte' : 'bytes'} left`, v.free < 256),
         meter('CPU', v.cpu / 100, `${Math.round(v.cpu)} %`, v.cpu > 90));
       if (dual) {
         const b = button('', () => void hear(i as 0 | 1));
         hearButtons.set(i as 0 | 1, b);
-        actions.append(b);
+        actions.append(b, button(`Send ${letter}`, () => void sendTo([i])));
       }
-      actions.append(button('Save .json', () => save(patch)),
-        button('Open in editor', () => { dialog.close(); open(patch); }, 'primary'));
+      actions.append(button('Store…', () => void store(i)), button('Save .json', () => host.save(patch)),
+        button('Open in editor', () => { dialog.close(); host.open(patch); }));
       box.append(actions);
       if (v.changes.length) {
         const changes = el('details'), list = el('ul');
@@ -438,6 +566,17 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
       }
       result.append(box);
     });
+    drawTargets();
+    if (dual) {
+      const label = el('label', '', 'gb-link'), box = el('input');
+      box.type = 'checkbox';
+      box.checked = linkThem;
+      box.onchange = () => { linkThem = box.checked; };
+      label.append(box, 'Link both over Bluetooth when sending, so they play together. A leads.');
+      linkNote.textContent = '';
+      linking++;
+      result.append(label, linkNote);
+    }
     if (plan.unmatched.length) {
       const who = plan.unmatched.map(i => slots[at[i]]!.name).join(', ');
       result.append(el('p', `${who}: Sidechain in needs Sidechain out on the other FM-1. A kick on the same FM-1 won’t trigger it.`, 'gb-note gb-warn'));
@@ -472,7 +611,7 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
     status.textContent = 'Checking…';
     deck.setAttribute('aria-busy', 'true');
     result.inert = true;
-    send(job(slots), () => id === revision, reply => {
+    ask(job(slots), () => id === revision, reply => {
       if (!('lineup' in reply)) return;
       const { lineup } = reply;
       deck.removeAttribute('aria-busy');
@@ -500,12 +639,14 @@ export function openGroovebox(open: (p: Patch) => void, save: (p: Patch) => void
     revision++;
     pickToken++;
     stop();
+    fm1s.close();
     worker.terminate();
     void ctx?.close();
     dialog.remove();
   };
   undo.hidden = true;
-  play.disabled = start.disabled = true;
+  play.disabled = start.disabled = send1.disabled = true;
+  if (host.device.connected) void fm1s.find().then(() => dialog.open ? drawTargets() : fm1s.close(), () => {});
   machine.forEach(b => { b.disabled = true; });
   worker.onmessage = ({ data }: MessageEvent<Reply>) => {
     if (!('catalog' in data)) return receive?.(data);

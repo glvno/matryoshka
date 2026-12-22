@@ -213,6 +213,9 @@ const queueSave = (p: Patch): void => {
 };
 
 const device = new DeviceLink();
+/** the linked FM-1's input while it plays a groovebox the editor does not have open (fm1Away): its keys and knobs play
+ *  nothing here, so they never play or turn the open patch. `followed`: its panel was followed, and is again after */
+let away: { port: string | undefined; followed: boolean } | null = null;
 // several FM-1s answered Connect FM-1 and none is remembered (D-965): the user chooses
 device.choose = (found, first) => chooseFm1($<HTMLDialogElement>('fm1-pick'), found, first);
 /** the linked FM-1's name in the status line and on Connect FM-1 (D-965): the test rig, its name, the end of its serial */
@@ -798,6 +801,23 @@ function fm1Event(e: DeviceEvent, from: 'device' | 'emu'): void {
   }
 }
 /** upload the current patch; changes made meanwhile cause one more upload */
+/** Build a groovebox is about to put a patch on the linked FM-1 that the editor does not have open. The editor's own send
+ *  under way ends first and none waits, Live goes off so no edit here replaces it, and nothing the FM-1 reports by module
+ *  index is taken. Sending the open patch (sendPatch) takes the FM-1 back */
+async function fm1Away(): Promise<void> {
+  clearTimeout(uploadTimer);
+  uploadTimer = 0;
+  dirty = false;
+  while (uploading) await new Promise((r) => setTimeout(r, 30));
+  if (liveOn) setLive(false);
+  clearDevicePatternOrigins();
+  uploadGate.forget();
+  installedLayout = null;
+  onEditorPatch = indicesHeld = false;
+  const followed = away?.followed || (mirror.following && mirror.follows(device.input));
+  away = { port: device.input?.id, followed };
+  if (mirror.following && followed) unfollowFm1('The FM-1 plays a groovebox: its keys and knobs play nothing here until you send it a patch from the editor');
+}
 async function sendPatch(): Promise<boolean> {
   if (!fitsDevice) {
     uploadGate.forget();
@@ -826,6 +846,10 @@ async function sendPatch(): Promise<boolean> {
       baseline = JSON.stringify(editor.patch);
       uploadedLoad = load;
       uploadsDone++;
+      if (away) {
+        if (away.followed) void followFm1('matryoshka');
+        away = null;
+      }
       devStatus(sent.inline.length ? `patch on the FM-1. ${storeFullText(editor.patch.name, sent.inline)}` : 'patch on the FM-1');
       device.sendLiveName(deviceName(editor.patch.name.trim() || 'PATCH'));   // (a hold-save of it on the FM-1 names its slot so)
       if (dirty) continue;   // the next upload must finish before sending indices from the changed patch
@@ -1795,7 +1819,10 @@ const patchMenu = (): MenuItem[] => {
     { text: 'Save scene…', run: () => void saveScene($('patch-menu-btn')), disabled: sceneHint() },
     { text: 'FM-1 & MIDI settings\u2026', run: () => $<HTMLDialogElement>('device-bar').showModal(), rule: true },
   ];
-  if (grooveboxPreview) items.push({ text: 'Build a groovebox…', run: () => void import('./groovebox').then((m) => m.openGroovebox((p) => loadNamed(p, { once: true }), savePatch)), rule: true });
+  if (grooveboxPreview) items.push({ text: 'Build a groovebox…', run: () => void import('./groovebox').then((m) => m.openGroovebox({
+    open: (p) => loadNamed(p, { once: true }), save: savePatch, device, connect: () => connectFm1(false, false), live, away: fm1Away,
+    store: async (link, p) => (await storePatch(link, p))?.said ?? 'Nothing was stored.',
+  })), rule: true });
   if (capabilityExperiment) items.push({ text: 'Inspect assembly capabilities…', run: () => void openCapabilityInspector(), rule: true });
   // only while the open patch's name is one of Your patches; the open patch stays open
   if (name && isSaved(name)) items.push({ text: 'Delete from Your patches', run: () => deleteSaved(name), danger: true, rule: true });
@@ -4219,8 +4246,11 @@ try {
 }
 
 // FM-1 link: FM-1 & MIDI's Connect and the Connect FM-1 button over the canvas
-async function connectFm1(ask = false): Promise<void> {
+/** `offer`: ask to sync the open patch (Build a groovebox does not: it sends its own). '' or why it did not connect */
+async function connectFm1(ask = false, offer = true): Promise<string> {
+  let failed = '';
   if (device.connected) clearDevicePatternOrigins();
+  away = null;
   installedLayout = null;
   indicesHeld = false;   // (another FM-1, or the same one again: its indices are the editor's once the patch is sent)
   padMap = null;   // (this FM-1's own map comes with its PADS_NOW)
@@ -4239,7 +4269,8 @@ async function connectFm1(ask = false): Promise<void> {
     if (!mirror.following) void followFm1('matryoshka');   // it runs Matryoshka (it answered HELLO): its panel drives the page
     // (what its pattern store holds, before the first sync: a linked pattern it holds as it is goes as a reference, #901)
     if (device.hasPatternStore) await device.listPatterns().catch(() => {});
-    offerSync();
+    if (offer) offerSync();
+    else if (liveOn) setLive(false);   // (its patch may not be the open one any more)
     libraryDeviceChanged();
     showPads();
     if (syncsWith(device.info)) void offerFirmwareUpdate();   // (else sayUpdate has offered the update already)
@@ -4248,9 +4279,10 @@ async function connectFm1(ask = false): Promise<void> {
     showBudget();
     libraryDeviceChanged();
     showPads();
-    devStatus((e as Error).message);
+    devStatus(failed = (e as Error).message);
   }
   watchIgnored();   // (SysEx is allowed now, if the browser asked: the FM-1s set to ignore the editor are known from here, #1045)
+  return failed;
 }
 /** the FM-1 runs an older Matryoshka than this site comes with (#216): its version from INFO, or from its identity for
  *  firmware before 1.8 (M-VAVE's identity handshake, as Connect FM-1 asks a firmware that is not Matryoshka) */
@@ -4452,25 +4484,32 @@ $('dev-send').onclick = async () => {
   void sendPatch();
 };
 bindPatchPresetTransfer($<HTMLButtonElement>('dev-presets'), () => editor.patch, device, devStatus, libraryDeviceChanged);
-/** the open patch into slot n of the FM-1's bank, under its name (the device does not switch to it) */
+/** `patch` into a slot of `link`'s bank the user chooses, under its name (the FM-1 does not switch to it); null: Cancel */
+async function storePatch(link: DeviceLink, patch: Patch, fallback?: number): Promise<{ origin: SlotOrigin; said: string } | null> {
+  // the slots with their names or EMPTY, the first empty one offered (#635)
+  devStatus('reading the FM-1\u2019s slots\u2026');
+  const slots = await link.readBank();
+  devStatus('');
+  const slot = await chooseSlot($<HTMLDialogElement>('store-slot'), slots, patch.name, fallback);
+  if (slot === null) return null;
+  // a used slot is overwritten only when the user says so (#148, D-580): the dialog's Replace said so for what it showed;
+  // a slot that changed since asks again. Cancel sends nothing
+  const was = await link.readSlot(slot);
+  const shown = slots.find((s) => s.slot === slot);
+  if (was.used && !(shown?.used && shown.name === was.name) && !window.confirm(`FM-1 slot ${slotLabel(slot)} holds "${was.name}". Replace it with "${patch.name}"?`)) return null;
+  const name = patch.name.toUpperCase().slice(0, 20);
+  const sent = await link.uploadSlot(slot, name, patch);
+  return { origin: { slot, name, bin: sent.bin, patch: structuredClone(patch) },
+    said: `"${patch.name}" stored into FM-1 slot ${slotLabel(slot)}${sent.inline.length ? `. ${storeFullText(patch.name, sent.inline)}` : ''}` };
+}
+/** the open patch into a slot of the FM-1's bank */
 async function storeToSlot(): Promise<void> {
   if (!device.connected) return devStatus('connect the FM-1 first (FM-1 & MIDI)');
   try {
-    // the slots with their names or EMPTY, the first empty one offered (#635)
-    devStatus('reading the FM-1\u2019s slots\u2026');
-    const slots = await device.readBank();
-    devStatus('');
-    const pick = await chooseSlot($<HTMLDialogElement>('store-slot'), slots, editor.patch.name, deviceSlot?.slot);
-    if (pick === null) return devStatus('nothing stored');
-    const n = pick + 1;
-    // a used slot is overwritten only when the user says so (#148, D-580): the dialog's Replace said so for what it showed;
-    // a slot that changed since asks again. Cancel sends nothing
-    const was = await device.readSlot(n - 1);
-    const shown = slots.find((s) => s.slot === pick);
-    if (was.used && !(shown?.used && shown.name === was.name) && !window.confirm(`FM-1 slot ${slotLabel(n - 1)} holds "${was.name}". Replace it with "${editor.patch.name}"?`)) return devStatus('nothing stored');
-    const sent = await device.uploadSlot(n - 1, editor.patch.name.toUpperCase().slice(0, 20), editor.patch);
-    fm1Origin = { slot: n - 1, name: editor.patch.name.toUpperCase().slice(0, 20), bin: sent.bin, patch: structuredClone(editor.patch) };
-    devStatus(`"${editor.patch.name}" stored into FM-1 slot ${slotLabel(n - 1)}${sent.inline.length ? `. ${storeFullText(editor.patch.name, sent.inline)}` : ''}`);
+    const stored = await storePatch(device, editor.patch, deviceSlot?.slot);
+    if (!stored) return devStatus('nothing stored');
+    fm1Origin = stored.origin;
+    devStatus(stored.said);
   } catch (e) {
     devStatus((e as Error).message);
   }
@@ -4848,7 +4887,8 @@ const setMidi = async (on: boolean): Promise<void> => {
     },
     // (the followed FM-1's panel comes in through the mirror: not twice; another FM-1 than the linked one, #698; the
     // emulator's port unless linked and an FM-1 set to ignore the editor, #1045)
-    (port) => mirror.follows(port) || playsNothing(port, device.connected ? device.input?.id : null, ignoring),
+    // (nor an FM-1 that plays a groovebox the editor does not have open)
+    (port) => mirror.follows(port) || port.id === away?.port || playsNothing(port, device.connected ? device.input?.id : null, ignoring),
     (port) => isFm1In(port, device.input?.id),   // (an FM-1 sends its clock all the time, #473: the tempo stays the editor's)
   );
   midiAsking = false;

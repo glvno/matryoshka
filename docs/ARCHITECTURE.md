@@ -577,6 +577,7 @@ Not public yet: the Patch menu has it only when the editor is opened with `?groo
 - `web/src/groove-pair.ts` builds and ranks the patches for one FM-1. `deviceBudget` decides what fits: first the instruments' own effects, then shared ones, then none, with fewer voices down to the asked minimum.
 - `web/src/groove-plan.ts` tries every split across the FM-1s. It runs in a worker (`groove-worker.ts`), which also renders the preview with the FM-1 engine.
 - `web/src/groove-sends.ts` makes Delay bus and Reverb bus ([D-1531](ledger/editor.md#D-1531), Decided). Each is an effect of the rack on the canvas: a Mixer 4 for the sends as its helper, then the effect, fully wet. A Delay that is off passes its input on, so a Crossfade in front switches with it and falls back to its empty input. A Reverb alone in its effect is silent when off.
+- `web/src/groove-fm1s.ts` sends the patches ([D-1532](ledger/editor.md#D-1532), Decided; [D-1533](ledger/editor.md#D-1533), Proposed). The editor's own link holds one FM-1. `DeviceLink.others` opens a link of its own to each other FM-1, closed with the builder. `linkFm1s` reads FM-1 LINK from both, then tells B to follow and A to lead B's Bluetooth address. When either firmware cannot say, it changes neither and the builder shows the steps to do by hand. `main.ts` `fm1Away` lets go of the linked FM-1 while it plays a patch the editor does not have open.
 - `Budget.playbackLines` is the memory while both cores play. The builder refuses a patch whose wavetable would lose its tables there.
 
 ## Parameter ranges and steps (audit)
