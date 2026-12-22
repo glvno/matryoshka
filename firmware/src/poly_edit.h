@@ -46,13 +46,20 @@ static int poly_patch_set(uint8_t *bin, uint32_t len, uint32_t mod, uint32_t fie
         before[i] = bin[at + i];
     if ((v = poly_bytes_set(bin, len, (uint32_t)g, field, v)) < 0)
         return -1;
-    if (field == 0u || field == 4u) {
+    if (field == ENG_POLY_PARTS || field == ENG_POLY_UNISON) {
+        /* A voice edit reloads the same modules, not another patch. Keep the requested
+         * keyboard routing across both a successful load and a rollback. */
+        eng_mset_t armed;
+        if (ctl_modern)
+            armed = eng_arm_mask_get();
         rc = reload(bin, len);                  /* a larger group may exhaust a pool */
         if (rc) {
             for (i = 0; i < 4u; i++)
                 bin[at + i] = before[i];
             (void)reload(bin, len);             /* eng_load cleared the engine even when it failed */
         }
+        if (ctl_modern)
+            eng_arm_mask(armed);
         return rc;
     }
     if (eng_poly_set((uint32_t)g - 1u, field, (uint32_t)v)) return 0;

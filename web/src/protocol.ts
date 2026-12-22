@@ -225,7 +225,8 @@
 //                                                    the pattern store (an answer to PATS)
 //   5C PAT_DATA  id u16, total u16 (0xFFFF: no such id), offset u16, then the payload's bytes from offset (256 at most)
 //   5D PAT_STORED  id u16 (0xFFFF: a chunk taken), status u8 (PAT_STATUS), count u8 (with S_USED: the slots that link it)
-//   5E PAT_LINK_NOW  pattern u8, id u16 (0 none), hash u32   unasked: the running patch's link of that pattern changed on
+//   5E PAT_LINK_NOW  pattern u8 (bit 7: undo/redo sets just the link), id u16 (0 none), hash u32
+//                                                    unasked: the running patch's link of that pattern changed on
 //                                                    the FM-1 (its SEQ page loaded, saved or saved as new; SAVE wrote it)
 //   63 MAP_NOW  count u8, then the mappings as MAP has them, then optionally src u8, k u8, k CC numbers
 //                                                    unasked: the running patch's MIDI learn mappings after a learn or a
@@ -254,8 +255,9 @@
 //                                                    keeping them as their own (#1892, #1898); op 8 pattern `from` of the
 //                                                    Steps module `to` has its own length (hash byte 0, 0 the track's), rate
 //                                                    (byte 1 bits 0..3) and swing level (bits 4..7), 15 each the track's
-//                                                    (K1..K3 on the SEQ page, #1898). Op 3 is retired (the
-//                                                    editor ignores it)
+//                                                    (K1..K3 on the SEQ page, #1898). Op 9 drops pattern `from` on
+//                                                    module `to`. Op 10 copies `from` to `to` without selecting it;
+//                                                    hash 0 all tracks, else Steps module index + 1. Op 3 is retired.
 //   66 PALETTE_NOW  version u8 (1), cur u8, next u8 (0xFF none), flags u8 (bit0 edited), seq u16, then 8 × {state u8 (0
 //                                                    empty, 1 ok, 2 missing), slot u8, pattern u8, hash u16 (the entry's
 //                                                    CRC-16), len u16 (the slot's binary now), name[20]}: the answer to GET,
@@ -302,7 +304,7 @@ import type { LayoutKey } from './controls';
 import { meterOf } from './modules';
 import { ARM_WORDS, type Range } from './patch';
 import { bytesRows, rowBytes } from './row-mutes';
-import { noteWords, PATTERNS_MAX, SHIFT_MAX, SONG_LEN_MAX, SONGS_MAX, TRACK_NOTES_MAX, wordsNotes, type SongEntry, type StepNote } from './track';
+import { lockMotion, noteWords, PATTERNS_MAX, SHIFT_MAX, SONG_LEN_MAX, SONGS_MAX, TRACK_NOTES_MAX, wordsNotes, type SongEntry, type StepNote } from './track';
 
 export const PREFIX = [0x7d, 0x4d, 0x31];
 export const CMD = { hello: 0x01, chunk: 0x10, commit: 0x11, store: 0x12, param: 0x20, att: 0x21, bypass: 0x22, range: 0x23, transport: 0x25, mute: 0x27, focus: 0x29, track: 0x2a, diag: 0x2b, live: 0x2c, slot: 0x13, slotErase: 0x14, slotInfo: 0x15, ack: 0x40, info: 0x41, slotReply: 0x42, slotNow: 0x43, muteNow: 0x45, paramNow: 0x47, focusNow: 0x48, trackNow: 0x49, diagReply: 0x4b, presets: 0x2d, presetGet: 0x2e, presetPut: 0x2f, presetDel: 0x30, sandbox: 0x31, preset: 0x4c, presetData: 0x4d, presetStored: 0x4e, testKey: 0x32, testTurn: 0x33, testScreen: 0x34, testPeak: 0x35, screen: 0x50, peak: 0x51, pattern: 0x36, song: 0x37, patternNow: 0x52, songNow: 0x53, armsNow: 0x54, arms: 0x39, tempo: 0x38, tempoNow: 0x55, locksNow: 0x56, keysNow: 0x57, guideNow: 0x58, deviceSettings: 0x3a, deviceSettingsReply: 0x59, originNow: 0x5a, pats: 0x3b, pat: 0x5b, patGet: 0x3c, patData: 0x5c, patPut: 0x3d, patStored: 0x5d, patDel: 0x3e, patLinkNow: 0x5e, slotGet: 0x02, slotData: 0x69 } as const; // diag: bring-up diagnostics (tools/m1_link.py diag; the editor does not use it)
@@ -513,15 +515,21 @@ export function parseTrack(payload: number[]): { module: number; notes: StepNote
   return { module: payload[0], notes, pat: Math.min(PATTERNS_MAX - 1, b & 0x7f), more: !!(b & TRACK_MORE) };
 }
 /** a device-form lock as the FM-1 reports it (LOCKS_NOW, #524): step, module index, parameter index, value */
-export interface RawLock { at: number; module: number; param: number; value: number }
+export interface RawLock { at: number; module: number; param: number; value: number; motion?: number }
+/** eng_locks_list's records, shared by the link and the emulated panel. */
+export function readRawLocks(bytes: ArrayLike<number>, offset: number, count: number): RawLock[] {
+  return Array.from({ length: count }, (_, j) => {
+    const o = offset + 7 * j;
+    const at = bytes[o], param = bytes[o + 2];
+    const value = (bytes[o + 3] | (bytes[o + 4] << 8) | (bytes[o + 5] << 16) | (bytes[o + 6] << 24)) / 65536;
+    return { at: at & 63, module: bytes[o + 1], param: param & 31, value, ...lockMotion(at, param) };
+  });
+}
 /** a LOCKS_NOW payload (unasked, after a lock edit on the SEQ page): the track's module index, the pattern (0-based) and
  * that pattern's locks, 7 bytes each (step, module, parameter, i32 LE Q16 value) */
 export function parseLocksNow(payload: number[]): { module: number; pat: number; locks: RawLock[] } | null {
   if (payload.length < 3 || payload.length < 3 + 7 * payload[2]) return null;
-  const locks = Array.from({ length: payload[2] }, (_, j) => {
-    const o = 3 + 7 * j;
-    return { at: payload[o], module: payload[o + 1], param: payload[o + 2], value: (payload[o + 3] | (payload[o + 4] << 8) | (payload[o + 5] << 16) | (payload[o + 6] << 24)) / 65536 };
-  });
+  const locks = readRawLocks(payload, 3, payload[2]);
   return { module: payload[0], pat: Math.min(PATTERNS_MAX - 1, payload[1]), locks };
 }
 /** the patch's pattern (0-based) and the song playing (0 none) */
@@ -789,8 +797,10 @@ export const FEATURE_PATTERN_OP = 1 << 30;
  *  rate (a STEPS_RATES index) + 1 in its second byte and the swing level + 1 in its third (0: firmware before 1.43). Op 8
  *  (shape, #1898): pattern `from` of the Steps module `to` has its own length in the low byte (0 the track's), rate in
  *  bits 8..11 and swing level in bits 12..15 (15 each the track's). Op 9 (drop, #333): the Steps module `to` (device form)
- *  no longer has pattern `from` (an undo on the FM-1 took back the take that made it) */
-export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, track: 7, shape: 8, drop: 9 } as const;
+ *  no longer has pattern `from` (an undo on the FM-1 took back the take that made it). Op 10 (copyScope):
+ *  copy `from` to `to` without selecting it; hash 0 for all tracks, else the Steps module's device index + 1.
+ *  A separate op keeps older editors from mistaking a single part for an all-track replacement. */
+export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, track: 7, shape: 8, drop: 9, copyScope: 10 } as const;
 /** a PATTERN_OP payload, null when short */
 export function parsePatternOp(payload: number[]): { op: number; from: number; to: number; hash: number } | null {
   if (payload.length < 7) return null;
@@ -1075,9 +1085,10 @@ export async function readStoredPattern(ask: (frame: Uint8Array, match: (p: Pars
 }
 export const parsePatStored = (p: Parsed): { id: number; status: number; count: number } | null =>
   p.cmd === CMD.patStored && p.payload.length >= 4 ? { id: p.payload[0] | (p.payload[1] << 8), status: p.payload[2], count: p.payload[3] } : null;
-/** a PAT_LINK_NOW payload: the pattern index, the stored id it links now (0 none) and its payload hash */
-export const parseLinkNow = (payload: number[]): { pattern: number; id: number; hash: number } | null =>
-  payload.length >= 7 ? { pattern: payload[0], id: payload[1] | (payload[2] << 8), hash: u32at(payload, 3) } : null;
+/** PAT_LINK_NOW: history sends the music separately, even for a pattern with unsaved edits. */
+export const parseLinkNow = (payload: number[]): { pattern: number; id: number; hash: number; referenceOnly?: boolean } | null =>
+  payload.length >= 7 ? { pattern: payload[0] & 0x7f, id: payload[1] | (payload[2] << 8), hash: u32at(payload, 3),
+    ...(payload[0] & 0x80 ? { referenceOnly: true } : {}) } : null;
 
 // ---- sandbox mode: the editor's device page for the FM-1 to draw (SANDBOX, firmware/src/sandbox_msg.h)
 

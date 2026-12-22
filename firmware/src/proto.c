@@ -145,7 +145,7 @@ enum { C_PADS = 0x1D, R_PADS_NOW = 0x64 };                  /* the global pad ma
 enum { R_PATTERN_OP = 0x65 };                               /* unasked (#1177, #1178, D-838, D-841, D-848): the SEQ page copied
                                                              * a pattern, cleared every pattern and song, doubled, halved or
                                                              * shifted a pattern; op u8, from u8, to u8, hash u32 LE (0 but for
-                                                             * op 6's shift; op 3 is retired; m1_pattern_op_now) */
+                                                             * shifts and scope; op 3 is retired; m1_pattern_op_now) */
 enum { C_VOICE = 0x03, R_VOICE_NOW = 0x6A };               /* a DX7's voice (#1338, feature bit 37): VOICE module u8 + its
                                                              * DX7_NDATA packed bytes, from the editor, into the running patch
                                                              * live, no answer; unasked VOICE_NOW the same after a voice row
@@ -233,7 +233,8 @@ enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, 
 static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len);   /* smp_link.c: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET (0x08 .. 0x0B) */
 #endif
 
-static uint8_t m1_up[M1_PATCH_MAX] ENG_POOL, m1_cur[M1_PATCH_MAX] ENG_POOL;     /* the patch as it runs (parameter edits included) */
+static uint8_t m1_up[M1_PATCH_MAX] ENG_POOL __attribute__((aligned(4)));      /* also pl_copy's rollback words */
+static uint8_t m1_cur[M1_PATCH_MAX] ENG_POOL;                                  /* the patch as it runs (parameter edits included) */
 static uint32_t m1_up_got, m1_up_total, m1_cur_len;
 
 static uint16_t m1_crc16(const uint8_t *d, uint32_t n) { return (uint16_t)crc16_from(0xFFFFu, d, n); }   /* (crc16.h) */
@@ -910,6 +911,11 @@ static int m1_wide_due(uint32_t s)
         return 0;
     return m1_can_wide() ? 1 : -1;
 }
+/* Do not reinterpret an old header: e.g. the same flag can mean disabled inputs or wavetables. */
+static int m1_motion_ready(void)
+{
+    return m1_cur[1] >= ENG_MOTION_FMT || !eng_raise(m1_cur, &m1_cur_len, M1_PATCH_MAX, ENG_MOTION_FMT);
+}
 /* a Steps section as the engine has it into the binary (SAVE keeps it): s ENG_SEC_NOTES the notes (pattern 1 of each
  * track), ENG_SEC_PATTERNS the patterns and songs (format 48), ENG_SEC_LOCKS the P-locks (format 49, #524), the patterns
  * of bit mask omit left out (the clean linked ones, m1_pat_clean: their content is the store's, #901; bit 0, pattern 1,
@@ -920,6 +926,8 @@ static int m1_steps_write(uint32_t s, uint64_t omit)
 {
     uint32_t sec, old;
     int n, up;
+    if (s == ENG_SEC_LOCKS && m1_cur[1] < ENG_MOTION_FMT && eng_has_motion() && !m1_motion_ready())
+        return 0;
     if (m1_steps_size(s, omit, &sec, &old, &n))
         return 0;
     up = n > 0 ? m1_wide_due(s) : 0;
@@ -977,6 +985,8 @@ static void m1_patch_patterns(void)
     if (!ok)
         m1_patch_full();
 }
+/* A pre-48 patch that could not be upgraded at load cannot store a copy (as in m1_steps_size). */
+static int m1_can_copy(void) { return m1_cur[1] >= 48u; }
 /* the patterns, songs and P-locks into the binary, saying whether they went in (#1177): 0 when it could not hold them
  * (it keeps its old sections then, and the caller undoes the engine's change) */
 static int m1_patterns_fit(void)
@@ -1132,7 +1142,8 @@ static int m1_patch_links(const uint8_t *s, uint32_t n)
     return 1;
 }
 /* unasked (#901): the running patch's link of pattern p changed on the FM-1 (the SEQ page's load, save and save as new,
- * SAVE writing it back): u8 pattern, u16 id (0 none), u32 the payload's hash as stored */
+ * SAVE writing it back): u8 pattern (bit 7: history restores just the link, not its payload), u16 id
+ * (0 none), u32 the payload's hash as stored */
 static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash)
 {
     uint8_t b[7];
@@ -1145,7 +1156,7 @@ static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash)
     m1_reply(R_PAT_LINK_NOW, b, sizeof b);
 }
 /* unasked (#1177, #1178): the SEQ page ran a pattern command the editor runs on its copy too, as one undo step there:
- * op u8 (patlink.c PATTERN_OP_*), from u8, to u8, hash u32 LE (0; the shift: its steps and row, protocol.ts PATTERN_OP) */
+ * op u8 (patlink.c PATTERN_OP_*), from u8, to u8, hash u32 LE (op 10: 0 all tracks, else module + 1; protocol.ts PATTERN_OP) */
 static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to, uint32_t hash)
 {
     uint8_t b[7], k;

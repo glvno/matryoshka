@@ -59,6 +59,9 @@ jobs:
             https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/.jieli/ac79-sdk
           git -C ~/.jieli/ac79-sdk sparse-checkout set cpu/wl82/tools
           git -C ~/.jieli/ac79-sdk checkout
+      - name: Require the current MODERN proof with no problems
+        working-directory: web
+        run: npm run chart-join -- --verify
       - name: the generated headers are current
         working-directory: web
         run: |

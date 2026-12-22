@@ -51,11 +51,10 @@ describe('controls chart independence check', () => {
   });
   // (D-1964, proof (b): the group proofs compose only while this holds; a new rule that depends on buttons of two
   // groups fails here: put those buttons in one group, modern.ts GROUPS, and prove it)
-  it("finds every rule of MODERN's chart within one button group (every slice, and S1 + S2, with all fourteen buttons)", () => {
-    for (const id of [...Object.keys(CHARTS).filter((c) => /^S\d+$/.test(c)), 'S1+S2']) {
-      const needs = independence(allButtons(id), CORE, GROUPS).needs;
-      expect(needs.map((n) => `${id}: ${n.buttons.join(' ')} in no group, e.g. ${n.rules.slice(0, 3).map(ruleName).join(', ')}`)).toEqual([]);
-    }
+  const pages = Object.keys(CHARTS).filter((c) => /^S\d+$/.test(c));
+  it.each([...pages, 'S1+S2'])('covers each rule of %s with one button group, checking all fourteen buttons', (id) => {
+    const needs = independence(allButtons(id), CORE, GROUPS).needs;
+    expect(needs.map((n) => `${id}: ${n.buttons.join(' ')} in no group, e.g. ${n.rules.slice(0, 3).map(ruleName).join(', ')}`)).toEqual([]);
   });
   it('takes a shared state a core button reaches too as no link', () => {
     expect(verdict([{ on: 'press A', to: 'x1' }, { on: 'press C', to: 'x1' }, { on: 'press B', from: ['x1'], to: 'x2' }]))

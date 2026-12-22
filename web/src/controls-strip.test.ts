@@ -277,7 +277,7 @@ describe('ControlsStrip draws chips as the FM-1\'s sheet does', () => {
     s.draw(at('env'), 'emu', null, 'modern');
     expect(s.el.dataset.layout).toBe('modern');
     expect(s.el.querySelector('[data-row="track-defaults"]'), 'MODERN: the track\'s values on K1..K4').not.toBeNull();
-    expect(s.el.querySelector('.cs-sub')!.textContent).toBe('on TRACKS (SEQ)');
+    expect(s.el.querySelector('.cs-sub')!.textContent).toBe('on TRACKS (ENV)');
     s.draw(at('env'), 'emu', null, 'classic');
     expect(s.el.dataset.layout).toBe('classic');
     expect(s.el.querySelector('[data-row="track-defaults"]'), 'CLASSIC: redrawn without them').toBeNull();

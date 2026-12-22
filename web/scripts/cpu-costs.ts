@@ -84,17 +84,12 @@ const VEL_LEVEL = {
  * (Expander S at seven voices with every stage on read 91.3 % against the rig's 81.6 %). `fx`: the master FX bus's own
  * factor, least squares of the rig's rise from each poly factory patch as shipped to every stage on (21 pairs) on the
  * estimate's rise. The patches outside the factory bank (basic poly, drift poly, mono lead, supersaw stack) keep the
- * factors of the 2026-11-09 survey. Algo Four's blockUs is not the fit's 179 but the fit's own rule applied to the engine
- * as counted today: the least that still reads at least the rig at every count. Algo Four has the least room of any
- * engine: Algo Four v8 fx must read at least the rig and Algo Four v6 at most 4 points over it (cpu.test.ts), and the two
- * leave about 0.06 points (2 us) between them. A recount that moves Algo Four by that much needs this number worked out
- * again (npx vitest run src/cpu.test.ts names the check that fails). 176 after #1798 (each module's loop a few cycles dearer:
- * Algo Four v6 read 4.05 points over); 177 after #1810 (+6 cycles a block) and #1831 (+7 a block, 5 fewer a module):
- * Algo Four v8 fx read 0.01 points under the rig at 176; 174 after the recount of 2026-12-20 (block 1658 -> 1704 cycles, node
- * 264 -> 269, Steps 3238 -> 3438): Algo Four v6 read 4.04 points over at 177 and 4.005 at 176; at 174 v6 reads 3.94 and v8 fx 0.002 over the rig. */
+ * factors of the 2026-11-09 survey. With knob motion and the packed parameter tables, Algo Four's old factor of 0.50
+ * requires at least 206.44 us at eight voices with effects but at most 200.34 at six without. At 0.51 the same readings
+ * allow 178.37..178.77 us. Use the half microsecond inside that interval (cpu.test.ts). */
 const RIG = {
   engines: {
-    '8 Lire': 0.57, '808 kit': 0.87, '909 kit': 0.69, 'Algo Four': 0.5, 'Briefcase 3': 0.66,
+    '8 Lire': 0.57, '808 kit': 0.87, '909 kit': 0.69, 'Algo Four': 0.51, 'Briefcase 3': 0.66,
     'Canvas': 0.79, 'Cassia 1': 0.53, 'Elvira 2': 0.89, 'Expander S': 0.56,
     'Hera 4': 0.51, 'Io 4': 0.39, 'Meridian 8': 0.78, 'Monolith D': 0.92,
     'Oracle V': 0.57, 'Perun 4': 0.73, 'Sallen 20': 1.01, 'Scrounge': 0.78, 'Shush 101': 1.12,
@@ -102,8 +97,8 @@ const RIG = {
     'Wanderer': 1.11, 'basic poly': 0.92, 'drift poly': 0.92, 'mono lead': 1.28,
     'supersaw stack': 0.88,
   } as Record<string, number>,
-  voices: { 'Algo Four': 0.5, 'Cassia 1': 0.53, 'Expander S': 0.56, 'Hera 4': 0.51, 'Io 4': 0.39, 'Oracle V': 0.57 } as Record<string, number>,
-  blockUs: { 'Algo Four': 174, 'Cassia 1': 279, 'Expander S': 306, 'Hera 4': 330, 'Io 4': 484, 'Oracle V': 364 } as Record<string, number>,
+  voices: { 'Algo Four': 0.51, 'Cassia 1': 0.53, 'Expander S': 0.56, 'Hera 4': 0.51, 'Io 4': 0.39, 'Oracle V': 0.57 } as Record<string, number>,
+  blockUs: { 'Algo Four': 178.5, 'Cassia 1': 279, 'Expander S': 306, 'Hera 4': 330, 'Io 4': 484, 'Oracle V': 364 } as Record<string, number>,
   fx: 0.54,
   survey: 'docs/measurements/cpu-survey-2026-11-30-rig-bank114.json, -voices114.json, -factoryfx.json, -poly.json, -spot132.json and their -run.json (1.32.0\'s release firmware, main at 99253c9b, release run 46340749105: the 22 patches of the 1.14 bank and its poly patches at more voices; the 21 factory patches with every master FX stage on; the 6 poly factory patches at 2 to 8 voices, as shipped and with every stage on; the release qualification\'s 6-patch spot check)',
 };
@@ -597,6 +592,7 @@ if (process.env.CPU_ONLY) {
   const old = JSON.parse(readFileSync(file, 'utf8')) as CpuTable;
   for (const t of only) {
     old.types[t] = await typeCost(t);
+    if (t === 'steps') old.types[t].thru = await thruCost();
     console.log(`${t}: run ${old.types[t].run}  cv ${old.types[t].cv}${old.types[t].dims ? `  dims ${JSON.stringify(old.types[t].dims)}` : ''}`);
   }
   writeFileSync(file, tableJson(old));

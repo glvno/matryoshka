@@ -32,18 +32,24 @@ export function nextEmptyPattern(patch: Patch, from: number): number {
 }
 
 /** pattern `from` of every track copied to pattern `to`: notes, P-locks, its own length and rate; a track without `from`
- *  loses `to` too. A plain pattern: no link and no pattern origin go with it */
-export function copyPattern(patch: Patch, from: number, to: number): void {
+ *  loses `to` too. A plain pattern: no link and no pattern origin go with it. MODERN's SAVE + black
+ *  supplies a scope (all or one Steps module) and carries the timing into P01 too. */
+export function copyPattern(patch: Patch, from: number, to: number, scope?: number | 'all'): void {
   if (from === to || to < 0 || to >= PATTERNS_MAX) return;
   for (const m of tracks(patch)) {
+    if (typeof scope === 'number' && scope !== m.id) continue;
     const src: Pattern | null = from <= 0 ? { ...(m.notes ? { notes: m.notes } : {}), ...(m.locks ? { locks: m.locks } : {}) } : m.patterns?.[from - 1] ?? null;
-    if (to <= 0) {
-      if (src) {
-        if (src.notes?.length) m.notes = structuredClone(src.notes);
-        else delete m.notes;
-        if (src.locks?.length) m.locks = structuredClone(src.locks);
-        else delete m.locks;
+    if (to === 0) {
+      // P01 always exists: a track without the source gets an empty P01, not its previous notes and locks.
+      if (src && scope !== undefined) {
+        const { len, rate, swing, swingNote } = patternOf(m, from);
+        const was = patternOf(m, 0);
+        setTrackTiming(m, len, rate, swingLevel(was.swing) === swingLevel(swing) ? was.swing : swing, swingNote);
       }
+      if (src?.notes?.length) m.notes = structuredClone(src.notes);
+      else delete m.notes;
+      if (src?.locks?.length) m.locks = structuredClone(src.locks);
+      else delete m.locks;
       continue;
     }
     const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
@@ -54,7 +60,7 @@ export function copyPattern(patch: Patch, from: number, to: number): void {
     else delete m.patterns;
   }
   const main = mainOf(patch);
-  if (to > 0 && main?.seq?.links?.[to]) {
+  if (main?.seq?.links?.[to]) {
     const s: SeqState = structuredClone(main.seq);
     delete s.links![to];
     const v = fixSeq(s);

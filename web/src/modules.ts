@@ -4090,6 +4090,9 @@ export function condPlays(s: StepsState, c: number, pass = s.pass): boolean {
 
 /** the pattern a track plays (pats[pat], else its pattern 1) */
 export const stepsPattern = (s: StepsState): StepsPattern => s.pats[s.pat] ?? s.pats[0] ?? { notes: [] };
+/** The playing length, including a pattern's own length or modulation of the track's (engine.c steps_len). */
+export const stepsLength = (s: StepsState, p: Readonly<Record<string, number>>): number =>
+  Math.min(STEPS_MAX, Math.max(1, (s.pat > 0 ? s.pats[s.pat]?.len : undefined) ?? Math.round(p.len ?? 16)));
 /** pattern p plays now: its notes are the track's */
 export function stepsGo(s: StepsState, p: number): void {
   s.pat = p;
@@ -4139,7 +4142,7 @@ const stepCycle = (len: number, dir: number): number => dir === 2 && len > 1 ? 2
  * samples a tick); a reset edge is not foreseen. g.cnt: its half ticks counted once that sample is done */
 export function stepsTurnAt(s: StepsState, p: Readonly<Record<string, number>>, tick: number, ticks: number, n: number, skip: number, tickLen: number, g: { cnt: number }): number {
   const x = s.pat > 0 ? s.pats[s.pat] : null;
-  const len = Math.min(STEPS_MAX, Math.max(1, x?.len ?? Math.round(p.len ?? 16)));
+  const len = stepsLength(s, p);
   const ht = STEPS_RATE_HT[Math.min(STEPS_RATE_HT.length - 1, Math.max(0, x?.rate ?? Math.round(p.rate ?? 4)))];
   const dir = Math.max(0, Math.min(3, Math.round(p.dir ?? 0))), more = 2 * (ticks - skip);
   let need = s.pos < 0 ? 1 : stepCycle(len, dir) - s.visit - (s.owe > 0 ? 1 : 0), count = s.count, half = s.half; // (steps to the pass's end; one owed comes without the clock, #1930)
@@ -4251,7 +4254,7 @@ export function swingDelay(visit: number, swing: number, sw: number, e8: number)
 function stepsShape(s: StepsState, p: Readonly<Record<string, number>>): { len: number; ht: number; swing: number; eighths: boolean } {
   const x = s.pat > 0 ? s.pats[s.pat] : null;
   return {
-    len: Math.min(STEPS_MAX, Math.max(1, x?.len ?? Math.round(p.len ?? 16))),
+    len: stepsLength(s, p),
     ht: STEPS_RATE_HT[Math.min(STEPS_RATE_HT.length - 1, Math.max(0, x?.rate ?? Math.round(p.rate ?? 4)))],
     swing: Math.round((x?.swing ?? p.swing ?? 50) * 65536) - 50 * 65536,
     eighths: (x?.swing !== undefined ? x.swingNote : s.pats[0]?.swingNote) === 8,

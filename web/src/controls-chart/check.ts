@@ -11,7 +11,7 @@
 //  (d) a destructive effect fires only in its confirm state; a setting that bypasses a card bypasses only that card.
 // A rule leaving for another slice ({ slice, entry }) or for something no slice models counts as reaching rest, help and
 // home: the slice it enters answers for those. The command: web/scripts/controls-chart/check.ts.
-import { compile, exitName, possible, show, step, withStates, withoutObservers, type Cfg, type Chart, type Compiled, type StepOut } from './format.ts';
+import { compile, exitName, heldCount, possible, show, step, withStates, withoutObservers, type Cfg, type Chart, type Compiled, type StepOut } from './format.ts';
 
 export interface Problem { kind: string; msg: string }
 
@@ -24,6 +24,8 @@ export interface Problem { kind: string; msg: string }
  *  release, a key let go, a timer, HOME) is counted and not stored: every proof below reads only edges that move the
  *  configuration, fire an effect or leave, besides the let-go, timer and HOME edges, which are all kept. */
 export class Space {
+  explored = 0;                            // configurations explored so far (explore resumes from here)
+  readonly seenConflict = new Set<string>();
   readonly W: number;                      // words per configuration
   private readonly wd: Uint8Array;         // region -> word, shift, mask
   private readonly sh: Uint8Array;
@@ -46,6 +48,7 @@ export class Space {
   k: Compiled;
   constructor(k: Compiled) {
     this.k = k;
+    for (const msg of k.errors) this.problems.push({ kind: 'chart', msg });
     this.firedRules = new Uint8Array(k.chart.regions.reduce((a, r) => a + r.on.length, 0));
     const R = k.regions.length;
     this.wd = new Uint8Array(R); this.sh = new Uint8Array(R); this.mask = new Uint32Array(R);
@@ -109,11 +112,8 @@ export class Space {
     if (this.size + 1 > this.start.length) { const b = new Int32Array(this.size + 1); b.set(this.start); this.start = b; }
     for (let i = explored; i <= this.size; i++) this.start[i] = this.n;
   }
-  add(e: number, s: StepOut, to: number): void {
-    if (this.n + 1 >= this.to.length) {
-      const grow = <T extends Int32Array | Uint16Array>(a: T): T => { const b = new (a.constructor as new (n: number) => T)(a.length * 2); b.set(a); return b; };
-      this.to = grow(this.to); this.ev = grow(this.ev); this.oc = grow(this.oc);
-    }
+  outcome(s: StepOut): number {
+    if (!s.exit && !s.effects.length) return 0;
     let exit = -1;
     if (s.exit) { const nm = exitName(s.exit); exit = this.exits.indexOf(nm); if (exit < 0) exit = this.exits.push(nm) - 1; }
     const sig = `${s.effects.join(',')}|${exit < 0 ? '' : exit}`;
@@ -123,6 +123,13 @@ export class Space {
       if (o > 0xffff) throw new Error('controls-chart: more than 65535 distinct outcomes');
       this.ocIx.set(sig, o);
     }
+    return o;
+  }
+  add(e: number, o: number, to: number): void {
+    if (this.n === this.to.length) {
+      const grow = <T extends Int32Array | Uint16Array>(a: T): T => { const b = new (a.constructor as new (n: number) => T)(a.length * 2); b.set(a); return b; };
+      this.to = grow(this.to); this.ev = grow(this.ev); this.oc = grow(this.oc);
+    }
     const i = this.n++;
     this.to[i] = to; this.ev[i] = e; this.oc[i] = o;
   }
@@ -130,37 +137,121 @@ export class Space {
   exitOf(x: number): number { return this.outcomes[this.oc[x]].exit; }
 }
 
-/** each value of the conditions event e reads, set into k.env in turn */
-function* condValues(k: Compiled, e: number): Generator<void> {
-  const cs = k.condsOf[e];
-  for (let m = 0; m < 1 << cs.length; m++) {
-    cs.forEach((c, i) => { k.env[c] = (m >> i & 1) === 1; });
-    yield;
+/** a set of configurations of one compiled chart, packed as Space packs them (no Map or Set bound): the join's record of
+ *  what it has handed over and seen leave */
+export class CfgSet {
+  private readonly W: number;
+  private readonly wd: Uint8Array;
+  private readonly sh: Uint8Array;
+  private pool: Uint32Array;
+  private table = new Int32Array(1 << 8);
+  private readonly key: Uint32Array;
+  size = 0;
+  constructor(k: Compiled) {
+    const R = k.regions.length;
+    this.wd = new Uint8Array(R); this.sh = new Uint8Array(R);
+    let w = 0, bit = 0;
+    k.regions.forEach((r, i) => {
+      const b = Math.max(1, Math.ceil(Math.log2(r.states.length)));
+      if (bit + b > 32) { w++; bit = 0; }
+      this.wd[i] = w; this.sh[i] = bit;
+      bit += b;
+    });
+    this.W = w + 1;
+    this.key = new Uint32Array(this.W);
+    this.pool = new Uint32Array(this.W << 7);
+  }
+  private slot(): number {
+    const W = this.W, key = this.key, pool = this.pool, t = this.table, m = t.length - 1;
+    let h = 0x811c9dc5;
+    for (let j = 0; j < W; j++) h = Math.imul(h ^ key[j], 0x01000193) ^ (h >>> 15);
+    h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) ^ (h >>> 16);
+    for (let s = h & m; ; s = (s + 1) & m) {
+      const v = t[s];
+      if (v === 0) return s;
+      const b = (v - 1) * W;
+      let same = true;
+      for (let j = 0; j < W; j++) if (pool[b + j] !== key[j]) { same = false; break; }
+      if (same) return s;
+    }
+  }
+  /** adds c; false when it was already there */
+  add(c: Cfg): boolean {
+    const key = this.key;
+    key.fill(0);
+    for (let r = 0; r < c.length; r++) key[this.wd[r]] |= c[r] << this.sh[r];
+    const s = this.slot();
+    if (this.table[s]) return false;
+    const i = this.size++;
+    if (this.size * this.W > this.pool.length) { const b = new Uint32Array(this.pool.length * 2); b.set(this.pool); this.pool = b; }
+    this.pool.set(key, i * this.W);
+    if (this.size * 2 > this.table.length) {
+      this.table = new Int32Array(this.table.length * 2);
+      for (let j = 0; j < this.size; j++) { key.set(this.pool.subarray(j * this.W, (j + 1) * this.W)); this.table[this.slot()] = j + 1; }
+    } else this.table[s] = i + 1;
+    return true;
   }
 }
 
-/** (the default bound, about 8 GB: the space and the proofs take about 150 bytes a configuration. The largest charts at
- *  3 held, S3+S6's keys group and S7's layers group, are under 9 million configurations, 1.9 GB and 3.5 minutes a
- *  setting) */
+/** Walk the binary decision tree of the conditions actually read, including reads in
+ *  eventless rules. An unread condition cannot change this path. Backtrack to the
+ *  last false choice, then run again with it true: the next path can read different
+ *  conditions, in a different order. Repeated reads in one step share one choice. */
+function choices(k: Compiled) {
+  const path: number[] = [];
+  const names = [...new Set(k.condsOf.flat())];
+  const values = new Int8Array(names.length).fill(-1);
+  const saved = names.map((name) => Object.getOwnPropertyDescriptor(k.env, name));
+  names.forEach((name, i) => Object.defineProperty(k.env, name, {
+    configurable: true, enumerable: true,
+    get() {
+      if (values[i] < 0) { path.push(i); values[i] = 0; }
+      return values[i] === 1;
+    },
+  }));
+  return {
+    next() {
+      while (path.length) {
+        const i = path[path.length - 1];
+        if (!values[i]) { values[i] = 1; return true; }
+        values[i] = -1;
+        path.pop();
+      }
+      return false;
+    },
+    restore() {
+      names.forEach((name, i) => {
+        if (saved[i]) Object.defineProperty(k.env, name, saved[i]!);
+        else delete k.env[name];
+      });
+    },
+  };
+}
 /** onExit: called for every step that leaves the slice (s.exit set; s.next the machine after the event); `from` is a
- *  buffer reused for the next configuration: copy it to keep it */
-export function explore(chart: Chart, vals: Record<string, boolean>, limit = 50_000_000, onExit?: (from: Cfg, event: number, s: StepOut, k: Compiled) => void): Space {
-  const k = compile(chart, vals);
-  const sp = new Space(k);
-  sp.problems.push(...k.errors.map((m) => ({ kind: 'chart', msg: m })));
-  for (const c of [k.init, ...(chart.initial ?? []).map((s) => withStates(k, k.init, s))]) sp.find(c);
-  const seenConflict = new Set<string>();
+ *  buffer reused for the next configuration: copy it to keep it.
+ *  into: a space explored before (the same chart compiled with the same settings), carried on from where it stopped,
+ *  with `starts` (configurations of its chart) added: each configuration is explored once over all the calls */
+export function explore(chart: Chart, vals: Record<string, boolean>, limit = 50_000_000, onExit?: (from: Cfg, event: number, s: StepOut, k: Compiled) => void, into?: Space, starts: Cfg[] = []): Space {
+  const k = into?.k ?? compile(chart, vals);
+  const sp = into ?? new Space(k);
+  sp.find(k.init);
+  for (const s of chart.initial ?? []) sp.find(withStates(k, k.init, s));
+  for (const c of starts) sp.find(c);
+  const inputs = choices(k);
+  const seenConflict = sp.seenConflict;
   const condText = (e: number) => k.condsOf[e].length ? ` (${k.condsOf[e].map((c) => (k.env[c] ? '' : '!') + '@' + c).join(' ')})` : '';
   const kept = new Uint8Array(k.events.map((e) => (/^(release|up|after) /.test(e) || e === 'press HOME' ? 1 : 0)));
   const c = new Uint8Array(k.regions.length);
-  let i = 0;
+  let i = sp.explored;
   for (; i < sp.size && sp.size < limit; i++) {
     sp.cfg(i, c);
     sp.begin(i);
+    const held = heldCount(k, c);
     for (let e = 0; e < k.events.length; e++) {
-      if (!possible(k, c, e)) continue;
-      const outcomes = new Set<string>();
-      for (const _ of condValues(k, e)) {
+      if (!possible(k, c, e, held)) continue;
+      const first = sp.n;
+      let idle = false;
+      do {
         const s = step(k, c, e);
         for (const l of s.conflicts) {
           const sig = `${e}|${l.map((t) => t.index).join(',')}`;
@@ -174,18 +265,26 @@ export function explore(chart: Chart, vals: Record<string, boolean>, limit = 50_
         if (s.livelock) sp.problems.push({ kind: 'livelock', msg: `eventless transitions never settle after "${k.events[e]}" in [${show(k, c)}]` });
         for (const t of s.fired) sp.firedRules[t.index] = 1;
         if (s.exit && onExit) onExit(c, e, s, k);
-        const to = s.exit ? -1 : sp.find(s.next);
-        const sig = `${to}|${s.exit ? exitName(s.exit) : ''}|${s.effects.join(',')}`;
-        if (outcomes.has(sig)) continue;
-        outcomes.add(sig);
-        sp.total++;
-        if (to === i && !s.effects.length && !kept[e]) continue;
-        sp.add(e, s, to);
-      }
+        const to = s.exit ? -1 : !s.fired.length ? i : sp.find(s.next);
+        const o = sp.outcome(s);
+        // Distinct outcomes for one event are usually one or two. The edges are
+        // already contiguous; only an omitted idle edge needs remembering.
+        if (to === i && !o && !kept[e]) {
+          if (!idle) sp.total++;
+          idle = true;
+          continue;
+        }
+        let x = first;
+        while (x < sp.n && (sp.to[x] !== to || sp.oc[x] !== o)) x++;
+        if (x === sp.n) { sp.total++; sp.add(e, o, to); }
+      } while (inputs.next());
     }
   }
+  inputs.restore();
   sp.end(i);
-  if (sp.size >= limit) sp.problems.push({ kind: 'size', msg: `more than ${limit} configurations: stopped` });
+  if (i < sp.size && !sp.problems.some((p) => p.kind === 'size'))
+    sp.problems.push({ kind: 'size', msg: `reached ${limit} configurations: stopped` });
+  sp.explored = i;
   return sp;
 }
 
@@ -206,9 +305,10 @@ export interface Report {
   seconds: number;
 }
 
-export function check(chart: Chart, vals: Record<string, boolean>, limit?: number, onExit?: Parameters<typeof explore>[3]): { space: Space; report: Report } {
+/** into: a space explore has already taken as far as it goes (the join's), proved as it is */
+export function check(chart: Chart, vals: Record<string, boolean>, limit?: number, onExit?: Parameters<typeof explore>[3], into?: Space): { space: Space; report: Report } {
   const t0 = performance.now();
-  const sp = explore(chart, vals, limit, onExit);
+  const sp = explore(chart, vals, limit, onExit, into);
   const { k, start, to } = sp;
   const problems = sp.problems;
   const quiet = k.guardOf(chart.quiet, 'quiet'), home = k.guardOf(chart.home, 'home');

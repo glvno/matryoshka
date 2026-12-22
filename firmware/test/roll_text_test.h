@@ -21,10 +21,9 @@ static void roll_text_suite(void)
     int mod;
     uint32_t c0;
     rt_step_tab(tab, sizeof tab);
-    check("MODERN's STEP RECORD tab: K1 moves the note, K4 the chance, ARP the ratchet, LFO, SEL the cursor, REC add or take "
-          "off; no 'edit, lock it'",
-          strstr(tab, "move the note") && strstr(tab, "chance") && strstr(tab, "ratchet") && strstr(tab, "rest") && strstr(tab, "cursor")
-          && strstr(tab, "add, take off") && !strstr(tab, "edit, lock it") && !strstr(tab, "take a note off"));
+    check("MODERN's STEP RECORD tab: K1 move, K4 chance, FX ratchet, LFO rest and pitch edits, SEL cursor, REC arm",
+          strstr(tab, "move the step") && strstr(tab, "chance") && strstr(tab, "ratchet") && strstr(tab, "rest") && strstr(tab, "cursor")
+          && strstr(tab, "add, take off") && strstr(tab, "arm") && !strstr(tab, "edit, lock it") && !strstr(tab, "take a note off"));
     cfg.layout = 1;
     if (ct_load("BASIC POLY")) {
         check("MODERN roll text: BASIC POLY loads", 0);

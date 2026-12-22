@@ -65,7 +65,7 @@ static uint32_t help_state_sig(void)
 {
     int mod = page == PAGE_SEQ ? seq_module() : -1;
     uint32_t s = help_state(), len = mod >= 0 ? (uint32_t)seq_len(mod) > 16u : 0u;
-    return s | (uint32_t)(pg_cur_dev & 63u) << 4 | (uint32_t)(pg_list_btn >= 0) << 10
+    return s | (uint32_t)(pg_cur_dev & 63u) << 4 | (uint32_t)(ctl_modern ? hc_taking() : pg_list_btn >= 0) << 10
          | (page == PAGE_MENU ? menu_pg : seq_trk & 15u) << 11 | len << 18 | (uint32_t)(eng_steps_count() > 0) << 19 | (pages_gen() & 0x3FFu) << 20
          | (uint32_t)(!sr_preview) << 30 | ((uint32_t)(eng_keys_harm() >= 0) << 31 ^ (uint32_t)CTL_LAYOUT << 9);   /* (the layout: #552) */
 }
@@ -104,9 +104,7 @@ static int hc_live_rec(void) { pages_ensure(); return seq_lrec_track() >= 0; }  
                                                      * lock the step playing, seq_ui.c seq_lrec_turn, #519 Q2) */
 static int hc_song_runs(void) { return eng_song() == song_sel + 1 && eng_transport_running(); }   /* (the song shown plays: LFO
                                                      * plays the cursor's entry next, seq_ui.c song_cue_press, #1899) */
-static int hc_taking(void) { return seq_rec && !seq_cin && eng_transport_running(); }   /* (a live take: MODERN's REC + a
-                                                     * key erases as it plays) */
-static int hc_rec_arms(void) { return hc_tracks() && !hc_taking(); }   /* (REC + a black key arms; MODERN: not in a take) */
+static int hc_taking(void) { return seq_rec && !seq_cin && eng_transport_running(); }   /* LFO + key erases during a take */
 
 /* the rows of the patch buttons with a job in the loaded patch (FX, LFO, EDIT, ARP; SEL, ENV and GLO are fixed): how
  * many, and with out row `want` into out (at least 40 bytes): the button by its own name, then its job: a Toggle "name
@@ -189,7 +187,7 @@ static uint32_t help_lines(uint32_t t)
         c = CTL_COND[*p];
         if ((c & 127u) && !HC_FN[c & 127u]() == !(c >> 7))
             continue;
-        if (*p == CTL_PATCH_LINE) {
+        if (!ctl_modern && *p == CTL_PATCH_LINE) {
             for (k = help_patch_rows(0, 0); k && n < HC_ROWS; k--)
                 help_line[n++] = (uint8_t)CTL_PATCH;
         } else
@@ -203,7 +201,7 @@ static uint32_t help_lines(uint32_t t)
 static const char *help_text(uint32_t i, char *b)
 {
     uint32_t k, j = 0;
-    if (help_line[i] == CTL_PATCH) {
+    if (!ctl_modern && help_line[i] == CTL_PATCH) {
         for (k = 0; k < i; k++)
             j += help_line[k] == CTL_PATCH;
         b[0] = 0;
@@ -212,7 +210,7 @@ static const char *help_text(uint32_t i, char *b)
     }
     if (fc_help_str(fc_help(), help_line[i], 1u, b, HELP_LINE) < 0)
         b[0] = 0;
-    return help_fill(b);
+    return ctl_modern ? b : help_fill(b);
 }
 
 /* ---- drawing (the card draws itself plain: lcd_ovl_self) */
@@ -465,7 +463,7 @@ static void help_quick_draw(void)
                                           "k:SEQ|t:+|k:GLO~undo"},
                                          {"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",   /* (MODERN, #552) */
                                           "k:ENV|t:+|n:PRESET~patches", "c:1234~adjust values", "t:hold a button~its layer",
-                                          "k:HOME|t:+|k:OCT-~undo"}};
+                                          "k:EDIT|t:+|k:OCT-~undo"}};
     const char *const *R = RL[CTL_LAYOUT];
     static const char *const F[6] = {"HOME", " dismiss    ", "HOME", "+", "SAVE", " forever"};
     static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
@@ -539,7 +537,8 @@ static void help_ask_draw(void)
     for (i = 0; i < 3u; i++)
         help_row(HC_X0 + 40u, HC_M + 100u + i * 24u, R[i], HC_X0 + 96u, 1);
     lcd_fill(HC_X0, HC_M + 174u, HC_W - 16u, 1, P_TRACK);
-    text_bc(&FONT_S, HC_IX, HC_M + 182u, MSG_ASK_KEYS, P_DIM, P_PANEL, HC_IW, TA_CENTER);
+    text_bc(&FONT_S, HC_IX, HC_M + 182u, ctl_modern && page == PAGE_SEQ && seq_map() >= 0 ? MSG_ASK_BLACK_M : MSG_ASK_KEYS,
+            P_DIM, P_PANEL, HC_IW, TA_CENTER);       /* (MODERN's drum grid: its white keys are steps, D-1496) */
 }
 
 /* the card, as help_due asks (panel.c panel_draw, before the page's own drawing) */
@@ -602,11 +601,7 @@ static void help_close(void)
     lcd_ovl = 0;
     ovl_changed();
     if (help_msg) {
-        uint32_t i;
-        for (i = 0; help_msg[i] && i < sizeof msg_text - 1u; i++)
-            msg_text[i] = help_msg[i];
-        msg_text[i] = 0;
-        msg_until = fm1_ms + help_msg_ms;           /* (panel_draw's full redraw puts it in the bar) */
+        msg_prepare(help_msg, help_msg_ms);         /* panel_draw's full redraw puts it in the bar */
         help_msg = 0;
     }
 }

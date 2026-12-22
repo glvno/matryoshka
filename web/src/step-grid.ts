@@ -18,14 +18,14 @@
 // chord, its velocities, one step long) and the cursor moves on; Backspace a rest (its notes go), Enter a tie, Left / Right
 // move the cursor, Escape or `rec` again stops (recordKey). With it running the engine records what is played (live
 // overdub: Engine.setRec, the editor's recorded).
-// P-locks (#524, #519 Q11): a step with locks shows a dot under it. Clicking the dot, or right-clicking any step, opens the
-// step's locks: each locked row with its value to edit or delete, and a row of the track's device to lock (at its normal
-// value, to edit from there).
+// P-locks (#524, #519 Q11) show a dot under the step; recorded motion (#2131) shows a line. Click either, or right-click
+// the step, to see its motion and edit its locks. A lock overrides the motion of its row for this step only.
 import { NOTE_NAMES, STEPS_MAX, TRACK_NAME_MAX, trackName, type ModuleInst, type ParamDef } from './patch';
 import { meterSteps } from './modules';
 import { closeButton, closeFloat, openFloat } from './popover';
 import { tempo } from './tempo';
-import { chordFits, COND_ORDER, condName, HITS_FLAM, hitsOf, hitsTiming, isDrone, locksAt, MICRO_MAX, MICRO_STEPS, microName, setChord, setCond, setLock, setStep, setStepValue, setTiming, STEP_NOTE, STEP_VEL, stepView, TRACK_NOTES_MAX, type StepLock, type StepNote, type StepView } from './track';
+import { motionValue } from './motion';
+import { chordFits, COND_ORDER, condName, HITS_FLAM, hitsOf, hitsTiming, isDrone, locksAt, LOCKS_MAX, MICRO_MAX, MICRO_STEPS, microName, setChord, setCond, setLock, setStep, setStepValue, setTiming, STEP_NOTE, STEP_VEL, stepView, TRACK_NOTES_MAX, type StepLock, type StepNote, type StepView } from './track';
 
 /** a row of the track's device a step can lock (#524): its module's parameter, its label ("filter cutoff"), its definition
  * and its normal value now */
@@ -254,6 +254,8 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
     const how = { steps: 'click: on / off, Shift-click: accent, Ctrl / Cmd-click: tie, drag up / down: chance', note: 'drag up / down: note (Shift: octaves), double click: C4', vel: 'press and sweep: velocity, double click: default' }[lane];
     return `step ${k + 1}${what}${vals}\n${how}`;
   };
+  const motionRows: StepLock[][] = [];
+  const sameRow = (l: StepLock, r: StepLock | LockRow): boolean => l.module === r.module && l.param === r.param;
   const paint = (k: number, sp?: [number, number]): void => {
     const c = cells[k];
     if (!c) return;
@@ -281,10 +283,20 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
       c.firstElementChild!.textContent = '';
     }
     const locked = locksAt(m.locks, k).length;
+    // Even a point late in the step plays through its last eighth. Check the curve, not just steps containing points.
+    const moving = motionRows.some((points) => motionValue(points, builtLen, k, 7) !== undefined);
     c.classList.toggle('locked', locked > 0);
-    c.title = tip(k) + (locked ? `\n${locked} P-lock${locked > 1 ? 's' : ''}: click the dot to edit` : '\nright-click: P-locks');
+    c.classList.toggle('motion', moving);
+    c.title = tip(k) + (moving ? '\nknob motion: click the line to see it' : '')
+      + (locked ? `\n${locked} P-lock${locked > 1 ? 's' : ''}: click the dot to edit` : '\nright-click: P-locks');
   };
   const paintAll = (): void => {
+    motionRows.length = 0;
+    for (const l of m.locks ?? []) if (l.motion !== undefined && l.at < builtLen) {
+      const row = motionRows.find((points) => sameRow(points[0], l));
+      if (row) row.push(l);
+      else motionRows.push([l]);
+    }
     const sp = lane === 'note' ? span() : undefined;
     for (let k = 0; k < cells.length; k++) paint(k, sp);
   };
@@ -413,13 +425,40 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
         box.append(line);
       }
       const mine = locksAt(m.locks, k);
+      const moving = motionRows.filter((points) => motionValue(points, builtLen, k, 7) !== undefined);
+      if (moving.length) {
+        const hint = document.createElement('div');
+        hint.className = 'lock-none';
+        hint.textContent = 'A P-lock replaces knob motion for this step only.';
+        box.append(hint);
+      }
+      for (const points of moving) {
+        const r = lrows.find((x) => sameRow(points[0], x));
+        const label = r?.label ?? points[0].param;
+        const line = document.createElement('div');
+        line.className = 'lock-motion';
+        const name = document.createElement('span');
+        name.textContent = `${label} motion`;
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.textContent = 'Clear for pattern';
+        clear.title = `Remove ${label} motion from this whole pattern. Keep its P-locks.`;
+        clear.onclick = () => {
+          const keep = m.locks!.filter((l) => l.motion === undefined || !sameRow(l, points[0]));
+          ops.locks(keep.length ? keep : undefined);
+          paintAll();
+          draw();
+        };
+        line.append(name, clear);
+        box.append(line);
+      }
       const put = (r: { module: number; param: string }, v: number | null): void => {
         ops.locks(setLock(m.locks, k, r.module, r.param, v));
         paint(k);
         draw();
       };
       for (const l of mine) {
-        const r = lrows.find((x) => x.module === l.module && x.param === l.param);
+        const r = lrows.find((x) => sameRow(l, x));
         const line = document.createElement('div');
         line.className = 'lock-row';
         const name = document.createElement('span');
@@ -427,18 +466,23 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
         const del = document.createElement('button');
         del.type = 'button';
         del.textContent = '×';
-        del.title = 'remove this lock: the step plays the normal value';
+        del.title = moving.some((points) => sameRow(l, points[0])) ? 'remove this lock: the step plays the recorded motion' : 'remove this lock: the step plays the normal value';
         del.onclick = () => put(l, null);
         line.append(name, r ? valueInput(r, l.value, (v) => put(l, v)) : document.createElement('span'), del);
         box.append(line);
       }
-      const free = lrows.filter((r) => !mine.some((l) => l.module === r.module && l.param === r.param));
+      const free = lrows.filter((r) => !mine.some((l) => sameRow(l, r)));
       if (!lrows.length) {
         const why = document.createElement('div');
         why.className = 'lock-none';
         why.textContent = 'This track plays no device: cable it into an instrument to lock its rows.';
         box.append(why);
-      } else if (free.length && mine.length < 64) {
+      } else if (free.length && m.locks?.length === LOCKS_MAX) {
+        const why = document.createElement('div');
+        why.className = 'lock-none';
+        why.textContent = `This pattern holds ${LOCKS_MAX} P-locks and motion points. Remove one before adding a lock.`;
+        box.append(why);
+      } else if (free.length) {
         const add = document.createElement('div');
         add.className = 'lock-row lock-add';
         const sel = document.createElement('select');

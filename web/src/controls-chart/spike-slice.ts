@@ -73,8 +73,8 @@ const SEQ = seqRec('SEQ', { any: [] }, [
 ]);
 // REC's press is used by the clear (trig) and by SAVE CHANGES? (ask_answer(0): rec_held_used)
 const REC = seqRec('REC', any(all(held('SEQ'), STEPS, noHelp), 'help:ask'), [
-  { on: 'down B1', from: ['down'], if: all(TRACKS, noHelp, not(held('ENV')), not(held('SEQ'))), to: 'down.used' },  // arm_ring
-  { on: 'always', from: ['down'], if: all('layer:blockedRipe.REC', noHelp, STEPS), to: 'down.used' },   // BF_EDGES_RING:
+  { on: 'down B1', from: ['down'], if: all(TRACKS, noHelp, not(held('ENV')), not(held('SEQ'))), to: 'down.used' },  // arm
+  { on: 'always', from: ['down'], if: all('layer:blockedRipe.REC', noHelp, STEPS), to: 'down.used' },
   // REC held alone on STEPS past HL_VIEW_MS, its layer shown or not, does nothing at its release (D-1948)
 ]);
 
@@ -285,24 +285,6 @@ const CLEAR: Region = {
   ],
 };
 
-/** TRACKS: REC + black key n arms track n at once; held RING_MS the ring clears its pattern instead (ring_start / ring_poll,
- *  D-1916): its question after RING_ASK_MS, the clear at RING_MS; REC or the key let go first stops it */
-const RING: Region = {
-  id: 'ring', states: ['idle', 'arming', 'asking'], initial: 'idle',
-  // (ring_poll is a binding of the buttons' table: under a card it does not run, the ring stands still)
-  timers: [{ id: 'ringAsk', ms: 600, states: ['arming'], paused: helpUp }, { id: 'ringFull', ms: 1400, states: ['asking'], paused: helpUp }],
-  on: [
-    { on: 'down B1', from: ['idle'], if: all(not(B1down.palette), not(B1down.mute), B1down.arm), to: 'arming' },
-    { on: 'after ringAsk', from: ['arming'], to: 'asking', do: ['ring_ask'] },
-    { on: 'after ringFull', from: ['asking'], to: 'idle', do: ['ring_clear'] },
-    { on: 'up B1', from: ['arming', 'asking'], to: 'idle', do: ['ring_stop'] },
-    { on: 'release REC', from: ['arming', 'asking'], if: '!lock:REC', to: 'idle', do: ['ring_stop'] },
-    // REC's locked layer closed: REC no longer held unless it is down (lay_unlock takes it out of panel_held), the ring stops
-    { on: 'press REC', from: ['arming', 'asking'], if: 'lock:REC', to: 'idle', do: ['ring_stop'] },
-    { on: 'press HOME', from: ['arming', 'asking'], if: all(noHelp, 'lock:REC', 'REC:up'), to: 'idle', do: ['ring_stop'] },
-  ],
-};
-
 /** a layer button held + HOME locks its layer open (BF_EDGES_LOCK): it counts as held until HOME again or its own tap */
 const LOCK: Region = {
   id: 'lock', states: ['none', ...LOCKABLE], initial: 'none',
@@ -335,7 +317,7 @@ const VERB: Region = {
 /** the held layers' moment (held_ui.c hl_press / hl_combo / hl_poll): a layer button pressed alone is the candidate; held
  *  alone HL_VIEW_MS (600 ms) with no combination first, its layer shows and its release does nothing. Under a card the
  *  layer waits (ripe) until the card goes; HOME, the card's only way out, is itself a combination (or the candidate's own
- *  release), so a ripe layer never shows. REC on STEPS is used at that moment even after a combination (BF_EDGES_RING):
+ *  release), so a ripe layer never shows. REC on STEPS is used at that moment even after a combination:
  *  REC held alone under the sheet, HOME tapped, REC's release then does nothing */
 const LAYERED = ['SEQ', 'HOME', 'ENV', 'REC'] as const;
 const LAYER: Region = {
@@ -378,7 +360,7 @@ const LAYER: Region = {
 export const SPIKE_SLICE: Chart = {
   id: 'spike',
   doc: 'the spike: STEPS (drum grid), TRACKS, the first device page; SEQ REC SEL HOME ENV OCT- OCT+, W1 W2 B1, K2 PRESET',
-  regions: [SEQ, REC, SEL, HOME, ENV, OCTm, OCTp, key('W1', 'white'), key('W2', 'white'), blackKey(all(STEPS, noHelp, not(B1taken), not(paged))), PAGE, HELP, STEP, CLEAR, RING, LOCK, VERB, LAYER],
+  regions: [SEQ, REC, SEL, HOME, ENV, OCTm, OCTp, key('W1', 'white'), key('W2', 'white'), blackKey(all(STEPS, noHelp, not(B1taken), not(paged))), PAGE, HELP, STEP, CLEAR, LOCK, VERB, LAYER],
   knobs: ['K2', 'PRESET'],
   defs: {},
   openDefs: [],
@@ -399,9 +381,6 @@ export const SPIKE_SLICE: Chart = {
     { id: 'clear_pattern', kind: 'job', destructive: { confirm: 'clear:asking' }, doc: "the shown track's pattern cleared" },
     { id: 'clear_locks', kind: 'job', destructive: { confirm: 'clear:asking' }, doc: "the step in hand's locks cleared" },
     { id: 'clear_cancel', kind: 'side', doc: 'NOT CLEARED' },
-    { id: 'ring_ask', kind: 'side', doc: 'CLEAR Pn OF name? and the red line' },
-    { id: 'ring_clear', kind: 'job', destructive: { confirm: 'ring:asking' }, doc: "track n's pattern cleared, its arm back" },
-    { id: 'ring_stop', kind: 'side' },
     { id: 'ask_save', kind: 'job', doc: 'SAVE CHANGES? (help_on = HELP_ASK)' },
     { id: 'patch', kind: 'job' },
     { id: 'patch_discard', kind: 'job', destructive: { confirm: 'help:ask', card: 'save-changes' }, doc: 'another patch, the edits lost' },
@@ -409,7 +388,7 @@ export const SPIKE_SLICE: Chart = {
   ],
   // rest: nothing held, nothing pending (a locked layer is a latched mode: its verb's page of keys stays with it)
   // (and no step held by a key that is up: the hand is the one step held with no key down)
-  quiet: all(...BUTTONS.map((b) => UP[b]), ...KEYS.map((k) => `${k}:up`), 'clear:idle', 'ring:idle', 'layer:none',
+  quiet: all(...BUTTONS.map((b) => UP[b]), ...KEYS.map((k) => `${k}:up`), 'clear:idle', 'layer:none',
     any('verb:p0', '!lock:none'), 'step:none|hand1|hand2'),
   home: all('page:DEVICE', 'help:closed', 'lock:none', 'step:none'),
 };
@@ -428,7 +407,6 @@ export const SPIKE_AGREE: AgreeSpec = {
       sr: 0, take: 0,
       step: ({ none: 0, held1: 1, 'held1.used': 2, held2: 3, 'held2.used': 4, hand1: 5, hand2: 6 } as Record<string, number>)[st('step')],
       clear: st('clear') === 'asking' ? 1 : 0,
-      ring: ({ idle: 0, arming: 1, asking: 2 } as Record<string, number>)[st('ring')],
       lock: ({ none: 0, SEQ: 1, ENV: 2, REC: 3, SEL: 4 } as Record<string, number>)[st('lock')],
       verb: Number(st('verb').slice(1)),
       envUsed: st('ENV').endsWith('used') ? 1 : 0,
@@ -446,12 +424,12 @@ export const SPIKE_AGREE: AgreeSpec = {
     return ok ? null : `octUsed ${got.octUsed} for OCT-=${m} OCT+=${p}`;
   },
   cats: [
-    { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'clear_pattern', 'ring_clear', 'velocity'], may: ['micro', 'undo', 'redo'] },
+    { name: 'pattern', changed: (a, b) => a.notes !== b.notes || a.notesHash !== b.notesHash, must: ['step_toggle', 'clear_pattern', 'velocity'], may: ['micro', 'undo', 'redo'] },
     { name: 'locks', changed: (a, b) => a.locks !== b.locks, must: ['clear_locks'], may: ['undo', 'redo'] },
     { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: ['mute'], may: ['solo'] },   // (a solo of the one track mutes nothing)
     { name: 'octave', changed: (a, b) => a.octave !== b.octave, must: [], may: ['octave'] },
     { name: 'drum bank', changed: (a, b) => a.bank !== b.bank, must: [], may: ['drum_bank'] },
-    { name: 'arms', changed: (a, b) => a.arms !== b.arms, must: ['arm'], may: ['ring_clear', 'page_steps', 'page_tracks', 'home'] },
+    { name: 'arms', changed: (a, b) => a.arms !== b.arms, must: ['arm'], may: ['page_steps', 'page_tracks', 'home'] },
     { name: 'parameters', changed: (a, b) => a.params !== b.params, must: [], may: ['track_knob', 'track_default', 'param', 'row_offset', 'velocity', 'micro'] },
     { name: 'notes out', changed: (_a, b) => b.notesOut > 0, must: [], may: ['note', 'row_pick'] },
   ],
@@ -465,5 +443,5 @@ export const SPIKE_AGREE: AgreeSpec = {
     palette: (_a, b) => b.palette === 1,
   },
   // (a verb's keys turned to their next page act on thing 8 x page + n, which this fixture may not have)
-  loose: (k, c) => c[k.regions.findIndex((r) => r.id === 'verb')] !== 0 ? ['mute', 'arm', 'ring_clear'] : [],
+  loose: (k, c) => c[k.regions.findIndex((r) => r.id === 'verb')] !== 0 ? ['mute', 'arm'] : [],
 };

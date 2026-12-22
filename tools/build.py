@@ -46,6 +46,7 @@ LDR = OUT / "loader"
 sys.path.insert(0, str(SRC / "tools"))
 import fm1pkg_make  # noqa: E402
 import lz4blk  # noqa: E402
+import pack_ram  # noqa: E402
 import size_fns  # noqa: E402
 
 APP_XIP = 0x02000120                # app.bin offset 0 in the XIP map; the SPL jumps here
@@ -88,7 +89,7 @@ APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
 RAMCODE = os.environ.get("ENG_RAMCODE", "0" if os.environ.get("M1_BENCH") == "1" else "1")
 FAST_TEXT = (
     "toast_wanted", "bt_c1_job", "usb_retry", "eng_find", "eng_transport_running", "eng_steps_module",
-    "pages_select", "panel_key_queue", "exp2_scale", "fm1_led_key", "env_rate_q8", "seq_rec_sync", "pages_at",
+    "pages_select", "panel_key_queue", "exp2_scale", "fm1_led_key", "env_rate_q8", "pages_at",
     "unit_of", "fm1_adc_read", "uac_tap", "host_poll", "keys_report", "uac_render_start", "ctl_rate", "div64_lu",
     "fm1_timer2_irq", "ctl_ramp16", "value_of", "fm1_alnk0_irq", "eng_lane_run", "eng_section_at", "reverb_kernel",
     "group_cables", "fm1__sr_bits", "eng_records_end", "sch_lane", "eng_steps_rec", "eng_click_mix", "eng_rec_size",
@@ -492,31 +493,25 @@ def build_app(stem, layout):
 
     def symv(name):
         return int(re.search(r"^([0-9a-f]+) .*\s" + name + r"$", syms, re.M).group(1), 16)
-    img = bytearray((OUT / "text.bin").read_bytes())
-    # .ram_text, .c1_text (the second core's waiting loop, #271) and .data follow .text at their load addresses; the boot
-    # copies them by words (main.c fm1_cstart)
-    # and .fast_text, the hot code in NOINIT (FAST_TEXT), after .data
-    # The boot copies END - START bytes from the load address to START; objcopy's blob starts at the section's own start.
-    # They agree only when START is the section's start: padding before START (an output section that begins unaligned)
-    # would shift every copied byte (it did: .fast_text after an odd-sized .noinit, #1072).
-    for sect, lname, start, end in (("ramtext.bin", "_rt_load", "_rt_start", "_rt_end"),
-                                    ("c1text.bin", "_c1_load", "_c1_start", "_c1_end"),
-                                    ("data.bin", "_data_load", "_data_start", "_data_end"),
-                                    ("fasttext.bin", "_ft_load", "_ft_start", "_ft_end")):
-        load = symv(lname)
-        if load % 4:
-            raise SystemExit(f"{lname} {load:#x} is not word aligned")
+    text = (OUT / "text.bin").read_bytes()
+    # .text stays in place. The boot decoder uses it as a dictionary and unpacks the rest into the pool before the
+    # pool's clear. Match main.c's four word copies exactly: even padding before START would shift a copy (#1072).
+    if symv("_app_start") != APP_XIP or symv("_app_limit") != APP_XIP + APP_SLOT or symv("_etext") != APP_XIP + len(text):
+        raise SystemExit("build: app.ld and the packed image disagree on the XIP addresses")
+    raw = bytearray()
+    for sect, start, end in (("ramtext.bin", "_rt_start", "_rt_end"), ("c1text.bin", "_c1_start", "_c1_end"),
+                             ("data.bin", "_data_start", "_data_end"), ("fasttext.bin", "_ft_start", "_ft_end")):
+        if symv(start) % 4 or symv(end) % 4:
+            raise SystemExit(f"{sect}: {start}..{end} is not word aligned")
         blob = (OUT / sect).read_bytes() if (OUT / sect).exists() else b""
         if len(blob) != symv(end) - symv(start):
             raise SystemExit(f"{sect}: {len(blob)} B, but the boot copies {start}..{end} ({symv(end) - symv(start)} B)")
-        if blob:
-            if load - APP_XIP < len(img):
-                raise SystemExit(f"{lname} overlaps the image")
-            img += b"\xff" * (load - APP_XIP - len(img))
-            img += blob
-    img += b"\xff" * (-len(img) % 4)
+        raw += blob
+    if len(raw) != symv("_ram_bytes") or len(raw) > symv("_pool_end") - symv("_pool_start"):
+        raise SystemExit("build: RAM image size disagrees with app.ld or exceeds the pool")
+    img = pack_ram.pack(text, bytes(raw), crc16(raw, 0xFFFF), OUT, toolchain() / "pi32v2" / "bin" / "clang")
     (OUT / f"{stem}.bin").write_bytes(img)
-    return bytes(img), syms, dis, (rt, c1)
+    return img, syms, dis, (rt, c1)
 
 
 def unknown(dis):

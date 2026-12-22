@@ -27,9 +27,13 @@
 #include "host_ui.h"
 
 /* The host tests' region image (factory_region.h) has no LOGO section, so that help text for both layouts fits (export-defs).
- * The loading screen reads the MODERN image as it ships instead, from the checkout's root: the logo the FM-1 gets
+ * Read the selected image as it ships (default MODERN) from the checkout's root: the logo the FM-1 gets
  * (D-1465). 0: in the region and scanned; -1: the file is missing or too long for the region */
+#if defined(FM1_LAYOUT) && !FM1_LAYOUT
+#define PREVIEW_LOGO_IMG "web/public/firmware/matryoshka-factory-legacy.bin"
+#else
 #define PREVIEW_LOGO_IMG "web/public/firmware/matryoshka-factory.bin"
+#endif
 static int preview_logo_region(void)
 {
     FILE *f = fopen(PREVIEW_LOGO_IMG, "rb");
@@ -54,6 +58,7 @@ static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; ret
 static int pal_here(uint32_t pos) { (void)pos; return 0; }
 static int editor_live(void) { return 0; }
 /* (held_ui.c's, which the preview leaves out: no held layer, no STEPS caps, D-1946) */
+static const char *erase_hint(const ppage_t *pg, uint32_t k) { (void)pg; (void)k; return 0; }
 static int hs_want(void) { return 0; }
 static int hl_showing(uint32_t b) { (void)b; return 0; }
 static uint32_t hv_krow_sig(void) { return 0; }

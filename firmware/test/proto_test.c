@@ -1063,6 +1063,37 @@ static int locks_test(const char *kit_path)
                 }
     }
     CHECK(eng_locks_count() == 0 && m1_patch_locks() && locks_agree() && !(m1_cur[7] & ENG_FLAG_LOCKS));
+    /* A motion point and a manual lock share step 1. Keep their identities through the patch, undo and LOCKS_NOW. */
+    {
+        uint32_t j = FILTER_P_CUTOFF | 5u << 5;
+        CHECK(eng_lock_set(t0, 0, ENG_MOTION | ENG_JOIN, o0, OSC_P_WAVE, 0, ENG_ONE, 1) < 0);
+        CHECK(!eng_lock_set(t0, 0, ENG_MOTION, o0, OSC_P_WAVE, 0, ENG_ONE, 1));
+        CHECK(m1_patch_locks() && !eng_load(m1_cur, m1_cur_len));
+        CHECK(eng_lock_get(t0, 0, ENG_MOTION, o0, OSC_P_WAVE, &v) == 1 && v == ENG_ONE);
+        CHECK(!eng_lock_drop(t0, 0, ENG_MOTION, o0, OSC_P_WAVE));
+        CHECK(!eng_lock_set(t0, 0, 0, f0, FILTER_P_CUTOFF, 0, 900 * ENG_ONE, 1));
+        eng_undo_begin(0);
+        CHECK(!eng_lock_set(t0, 0, ENG_MOTION | ENG_JOIN, f0, j, 0, 100 * ENG_ONE, 1));
+        CHECK(!eng_lock_set(t0, 0, ENG_MOTION | 4u, f0, j, 0, 500 * ENG_ONE, 1));
+        eng_undo_end();
+        CHECK(eng_undo_swap() == 1 && eng_locks_count() == 1 && !eng_has_motion());
+        CHECK(eng_undo_swap() == 1 && eng_locks_count() == 3 && eng_has_motion());
+        CHECK(m1_patch_locks() && m1_cur[1] == ENG_MOTION_FMT && locks_agree());
+        CHECK(!eng_load(m1_cur, m1_cur_len));
+        CHECK(eng_lock_get(t0, 0, ENG_MOTION, f0, j, &v) == 2 && v == 100 * ENG_ONE);
+        CHECK(eng_lock_get(t0, 0, 0, f0, FILTER_P_CUTOFF, &v) == 1 && v == 900 * ENG_ONE);
+        r0 = nreplies;
+        m1_locks_now(t0, 0);
+        CHECK(nreplies == r0 + 1u && m1_unpack7(replies[r0] + 5, reply_len[r0] - 6u, d, sizeof d) == 24);
+        CHECK(d[10] == (ENG_MOTION | ENG_JOIN) && d[12] == j && d[17] == (ENG_MOTION | 4u));
+        nreplies = r0;
+        eng_locks_shift(t0, 0, 8, -1);
+        CHECK(eng_lock_get(t0, 0, ENG_MOTION | 7u, f0, j, &v) == 2 && v == 100 * ENG_ONE);
+        CHECK(eng_motion_clear(t0, 0, f0, FILTER_P_CUTOFF, 60, 1, 1));
+        CHECK(!eng_lock_get(t0, 0, ENG_MOTION | 7u, f0, j, 0) && eng_lock_get(t0, 0, 7, f0, FILTER_P_CUTOFF, 0));
+        m1_cur[1] = ENG_MOTION_FMT - 1;
+        CHECK(eng_load(m1_cur, m1_cur_len) != 0);
+    }
     /* a format 48 binary refuses the section; malformed sections are refused */
     memcpy(m1_cur, kit, (size_t)nk);
     m1_cur_len = (uint32_t)nk;

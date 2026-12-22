@@ -256,6 +256,11 @@ describe('patterns and songs on the wire (#375, format 48)', () => {
     const p = parse(frame(CMD.locksNow, [4, 2, 2, 0, 7, 1, 0, 0, 0x64, 0, 5, 9, 3, v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, v >>> 24]))!;
     expect(parseLocksNow(p.payload)).toEqual({ module: 4, pat: 2, locks: [{ at: 0, module: 7, param: 1, value: 100 }, { at: 5, module: 9, param: 3, value: -1.5 }] });
     expect(parseLocksNow([4, 2, 2, 0, 7])).toBeNull();
+    const motion = parse(frame(CMD.locksNow, [4, 2, 2, 0xff, 201, 0xfd, 0, 0x80, 0xfe, 0xff, 0x80, 201, 29, 0, 0, 1, 0]))!;
+    expect(parseLocksNow(motion.payload)?.locks).toEqual([
+      { at: 63, module: 201, param: 29, value: -1.5, motion: 15 },
+      { at: 0, module: 201, param: 29, value: 1, motion: 0 },
+    ]);
   });
   it('KEYS_NOW and GUIDE_NOW (#549): a key edge with the keys and buttons held; the panel state, compared', async () => {
     const { parseKeysNow, parseGuideNow, panelOffBy } = await import('./protocol');

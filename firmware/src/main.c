@@ -6,9 +6,11 @@
  * second before any patch loads; the boot-loop guard (one failed boot -> safe mode with the fallback patch, two -> update
  * mode); OCT- + OCT+ held at power-on and GLO > SYSTEM > UPDATE > UPDATE MODE -> update mode (USB + OTA only); the audio overload guard
  * (audio.c) keeps the main loop alive. The chip's mask-ROM mode only by its explicit SysEx (chip_boot). */
-extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
-extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], _c1_start[], _c1_end[], _c1_load[];
-extern uint32_t _ft_start[], _ft_end[], _ft_load[];
+#include "ram_unpack.h"
+extern uint32_t _data_start[], _data_end[], _bss_start[], _bss_end[];
+extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _c1_start[], _c1_end[];
+extern uint32_t _ft_start[], _ft_end[];
+extern const uint8_t _app_start[], _app_limit[], _ram_bytes[];
 
 
 /* Diagnostics for the device bring-up (#140), read with tools/m1_link.py diag: what the last run left behind. When the main
@@ -2228,7 +2230,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         diag_alive = fm1_ms;
         usb_retry(fm1_ms);
         bg_alive(&bootguard, fm1_ms);                   /* a crash or hang in the first 30 s counts (bootguard.h) */
-        panel_status();
+        panel_scan_status(fm1_in.pressed);
         pal_switch_poll();                              /* (a palette switch whose bar line came: the load, #1196) */
         drw_poll();                                     /* (a drawer rebuild whose bar line came: its switch, #1544) */
         midi_drain();
@@ -2277,19 +2279,26 @@ void fm1_cstart(void)
     fm1_irq_init();
     for (d = _bss_start; d < _bss_end; d++)
         *d = 0;
-    for (d = _pool_start; d < _pool_end; d++)
-        *d = 0;
     lowram_prove();
     stack_paint(_ustack_lo, _ustack_top);
     stack_paint(_sstack_lo, _sstack_top);
-    for (s = _data_load, d = _data_start; d < _data_end; s++, d++)
-        *d = *s;
-    for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++)
-        *d = *s;                                /* flash driver code that must run from RAM */
-    for (s = _c1_load, d = _c1_start; d < _c1_end; s++, d++)
-        *d = *s;                                /* the second core's waiting loop (fm1_cpu1.h, #271) */
-    for (s = _ft_load, d = _ft_start; d < _ft_end; s++, d++)
-        *d = *s;                                /* hot engine code (build.py FAST_TEXT, app.ld .fast_text): before any render */
+    /* The pool is scratch until its clear. Decode and check the complete image there before copying any code.
+     * The order is tools/build.py's, the sizes the linker's. Neither interrupts nor core 1 can run yet. */
+    if (!ram_unpack(_app_start, (uintptr_t)_etext - (uintptr_t)_app_start, (uintptr_t)_app_limit - (uintptr_t)_etext,
+                    (uint8_t *)_pool_start, (uintptr_t)_ram_bytes))
+        for (;;)                                /* never execute damaged RAM code: watchdog reset */
+            ;
+    s = _pool_start;
+    for (d = _rt_start; d < _rt_end; d++)
+        *d = *s++;                               /* flash driver code that must run from RAM */
+    for (d = _c1_start; d < _c1_end; d++)
+        *d = *s++;                               /* the second core's waiting loop (fm1_cpu1.h, #271) */
+    for (d = _data_start; d < _data_end; d++)
+        *d = *s++;
+    for (d = _ft_start; d < _ft_end; d++)
+        *d = *s++;                               /* hot engine code (build.py FAST_TEXT, app.ld .fast_text) */
+    for (d = _pool_start; d < _pool_end; d++)
+        *d = 0;
     fm1_mailbox_clear();
     if (!update)                                /* the stock V15 supply setup (#735, Melodee's): interrupts off, the second
                                                  * core held, the RAM set up, before the peripherals. Update mode keeps the

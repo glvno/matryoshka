@@ -5,8 +5,8 @@ import { FEATURE_PATTERN_ORIGINS, PatternOrigins, type OriginUpdate } from './pa
 import { DEFS } from './modules';
 import { safeValue, type Patch, type Range } from './patch';
 import { patternName, READ_ONLY_ID, type SongEntry, type StepNote } from './track';
-import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, VERSION, type BudgetStore, type LinkStore } from './patchbin';
-import { FNV0, fnv, PAYLOAD_MAX, storePlan, withLinks } from './pattern-store';
+import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_MOTION, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, usesMotion, VERSION, type BudgetStore, type LinkStore } from './patchbin';
+import { FNV0, fnv, PAYLOAD_MAX, PAYLOAD_MOTION, storePlan, withLinks } from './pattern-store';
 import { deviceView } from './poly';
 import type { HostMsg } from './worklet';
 import { isEmulatorPort } from './input';
@@ -286,7 +286,7 @@ export type DeviceEvent =
   | { kind: 'guide'; state: PanelState }
   /** the running patch's link of pattern `pattern` changed on the FM-1 (PAT_LINK_NOW, #901): the stored id (0 none) and its
    *  payload hash */
-  | { kind: 'link'; pattern: number; id: number; hash: number }
+  | { kind: 'link'; pattern: number; id: number; hash: number; referenceOnly?: boolean }
   /** the FM-1's SEQ page ran a pattern command (PATTERN_OP, #1177, #1178, D-848): op 1 pattern `from` copied to `to`, op 2
    *  everything cleared, op 4 pattern `from` doubled, op 5 halved, op 6 a track's pattern shifted (protocol.ts
    *  PATTERN_OP); the editor runs it on its patch too */
@@ -789,6 +789,8 @@ export class DeviceLink {
    * sends this binary before it puts the next patch's patterns. Runs inside the serial queue.
    */
   private async storeFirst(patch: Patch, name: string): Promise<Sent> {
+    // A later sendChunks refusal would leave the patch's earlier patterns in the store.
+    if ((this.info?.patchFormats?.max ?? 0) < FORMAT_MOTION && usesMotion(patch)) throw new Error(UPDATE_TO_SYNC);
     const plan = storePlan(patch, await this.readPatterns(), name, this.spillsPatternOne && patternOneSpills(patch));
     const links = { ...plan.links };
     const inline: number[] = [];
@@ -1055,6 +1057,7 @@ export class DeviceLink {
 
   /** putPattern inside the serial queue: the PAT_STORED of its last chunk (or of the first one refused) */
   private putEntry(id: number, name: string, payload: Uint8Array, kept = false): Promise<{ id: number; status: number }> {
+    if (payload[0] === PAYLOAD_MOTION && (this.info?.patchFormats?.max ?? 0) < FORMAT_MOTION) throw new Error(UPDATE_TO_SYNC);
     const frames = patPutFrames(id, name, payload, kept);
     return this.transfer(async () => {
       for (let i = 0; ; i++) {

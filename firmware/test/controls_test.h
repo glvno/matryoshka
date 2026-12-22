@@ -44,6 +44,7 @@ static int ct_mod;                                      /* the track shown when 
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
 static uint32_t ct_held_lpg;                            /* ALGO's lock stop (seq_lpg) just before a held step's release */
 static uint32_t ct_eff;                                 /* the effect of the row ct_drive drives */
+static int ct_performed;                                /* the effect while ARP was still down */
 static int ct_undo_made;                                /* the change an undo or redo row takes back made already (pal_wait_test.h) */
 
 static uint32_t ct_fnv(uint32_t h, uint32_t v) { return (h ^ v) * 0x01000193u; }
@@ -176,6 +177,9 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     int moved = a->page != b->page || a->dev != b->dev || a->devpage != b->devpage || a->list_btn != b->list_btn;
     int same_notes = a->notes_n == b->notes_n;
     switch (e) {
+    case CE_ARP_TOGGLE: case CE_ARP_PANEL: case CE_ARP_INSTRUMENT: case CE_ARP_SWITCH: case CE_ARP_KNOBS:
+        return ct_performed && !perf_stage && !moved && a->notes_sum == b->notes_sum && a->run == b->run
+            && a->rec == b->rec && a->sr_on == b->sr_on && mset_eq(a->arms, b->arms);
     case CE_TRANSPORT: return a->run != b->run;
     case CE_PLAY_ONCE: return a->run != b->run || a->once != b->once;   /* (stopped: the count-in; running: a stop) */
     case CE_RECORD: return a->rec != b->rec;
@@ -213,13 +217,14 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
         return a->roll_lo - a->row == b->roll_lo - b->row + 1u || a->roll_lo - a->row + 1u == b->roll_lo - b->row;
     case CE_JUMP: return a->roll_lo != b->roll_lo;
     case CE_TRACK: return a->trk != b->trk || (eng_steps_count() == 1 && a->msg_sum != b->msg_sum);   /* (MODERN's PRESET, one
-                                                         * track: PATTERNS: HOLD PLAY, D-1997, D-2004) */
+                                                         * track: PATTERNS: HOLD SEQ, D-1997, D-2004) */
     case CE_PATTERN: return a->pattern != b->pattern;
     case CE_ACCENT: return a->acc_n != b->acc_n;
     case CE_TIE: return a->len_sum != b->len_sum;
     case CE_DRONE: return a->notes_sum != b->notes_sum || a->msg_sum != b->msg_sum;   /* (an empty row: NOTHING TO DRONE) */
     case CE_STEP_RECORD: return a->sr_on && !b->sr_on;
-    case CE_STEP_RECORD_AT: return a->sr_on && !b->sr_on && a->sr_k == (uint32_t)CT_STEP;
+    case CE_STEP_RECORD_AT: return a->sr_on && a->sr_k == (uint32_t)CT_STEP
+        && (!b->sr_on || (ctl_modern && b->sr_k != a->sr_k && b->notes_sum == a->notes_sum));
     case CE_VELOCITY: return same_notes && a->vel_sum != b->vel_sum;
     case CE_CHANCE: return same_notes && a->chance_sum != b->chance_sum;
     case CE_PITCH: return same_notes && a->pitch_sum != b->pitch_sum;
@@ -279,8 +284,11 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_LIVE_ERASE_NOTES: return a->notes_n < b->notes_n && a->params == b->params && a->page == b->page && a->rec && !seq_erase;
                                                         /* (#1900: notes gone, still recording; the erase let go with LFO,
                                                          * whose own job and SEQ's release's were not done) */
-    case CE_PATTERN_COPY: return a->pattern != b->pattern && a->pat_sum == b->pat_sum && a->page == b->page;   /* (the copy
-                                                         * selected: the same notes on every track; the page stays) */
+    case CE_PATTERN_COPY:
+        if (ctl_modern)
+            return a->pattern == b->pattern && a->song_row == b->song_row && a->page == b->page
+                && a->pat_sum == b->pat_sum && strstr(msg_text, MSG_COPY_DONE_M) != 0;
+        return a->pattern != b->pattern && a->pat_sum == b->pat_sum && a->page == b->page;
     case CE_CLEAR_ALL: return b->notes_n > 0 && a->notes_n == 0 && !a->pattern && !a->song_len && !a->song && a->page == b->page;
     case CE_PATTERN_BROWSE: return a->page == b->page && ((a->br && !b->br) || (!a->stored && a->msg_sum != b->msg_sum));
                                                         /* (the browser open on the SEQ page; an empty store: the bar says so) */
@@ -371,6 +379,8 @@ static void ct_reset(void)
     sandbox_set(0);
     out_off = 0;
     panel_held = 0;
+    seq_held_used = rec_held_used = 0;              /* (the buttons let go without their edges: SEQ's and REC's marks, which
+                                                     * end with a release, go too; MODERN's tap rule marks a long hold) */
     panel_keys(0);
     for (i = 0; i < 2u; i++)
         loop();
@@ -388,7 +398,7 @@ static void ct_reset(void)
     sr_preview = 1;
     cfg.row_quiet = 0;
     lay_unlock(0);                                  /* (MODERN: no layer locked, nothing waiting, ringing or erasing) */
-    g1s.ring_t0 = 0;
+    lfo_mode = 0;
     erase_key = -1;
     df_pg = 0;
     g1s.lay_pg = 0;
@@ -502,7 +512,7 @@ static int ct_page_button(void)
     loop();
     tap(5);
     later(1500);
-    return pg_list_btn >= 0;
+    return ctl_modern ? pg_list_btn < 0 && pg_cur_dev == ct_pre_dev && pg_cur_page == ct_pre_pg : pg_list_btn >= 0;
 }
 /* sandbox mode with a page from the editor (rows 1..3) */
 static void ct_sandbox(void)
@@ -528,6 +538,29 @@ static void ct_sandbox(void)
     if (sb_parse(d, SB_BYTES, &pg) == 0)
         m1_sandbox(&pg);
     later(500);
+}
+/* Both tracks have their own Arpeggiator. Only the kit sends, only the pitched instrument ducks. */
+static int ct_performance(uint32_t s)
+{
+    ct_reset();
+    if (load_fixture("build/panel-fixtures/performance.m1p"))
+        return 0;
+    pv_gen++;
+    page_show(0);
+    screen_patch();
+    pages_ensure();
+    pages_focus(pages_home(), 0);
+    later(1500);
+    if (s != HS_DEVICE) {
+        ct_seq(s != HS_DRUM, 0, 0);
+        if (s == HS_ENV) tap(BTN_ENV);
+        if (s == HS_SONG) tap(BTN_SEQ);
+        if (s == HS_LIVE) tap(BTN_PLAY);
+        if (s == HS_STEP || s == HS_LIVE) tap(BTN_REC);
+        blocks(40);
+        later(100);
+    }
+    return help_state() == s;
 }
 /* every Harmonizer's INVKEYS row on (#1311: its inversion keys) */
 static void ct_inv_on(void)
@@ -647,6 +680,12 @@ static int ct_enter(uint32_t s, uint32_t v)
         if (ctl_modern) {                               /* (MODERN, G1: TRACKS by SEQ, then ENV on STEPS (D-1981), a patch
                                                          * with Steps tracks: <7PH; the 808 Kit, its 12 drum rows in two banks
                                                          * on the keys) */
+            if (v == 2) {
+                if (!ct_enter(HS_DRUM, 4))
+                    return 0;
+                tap(BTN_ENV);
+                return page == PAGE_ENV && seq_rec;
+            }
             if (v > 1 || ct_load(v ? "808 KIT" : "<7PH"))
                 return 0;
             tap(BTN_SEQ);
@@ -740,7 +779,6 @@ static int ct_enter(uint32_t s, uint32_t v)
         else
             tap(BTN_SEL);
         song_cur = 0;
-        song_last = 2;                                  /* (MODERN: entry 2 touched last, SAVE + a white key's copy) */
         if (v) {
             eng_song_set(1);
             tap(BTN_PLAY);
@@ -749,6 +787,12 @@ static int ct_enter(uint32_t s, uint32_t v)
         later(500);
         return page == PAGE_SONG && (!v || eng_transport_running());
     case HS_MENU:
+        if (ctl_modern && v == 5) {
+            if (!ct_enter(HS_DRUM, 4))
+                return 0;
+            tap(BTN_GLO);
+            return page == PAGE_MENU && seq_rec;
+        }
         if (v > 4 || ct_load("<7PH"))
             return 0;
         ct_focus_assembly();
@@ -818,9 +862,9 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
             ct_down(p->id);
             later(how == CW_HOLD2S ? 2100u : 1100u);
             ct_up(p->id);
-        } else if (how == CW_HELD) {                    /* FX held while a key plays (MODERN, G1: ARP held past a tap) */
+        } else if (how == CW_HELD) {                    /* FX accents a key, or starts a fill with PLAY */
             ct_down(p->id);
-            if (ctl_modern && p->id == BTN_ARP)
+            if (ctl_modern && ct_eff == CE_FILL)
                 later(HL_VIEW_MS + 100u);
             else {
                 ct_key(ct_white(CT_STEP), 1);
@@ -854,8 +898,9 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
         break;
     case CK_BLACK:                                      /* (REC / SEQ held: track 1; MODERN's PLAY + a device's key: the device
                                                          * in view, an effect in the fixture; else a second row; b:N black key N) */
-        k = p->n ? ct_black(p->n - 1) : ct_eff == CE_FX_SWITCH && ctl_modern ? ct_black((int)pg_cur_dev)
-            : ct_black(hold == 13u || hold == 11u ? 0 : 1);
+        k = p->n ? ct_black(p->n - 1) : ct_eff == CE_ARP_SWITCH ? ct_black(0)
+            : ct_eff == CE_FX_SWITCH && ctl_modern ? ct_black((int)pg_cur_dev)
+            : ct_black(ctl_modern && ct_eff == CE_PATTERN_COPY ? 5 : (hold == BTN_REC || (hold == BTN_SEQ && !ctl_modern)) ? 0 : 1);
         ct_key(k, 1);
         if (how == CW_HOLD1S || how == CW_HOLD2S)       /* (HOME + a black key held 1 s: the palette's save; MODERN's REC + a
                                                          * track's key held 2 s: its pattern cleared) */
@@ -901,6 +946,31 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
 {
     ct_held_lpg = seq_lpg;
     ct_eff = r->effect;
+    if (ct_eff >= CE_ARP_TOGGLE && ct_eff <= CE_ARP_KNOBS) {
+        ct_down(BTN_ARP);
+        uint32_t m = perf_target[PF_ARP], d = perf_dev;
+        ct_performed = 0;
+        if (m < (uint32_t)eng_nmodules() && eng_type(m) == T_ARP && eng_bypass(m)) {
+            int32_t mode = eng_get_param(m, ARP_P_MODE);
+            if (ct_eff == CE_ARP_PANEL) {
+                later(HL_VIEW_MS + 100u);
+                ct_performed = on_screen("BLACK KEYS") && on_screen("1 ARP OFF");
+            } else if (r->hold == BTN_ARP) {
+                ct_part(&r->alt[alt], r->how, dir, r->hold);
+                blocks(12);
+                if (ct_eff == CE_ARP_INSTRUMENT)
+                    ct_performed = perf_dev != d && perf_target[PF_ARP] != m && perf_target[PF_ARP] != 255u;
+                if (ct_eff == CE_ARP_KNOBS)
+                    ct_performed = eng_get_param(m, ARP_P_MODE) != mode;
+            }
+            ct_up(BTN_ARP);
+            if (ct_eff == CE_ARP_TOGGLE || ct_eff == CE_ARP_SWITCH)
+                ct_performed = !eng_bypass(m);
+            else
+                ct_performed &= eng_bypass(m);
+        } else ct_up(BTN_ARP);
+        return;
+    }
     if (ctl_modern && r->effect == CE_CLEAR_ALL) {     /* (MODERN, G1: on TRACKS ALGO to the track's second four, K4 CLEAR
                                                          * ALL right arms it, GLO held 2 s clears) */
         enc(1, 1);
@@ -976,7 +1046,7 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
         ct_down(BTN_SEQ);
         ct_part(&r->alt[alt], r->how, dir, BTN_SEQ);
         ct_up(BTN_SEQ);
-    } else if (r->effect == CE_ERASE_KEY) {             /* (MODERN: REC held + a key during a take; the playhead passes its
+    } else if (r->effect == CE_ERASE_KEY) {             /* (MODERN: LFO held + a key during a take; the playhead passes its
                                                          * notes, a pass and more) */
         uint32_t key = ct_note_key(), k;
         ct_down(r->hold);
@@ -1015,19 +1085,40 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
  * (D-1577), so the step gets one */
 static void ct_prep(const ctl_row_t *r)
 {
-    if (ctl_modern && r->effect == CE_NOTE_COPY && !sr_on && ct_mod >= 0 && seq_map() >= 0) {   /* (MODERN, G1: SAVE + white
-                                                         * key n copies the step touched last: an empty step of the row tapped
-                                                         * on first, step 3 emptied for the copy) */
-        uint32_t note = seq_grid_note(seq_map(), seq_row), s;
-        if (eng_steps_note((uint32_t)ct_mod, CT_STEP, note))
-            eng_steps_toggle((uint32_t)ct_mod, CT_STEP, note, STEP_VEL);
-        seq_sync(ct_mod);
-        for (s = 0; s < 16u && (s == CT_STEP || eng_steps_note((uint32_t)ct_mod, s, note)); s++)
-            ;
-        ct_key(ct_white((int)s), 1);
-        ct_key(ct_white((int)s), 0);
+    if (ctl_modern && page == PAGE_SEQ && r->hold == BTN_HOME) {
+        /* Start from the remembered instrument, so opening HOME alone cannot pass a SELECT or ALGO check.
+         * For K1 choose a page with an editable parameter (not e.g. a poly setting during a take). */
+        tap(BTN_HOME);
+        if (r->effect == CE_PARAM || r->effect == CE_LIVE_ERASE)
+            for (uint32_t i = 0; i < pg_dev[pg_cur_dev].npg; i++) {
+                const ppage_t *pg = pages_now();
+                int32_t v;
+                if (!pages_lock_turn(pg, 0, 0, 1, 0, &v) && eng_set_by(pg->mod[0], pg->par[0]) < 0)
+                    break;
+                pages_page(1);
+            }
+        if (r->effect == CE_LIVE_ERASE)              /* put a lock on the step playing, on the chosen page's first row */
+            enc(2, 1);
+        tap(BTN_SEQ);
+        if (r->effect == CE_FOCUS && eng_steps_count() > 1)
+            seq_arm_key(ct_black(!seq_trk));
     }
-    if (sr_on && ct_mod >= 0 && (r->effect == CE_NOTE_MOVE || r->effect == CE_NOTE_COPY || r->effect == CE_MICRO
+    if (ctl_modern && !sr_on && ct_mod >= 0 && (r->effect == CE_NOTE_COPY || r->effect == CE_MICRO)) {
+        uint32_t note = seq_grid_note(seq_map(), seq_row);
+        int source = r->effect == CE_NOTE_COPY ? 0 : CT_STEP;
+        if (source != CT_STEP && eng_steps_note((uint32_t)ct_mod, CT_STEP, note))
+            eng_steps_toggle((uint32_t)ct_mod, CT_STEP, note, STEP_VEL);
+        if (!eng_steps_note((uint32_t)ct_mod, source, note))
+            eng_steps_toggle((uint32_t)ct_mod, source, note, STEP_VEL);
+        seq_sync(ct_mod);
+        ct_down(BTN_SEL);
+        ct_key(ct_white(source), 1);
+        ct_key(ct_white(source), 0);
+        ct_up(BTN_SEL);
+    }
+    if (ctl_modern && r->effect == CE_DUP_ENTRY && page == PAGE_SONG && song_len() > 1)
+        song_hand = 1;                                  /* (MODERN: SAVE + a white key copies the selected entry, entry 2) */
+    if (sr_on && ct_mod >= 0 && (r->effect == CE_NOTE_MOVE || r->effect == CE_NOTE_COPY || r->effect == CE_MICRO || r->effect == CE_PATTERN_COPY
         || ((r->effect == CE_RATCHET || r->effect == CE_CHANCE || r->effect == CE_VELOCITY || r->effect == CE_LENGTH) && r->hold == CH_STEP))
         && !vp_word(ct_mod, sr_k)) {
         eng_steps_toggle((uint32_t)ct_mod, sr_k, seq_map() >= 0 ? seq_grid_note(seq_map(), seq_row) : 60u, STEP_VEL);
@@ -1124,13 +1215,14 @@ static void controls_suite(void)
                     continue;
                 for (alt = 0; alt < r->nalt; alt++) {
                     int shown = 0, ok = 0, dir;
-                    for (v = 0; !ok && ct_enter(s, v); v++) {
+                    int performance = r->effect >= CE_ARP_TOGGLE && r->effect <= CE_ARP_KNOBS;
+                    for (v = 0; !ok && (performance ? !v && ct_performance(s) : ct_enter(s, v)); v++) {
                         if (help_state() != s || !(placed ? ct_listed(i, t) : ct_applies(i)))
                             continue;
                         shown = 1;
                         for (dir = 1; !ok && dir >= -1; dir -= 2) {
                             ct_snap_t b, a;
-                            if (dir < 0 && (!ct_enter(s, v) || help_state() != s))
+                            if (dir < 0 && (!(performance ? ct_performance(s) : ct_enter(s, v)) || help_state() != s))
                                 break;
                             if (dir < 0 && r->nalt == 2u)   /* (the other way: OCT+ first, then OCT- has a page to go back to) */
                                 ct_drive(r, alt ^ 1u, 1);
@@ -1140,7 +1232,8 @@ static void controls_suite(void)
                             ct_take(&b);
                             ct_drive(r, alt, dir);
                             ct_take(&a);
-                            ok = ct_effect(r->effect, &b, &a);
+                            /* HOME turns the base row when stopped, but writes motion during a take. */
+                            ok = ct_effect(b.rec && !strcmp(r->id, "home-rows") ? CE_LIVE_LOCK : r->effect, &b, &a);
                             runs++;
                             if (getenv("CT_DEBUG") && !strcmp(getenv("CT_DEBUG"), r->id))   /* CT_DEBUG=<row id>: each run */
                                 printf("      [%s v%u dir %d] page %u>%u dev %u>%u pg %u>%u sr %u/%u>%u/%u notes %d>%d acc %u>%u len %u>%u run %u>%u rec %u>%u"

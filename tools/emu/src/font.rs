@@ -220,8 +220,8 @@ pub fn render_bc(s: &str, f: usize) -> (usize, usize, Vec<u8>) {
     (w, font.h, px)
 }
 
-/// Where `s` is on the screen in brand font `f`: (x, y, fg, bg). The line box may run up to 3 rows past the screen's
-/// bottom (the footer's type: its descenders' rows are not drawn), as long as no ink falls there.
+/// Where `s` is on the screen in brand font `f`: (x, y, fg, bg). Knob sliders and the footer clip up to three
+/// blank descender rows at the bottom of their text boxes. Never discard a row with ink.
 pub fn find_bc(fb: &[u16], s: &str, f: usize) -> Option<(usize, usize, u16, u16)> {
     let (w, h, px) = render_bc(s, f);
     if w == 0 || w > W || h > H {
@@ -230,17 +230,18 @@ pub fn find_bc(fb: &[u16], s: &str, f: usize) -> Option<(usize, usize, u16, u16)
     let first = px.iter().position(|&a| a == 15)?;
     let empty = px.iter().position(|&a| a == 0)?;
     let ink_rows = px.chunks(w).rposition(|row| row.iter().any(|&a| a != 0)).map_or(h, |r| r + 1);
-    for y in 0..=H - h.min(ink_rows).max(1) {
-        if y + h > H + 3 || y + ink_rows > H || y + empty / w >= H {
-            continue;
-        }
+    let visible = ink_rows.max(h.saturating_sub(3));
+    if empty / w >= visible {
+        return None;
+    }
+    for y in 0..=H - visible {
         'x: for x in 0..=W - w {
             let fg = fb[(y + first / w) * W + x + first % w];
             let bg = fb[(y + empty / w) * W + x + empty % w];
             if fg == bg {
                 continue;
             }
-            for r in 0..h.min(H - y) {
+            for r in 0..visible {
                 for c in 0..w {
                     let p = fb[(y + r) * W + x + c];
                     match px[r * w + c] {
@@ -267,6 +268,21 @@ mod tests {
         assert_eq!(f[0].map.len(), 95);
         let (w, h, px) = render_bc("OCT 0", 0);
         assert!(w > 10 && h == f[0].h && px.iter().any(|&a| a == 15));
+    }
+
+    #[test]
+    fn knob_text_can_end_at_a_slider_edge_but_not_lose_ink() {
+        let (w, h, px) = render_bc("ERASE", 2);
+        let mut fb = [100u16; W * H];
+        for r in 0..h - 2 {
+            for x in 0..w {
+                fb[r * W + x] = px[r * w + x] as u16;
+            }
+        }
+        assert_eq!(find_bc(&fb, "ERASE", 2), Some((0, 0, 15, 0)));
+        let last = px.iter().rposition(|&a| a == 15).unwrap();
+        fb[last / w * W + last % w] = 0;
+        assert!(find_bc(&fb, "ERASE", 2).is_none());
     }
 
     /// against the LCD preview (tools/ui_preview.sh writes build/ui_preview.ppm): run it first

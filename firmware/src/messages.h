@@ -29,10 +29,25 @@
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"
 #define MSG_NONE_PATCHES_M "PATCHES: HOLD ENV"              /* MODERN: PRESET on a module; ENV held + PRESET steps the patches (D-1978) */
-#define MSG_PATTERNS_M "PATTERNS: HOLD PLAY"                /* MODERN: PRESET on TRACKS, and on STEPS with one track; PLAY held + a black key picks the pattern (D-2004) */
-#define MSG_PATTERNS_KEYS_M "PATTERNS: BLACK KEYS"          /* MODERN: the same with PLAY held already (D-2004) */
+#define MSG_PATTERNS_M "PATTERNS: HOLD SEQ"
+#define MSG_PATTERNS_KEYS_M "PATTERNS: BLACK KEYS"
+#define MSG_ARM_WHERE_M "ARM: REC ON STEPS/TRACKS"
+#define MSG_FX_WHERE_M "FX: ON A DEVICE PAGE"               /* MODERN: FX on STEPS or SONG, where it has no job (D-2004) */
+#define MSG_LFO_WHERE_M "LFO: WHILE RECORDING"
+#define MSG_TRACK_NOT_RECORDING "TRACK NOT RECORDING"
+#define MSG_ONE_PITCH_M "HOLD ONE LIT KEY"
+#define MSG_RELEASE_PITCH_M "RELEASE KEY FOR MICRO"
+#define MSG_NO_HIT_M "NO NOTE TO COPY"
+#define MSG_END_STEP_M "END STEP RECORD FIRST"
+#define MSG_ENTRY_BARS_M "BARS IS THE ENTRY'S LENGTH"
+#define MSG_OCT_WHERE_M "OCTAVE: ON THE PAGES"               /* MODERN: OCT let go in the settings, where it changes nothing */
+#define MSG_BARS_M "BARS IS THE SONG'S LENGTH"              /* MODERN: SONG's K4, under its BARS cap, turns nothing */
+#define MSG_NO_ROW_M "NO ROW ON THIS KNOB HERE"             /* MODERN: K1..K4 with nothing on them on this page */
+#define MSG_LOCK_PAGES_M "SELECT: LOCK PAGES"               /* MODERN: ALGO on a selected step's stop of one page */
 #define MSG_NONE_YET_M "STORE ONE: HOLD SAVE"         /* MODERN: SAVE held + the device's black key stores it (D-1978) */
-#define MSG_COPY_WHERE_M "COPY PATTERNS: ON TRACKS"    /* MODERN: SAVE held + a white key with no copy here (D-2032) */
+#define MSG_COPY_WHERE_M "COPY PATTERNS: ON STEPS"     /* MODERN: SAVE held + a white key off the sequencer's pages (D-2032) */
+#define MSG_COPY_KEYS_M "COPY PATTERNS: BLACK KEYS"    /* MODERN: .. on one with no copy for it: SAVE + a black key copies the pattern */
+#define MSG_ENTRY_WHERE_M "SELECT AN ENTRY: HOLD SEL"  /* MODERN: SAVE + a white key on SONG, no entry selected */
 #define MSG_STORE_WHERE_M "STORE PRESETS: ON DEVICES"  /* MODERN: SAVE held + a black key off a device page (D-2033) */
 #define MSG_STEP_WHERE_M "SELECT A STEP: HOLD SEL"     /* MODERN: a key held on the roll + K1..K4 or ARP: a note, not a step (D-2036) */
 #define MSG_OLD_ROW "OLD PATCH: SET IN EDITOR"         /* a row its format cannot hold (pages_ui.c row_old, D-1041) */
@@ -104,6 +119,7 @@
 #define MSG_ASK_DONT "DON'T SAVE"
 #define MSG_ASK_CANCEL "CANCEL"
 #define MSG_ASK_KEYS "THE KEYS STILL PLAY"
+#define MSG_ASK_BLACK_M "THE BLACK KEYS STILL PLAY"     /* MODERN, a drum grid on STEPS: its white keys do nothing then */
 
 /* SAVE keeps changed devices as presets (Q13 on a factory slot, Q12 on the user's own; fm1_save.h, D-1692): the bar names
  * what it kept, fitted to the bar: SAVED: VELOUR BASS + PATTERN, SAVED: VELOUR BASS + PATCH, SAVED: 3 PRESETS + PATTERN */
@@ -187,7 +203,16 @@
 #define MSG_CLEARED_M "CLEARED"                         /* MODERN: the ring on TRACKS, beside the track (D-1976) */
 #define MSG_COPIED_TO " COPIED TO "                     /* P03 COPIED TO P04 (SEQ held + SAVE, #1177) */
 #define MSG_ALL_USED "ALL 64 PATTERNS USED"
-#define MSG_COPY_SELF " IS THIS PATTERN"                 /* SAVE + the white key of the pattern showing (MODERN, TRACKS): P03 IS THIS PATTERN */
+#define MSG_COPY_TRACK_M "T"
+#define MSG_COPY_ALL_M "ALL"
+#define MSG_COPY_DONE_M " COPIED"
+#define MSG_COPY_ASK_M " REPLACE?"
+#define MSG_COPY_SELF " SAME"
+#define MSG_COPY_EMPTY_M " EMPTY"
+#define MSG_COPY_PLAYING " PLAYING"
+#define MSG_COPY_UNDO_M " NO UNDO"
+#define MSG_COPY_FULL_M " FULL"
+#define MSG_COPY_TAKE_M " END TAKE"
 #define MSG_NOT_COPIED " EMPTY: NOT COPIED"             /* after the pattern: P03 EMPTY: NOT COPIED */
 #define MSG_FULL_NOT_COPIED "PATCH FULL: NOT COPIED"
 #define MSG_CLEAR_ALL "CLEAR ALL? HOME AGAIN"           /* SEQ held + HOME (#1178) */

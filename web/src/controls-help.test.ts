@@ -25,12 +25,11 @@ it('the ? card follows the layout (#552): MODERN\'s rows, titles and gestures, n
   expect(s.querySelector('[data-layout]')!.textContent).toContain('MODERN');
   const text = s.textContent!;
   for (const r of rowsOf('modern')) expect(text, r.id).toContain(knobParts(r.help ?? plainDoes(r)).join(''));
-  expect([...s.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(expect.arrayContaining(['On TRACKS (SEQ)', 'On a device page']));
-  const undo = (sec: HTMLElement) => [...sec.querySelectorAll('.hrow')].find((r) => r.textContent!.includes('one level of undo') || r.textContent!.includes('undo or redo'))!.querySelector('.hkeys')!.textContent;
-  expect(undo(s)).toBe('HOME held + OCT-');
+  expect([...s.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(expect.arrayContaining(['On TRACKS (ENV)', 'On a device page']));
+  expect([...s.querySelectorAll('.hrow')].find((r) => r.textContent!.includes('take back one musical edit'))?.querySelector('.hkeys')?.textContent).toBe('EDIT held + OCT-');
   renderFm1Help(s, 'classic');
   expect(s.querySelector('[data-layout]')!.textContent).toContain('LEGACY');   // (CLASSIC's name for owners, D-1961)
-  expect(undo(s)).toBe('SEQ held + GLO');
-  expect([...s.querySelectorAll('h4')].map((h) => h.textContent), 'CLASSIC has no TRACKS').not.toContain('On TRACKS (SEQ)');
+  expect([...s.querySelectorAll('.hrow')].find((r) => r.textContent!.includes('one level of undo'))?.querySelector('.hkeys')?.textContent).toBe('SEQ held + GLO');
+  expect([...s.querySelectorAll('h4')].map((h) => h.textContent), 'CLASSIC has no TRACKS').not.toContain('On TRACKS (ENV)');
   expect(s.textContent, 'CLASSIC has no defaults page').not.toContain('DEFAULTS 1/2 (LENGTH');
 });

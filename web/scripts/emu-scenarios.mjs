@@ -94,7 +94,7 @@ for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`P
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202, and paletteWavetable's late halves, DIAG 119; fm1Save:
  *  the footer's names and SAVE's bar; oneCore: DIAG 113..115 and SYSTEM > INFO's PROCESSOR row) */
-const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'paletteScene', 'paletteWavetable', 'fm1Save', 'oneCore'];
+const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'paletteScene', 'paletteWavetable', 'fm1Save', 'oneCore', 'liveLockErase'];
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 /** the scenario names a run takes (null: every scenario but PER_PR_SCENARIOS). --part K/N: its share of that full run,
  *  dealt by the times in --timings FILE (else the last run's timings.json), so N machines given the same file run each
@@ -902,6 +902,32 @@ async function main() {
     } finally {
       await emu.elapse(300);   // (the keys still held are let go before the next scenario)
     }
+  }
+  // The upload's FOCUS can still be in flight when the editor says "patch on the FM-1" (#1044).
+  // Seeing two later FOCUS commands arrive in order distinguishes the new kit page from the old one.
+  async function focusKit() {
+    const via = async (name) => (await page.evaluate((x) => window.__m1test.focus(x), name)) && (await emu.waitText(name.toUpperCase(), 3000));
+    return await via('Drive') && await via('808 kit');
+  }
+  /** Start on the 808 Kit's device page. On MODERN, opening STEPS arms DRUMS and HOME keeps it armed.
+   * Start playback first: REC from stopped waits for PLAY on MODERN but starts the take on LEGACY. */
+  async function startKitTake(tag) {
+    if ((await T()).layout.fm1 === 'modern') {
+      await check(`${tag}: the uploaded kit has focus`, await focusKit());
+      await emu.tap(B.seq, 120);
+      await check(`${tag}: STEPS opens and arms the kit`, await emu.waitText('PATTERN 1:', 3000)
+        && !!(await until(async () => (await T()).armed.length, 2000)));
+      await emu.tap(B.home, 120);
+      await check(`${tag}: STEPS armed DRUMS, back on the kit page`,
+        await emu.waitOwnPage() && await emu.waitText('DRUMS', 1500) && (await T()).armed.length > 0);
+    } else {
+      await emu.tap(B.scl);
+      await check(`${tag}: SEL arms the kit with DRUMS`, await emu.waitText('808 KIT ARMED', 1500));
+      await emu.elapse(1300);
+    }
+    await emu.tap(B.play);
+    await emu.tap(B.rec);
+    await emu.elapse(600);
   }
   /** GLO again: from the menu back to the device page */
   async function menuClose() {
@@ -1731,7 +1757,7 @@ async function main() {
         cc.length >= 4 && cc.every((d, i) => (d[2] === 127 || d[2] === 0) && (i === 0 || d[2] !== cc[i - 1][2])) && !log.some((d) => (d[0] & 0xe0) === 0x80),
         `${log.length} messages: ${log.slice(0, 10).map((d) => d.map((x) => x.toString(16)).join(' ')).join(', ')}`);
     },
-    async factorySidechain() {   // D-1241: the 808 Kit as it ships sends nothing; ARP (its SC OUT Toggle) switches SC OUT on,
+    async factorySidechain() {   // D-1241: the 808 Kit as it ships sends nothing; ARP + black 3 (LEGACY: ARP) switches SC OUT on,
                                  // the bar saying where to (D-1464), and then each kick (F3, the kick row) sends CC 119 on
                                  // channel 16 at its level (D-1242) and nothing else; Hera 6
                                  // with its factory Compressor switched on ducks a held chord to CC 119 on channel 16
@@ -1755,15 +1781,27 @@ async function main() {
       await emu.elapse(500);
       const off = await kicks();
       await check('factory sidechain: SC OUT off as made: four kicks send nothing', !off.some((d) => (d[0] & 0xf0) === 0xb0 || (d[0] & 0xe0) === 0x80), show(off));
-      await emu.tap(B.arp);
-      // (D-1464 amended: the bar names where the messages go; the emulator's USB host is always there, usb.c emu_midi_poll)
-      await check('factory sidechain: ARP says SIDECHAIN OUT ON: USB', await emu.waitText('SIDECHAIN OUT ON: USB', 1000));
+      const performance = (await T()).layout.fm1 === 'modern';
+      const toggle = async on => {
+        if (performance) {
+          await emu.key(B.arp, true);
+          await emu.elapse(650);
+          await emu.tap(BLACK[2]);
+          const state = `3 SC OUT ${on ? 'ON' : 'OFF'}`;
+          await check(`factory sidechain: performance panel says ${state}`, await emu.waitText(state, 1500));
+          await emu.key(B.arp, false);
+        } else {
+          await emu.tap(B.arp);
+          if (on) await check('factory sidechain: ARP says SIDECHAIN OUT ON: USB', await emu.waitText('SIDECHAIN OUT ON: USB', 1000));
+        }
+      };
+      await toggle(true);
       await emu.elapse(300);
       const on = await kicks();
       const cc = on.filter((d) => d[0] === 0xbf && d[1] === 119);
       await check('factory sidechain: ARP switches SC OUT on: each kick sends CC 119 on channel 16 (its level, 127 at velocity 100 with VELOCITY at 0, D-1242, then 0), and no note',
         cc.filter((d) => d[2] === 127).length === 4 && cc.filter((d) => d[2] > 0).length === 4 && cc.filter((d) => d[2] === 0).length >= 4 && !on.some((d) => (d[0] & 0xe0) === 0x80), show(on));
-      await emu.tap(B.arp);
+      await toggle(false);
       await emu.elapse(300);
       const again = await kicks();
       await check('factory sidechain: ARP again switches it off: nothing more after the CC 0 it ends on', !again.some((d) => d[0] === 0xbf && d[2] > 0), show(again));
@@ -3014,8 +3052,45 @@ async function main() {
     // chord's root, so the FM-1's octave does not matter
     async stepRecord() {
       await check('step record: Silver Box opens, synced', await openSynced('Silver Box'));
-      await check('step record: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));
       const [C, E, G, D, BK10] = [7, 11, 14, 9, 22].map((n) => 14 + n);
+      if ((await T()).layout.fm1 === 'modern') {
+        await emu.tap(B.seq);
+        await emu.tap(B.rec);
+        await check('step record: the empty cursor edits all notes', await emu.waitText('STEP 01/') && await emu.text('ALL NOTES') && !(await trackNotes()).length);
+        // The panel scans key state. A down and up in the same scan do not make a note.
+        for (const k of [C, E, G]) { await emu.key(k, true); await emu.elapse(80); }
+        for (const k of [G, E, C]) { await emu.key(k, false); await emu.elapse(80); }
+        const chord = await notesUntil(ns => ns.length === 3);
+        const root = Math.min(...chord.map(n => n.note));
+        await check('step record: the chord is written once', chord.length === 3 && chord.every(n => n.at === 0 && n.vel === 100)
+          && await emu.waitText('STEP 02/'), fmt(chord));
+        await emu.turn(ENC.algo, -1);
+        await emu.elapse(100);
+        await emu.turn(ENC.k1, 4);
+        const moved = await notesUntil(ns => ns.length === 3 && ns.every(n => n.at === 4));
+        await check('step record: K1 moves C E G together to step 5', [0, 4, 7].every(d => noteAt(moved, 4, root + d))
+          && await emu.waitText('STEP 05/'), fmt(moved));
+        await emu.key(E, true);
+        await emu.elapse(100);
+        await emu.turn(ENC.k2, -1);
+        await emu.elapse(100);
+        await emu.key(E, false);
+        const soft = await notesUntil(ns => noteAt(ns, 4, root + 4)?.vel === 99);
+        await check('step record: only E is softer, the cursor stays on step 5', soft.length === 3
+          && [0, 4, 7].every(d => noteAt(soft, 4, root + d)?.vel === (d === 4 ? 99 : 100))
+          && await emu.waitText('ALL NOTES') && await emu.text('STEP 05/'), fmt(soft));
+        await emu.tap(B.rec);
+        await emu.key(B.edit, true);
+        await emu.elapse(100);
+        for (let i = 0; i < 3; i++) { await emu.turn(ENC.k1, -1); await emu.elapse(100); }
+        await check('step record: three left clicks say SHIFT -3', await emu.waitText('SHIFT -3'));
+        await emu.key(B.edit, false);
+        const shifted = await notesUntil(ns => ns.length === 3 && ns.every(n => n.at === 1));
+        await check('step record: editor shifted the whole chord by three, not six', shifted.length === 3 && shifted.every(n => n.at === 1), fmt(shifted));
+        await emu.tap(B.home);
+        return;
+      }
+      await check('step record: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));
       await emu.key(B.rec, true);
       await emu.elapse(150);
       await emu.tap(WHITE[0]);
@@ -4239,12 +4314,7 @@ async function main() {
     // the editor's focus must end on the FM-1's device and page, never one further
     async focusTurns() {
       await check('focus turns: the 808 Kit opens, synced', await openSynced('808 Kit'));
-      // (#1044) the editor sends the FM-1 its focus as FOCUS when the upload ends (main.ts sendPatch), just after it says
-      // "patch on the FM-1". One that lands after the first turn puts the FM-1 back on the 808 kit with no FOCUS_NOW, and
-      // the editor stays on Drive. The editor's FOCUS commands reach the FM-1 in the order sent, so once the FM-1 shows
-      // Drive and then the 808 kit as the editor focuses them, that FOCUS has landed
-      const via = async (name) => (await page.evaluate((x) => window.__m1test.focus(x), name)) && (await emu.waitText(name.toUpperCase(), 3000));
-      const ready = (await via('Drive')) && (await via('808 kit'));
+      const ready = await focusKit();
       const where = async () => {
         const x = await T();
         const mirror = await page.evaluate(() => window.__m1test.emu());
@@ -4425,18 +4495,12 @@ async function main() {
       await check('909 velocity: back to 0', !!(await until(async () => ((await value()) === 0 ? 1 : null), 3000)), `value ${await value()}`);
       await emu.elapse(800);
     },
-    // #519 Q2: live P-lock recording from the FM-1's panel. The 808 Kit armed and REC recording: K1 on the kit's page locks
-    // its row on the step playing (LOCK and the value), a slow sweep locks each step it crosses, the row's own value stays,
-    // and the editor gets the locks when the sweep ends (LOCKS_NOW)
+    // #2131: a turn on the armed 808 Kit records motion without changing the row's usual value.
     async liveLock() {
       await check('live lock: the 808 Kit opens, synced', await openSynced('808 Kit'));
       const drums = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps');
       const before = JSON.parse(await patchJson());
-      await emu.tap(B.scl);
-      await check('live lock: SEL arms the kit with DRUMS', await emu.waitText('808 KIT ARMED', 1500));
-      await emu.elapse(1300);
-      await emu.tap(B.rec);                         // (stopped: REC starts the transport; COUNT-IN OFF, so it records at once)
-      await emu.elapse(600);
+      await startKitTake('live lock');
       let said = false;
       for (let i = 0; i < 10; i++) {                // (a slow sweep: a click every 100 ms, inside LREC_MS)
         await emu.turn(ENC.k1, 1);
@@ -4445,7 +4509,9 @@ async function main() {
       }
       await check('live lock: K1 while REC records says LOCK and its value', said);
       const locks = await until(async () => { const d = await drums(); return d?.locks?.length >= 2 ? d.locks : null; }, 4000);
-      await check('live lock: the editor gets the locks of the steps the sweep crossed (LOCKS_NOW)', !!locks, JSON.stringify((await drums())?.locks ?? []));
+      await check('live lock: the editor gets a connected sweep with an endpoint (LOCKS_NOW)',
+        locks?.some((l) => l.motion & 8) && locks.some((l) => l.motion !== undefined && !(l.motion & 8)),
+        JSON.stringify((await drums())?.locks ?? []));
       const after = JSON.parse(await patchJson());
       const kept = [...new Set((locks ?? []).map((l) => l.module))].every((id) =>
         JSON.stringify(after.modules.find((m) => m.id === id)?.params) === JSON.stringify(before.modules.find((m) => m.id === id)?.params));
@@ -4454,39 +4520,71 @@ async function main() {
       await emu.tap(B.play);
       await emu.elapse(500);
     },
-    // #519 Q2: SEQ held + a knob while REC records erases its row's locks on the steps it crosses, and SEQ's release opens
-    // no SEQ page
+    // Erase on the same row for more than a whole pass so both ends of even a two-point sweep are removed.
     async liveLockErase() {
       await check('live erase: the 808 Kit opens, synced', await openSynced('808 Kit'));
       const drums = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps');
       const P = () => page.evaluate(() => window.__m1test.panel());
-      await emu.tap(B.scl);
-      await check('live erase: SEL arms the kit with DRUMS', await emu.waitText('808 KIT ARMED', 1500));
-      await emu.elapse(1300);
-      await emu.tap(B.rec);
-      await emu.elapse(600);
-      for (let i = 0; i < 16; i++) {                // (locks on the steps of about a bar and a half)
+      await startKitTake('live erase');
+      for (let i = 0; i < 16; i++) {
         await emu.turn(ENC.k1, 1);
         await emu.elapse(100);
       }
-      const n0 = (await until(async () => { const d = await drums(); return d?.locks?.length >= 4 ? d.locks.length : null; }, 4000)) ?? 0;
-      await check('live erase: a sweep left locks to erase', n0 >= 4, `${n0} locks`);
+      const n0 = await until(async () => { const d = await drums(); return d?.locks?.some((l) => l.motion & 8) ? d.locks.length : null; }, 4000);
+      await check('live erase: a sweep left motion to erase', n0 >= 2, `${n0} points`);
       await emu.elapse(400);
-      await emu.key(B.seq, true);
+      const modern = (await T()).layout.fm1 === 'modern';
+      const erase = modern ? B.lfo : B.seq;
+      await emu.key(erase, true);
       await emu.elapse(100);
+      if (modern) await check('live erase: the device warns before the first turn', await emu.waitText('ERASE?', 1200));
       let said = false;
-      for (let i = 0; i < 10; i++) {
-        await emu.turn(ENC.k1, 1);
-        said ||= await emu.text('LOCKS');
+      for (let i = 0; i < 32; i++) {
+        if (!modern || i === 0) await emu.turn(ENC.k1, 1);
+        said ||= modern ? await emu.text('HOLD LFO') && await emu.text('LEVEL ') && await emu.text('/16')
+          : await emu.text('ERASE LEVEL LOCKS');
         await emu.elapse(100);
       }
-      await emu.key(B.seq, false);
+      await emu.key(erase, false);
       await emu.elapse(300);
-      await check('live erase: SEQ held + K1 says ERASE ... LOCKS', said);
-      const n1 = await until(async () => { const d = await drums(); const n = d?.locks?.length ?? 0; return n < n0 ? n : null; }, 4000);
-      await check('live erase: the editor has fewer locks (LOCKS_NOW)', n1 !== null, `${n0} -> ${(await drums())?.locks?.length ?? 0}`);
+      await check('live erase: modifier + K1 names the erased LEVEL row', said);
+      if (modern) await check('live erase: release reports the completed loop and motion removed',
+        await emu.text('16/16') && await emu.text('CUT MOTION'));
+      const erased = await until(async () => !(await drums())?.locks?.length, 4000);
+      await check('live erase: the editor loses the whole sweep (LOCKS_NOW)', n0 >= 2 && !!erased, `${n0} -> ${(await drums())?.locks?.length ?? 0}`);
       const p = await until(async () => { const x = await P(); return x.fm1 ? x : null; }, 1500);
-      await check('live erase: SEQ\'s release opened no SEQ page', p?.fm1?.page === 0, `page ${p?.fm1?.page}`);
+      await check('live erase: releasing the modifier kept the device page', p?.fm1?.page === 0, `page ${p?.fm1?.page}`);
+      if (modern) {
+        await emu.tap(B.seq);
+        await emu.key(B.home, true);
+        await emu.elapse(750);
+        for (let i = 0; i < 6; i++) {
+          await emu.turn(ENC.k1, -1);
+          await emu.elapse(100);
+        }
+        await emu.elapse(400);
+        const recorded = await until(async () => (await drums())?.locks?.some((l) => l.motion & 8), 4000);
+        await check('live erase: HOME records a new sweep from the grid', !!recorded);
+        await emu.key(B.lfo, true);
+        await check('live erase: HOME + LFO warns before the first turn', await emu.waitShows('ERASE?', 1200) && !(await emu.shows('ERASE')));
+        await emu.turn(ENC.k1, 1);
+        await check('live erase: HOME shows the erasing LEVEL knob and hold progress',
+          await emu.waitShows('ERASE', 1200) && await emu.text('LEVEL ') && await emu.text('HOLD LFO') && await emu.text('/16'));
+        await emu.elapse(3200);
+        await emu.key(B.lfo, false);
+        await emu.elapse(300);
+        await check('live erase: LFO up under HOME confirms just the motion removed',
+          await emu.text('16/16') && await emu.text('CUT MOTION'));
+        const cleared = await until(async () => !(await drums())?.locks?.length, 4000);
+        // The receipt occupies the page title for 1.5 seconds, not the LEVEL value.
+        await check('live erase: LFO up keeps the instrument and the editor loses its sweep',
+          !!cleared && await emu.text('808 KIT') && !(await emu.text('ERASE')) && await emu.waitText('ACCENT', 2000));
+        await emu.key(B.home, false);
+        await emu.elapse(300);
+        const grid = (await P()).fm1;
+        await check('live erase: HOME up returns to STEPS', grid?.page === 8 && grid.recording
+          && await emu.text('PATTERN') && !(await emu.text('ACCENT')));
+      }
       await emu.tap(B.rec);
       await emu.tap(B.play);
       await emu.elapse(500);
@@ -7247,110 +7345,120 @@ async function main() {
       await modern('modernLock', async () => {
         await emu.key(B.play, true);
         await emu.elapse(900);
-        await check('modernLock: PLAY held alone: its layer (tempo, tap tempo)', await emu.waitText('tap tempo', 2000));
+        await check('modernLock: PLAY held alone shows the track mute keys', await emu.waitText('mute', 2000));
         await emu.tap(B.home);
         await check('modernLock: PLAY held + HOME: PLAY LOCKED', await emu.waitText('LOCKED', 2000));
         await emu.key(B.play, false);
         await emu.elapse(800);
-        await check('modernLock: PLAY let go: its layer stays open, the transport stopped', (await emu.text('tap tempo')) && !(await T()).deviceRunning);
+        await check('modernLock: PLAY let go: its layer stays open, the transport stopped', (await emu.text('mute')) && !(await T()).deviceRunning);
         await emu.snap('modern-lock');
         await emu.tap(B.home);
         await emu.elapse(600);
-        await check('modernLock: HOME again closes it', !(await emu.text('tap tempo')) && !(await T()).deviceRunning);
+        await check('modernLock: HOME again closes it', !(await emu.text('mute')) && !(await T()).deviceRunning);
       });
     },
-    async modernClear() {   // #552 (D-1905): SEQ + REC held 2 s clears the track's pattern (the top bar's question and its red line),
-                            // let go sooner nothing; HOME + OCT- undoes it and HOME + OCT+ redoes it; ENV + REC held 2 s
-                            // clears every pattern and song
+    async modernClear() {
       await check('modernClear: the 808 Kit opens, synced', await openSynced('808 Kit'));
       await modern('modernClear', async () => {
         await emu.tap(B.seq, 120);
-        const shown = await emu.waitText('ALGO track', 3000);
-        for (const k of [0, 4, 8]) await emu.tap(WHITE[k]);   // (the 808 Kit ships silent: MODERN's drum grid, WHITE step)
-        const before = await notesUntil((ns) => ns.length >= 3);
-        await check('modernClear: the SEQ page, three hits put on the kit\'s pattern', shown && before.length >= 3, fmt(before));
-        await emu.key(B.seq, true);
-        await emu.elapse(150);
-        await emu.key(B.rec, true);
-        await check('modernClear: SEQ + REC held: the question in the top bar', await emu.waitText('CLEAR P', 1500));
-        await emu.elapse(700);
-        await emu.key(B.rec, false);
-        await emu.elapse(300);
-        await check('modernClear: let go before 2 s: the question goes, no message (D-1976), the hits stay', !(await emu.text('REC AGAIN')) && !(await emu.text('NOT CLEARED')) && (await trackNotes()).length === before.length,
-          fmt(await trackNotes()));
-        await emu.snap('modern-not-cleared');
-        await emu.elapse(400);
-        await emu.key(B.rec, true);
-        await emu.elapse(2600);
-        await emu.key(B.rec, false);
+        const shown = await emu.waitText('PATTERN 1:', 3000);
+        for (const k of [0, 4, 8]) await emu.tap(WHITE[k]);
+        const before = await notesUntil(ns => ns.length === 3);
+        await check('modernClear: three hits on the drum grid', shown && before.length === 3, fmt(before));
+        const ask = async () => {
+          await emu.key(B.seq, true);
+          await emu.elapse(150);
+          await emu.tap(B.rec);
+          await check('modernClear: SEQ + REC asks before clearing', await emu.waitText('REC AGAIN', 1500) && await emu.text('CLEAR P01'));
+        };
+        await ask();
         await emu.key(B.seq, false);
-        let ns = await notesUntil((x) => !x.length);
-        await emu.elapse(300);
-        await check('modernClear: held 2 s: the grid empties, the question goes with no message (D-1976), the editor\'s track empty', !(await emu.text('REC AGAIN')) && !ns.length, fmt(ns));
         await emu.elapse(400);
-        await emu.key(B.home, true);
-        await emu.elapse(150);
-        await emu.tap(B.octDown);
-        await emu.key(B.home, false);
-        ns = await notesUntil((x) => x.length === before.length);
-        await check('modernClear: HOME + OCT-: UNDONE, the hits back', (await emu.waitText('UNDONE', 2000)) && ns.length === before.length, fmt(ns));
+        const intact = async () => JSON.stringify(await trackNotes()) === JSON.stringify(before);
+        await check('modernClear: releasing SEQ cancels silently, all three hits stay',
+          !(await emu.text('REC AGAIN')) && !(await emu.text('NOT CLEARED')) && await intact());
+        await emu.snap('modern-not-cleared');
+        await ask();
+        await emu.tap(B.rec);
+        await emu.key(B.seq, false);
+        const empty = async () => !(await notesUntil(ns => !ns.length)).length;
+        await check('modernClear: REC again clears the track in the editor and on STEPS', await empty() && await emu.waitText('PATTERN 1:', 1500) && !(await emu.text('REC AGAIN')));
+        const history = async key => {
+          await emu.key(B.edit, true);
+          await emu.elapse(150);
+          await emu.tap(key);
+          // Releasing EDIT restores the pattern header, ending its message.
+          const shown = await emu.waitText(key === B.octDown ? 'UNDONE' : 'REDONE', 1500);
+          await emu.key(B.edit, false);
+          await emu.elapse(300);
+          return shown;
+        };
+        await check('modernClear: EDIT + OCT- restores the hits', await history(B.octDown) && !!(await until(intact, 2000)));
         await emu.snap('modern-undone');
-        await emu.elapse(400);
-        await emu.key(B.home, true);
-        await emu.elapse(150);
-        await emu.tap(B.octUp);
-        await emu.key(B.home, false);
-        ns = await notesUntil((x) => !x.length);
-        await check('modernClear: HOME + OCT+: redone, empty again', !ns.length, fmt(ns));
-        await emu.elapse(400);
-        await emu.key(B.home, true);
-        await emu.elapse(150);
-        await emu.tap(B.octDown);
-        await emu.key(B.home, false);
-        await notesUntil((x) => x.length === before.length);
-        await emu.elapse(400);
-        await emu.key(B.env, true);
-        await emu.elapse(150);
-        await emu.key(B.rec, true);
-        await check('modernClear: ENV + REC held: CLEAR ALL PATTERNS AND SONGS?', await emu.waitText('CLEAR ALL', 1500));
-        await emu.elapse(2600);
-        for (const b of [B.rec, B.env]) await emu.key(b, false);
-        ns = await notesUntil((x) => !x.length);
-        await check('modernClear: held 2 s: PATTERNS + SONGS CLEARED, the track empty', (await emu.waitText('SONGS CLEARED', 2000)) && !ns.length, fmt(ns));
-        await emu.tap(B.seq, 120);
+        await check('modernClear: EDIT + OCT+ clears the track again', await history(B.octUp) && await empty());
+        await check('modernClear: undo again before CLEAR ALL', await history(B.octDown) && !!(await until(intact, 2000)));
+        await emu.tap(B.env);
+        await emu.turn(ENC.algo, 1);
+        await check('modernClear: TRACKS page two offers CLEAR ALL', await emu.waitText('CLEAR ALL', 2000));
+        await emu.turn(ENC.k4, 1);
+        await check('modernClear: K4 arms the clear without deleting the hits', await emu.waitText('HOLD GLO', 1500) && await intact());
+        await emu.key(B.glo, true);
+        await emu.elapse(2300);
+        await emu.key(B.glo, false);
+        await check('modernClear: GLO held clears patterns and songs', await emu.waitText('PATTERNS + SONGS', 2000) && await emu.text('CLEARED') && await empty());
+        await emu.tap(B.env);
+        await emu.tap(B.home);
       });
     },
-    async modernEnv() {   // #552 (D-1905): ENV opens the track's defaults (DEFAULTS 1/2: LENGTH, RATE, SWING, GATE; ALGO 2/2: SWING
-                          // NOTE); K3 there is the track's swing, which the editor follows; ENV again goes back
+    async modernEnv() {
       await check('modernEnv: Silver Box opens, synced', await openSynced('Silver Box'));
       const swingOf = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps')?.params?.swing ?? 50;
       await modern('modernEnv', async () => {
+        await emu.tap(B.seq);
         await emu.tap(B.env, 120);
-        await check('modernEnv: ENV: the track\'s defaults, LENGTH and GATE', (await emu.waitText('DEFAULTS', 2000)) && (await emu.waitText('GATE', 1000)));
-        await emu.snap('modern-defaults');
+        // LENGTH straddles the slider's edge at 16 steps. RATE and GATE sit on solid backgrounds.
+        await check('modernEnv: ENV from STEPS opens TRACKS', await emu.waitText('TRACKS', 2000) && await emu.text('RATE') && await emu.text('GATE'));
+        await emu.snap('modern-tracks');
         const before = await swingOf();
         await emu.turn(ENC.k3, 3);
         await check('modernEnv: K3: the track\'s swing, the editor follows', !!(await until(async () => (await swingOf()) > before, 3000)), `swing ${await swingOf()}`);
+        // Let the reverse turn finish on the swing row. A detent during ENV would consume its tap.
+        const raised = await swingOf();
         await emu.turn(ENC.k3, -3);
+        await check('modernEnv: K3 back reduces swing', !!(await until(async () => (await swingOf()) < raised, 3000)));
         await emu.turn(ENC.algo, 1);
-        await check('modernEnv: ALGO: 2/2, SWING NOTE', await emu.waitText('SWING NOTE', 2000));
+        await check('modernEnv: ALGO: 2/2, SWING NOTE', await emu.waitText('SWING NOTE', 2000) && await emu.waitText('CLEAR ALL', 2000));
         await emu.tap(B.env, 120);
-        await check('modernEnv: ENV again: back on the device page', await emu.waitOwnPage(3000));
+        const back = await emu.waitText('PRESS REC', 3000) && await emu.text('TO WRITE NOTES');
+        await emu.snap('modern-return-roll');
+        await check('modernEnv: ENV again returns to the empty piano roll', back, JSON.stringify((await page.evaluate(() => window.__m1test.panel())).fm1));
+        await emu.tap(B.home);
       });
     },
-    async modernSel() {   // #552 (D-1905): SEL held 1 s on a device page adds its device to the armed ones (a layer), again drops it
+    async modernSel() {
       await check('modernSel: the 808 Kit opens, synced', await openSynced('808 Kit'));
       await modern('modernSel', async () => {
-        const n0 = (await T()).armed.length;
-        const hold = async () => { await emu.key(B.scl, true); await emu.elapse(1300); await emu.key(B.scl, false); await emu.elapse(300); };
-        await hold();
-        await check('modernSel: SEL held 1 s: the footer says ARM (no message, D-1976), the editor\'s armed set grows', (await emu.waitText('ARM ', 2000)) && !(await emu.text(' ARMED'))
-          && !!(await until(async () => ((await T()).armed.length > n0 ? 1 : null), 3000)), `armed ${JSON.stringify((await T()).armed)}`);
-        await emu.elapse(1000);
-        await hold();
-        await check('modernSel: held 1 s again: no message (D-1976), the editor\'s set as it was',
-          !(await emu.text('DISARMED')) && !(await emu.text('KEYS WIRED'))
-          && !!(await until(async () => ((await T()).armed.length === n0 ? 1 : null), 3000)), `armed ${JSON.stringify((await T()).armed)}`);
+        const unarmed = async () => !(await T()).armed.length;
+        const selectKit = async () => {
+          await emu.key(B.scl, true);
+          await emu.elapse(150);
+          await emu.tap(BLACK[1]);   // Main, then the kit
+          await emu.key(B.scl, false);
+          await emu.elapse(300);
+        };
+        await emu.key(B.scl, true);
+        await emu.elapse(1300);
+        await emu.key(B.scl, false);
+        await emu.elapse(300);
+        await check('modernSel: holding SEL alone leaves the kit unarmed', await unarmed() && !(await emu.text('ARMED')));
+        await selectKit();
+        const kit = JSON.parse(await patchJson()).assemblies.find(a => a.name === '808 kit');
+        // The LCD draws a disc, not the word ARMED. Read its track name and the editor's exact armed set.
+        await check('modernSel: SEL + black 2 arms the kit without a toast', await emu.waitText('DRUMS', 2000) && !(await emu.text('808 KIT ARMED'))
+          && !!(await until(async () => { const a = (await T()).armed; return a.length === 1 && a[0] === `a${kit.id}`; }, 3000)), JSON.stringify((await T()).armed));
+        await selectKit();
+        await check('modernSel: the same key disarms the kit without a toast', !(await emu.text('DISARMED')) && !(await emu.text('KEYS WIRED'))
+          && !(await emu.text('ARMED')) && !!(await until(unarmed, 3000)), JSON.stringify((await T()).armed));
       });
     },
     async editorIgnore() {   // #702: GLO > LINK > CONNECTIONS > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why

@@ -9,6 +9,8 @@ static uint8_t fb_dirty;                   /* the framebuffer changed since the 
 #ifdef FB_WATCH
 static uint8_t fb_changes[240 * 240];      /* panel_test.c: how often each pixel changed value since fb_watch_reset() .. */
 static uint8_t fb_sends[240 * 240];        /* .. and how often it was sent, whatever its value */
+#endif
+#if defined(FB_WATCH) && !defined(FB_NO_PIXEL_COUNTS)
 #define FB_PUT(p, c) (fb_sends[p] += fb_sends[p] < 255u, fb_changes[p] += fb[p] != (c) && fb_changes[p] < 255u, fb[p] = (c))
 #else
 #define FB_PUT(p, c) (fb[p] = (c))
@@ -463,6 +465,7 @@ static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to, uint32_t 
 }
 #endif
 static int host_patterns_room = 1;                   /* (panel_test.c: 0, the binary has no room: a copy is refused) */
+static int m1_can_copy(void) { return 1; }           /* (the preview plays older formats directly, without m1_set_current) */
 static int m1_patterns_fit(void) { return host_patterns_room; }   /* (the preview keeps no patch) */
 static uint32_t m1_track_npar(uint32_t mod) { (void)mod; return 0; }   /* (a double of pattern 1, D-838: the preview keeps no patch) */
 static int m1_track_fit(uint32_t mod, int npar) { (void)mod; (void)npar; return host_patterns_room; }
@@ -475,16 +478,29 @@ static void m1_origins_drop(void)                    /* (clear all, #1178: every
             host_set_origin(pv_bin[at], pv_bin[at + 1u], 0);
 }
 static int m1_patch_locks(void) { host_patch_wrote++; return 1; }      /* (the preview keeps no patch: the engine has the locks) */
+/* The preview sends its locks to the editor, which encodes the patch in the required format. */
+static int m1_motion_ready(void) { return 1; }
 /* the pattern store's glue (patlink.c, #901) on the previewed binary: what proto.c sends stood in (its status codes above) */
 static int m1_steps_write(uint32_t s, uint64_t omit) { (void)s; (void)omit; host_patch_wrote++; return 1; }   /* (the preview keeps no patch) */
 static int m1_steps_sec(uint32_t s) { (void)s; return 1; }
 static int m1_can_wide(void) { return 0; }                /* (pattern 1 never goes to the store in the preview, #1292) */
-static int32_t m1_steps_cost(uint32_t s, uint64_t omit) { (void)s; (void)omit; return 0; }
+static int32_t m1_steps_cost(uint32_t s, uint64_t omit) { (void)s; (void)omit; return host_patterns_room ? 0 : M1_PATCH_MAX; }
 static const char *m1_patch_name(void) { return "PREVIEW"; }
 static int m1_patch_links(const uint8_t *s, uint32_t n) { (void)s; (void)n; host_patch_wrote++; return 1; }   /* (no links in the preview) */
 static uint32_t host_link_told;             /* (panel_test.c: PAT_LINK_NOW sent) */
 static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash) { (void)p; (void)id; (void)hash; host_link_told++; }
-static void m1_track_pattern_now(uint32_t mod, uint32_t pattern) { (void)pattern; m1_track_now(mod); }
+static void m1_track_pattern_now(uint32_t mod, uint32_t pattern)
+{
+#ifdef HOST_STEP_HOOKS
+    const uint32_t *w;
+    int n = eng_pattern_notes(mod, pattern, &w);
+    if (n >= 0)
+        host_pattern_notify(mod, pattern, w, (uint32_t)n);
+#else
+    (void)pattern;
+    m1_track_now(mod);
+#endif
+}
 #define m1_cur pv_bin
 #define m1_cur_len pv_len
 #include "../src/patlink.c"

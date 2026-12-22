@@ -669,26 +669,35 @@ export function patternWords(notes: readonly StepNote[] | undefined): { short: b
 /**
  * A P-lock (#524, #519 Q1..Q5): on step `at` of a pattern, a row of the device the track plays (pages.ts Device.track: a
  * module's parameter, `module` its id, `param` its name) plays `value` (in the parameter's own units, as ModuleInst.params)
- * instead of its normal value. A step without a lock on that row plays the normal value: the device page's, or what a knob
- * set last. On a poly device a lock moves the whole device, every voice. Both engines apply a lock while the playhead is
- * on its step (engine.ts applyLocks, engine.c locks_step); the binary carries them in the locks section (patchbin.ts
- * lockRecord, format 49).
+ * instead of its normal value. A manual lock overrides recorded motion for that step only. Without either the row plays
+ * its normal value: the device page's, or what a knob set last. On a poly device a lock moves every voice.
  */
 export interface StepLock {
   at: number;
   module: number;
   param: string;
   value: number;
+  /** Absent: manual. Otherwise bits 0..2 are the eighth of the step, bit 3 connects to the next point of this row.
+   *  Otherwise hold until the next point or the end of this pass (#2131). */
+  motion?: number;
 }
+
+/** Format 81, pattern payload 5 and LOCKS_NOW: the step byte marks a point and its outgoing segment. The row
+ *  (parameter index outside the patch) carries the phase. Manual locks keep both bytes unchanged. */
+export const lockAtByte = (at: number, motion?: number): number => motion === undefined ? at : at | 0x80 | ((motion & 8) << 3);
+export const lockIndexByte = (index: number, motion?: number): number => motion === undefined ? index : index | ((motion & 7) << 5);
+export const lockMotion = (atByte: number, indexByte: number): { motion?: number } =>
+  atByte & 0x80 ? { motion: ((atByte & 0x40) >> 3) | (indexByte >> 5) } : {};
 /** the most locks a pattern holds (#519 Q1: the FM-1's patch bytes); engine.c ENG_PAT_LOCKS */
 export const LOCKS_MAX = 64;
 /** the most rows one track locks, over all its patterns (engine.c ENG_LOCK_TARGETS counts them for the whole patch) */
 export const LOCK_ROWS_MAX = 32;
 
-const lockOrder = (a: StepLock, b: StepLock): number => a.at - b.at || a.module - b.module || (a.param < b.param ? -1 : a.param > b.param ? 1 : 0);
+const lockPhase = (motion?: number): number => motion === undefined ? -1 : motion & 7;
+const lockOrder = (a: StepLock, b: StepLock): number => a.at - b.at || a.module - b.module || (a.param < b.param ? -1 : a.param > b.param ? 1 : lockPhase(a.motion) - lockPhase(b.motion));
 
-/** a pattern's locks from anything: valid, sorted by step, then row, one per step and row (the last kept), at most
- * LOCKS_MAX; undefined when there are none */
+/** One manual lock and up to eight points per step and row, last at each phase wins (including its outgoing bit).
+ *  Sorted by step, row and phase, at most LOCKS_MAX; undefined when there are none. */
 export function fixLocks(raw: unknown): StepLock[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const by = new Map<string, StepLock>();
@@ -697,22 +706,26 @@ export function fixLocks(raw: unknown): StepLock[] | undefined {
     const o = r as Record<string, unknown>;
     const at = Number(o.at), module = Number(o.module), value = Number(o.value);
     if (!Number.isInteger(at) || at < 0 || at >= STEPS_MAX || !Number.isInteger(module) || module < 0 || typeof o.param !== 'string' || !o.param || !Number.isFinite(value)) continue;
-    by.set(`${at}/${module}/${o.param}`, { at, module, param: o.param, value });
+    const motion = o.motion;
+    if (motion !== undefined && (typeof motion !== 'number' || !Number.isInteger(motion) || motion < 0 || motion > 15)) continue;
+    const l: StepLock = { at, module, param: o.param, value };
+    if (motion !== undefined) l.motion = motion;
+    by.set(`${at}/${module}/${lockPhase(motion)}/${o.param}`, l);
   }
   const out = [...by.values()].sort(lockOrder).slice(0, LOCKS_MAX);
   return out.length ? out : undefined;
 }
 
-/** the locks on step k */
-export const locksAt = (locks: readonly StepLock[] | undefined, k: number): StepLock[] => locks?.filter((l) => l.at === k) ?? [];
+/** The manual locks on step k. Editing one must not replace the motion underneath it. */
+export const locksAt = (locks: readonly StepLock[] | undefined, k: number): StepLock[] => locks?.filter((l) => l.at === k && l.motion === undefined) ?? [];
 
-/** step k's lock on a row set (value) or removed (null); undefined when none are left. A new lock past LOCKS_MAX is not
- * added (the list comes back unchanged) */
-export function setLock(locks: readonly StepLock[] | undefined, k: number, module: number, param: string, value: number | null): StepLock[] | undefined {
-  const out = (locks ?? []).filter((l) => !(l.at === k && l.module === module && l.param === param));
+/** Set or remove (null) a manual lock, or just the given motion phase. A new lock past LOCKS_MAX is not added. */
+export function setLock(locks: readonly StepLock[] | undefined, k: number, module: number, param: string, value: number | null, motion?: number): StepLock[] | undefined {
+  const phase = lockPhase(motion);
+  const out = (locks ?? []).filter((l) => !(l.at === k && l.module === module && l.param === param && lockPhase(l.motion) === phase));
   if (value !== null) {
-    if (out.length >= LOCKS_MAX) return fixLocks([...(locks ?? [])]);
-    out.push({ at: k, module, param, value });
+    if (out.length >= LOCKS_MAX) return fixLocks(locks);
+    out.push({ at: k, module, param, value, motion });
   }
   return fixLocks(out);
 }
