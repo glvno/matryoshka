@@ -45,6 +45,7 @@ export class AudioHost {
   private frame = 0;
   /** the audio went on or off (running and not muted): the deck's Audio on / Panic button follows it */
   onState: () => void = () => {};
+  onReload: () => void = () => {};
   onValues: (values: ParameterValues | null) => void = () => {};
   onError: (msg: string) => void = () => {};
   /** a watched output's mean over the last two blocks (a sidebar slider's source, by key) */
@@ -132,6 +133,7 @@ export class AudioHost {
       o = { op: 'load', bin: new Uint8Array() };   // (it goes silent: no stale patch plays on)
     }
     this.node.port.postMessage({ t: 'fm1', o } satisfies HostMsg);
+    this.onReload();
   }
 
   /** a reload soon (edits in a row, a drag: one load) */
@@ -228,6 +230,7 @@ export class AudioHost {
       if (this.listenOn) this.send({ t: 'listen', srcs: this.listenOn });
       for (const msg of this.early) this.send(msg);
       this.early = [];
+      this.onReload();
       for (const msg of this.watches.values()) node.port.postMessage(msg);
       this.startFm1();
       if (this.engine === 'fm1') node.port.postMessage({ t: 'fm1use', on: true } satisfies HostMsg);
@@ -271,6 +274,7 @@ export class AudioHost {
     this.onValues(null);
     this.send({ t: 'patch', patch, revision: this.revision, ...(glide ? { glide } : {}) });
     this.fm1Queue(30);
+    this.onReload();
   }
 
   /** silence both engines before a snapshot switch (D-970): `patch` (the one on screen) loads again with every voice let go

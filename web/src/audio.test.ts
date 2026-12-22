@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioHost } from './audio';
-import { emptyPatch } from './patch';
+import { DEFS } from './modules';
+import type { HostMsg } from './worklet';
+import { addModule, emptyPatch } from './patch';
 import type { ParameterValues } from './engine';
 
 vi.mock('./worklet.ts?worker&url', () => ({ default: 'worklet.js' }));
@@ -140,4 +142,42 @@ it('keeps Stop effective when worklet initialization finishes later', async () =
   await host.start();
   expect(host.muted).toBe(false);
   expect(context.gainNode.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 0, 0.01);
+});
+
+it('replays every live lane after FM-1 startup and structural reloads', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]).buffer }));
+  try {
+    const host = new AudioHost();
+    const patch = emptyPatch();
+    addModule(patch, DEFS.fm1, 0, 0);
+    const track = addModule(patch, DEFS.steps, 0, 0);
+    const targets = [addModule(patch, DEFS.const, 0, 0), addModule(patch, DEFS.const, 0, 0)];
+    track.locks = targets.map((m) => ({ at: 0, module: m.id, param: 'value', value: 0.2, motion: 0 }));
+    const playback = structuredClone(patch);
+    playback.modules.find((m) => m.id === track.id)!.locks!.forEach((l) => { l.value = 0.8; });
+    host.onReload = () => targets.forEach((m, i) => host.liveLocks(playback, track.id, 0, m.id, 'value', i ? null : 0.8));
+    host.setPatch(patch);
+    await host.start();
+    const check = () => {
+      const messages = node.port.postMessage.mock.calls.map(([m]) => m as HostMsg);
+      const lastLoad = messages.findLastIndex((m) => m.t === 'fm1' && m.o.op === 'load');
+      expect(lastLoad).toBeGreaterThanOrEqual(0);
+      const locks = messages.slice(lastLoad + 1).flatMap((m) => m.t === 'fm1' && m.o.op === 'locks' ? [m.o] : []);
+      for (const [i, value] of [52429, null].entries()) {
+        expect(locks.some((m) => m.target === i + 2 && m.v === value && m.words[1] === 52429)).toBe(true);
+      }
+      expect(track.locks!.map((l) => l.value)).toEqual([0.2, 0.2]);
+    };
+    node.port.postMessage.mockClear();
+    await host.setEngine('fm1');
+    check();
+    node.port.postMessage.mockClear();
+    host.setPatch(patch);
+    vi.advanceTimersByTime(30);
+    check();
+  } finally {
+    vi.useRealTimers();
+  }
 });
