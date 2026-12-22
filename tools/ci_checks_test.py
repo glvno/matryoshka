@@ -29,7 +29,7 @@ class SelectionTests(unittest.TestCase):
         known = set(self.config['host_commands'])
         for rule in self.config['rules']:
             with self.subTest(rule=rule['name']):
-                self.assertEqual([h for h in rule['host'] if h not in known], [])
+                self.assertEqual([h for h in rule['host'] + rule.get('local_host', []) if h not in known], [])
 
     def test_changed_web_test_and_companion_are_targeted(self):
         selected = ci.select(['web/src/roll.ts', 'web/src/piano.test.ts'], self.config, 'web')
@@ -287,6 +287,61 @@ class SelectionTests(unittest.TestCase):
             path.write_text(json.dumps({'commit': 'b'*40, 'mode': 'rc', 'web': []}))
             with patch.object(ci, 'git', return_value='a'*40), self.assertRaisesRegex(ValueError, 'different commit'):
                 ci.execute(path, 'web')
+
+
+class LocalChecksTests(unittest.TestCase):
+    """Local commands own the tests otherwise supplied by standalone CI jobs."""
+
+    def test_local_commands_execute_affected_checks_once(self):
+        cases = [
+            ('tools/m1_link.py', 'tools/m1_link_test.py', None),
+            ('tools/m1_link_test.py', 'tools/m1_link_test.py', None),
+            ('tools/ledger_check.py', 'tools/ledger_check_test.py', None),
+            ('tools/ledger_check_test.py', 'tools/ledger_check_test.py', None),
+            ('.github/workflows/ledger-check.yml', 'tools/ledger_check_test.py', None),
+            *[(path, 'tools/coverage_record_test.py', 'src/coverage.test.ts') for path in [
+                'tools/coverage_record.py', 'tools/coverage_record_test.py',
+                'web/src/coverage.ts', 'web/src/about.ts', 'web/scripts/coverage-stats.ts',
+                '.github/workflows/pages.yml', 'release/coverage/v1/manifest.json']],
+        ]
+        for path, host_test, web_test in cases:
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as temp:
+                with patch.object(ci, 'ROOT', Path(temp)), \
+                     patch.object(ci, 'changed_paths', return_value=[path]) as changed, \
+                     patch.object(ci, 'git', return_value='a' * 40), \
+                     patch.object(ci.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as run:
+                    for area in ('firmware', 'web'):
+                        with patch('sys.argv', ['ci_checks.py', 'local', '--area', area, '--base', 'topic']):
+                            ci.main()
+                        changed.assert_called_with('topic', head=None, merge_base=True)
+                    commands = [call.args[0] for call in run.call_args_list]
+                    self.assertEqual(commands.count(['python3', host_test]), 1)
+                    if web_test:
+                        self.assertEqual(sum(web_test in command for command in commands), 1)
+                    self.assertFalse(any('emu:scenarios' in command for command in commands))
+
+    def test_standalone_checks_stay_owned_by_ci_jobs(self):
+        config = json.loads(ci.CONFIG.read_text())
+        for path, check in [('tools/m1_link_test.py', 'm1-link'),
+                            ('tools/ledger_check_test.py', 'ledger')]:
+            for area in ('firmware', 'web'):
+                with self.subTest(path=path, area=area):
+                    self.assertNotIn(check, ci.select([path], config, area)['host'])
+
+    def test_local_unmapped_web_input_does_not_run_full_host_suite(self):
+        config = json.loads(ci.CONFIG.read_text())
+        chosen = ci.select(['web/src/new_view.ts'], config, 'firmware', local=True)
+        self.assertEqual(chosen['host'], [])
+
+    def test_local_standalone_failure_fails_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(ci, 'ROOT', Path(temp)), \
+                 patch.object(ci, 'changed_paths', return_value=['tools/ledger_check_test.py']), \
+                 patch.object(ci, 'git', return_value='a' * 40), \
+                 patch.object(ci.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)), \
+                 patch('sys.argv', ['ci_checks.py', 'local', '--area', 'firmware']):
+                with self.assertRaisesRegex(SystemExit, 'host checks failed: ledger'):
+                    ci.main()
 
 
 class GitComparisonTests(unittest.TestCase):

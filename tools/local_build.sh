@@ -18,7 +18,6 @@ out=$(mktemp -d "$PWD/build/local.XXXXXXXX")
 echo "Local development builds: $out"
 npm --prefix web run export-defs
 python3 tools/gen_font.py
-if [[ -n $only ]]; then npm --prefix web run fm1-wasm; fi
 
 compile() {
     local layout=$1 link=$2 dir=$3 log=$4
