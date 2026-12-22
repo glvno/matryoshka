@@ -728,6 +728,9 @@ ENG_RARE void speak_init(speak_t *s, const uint8_t *data);
  * module one per voice (engine.ts: Inst) */
 typedef struct {
     uint8_t sum0, nsum;              /* its summed inputs in E.sum[] */
+    uint8_t sp;                      /* its module's `out` is read only at the sparse points (sparse_build; in what was padding);
+                                      * an oscillator: the input of `rd` its out goes to */
+    uint8_t rd;                      /* an oscillator: the one module that reads it, a Selector or Mixer (NO_READER: osc_unheard) */
     int32_t *eff;                    /* its type's npar effective values, in par_pool (par_spare until it loads) */
     const esig_t *in[MAX_IN];
     esig_t *out[MAX_OUT];
@@ -867,6 +870,7 @@ typedef struct {
 /* a sum a scaled cable feeds (#1475, ENG_SCALED): its sources' gains and its offset are in E.sclw from E.sum_w[first]
  * (eng_load), not their weights */
 #define SUM_SCL 0x8000u
+#define SUM_SP 0x4000u               /* a sum read only at the sparse points (sparse_build) */
 
 /* a part: the note it plays (what the Part module, or the Main module for the shared keyboard, outputs) plus what the
  * allocator needs (engine.ts VoiceState). (A "voice" in the panel's words is a whole patch, eng_t.) */
@@ -3449,6 +3453,94 @@ static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
         return t == T_OUTPUT ? def_pdef(d, j) : hi;
     return v < lo ? lo : v;
 }
+/* Sparse signals: an oscillator reads its pitch at every INC_SPAN-th sample and the block's last (inc_start, inc_span), the
+ * Multimode filter its cv at every 4th (filter_run). A Scale, a Selector or a sum that only such inputs read, directly or
+ * through more of them, is worked out at those samples alone (SPARSE: every 4th and the last, 33 of 128); the rest of its
+ * buffer holds old values nobody reads. The cables, the matrix and the side routes are fixed by the load, so which signals
+ * these are is too. Never sparse: a signal a parameter input averages (cvp, side), one read in the next block, one that
+ * leaves its poly group (part_quiet reads all of it), an effect's (m_fx), and a pair's right side. */
+#ifndef ENG_SPARSE
+#define ENG_SPARSE (!ENG_AOT)        /* (compiled assemblies read their members' signals themselves) */
+#endif
+#define SPARSE(BODY) do {                                                               \
+        UNROLL4                                                                         \
+        for (i = 0; i < n; i += 4u) { BODY }                                            \
+        if (n && ((n - 1u) & 3u)) { i = n - 1u; BODY }                                  \
+    } while (0)
+#if ENG_SPARSE
+/* does module m read its input j at the sparse points only */
+static int sparse_in(uint32_t m, uint32_t j)
+{
+    const node_t *nd = &E.node[m];
+    if (nd->fxrun || (nd->side >> j & 1u))
+        return 0;
+    switch (nd->type) {
+    case T_OSC: return j == OSC_I_PITCH;
+    case T_FILTER: return j == FILTER_I_CV;
+    case T_SCALE: return j == SCALE_I_IN && inst_pool[nd->inst0].sp;
+    case T_SELECT: return j == SELECT_I_POS || (j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u && inst_pool[nd->inst0].sp);
+    default: return 0;
+    }
+}
+#define NO_READER 0xFFu              /* (a module index is under ENG_MAX_MODULES) */
+/* an oscillator with one cable, into a Selector's or a Mixer's own input in the same group: that reader, for osc_unheard */
+static void reader_build(void)
+{
+    uint32_t m, c, v;
+    for (m = 0; m < E.nmod; m++) {
+        const node_t *nd = &E.node[m];
+        uint32_t n = 0, rd = NO_READER, j = 0;
+        if (nd->type != T_OSC)
+            continue;
+        for (c = 0; c < E.ncab; c++)
+            if (E.from_m[c] == m) {
+                rd = E.to_m[c];
+                j = CAB_TP(c);
+                n++;
+            }
+        if (n != 1u || nd->fxrun || E.node[rd].grp != nd->grp || E.node[rd].ninst != nd->ninst || E.node[rd].fxrun ||
+            (E.node[rd].side >> j & 1u) ||
+            !(E.node[rd].type == T_SELECT ? j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u
+                                          : E.node[rd].type == T_MIXER && j >= MIXER_I_IN1 && j < MIXER_I_IN1 + 4u))
+            rd = NO_READER;
+        for (v = 0; v < nd->ninst; v++) {
+            inst_pool[nd->inst0 + v].rd = (uint8_t)rd;
+            inst_pool[nd->inst0 + v].sp = (uint8_t)j;
+        }
+    }
+}
+/* pos: scratch, each module's place in E.order. From the last module back, so every reader is settled before its source */
+static void sparse_build(uint8_t *pos)
+{
+    uint8_t full[(ENG_MAX_MODULES + 7u) / 8u] = {0}, some[(ENG_MAX_MODULES + 7u) / 8u] = {0};
+    uint32_t k, v, c;
+    for (k = 0; k < E.norder; k++)
+        pos[E.order[k]] = (uint8_t)k;
+    for (c = 0; c < E.ncab; c++) {
+        const uint32_t f = E.from_m[c], t = E.to_m[c];
+        if (pos[f] >= pos[t] || (E.node[f].grp && E.node[f].grp != E.node[t].grp) || cab_rport(c) >= 0)
+            full[f >> 3] |= (uint8_t)(1u << (f & 7u));
+    }
+    for (k = E.norder; k-- > 0;) {
+        const uint32_t m = E.order[k];
+        const node_t *nd = &E.node[m];
+        const int sp = (nd->type == T_SCALE || nd->type == T_SELECT) && !nd->fxrun && (some[m >> 3] >> (m & 7u) & 1u) &&
+                       !(full[m >> 3] >> (m & 7u) & 1u);
+        for (v = 0; v < nd->ninst; v++)
+            inst_pool[nd->inst0 + v].sp = (uint8_t)sp;
+        for (v = cab_in0[m]; v < cab_in0[m + 1u]; v++) {
+            c = cab_in[v];
+            const uint32_t f = E.from_m[c];
+            if (E.node[f].type == T_SELECT && E.from_p[c] != SELECT_O_OUT)
+                continue;                        /* (a Selector's gates are always filled whole) */
+            if (sparse_in(m, CAB_TP(c)))
+                some[f >> 3] |= (uint8_t)(1u << (f & 7u));
+            else
+                full[f >> 3] |= (uint8_t)(1u << (f & 7u));
+        }
+    }
+}
+#endif
 int eng_load(const uint8_t *p, uint32_t len)
 {
     uint32_t i, j, c, k, v, at, ncab, n0, nl, devices = 0;
@@ -4208,6 +4300,10 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < E.nmod; i++)
         if (st[i] == 0)
             visit(i, st, member, held);          /* (member and held: its walk's, not needed past the morph set) */
+#if ENG_SPARSE
+    sparse_build(st);                            /* (st: not needed past the order) */
+    reader_build();
+#endif
     /* the lines (placed last: line_place): counted here, their bytes listed once the schedule no longer needs the scratch */
     nl = 0;
     for (i = 0; i < E.nmod; i++)
@@ -4306,6 +4402,10 @@ int eng_load(const uint8_t *p, uint32_t len)
                     E.sum[E.nsum].dst = b;
                     E.sum[E.nsum].first = (uint16_t)first;
                     E.sum[E.nsum].n = (uint16_t)(n | (w ? SUM_SCL : 0u));
+#if ENG_SPARSE
+                    if (!w && sparse_in(i, j))
+                        E.sum[E.nsum].n |= SUM_SP;
+#endif
                     if (w) {
                         E.sum_w[first] = (uint16_t)sw;   /* (a scaled sum's words, not its first source's weight) */
                         E.sclw[sw] = off;
@@ -9728,6 +9828,54 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
     it->s.osc.xb = xb;
 }
 
+#if ENG_SPARSE
+/* Does nobody hear oscillator copy v this block: its one reader (reader_build) is a Selector at rest on another input, or a
+ * Mixer whose level for it is 0. Only while nothing but the reader's own values decides that: no parameter input, morph,
+ * P-lock or ramp on it. Its values cannot change before it runs: a lock is excluded, everything else changes between blocks. */
+static int osc_unheard(const inst_t *it, uint32_t v)
+{
+    const node_t *rd;
+    const inst_t *ri;
+    int32_t k;
+    if (it->rd == NO_READER)
+        return 0;
+    rd = &E.node[it->rd];
+    if (rd->bypass || rd->cvp || rd->side || rd->locked || ramp_any || (rd->morph && E.morph > 0))
+        return 0;
+    if (rd->type == T_MIXER)
+        return rd->par[MIXER_P_L1 + it->sp - MIXER_I_IN1] == 0;
+    if (rd->conn & (1u << SELECT_I_POS))
+        return 0;
+    ri = &inst_pool[rd->inst0 + v];
+    k = clampi((rd->par[SELECT_P_POS] + 32768) >> 16, 1, clampi(round_q16(rd->par[SELECT_P_COUNT]), 2, SELECT_NOUT - 1)) - 1;
+    return !ri->s.sel.fading && ri->s.sel.k == k && k != (int32_t)it->sp - SELECT_I_IN1;
+}
+/* A plain oscillator of one copy with no sync, whose out is silent (level 0) or unheard: its phase moves exactly as m_osc
+ * moves it, a span at a time, so it goes on in phase when it is heard again. 0: not such an oscillator, run it. */
+static __attribute__((noinline)) int osc_quiet(const node_t *nd, inst_t *it, uint32_t n)
+{
+    const esig_t *pitch = it->in[OSC_I_PITCH];
+    int32_t base = EF(it, OSC_P_COARSE) / 12 + EF(it, OSC_P_FINE) / 1200;
+    uint32_t phase = it->s.osc.phase, i;
+    inc_ramp_t r;
+    if ((nd->conn & (1u << OSC_I_PM | 1u << OSC_I_PM2 | 1u << OSC_I_PM3 | 1u << OSC_I_SYNC)) || EF(it, OSC_P_FB) > 0 ||
+        round_q16(EF(it, OSC_P_UNISON)) > 1 || round_q16(EF(it, OSC_P_STACK)) > 0)
+        return 0;
+    for (i = 0, inc_start(&r, pitch, base); i < n;) {
+        const uint32_t e = INC_END(i), c = e - i, dt = inc_span(&r, pitch, base, INC_TO(e));
+        phase += c * dt + (uint32_t)r.d * (c * (c - 1u) / 2u);
+        i = e;
+    }
+    it->s.osc.phase = phase;
+    it->s.osc.s1 = it->s.osc.y1 = it->s.osc.y2 = it->s.osc.pm1 = it->s.osc.xb = 0;
+    for (i = 0; i < 8; i++)
+        it->s.osc.ap[i] = 0;
+    if (!EF(it, OSC_P_LEVEL))
+        fill(it->out[OSC_O_OUT], 0, n);
+    return 1;
+}
+#endif
+
 static void lfo_cycle(inst_t *it)
 {
     it->s.lfo.from = it->s.lfo.last;             /* the random wave glides on from where it is */
@@ -9963,6 +10111,8 @@ static void m_scale(const node_t *nd, inst_t *it, uint32_t n)
     uint32_t i;
     if (!g || in == zero_buf) {
         fill(out, o, n);
+    } else if (it->sp) {
+        SPARSE(out[i] = mul16(in[i], g) + o;);
     } else if (g == ENG_ONE) {
         UNROLL4
         for (i = 0; i < n; i++)
@@ -10527,6 +10677,44 @@ HOT void filter_run(const node_t *nd, inst_t *it, uint32_t n, int osc, int drv)
             jc2 = clampf(2.0f * w2 - jc2, FLT_LIM);
             out[i] = (int32_t)(w2 + (h - w2) * mf);
         }
+    } else if (!osc && (lp_only || used == (1u << FILTER_O_LP24) || used == (1u << FILTER_O_HP))) {
+        /* One connected output, no self-oscillation: the loop below without its unused ports and choices, the coefficients
+         * worked out between stretches of 4 samples. The same operations on the same values, so the same output. */
+        esig_t *const out = it->out[lp_only ? FILTER_O_LP12 : st2 ? FILTER_O_LP24 : FILTER_O_HP];
+#define FILTER_ONE(BODY)                                                                \
+        for (i = 0; i < n;) {                                                           \
+            const uint32_t e = i + 4u < n ? i + 4u : n;                                 \
+            if (!fixed && (i == 0 || cv[i] != lcv)) {                                   \
+                lcv = cv[i];                                                            \
+                gc = svf_gf(exp2_scale(base, mul16(lcv, cvamt)));                       \
+                if (!drv)                                                               \
+                    svf_stagef(&c, gc, k);                                              \
+                if (st2)                                                                \
+                    svf_stagef(&d, gc, FLT_K2);                                         \
+            }                                                                           \
+            for (; i < e; i++) {                                                        \
+                float v0 = (float)in[i], v3, v1, v2;                                    \
+                if (drv) {                                                              \
+                    float a = dr * (ic1 < 0.0f ? -ic1 : ic1), top = (float)FILTER_DRIVE_TOP_Q20 * (1.0f / 1048576.0f); \
+                    ke = k + r * filter_drive_loss(a > top ? top : a);                  \
+                    svf_stagef(&c, gc, ke);                                             \
+                }                                                                       \
+                v3 = v0 - ic2;                                                          \
+                v1 = c.a1 * ic1 + c.a2 * v3;                                            \
+                v2 = ic2 + c.a2 * ic1 + c.a3 * v3;                                      \
+                ic1 = clampf(2.0f * v1 - ic1, FLT_LIM);                                 \
+                ic2 = clampf(2.0f * v2 - ic2, FLT_LIM);                                 \
+                BODY                                                                    \
+            }                                                                           \
+        }
+        if (st2)
+            FILTER_ONE(float w3 = v2 - jc2; float w1 = d.a1 * jc1 + d.a2 * w3; float w2 = jc2 + d.a2 * jc1 + d.a3 * w3;
+                       jc1 = clampf(2.0f * w1 - jc1, FLT_LIM); jc2 = clampf(2.0f * w2 - jc2, FLT_LIM); out[i] = (int32_t)w2;)
+        else if (lp_only)
+            FILTER_ONE(out[i] = (int32_t)v2;)
+        else
+            FILTER_ONE(float kv1 = v1 * (drv ? ke : k); float h = v0 - kv1 - v2; out[i] = (int32_t)h;)
+#undef FILTER_ONE
     } else
         for (i = 0; i < n; i++) {
             float v0 = (float)in[i], v3, v1, v2, w3, w1, w2, h, kv1;
@@ -15376,6 +15564,8 @@ static void m_select(inst_t *it, uint32_t n)
         int32_t v = EF(it, SELECT_P_V1 + k);
         if (x == zero_buf)
             fill(out, v, n);
+        else if (it->sp)
+            SPARSE(out[i] = x[i] + v;);
         else if (!IS_DUMMY(out)) {
             UNROLL4
             for (i = 0; i < n; i++)
@@ -16789,6 +16979,22 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
             }
             continue;
         }
+#if ENG_SPARSE
+        if (sm->n & SUM_SP) {                       /* read at the sparse points only: two sources a pass */
+            const uint32_t ns = sm->n & ~SUM_SP;
+            for (q = 0; q < ns; q += 2u) {
+                const esig_t *a = E.sum_src[sm->first + q], *b = q + 1u < ns ? E.sum_src[sm->first + q + 1u] : zero_buf;
+                const int32_t wa = E.sum_w[sm->first + q], wb = q + 1u < ns ? E.sum_w[sm->first + q + 1u] : 0;
+                if (wa || wb)
+                    SPARSE(dst[i] = (q ? dst[i] : 0) + (wa ? mul16(a[i], wa) : a[i]) + (wb ? mul16(b[i], wb) : b[i]););
+                else if (q)
+                    SPARSE(dst[i] += a[i] + b[i];);
+                else
+                    SPARSE(dst[i] = a[i] + b[i];);
+            }
+            continue;
+        }
+#endif
         if (sm->n >= 3u && sum_plain(sm)) {         /* unweighted (every sum of the factory patches): three or
                                                      * four sources a pass, dst read and written once a pass (#781) */
             const esig_t *const *p = &E.sum_src[sm->first];
@@ -16868,6 +17074,10 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
         }
         process(nd, it, n);
         for (input = 0; input < DEFS[nd->type].nin; input++) it->in[input] = raw[input];
+#if ENG_SPARSE
+    } else if (nd->type == T_OSC && (!EF(it, OSC_P_LEVEL) || osc_unheard(it, v)) && osc_quiet(nd, it, n)) {
+        /* (its phase moved on, nothing to work out) */
+#endif
     } else
         process(nd, it, n);
     ENG_PROF(3, m, v);
