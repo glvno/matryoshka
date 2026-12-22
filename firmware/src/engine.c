@@ -297,10 +297,11 @@ CTL_FN int32_t ctl_rate(int32_t k)
 CTL_FN int ctl_keeps(const esig_t *gate, uint32_t g)
 {
     uint32_t j;
+    uint32_t off = 0;                            /* (all of them, no branch a sample: they nearly always hold) */
+    UNROLL4
     for (j = 1; j < ENG_CTL; j++)
-        if ((uint32_t)(gate[j] > 32768) != g)
-            return 0;
-    return 1;
+        off |= (uint32_t)(gate[j] > 32768) ^ g;
+    return !off;
 }
 /* out[0 .. ENG_CTL - 1]: a Q30 level from v to v1 in even steps, >> 14 (the envelopes' output), the last exactly v1 */
 CTL_FN void ctl_ramp30(esig_t *out, int32_t v, int32_t v1)
@@ -770,7 +771,7 @@ typedef struct {
         struct { uint32_t ph[2]; int32_t s1; const uint8_t *tab; } wt;   /* ph: the phases of the table's even and odd frames (equal unless a custom table's pair is shifted apart, m_wavetable); tab: the patch's wavetables (wt_load, 0 none) */
         struct { const int32_t *tab; int32_t lo, hi, q, k; int16_t sh; uint16_t f; int8_t si, root, rb; uint8_t ok; int16_t adq[12]; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (k, its output q) holds while 12 x in stays in (lo, hi]; si, root, rb, sh, f: the scale and the grid that window is for, f (Q16) of the way from root's to rb's, their degrees paired by sh (GLIDE, format 78; STEP: f 0, rb root); ok: a block has run, so q is the last output; adq: an adapt scale's table (#1834), octaves Q16 per pitch class, gliding to the chord's */
         struct { uint32_t phase, r; int32_t s1; uint8_t odd; } pd;   /* r: the resonance sine's phase, restarted every cycle; odd: the second waveform's cycle */
-        struct { int16_t *buf; uint32_t w, phase; } ch;
+        struct { int16_t *buf; uint32_t w, phase; uint8_t rd[2], in[2]; } ch;   /* rd, in: the Selectors its out goes to and their inputs (NO_READER: reader_build) */
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
         /* Steps (modules.ts StepsState): half ticks since the step (-1: the step came half a tick after a tick), the step
          * (-1: the next is the first), times round the pattern, visit: ordinal within the traversal, half: samples to a step half a tick after a tick (1/64),
@@ -3483,6 +3484,26 @@ static int sparse_in(uint32_t m, uint32_t j)
     }
 }
 #define NO_READER 0xFFu              /* (a module index is under ENG_MAX_MODULES) */
+/* a Chorus with one or two cables, each into a Selector's own input outside the groups: those, for chorus_unheard */
+static void chorus_readers(uint32_t m)
+{
+    const node_t *nd = &E.node[m];
+    inst_t *it = &inst_pool[nd->inst0];
+    uint32_t c, n = 0;
+    it->s.ch.rd[0] = it->s.ch.rd[1] = NO_READER;
+    for (c = 0; c < E.ncab; c++) {
+        const uint32_t t = E.to_m[c], j = CAB_TP(c);
+        if (E.from_m[c] != m)
+            continue;
+        if (n == 2u || nd->fxrun || nd->ninst != 1u || E.node[t].type != T_SELECT || E.node[t].ninst != 1u || E.node[t].fxrun ||
+            (E.node[t].side >> j & 1u) || j < SELECT_I_IN1 || j >= SELECT_I_IN1 + SELECT_NOUT - 1u || cab_rport(c) >= 0) {
+            it->s.ch.rd[0] = NO_READER;
+            return;
+        }
+        it->s.ch.rd[n] = (uint8_t)t;
+        it->s.ch.in[n++] = (uint8_t)j;
+    }
+}
 /* an oscillator with one cable, into a Selector's or a Mixer's own input in the same group: that reader, for osc_unheard */
 static void reader_build(void)
 {
@@ -3490,6 +3511,8 @@ static void reader_build(void)
     for (m = 0; m < E.nmod; m++) {
         const node_t *nd = &E.node[m];
         uint32_t n = 0, rd = NO_READER, j = 0;
+        if (nd->type == T_CHORUS)
+            chorus_readers(m);
         if (nd->type != T_OSC)
             continue;
         for (c = 0; c < E.ncab; c++)
@@ -9621,6 +9644,52 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
     it->s.osc.xb = xb;
 }
 
+/* One plain saw (2), reversed saw (5) or square (3) at an increment that holds for the block, in runs: between the edges'
+ * poly-BLEPs a square is one level and a saw a straight line, so only the samples beside an edge ask where they are. The
+ * same value at every sample as OSC_PLAIN's. dt: 1 .. OSC_RUN_DT (32 samples a cycle at least; shorter runs gain nothing).
+ * The phase at the block's end. */
+#define OSC_RUN_DT (1u << 27)
+static __attribute__((noinline)) uint32_t osc_runs(esig_t *out, uint32_t n, uint32_t phase, uint32_t dt, int32_t kind, uint32_t pw, int32_t lvl, uint32_t *rc)
+{
+    const uint32_t top = 0u - dt;
+    const int saw = kind == 2 || kind == 5;
+    const int32_t sg = kind == 5 ? -1 : 1;
+    uint32_t i = 0, ph = phase + dt;
+    while (i < n) {
+        const uint32_t q = saw ? ph : ph - pw, hi = ph > q ? ph : q;
+        uint32_t e;
+        if (ph < dt || q < dt || hi > top) {
+            out[i++] = mul16(saw ? sg * wave_saw(ph, dt, rc) : wave_square(ph, dt, pw, rc), lvl);
+            ph += dt;
+            continue;
+        }
+        e = (top - hi) / dt + 1u;                /* the samples before the next edge's */
+        e = e < n - i ? i + e : n;
+        if (saw) {
+            UNROLL4
+            for (; i < e; i++) {
+                out[i] = mul16(sg * ((int32_t)(ph >> 15) - ENG_ONE), lvl);
+                ph += dt;
+            }
+        } else {
+            const int32_t y = mul16(ph < pw ? ENG_ONE : -ENG_ONE, lvl);
+            ph += (e - i) * dt;
+            UNROLL4
+            for (; i < e; i++)
+                out[i] = y;
+        }
+    }
+    return ph - dt;
+}
+/* does the pitch hold at every sample an oscillator reads (INC_LOOP) */
+static int pitch_still(const esig_t *pitch, uint32_t n)
+{
+    uint32_t i, d = n ? (uint32_t)(pitch[n - 1u] ^ pitch[0]) : 0u;
+    UNROLL4
+    for (i = INC_SPAN; i < n; i += INC_SPAN)
+        d |= (uint32_t)(pitch[i] ^ pitch[0]);
+    return !d;
+}
 static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *pitch = it->in[OSC_I_PITCH], *pm, *sync = it->in[OSC_I_SYNC];
@@ -9678,7 +9747,10 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
                 out[i] = mul16((Y), lvl);                                               \
             }
             if (!(nd->conn & (1u << OSC_I_SYNC))) {
-                switch (kind) {
+                const uint32_t dt0 = kind != 0 && kind != 1 && kind != 4 && n && pitch_still(pitch, n) ? inc_at(pitch[0] + d0) : 0u;
+                if (dt0 && dt0 <= OSC_RUN_DT)
+                    phase = osc_runs(out, n, phase, dt0, kind, pw, lvl, r);
+                else switch (kind) {
                 case 0: OSC_PLAIN(sin_turn(phase)) break;
                 case 1: OSC_PLAIN(wave_tri(phase)) break;
                 case 2: OSC_PLAIN(wave_saw(phase, dt, r)) break;
@@ -9829,26 +9901,26 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 }
 
 #if ENG_SPARSE
-/* Does nobody hear oscillator copy v this block: its one reader (reader_build) is a Selector at rest on another input, or a
- * Mixer whose level for it is 0. Only while nothing but the reader's own values decides that: no parameter input, morph,
- * P-lock or ramp on it. Its values cannot change before it runs: a lock is excluded, everything else changes between blocks. */
-static int osc_unheard(const inst_t *it, uint32_t v)
+/* Does copy v of module m leave its input j unused this block: a Selector at rest on another input, or a Mixer whose level
+ * for it is 0. Only while nothing but the module's own values decides that: no parameter input, morph, P-lock or ramp on
+ * it. Its values cannot change before it runs: a lock is excluded, everything else changes between blocks. */
+static int input_unused(uint32_t m, uint32_t j, uint32_t v)
 {
     const node_t *rd;
     const inst_t *ri;
     int32_t k;
-    if (it->rd == NO_READER)
+    if (m == NO_READER)
         return 0;
-    rd = &E.node[it->rd];
+    rd = &E.node[m];
     if (rd->bypass || rd->cvp || rd->side || rd->locked || ramp_any || (rd->morph && E.morph > 0))
         return 0;
     if (rd->type == T_MIXER)
-        return rd->par[MIXER_P_L1 + it->sp - MIXER_I_IN1] == 0;
+        return rd->par[MIXER_P_L1 + j - MIXER_I_IN1] == 0;
     if (rd->conn & (1u << SELECT_I_POS))
         return 0;
     ri = &inst_pool[rd->inst0 + v];
     k = clampi((rd->par[SELECT_P_POS] + 32768) >> 16, 1, clampi(round_q16(rd->par[SELECT_P_COUNT]), 2, SELECT_NOUT - 1)) - 1;
-    return !ri->s.sel.fading && ri->s.sel.k == k && k != (int32_t)it->sp - SELECT_I_IN1;
+    return !ri->s.sel.fading && ri->s.sel.k == k && k != (int32_t)j - SELECT_I_IN1;
 }
 /* A plain oscillator of one copy with no sync, whose out is silent (level 0) or unheard: its phase moves exactly as m_osc
  * moves it, a span at a time, so it goes on in phase when it is heard again. 0: not such an oscillator, run it. */
@@ -10162,10 +10234,11 @@ static void m_glide(const node_t *nd, inst_t *it, uint32_t n)
         int32_t d;
         if (!(i & (ENG_CTL - 1u)) && i + ENG_CTL <= n) {
             const esig_t x0 = in[i];
-            uint32_t j = 1;
-            while (j < ENG_CTL && in[i + j] == x0)
-                j++;
-            if (j == ENG_CTL) {
+            uint32_t j, moves = 0;
+            UNROLL4
+            for (j = 1; j < ENG_CTL; j++)
+                moves |= (uint32_t)(in[i + j] ^ x0);
+            if (!moves) {
                 d = (clampi(x0, -(1 << 23), (1 << 23) - 1) << 8) - y;
                 if (!mulq(d >= 0 ? k : kd, d, 30)) {
                     const int32_t o = (y + 128) >> 8;
@@ -10383,6 +10456,10 @@ static void m_adsr(const node_t *nd, inst_t *it, uint32_t n)
         case 0: {                                 /* resting: until the gate rises */
             const int32_t o = v >> 14;
             out[i] = o;
+            while (i + ENG_CTL < n && ctl_keeps(gate + i, g) && (gate[i + ENG_CTL] > 32768) == g) {
+                fill(out + i + 1u, o, ENG_CTL);
+                i += ENG_CTL;
+            }
             while (i + 1u < n && (gate[i + 1u] > 32768) == g)
                 out[++i] = o;
             break;
@@ -10440,6 +10517,10 @@ static void m_adsr(const node_t *nd, inst_t *it, uint32_t n)
             const int32_t o = sus >> 14;
             v = sus;
             out[i] = o;
+            while (i + ENG_CTL < n && ctl_keeps(gate + i, g) && (g || ctl_keeps(hold + i, 1u)) && ADSR_KEEP(i + ENG_CTL)) {
+                fill(out + i + 1u, o, ENG_CTL);
+                i += ENG_CTL;
+            }
             while (i + 1u < n && ADSR_KEEP(i + 1u))
                 out[++i] = o;
             break;
@@ -13378,6 +13459,21 @@ static void ch_run(const node_t *nd, inst_t *it, uint32_t n)
 }
 static void m_chorus(const node_t *nd, inst_t *it, uint32_t n)
 {
+#if ENG_SPARSE
+    if (!(nd->conn >> CHORUS_I_R & 1u) && input_unused(it->s.ch.rd[0], it->s.ch.in[0], 0) &&
+        (it->s.ch.rd[1] == NO_READER || input_unused(it->s.ch.rd[1], it->s.ch.in[1], 0))) {
+        const esig_t *in = it->in[CHORUS_I_IN];  /* nobody hears it: its line goes on recording and its sweep moving */
+        uint32_t w = it->s.ch.w, i;
+        for (i = 0; i < n; i++) {
+            it->s.ch.buf[w] = dly_pack(in[i]);
+            if (++w == CH_LEN)
+                w = 0;
+        }
+        it->s.ch.w = w;
+        it->s.ch.phase += n * hz_turns((uint32_t)EF(it, CHORUS_P_RATE));
+        return;
+    }
+#endif
     if (nd->conn >> CHORUS_I_R & 1u)
         fx_lr(nd, it, n, ch_run, EF(it, CHORUS_P_MIX));
     else
@@ -17075,7 +17171,7 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
         process(nd, it, n);
         for (input = 0; input < DEFS[nd->type].nin; input++) it->in[input] = raw[input];
 #if ENG_SPARSE
-    } else if (nd->type == T_OSC && (!EF(it, OSC_P_LEVEL) || osc_unheard(it, v)) && osc_quiet(nd, it, n)) {
+    } else if (nd->type == T_OSC && (!EF(it, OSC_P_LEVEL) || input_unused(it->rd, it->sp, v)) && osc_quiet(nd, it, n)) {
         /* (its phase moved on, nothing to work out) */
 #endif
     } else
