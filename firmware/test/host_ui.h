@@ -7,8 +7,11 @@
 static uint16_t fb[240 * 240];
 static uint8_t fb_dirty;                   /* the framebuffer changed since the host last looked */
 #ifdef FB_WATCH
-static uint8_t fb_changes[240 * 240];      /* panel_test.c: how often each pixel changed value since fb_watch_reset() */
-#define FB_PUT(p, c) (fb_changes[p] += fb[p] != (c) && fb_changes[p] < 255u, fb[p] = (c))
+static uint8_t fb_changes[240 * 240];      /* panel_test.c: how often each pixel changed value since fb_watch_reset() .. */
+static uint8_t fb_sends[240 * 240];        /* .. and how often it was sent, whatever its value */
+#endif
+#if defined(FB_WATCH) && !defined(FB_NO_PIXEL_COUNTS)
+#define FB_PUT(p, c) (fb_sends[p] += fb_sends[p] < 255u, fb_changes[p] += fb[p] != (c) && fb_changes[p] < 255u, fb[p] = (c))
 #else
 #define FB_PUT(p, c) (fb[p] = (c))
 #endif
@@ -24,12 +27,14 @@ static volatile uint8_t snd_muted;         /* audio.c: sandbox mode muted the FM
 static volatile uint8_t out_mono;          /* audio.c: GLO > SOUND > OUTPUT > OUTPUT: 0 STEREO, 1 MONO, 2 MONO L (#612) */
 static volatile uint8_t out_off;           /* audio.c: GLO > SOUND > OUTPUT > 3.5MM OUT: 1 OFF, the speaker and the jack silent (#631) */
 static uint8_t m1_edited;                  /* proto.c: the running patch was edited */
+static uint32_t host_patch_wrote;           /* the stand-ins below that write the running patch on the FM-1 (proto.c marks it
+                                             * edited there): how often they ran (pal_wait_test.h) */
 #define M1_SLOTS 64u
 static uint32_t bank_slots = 60u;          /* proto.c / slotstore.c: the slots there are (the pattern store on) */
 static uint64_t bank_mask = 0x3FFFu;     /* slotstore.c: the occupied slots (the preview: the factory patches) */
 static uint8_t pv_bin[4096];               /* the previewed patch (proto.c's m1_cur) */
 static uint32_t pv_len;
-#define FELUCCA_VERSION "v1.44.0-DEV"
+#define FELUCCA_VERSION "v1.45.0-DEV"
 #define FM1_TICKS_PER_US 24u
 
 /* lcd.c's two line buffers (#377) and their rule: on the device the DMA reads the one just sent until the next transfer
@@ -96,9 +101,11 @@ static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_
                 FB_PUT((y + j) * 240u + x + i, c);
     fb_dirty = 1;
 }
+static uint32_t lcd_px_sent;                        /* pixels sent to the LCD (tests: what a redraw costs) */
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 {
     uint32_t i, j;
+    lcd_px_sent += w * h;
 #ifdef FB_WATCH
     if (lcd_test_transfer)
         lcd_test_transfer();
@@ -158,10 +165,12 @@ static uint8_t *host_flash(uint32_t off, uint32_t n)   /* the RAM behind flash b
         return host_pt_flash + off - 0xDC000u;
     return host_fr(off, n);
 }
+static uint32_t host_st_reads;                      /* st_read calls (tests: what reads the flash) */
 static int st_read(uint32_t off, void *dst, uint32_t n)
 {
     uint32_t i;
     const uint8_t *f = host_flash(off, n);
+    host_st_reads++;
     if (!f)
         return -8;
     for (i = 0; i < n; i++)
@@ -424,13 +433,14 @@ static void m1_voice_edited(uint32_t mod)
         return;
     eng_set_voice(mod, v);
     host_voice_told++;
+    host_patch_wrote++;
 #ifdef HOST_VOICE_HOOK
     host_voice_notify(mod, v);
 #endif
 }
-static void m1_patch_step(uint32_t mod, uint32_t k, uint32_t b) { eng_steps_set(mod, k, b); }
-static void m1_patch_notes(uint32_t mod) { (void)mod; }
-static void m1_patch_patterns(void) {}             /* (the preview keeps no patch: the engine has the patterns and songs) */
+static void m1_patch_step(uint32_t mod, uint32_t k, uint32_t b) { eng_steps_set(mod, k, b); host_patch_wrote++; }
+static void m1_patch_notes(uint32_t mod) { (void)mod; host_patch_wrote++; }
+static void m1_patch_patterns(void) { host_patch_wrote++; }             /* (the preview keeps no patch: the engine has the patterns and songs) */
 static int m1_drum_name(uint32_t map, uint32_t r, char *out) { return eng_drum_name(pv_bin, pv_len, map, r, out); }
 #ifndef HOST_STEP_HOOKS                     /* (the wasm build tells the page instead) */
 static uint32_t host_track_told;                    /* (panel_test.c: TRACK_NOW sent) */
@@ -455,6 +465,7 @@ static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to, uint32_t 
 }
 #endif
 static int host_patterns_room = 1;                   /* (panel_test.c: 0, the binary has no room: a copy is refused) */
+static int m1_can_copy(void) { return 1; }           /* (the preview plays older formats directly, without m1_set_current) */
 static int m1_patterns_fit(void) { return host_patterns_room; }   /* (the preview keeps no patch) */
 static uint32_t m1_track_npar(uint32_t mod) { (void)mod; return 0; }   /* (a double of pattern 1, D-838: the preview keeps no patch) */
 static int m1_track_fit(uint32_t mod, int npar) { (void)mod; (void)npar; return host_patterns_room; }
@@ -466,17 +477,30 @@ static void m1_origins_drop(void)                    /* (clear all, #1178: every
         for (at += 2u; at < end; at += 6u)
             host_set_origin(pv_bin[at], pv_bin[at + 1u], 0);
 }
-static int m1_patch_locks(void) { return 1; }      /* (the preview keeps no patch: the engine has the locks) */
+static int m1_patch_locks(void) { host_patch_wrote++; return 1; }      /* (the preview keeps no patch: the engine has the locks) */
+/* The preview sends its locks to the editor, which encodes the patch in the required format. */
+static int m1_motion_ready(void) { return 1; }
 /* the pattern store's glue (patlink.c, #901) on the previewed binary: what proto.c sends stood in (its status codes above) */
-static int m1_steps_write(uint32_t s, uint64_t omit) { (void)s; (void)omit; return 1; }   /* (the preview keeps no patch) */
+static int m1_steps_write(uint32_t s, uint64_t omit) { (void)s; (void)omit; host_patch_wrote++; return 1; }   /* (the preview keeps no patch) */
 static int m1_steps_sec(uint32_t s) { (void)s; return 1; }
 static int m1_can_wide(void) { return 0; }                /* (pattern 1 never goes to the store in the preview, #1292) */
-static int32_t m1_steps_cost(uint32_t s, uint64_t omit) { (void)s; (void)omit; return 0; }
+static int32_t m1_steps_cost(uint32_t s, uint64_t omit) { (void)s; (void)omit; return host_patterns_room ? 0 : M1_PATCH_MAX; }
 static const char *m1_patch_name(void) { return "PREVIEW"; }
-static int m1_patch_links(const uint8_t *s, uint32_t n) { (void)s; (void)n; return 1; }   /* (no links in the preview) */
+static int m1_patch_links(const uint8_t *s, uint32_t n) { (void)s; (void)n; host_patch_wrote++; return 1; }   /* (no links in the preview) */
 static uint32_t host_link_told;             /* (panel_test.c: PAT_LINK_NOW sent) */
 static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash) { (void)p; (void)id; (void)hash; host_link_told++; }
-static void m1_track_pattern_now(uint32_t mod, uint32_t pattern) { (void)pattern; m1_track_now(mod); }
+static void m1_track_pattern_now(uint32_t mod, uint32_t pattern)
+{
+#ifdef HOST_STEP_HOOKS
+    const uint32_t *w;
+    int n = eng_pattern_notes(mod, pattern, &w);
+    if (n >= 0)
+        host_pattern_notify(mod, pattern, w, (uint32_t)n);
+#else
+    (void)pattern;
+    m1_track_now(mod);
+#endif
+}
 #define m1_cur pv_bin
 #define m1_cur_len pv_len
 #include "../src/patlink.c"

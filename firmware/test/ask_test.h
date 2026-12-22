@@ -24,6 +24,82 @@ static void ask_turn(int32_t d)
     loop();
 }
 
+/* MODERN's patch change: ENV held + PRESET (D-1934) */
+static void ask_turn_modern(int32_t d)
+{
+    panel_held |= 1u << BTN_ENV;
+    panel_edges(1u << BTN_ENV, 0);
+    enc(6, d);
+    panel_held &= ~(1u << BTN_ENV);
+    panel_edges(0, 1u << BTN_ENV);
+    loop();
+}
+
+/* ENV released first leaves a palette tap waiting for black key 1 to come up. */
+static void ask_arp_down(void)
+{
+    m1_edited = 1;
+    pal_requests = 0;
+    ct_down(BTN_ENV);
+    ct_key(ct_black(0), 1);
+    ct_up(BTN_ENV);
+    ct_down(BTN_ARP);
+}
+
+static void ask_arp_suite(void)
+{
+    pt_palette();
+    check("(Save changes?: Silver Box loads)", !ct_load_factory("SILVER BOX"));
+    int arp = eng_find(T_ARP);
+    for (int shown = 0; shown < 2; shown++) {
+        const uint32_t answers[] = {BTN_HOME, BTN_SAVE, BTN_REC};
+        for (int i = 0; i < 3; i++) {
+            uint32_t answer = answers[i];
+            int before = saved;
+            ask_arp_down();
+            if (shown)
+                later(HL_VIEW_MS + 1u);
+            check("ARP has Silver Box's arpeggiator, still bypassed", arp >= 0 && perf_target[PF_ARP] == arp
+                  && eng_bypass((uint32_t)arp) && (shown ? on_screen("PERFORMANCE") : perf_stage == 1u));
+            ct_key(ct_black(0), 0);
+            check(shown ? "Save changes? replaces PERFORMANCE" : "Save changes? cancels the pending ARP tap",
+                  !perf_stage && help_on == HELP_ASK && on_screen(MSG_ASK_TITLE) && !pal_requests);
+            if (answer == BTN_HOME) {
+                ct_up(BTN_ARP);
+                check("ARP released: the question stays", help_on == HELP_ASK && !pal_requests);
+                tap(BTN_HOME);
+                check("HOME cancels the palette tap", !help_on && !pal_requests && m1_edited);
+            } else {
+                tap(answer);
+                check(answer == BTN_SAVE ? "SAVE answers with ARP still held" : "REC answers with ARP still held",
+                      !help_on && pal_requests == 1 && pal_req_pos == 0u);
+                ct_up(BTN_ARP);
+            }
+            check("No ARP toggle, extra save, switch or recording on release",
+                  arp >= 0 && eng_bypass((uint32_t)arp) && saved == before + (answer == BTN_SAVE)
+                  && pal_requests == (answer != BTN_HOME) && !seq_rec && !perf_stage);
+            if (help_on)
+                help_close();
+        }
+    }
+
+    check("(Save changes?: Canvas loads)", !ct_load_factory("CANVAS"));
+    tap(BTN_HOME);
+    uint32_t buttons = eng_buttons_get();
+    ask_arp_down();
+    ct_key(ct_black(4), 1);
+    check("ARP + black key 5 holds PULSER", eng_buttons_get() != buttons);
+    ct_down(BTN_HOME);
+    ct_key(ct_black(0), 0);
+    check("Save changes? ends PULSER before either release", help_on == HELP_ASK && !perf_stage && eng_buttons_get() == buttons);
+    ct_up(BTN_ARP);
+    ct_up(BTN_HOME);
+    check("HOME pressed under ARP cannot cancel on release", help_on == HELP_ASK);
+    tap(BTN_HOME);
+    ct_key(ct_black(4), 0);
+    check("A fresh HOME cancels; black key 5 stays silent", !help_on && !pal_requests && !key_sounding && eng_buttons_get() == buttons);
+}
+
 static void ask_suite(void)
 {
     uint32_t k3 = pt_black(2), dev, pgi, i;
@@ -244,6 +320,43 @@ static void ask_suite(void)
           && presets_stepped == sv);
     tap(BTN_GLO);
     cfg.ask_off = 0;
+    m1_edited = 0;
+    page = 0;
+    trail_n = 0;
+    screen_idle();
+    later(2000);
+
+    /* MODERN (the owner's MODERN-only build: the same row and the same skip, D-908 in every layout) */
+    cfg.layout = 1;
+    cfg.quick = 1;
+    help_open(HELP_QUICK);
+    sv_saved = saved;
+    ct_down(BTN_HOME);
+    ct_down(BTN_SAVE);
+    ct_up(BTN_SAVE);
+    ct_up(BTN_HOME);
+    check("MODERN HOME + SAVE: quick start off, no patch save on release, confirmation stays visible",
+          !cfg.quick && !help_on && saved == sv_saved && on_screen("QUICK START OFF"));
+    cfg.quick = 1;
+    menu_pg = MP_PANEL;
+    check("MODERN: ASK TO SAVE on K4 of SYSTEM > PANEL", menu_rows_page()->par[3] == MR_ASK);
+    cfg.ask_off = 1;
+    m1_edited = 1;
+    sv = presets_stepped;
+    sv_saved = saved;
+    preset_loads = 1;
+    ask_turn_modern(1);
+    preset_loads = 0;
+    check("MODERN, ASK TO SAVE OFF: a patch change with unsaved changes, no card, no save, its changes gone",
+          !help_on && presets_stepped == sv + 1 && saved == sv_saved && !m1_edited);
+    cfg.ask_off = 0;
+    m1_edited = 1;
+    sv = presets_stepped;
+    ask_turn_modern(1);
+    check("MODERN, ASK TO SAVE ON: the card again, nothing loads", help_on == HELP_ASK && presets_stepped == sv);
+    help_close();
+    ask_arp_suite();
+    cfg.layout = 0;
     m1_edited = 0;
     page = 0;
     trail_n = 0;

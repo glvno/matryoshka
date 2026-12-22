@@ -225,7 +225,8 @@
 //                                                    the pattern store (an answer to PATS)
 //   5C PAT_DATA  id u16, total u16 (0xFFFF: no such id), offset u16, then the payload's bytes from offset (256 at most)
 //   5D PAT_STORED  id u16 (0xFFFF: a chunk taken), status u8 (PAT_STATUS), count u8 (with S_USED: the slots that link it)
-//   5E PAT_LINK_NOW  pattern u8, id u16 (0 none), hash u32   unasked: the running patch's link of that pattern changed on
+//   5E PAT_LINK_NOW  pattern u8 (bit 7: undo/redo sets just the link), id u16 (0 none), hash u32
+//                                                    unasked: the running patch's link of that pattern changed on
 //                                                    the FM-1 (its SEQ page loaded, saved or saved as new; SAVE wrote it)
 //   63 MAP_NOW  count u8, then the mappings as MAP has them, then optionally src u8, k u8, k CC numbers
 //                                                    unasked: the running patch's MIDI learn mappings after a learn or a
@@ -242,7 +243,8 @@
 //                                                    op 1 pattern `from` of every track copied to `to` (SEQ held + SAVE), op 2
 //                                                    every pattern and song cleared (SEQ held + HOME); hash 0 for both; op
 //                                                    4 pattern `from` of every track doubled (SEQ held + OCT+, D-838), op 5
-//                                                    halved (SEQ held + OCT-, D-841), to 0 for both; op 6 pattern `from` of
+//                                                    halved (SEQ held + OCT-, D-841), to 0 for both; hash
+//                                                    bit 0 set (MODERN's SIZE): only the Steps module `to`'s; op 6 pattern `from` of
 //                                                    the Steps module `to` shifted a step round its length (SEQ held + ALGO
 //                                                    / SELECT, D-848): hash byte 0 the steps as a signed byte, byte 1 the
 //                                                    drum row's note + 1 (0 the whole pattern); op 7 a stored pattern
@@ -253,8 +255,9 @@
 //                                                    keeping them as their own (#1892, #1898); op 8 pattern `from` of the
 //                                                    Steps module `to` has its own length (hash byte 0, 0 the track's), rate
 //                                                    (byte 1 bits 0..3) and swing level (bits 4..7), 15 each the track's
-//                                                    (K1..K3 on the SEQ page, #1898). Op 3 is retired (the
-//                                                    editor ignores it)
+//                                                    (K1..K3 on the SEQ page, #1898). Op 9 drops pattern `from` on
+//                                                    module `to`. Op 10 copies `from` to `to` without selecting it;
+//                                                    hash 0 all tracks, else Steps module index + 1. Op 3 is retired.
 //   66 PALETTE_NOW  version u8 (1), cur u8, next u8 (0xFF none), flags u8 (bit0 edited), seq u16, then 8 × {state u8 (0
 //                                                    empty, 1 ok, 2 missing), slot u8, pattern u8, hash u16 (the entry's
 //                                                    CRC-16), len u16 (the slot's binary now), name[20]}: the answer to GET,
@@ -289,16 +292,19 @@
 //               [byte26 features from 1.34 on (Info.features26): bit0 PRESET_PUT2 / PRESET_GET2 / PRESET_DATA2 and the
 //               PRESET extra bytes, bit1 drawer rebuild, bit2 palette tempo, bit3 EFFECTS / EFFECT, bit4 preset smoothing,
 //               bit5 SAVE on the FM-1 keeps presets, bit6 screen names], [byte27 features from 1.36 on (Info.features27):
-//               bit0 PRESET_LOAD, bit1 palette scenes]. Also unasked
-//               after a LIVE when MIDI OUT changed since the editor last heard (feature bit 8), and when EDITOR changed after
-//               a HELLO (feature bit 19)
+//               bit0 PRESET_LOAD, bit1 palette scenes, bit2 the controls layout (flags bit 4: the MODERN image, else the
+//               LEGACY one, #552, D-1962)]. Also unasked after a LIVE when MIDI OUT changed since the editor last heard
+//               (feature bit 8) and when EDITOR changed after a HELLO (feature bit 19)
 //   40 ACK      command, seq, status, aux            status 0 ok, 1 bad offset/size, 2 CRC, 3 load error (aux = code),
-//                                                    4 flash error, 5 unknown command, 6 nothing to store
+//                                                    4 flash error, 5 unknown command, 6 nothing to store; 11 a palette
+//                                                    switch waits, the edit refused (unasked for an edit with no ACK of
+//                                                    its own, after its report of the value kept where one exists, D-2039)
 
+import type { LayoutKey } from './controls';
 import { meterOf } from './modules';
 import { ARM_WORDS, type Range } from './patch';
 import { bytesRows, rowBytes } from './row-mutes';
-import { noteWords, PATTERNS_MAX, SHIFT_MAX, SONG_LEN_MAX, SONGS_MAX, TRACK_NOTES_MAX, wordsNotes, type SongEntry, type StepNote } from './track';
+import { lockMotion, noteWords, PATTERNS_MAX, SHIFT_MAX, SONG_LEN_MAX, SONGS_MAX, TRACK_NOTES_MAX, wordsNotes, type SongEntry, type StepNote } from './track';
 
 export const PREFIX = [0x7d, 0x4d, 0x31];
 export const CMD = { hello: 0x01, chunk: 0x10, commit: 0x11, store: 0x12, param: 0x20, att: 0x21, bypass: 0x22, range: 0x23, transport: 0x25, mute: 0x27, focus: 0x29, track: 0x2a, diag: 0x2b, live: 0x2c, slot: 0x13, slotErase: 0x14, slotInfo: 0x15, ack: 0x40, info: 0x41, slotReply: 0x42, slotNow: 0x43, muteNow: 0x45, paramNow: 0x47, focusNow: 0x48, trackNow: 0x49, diagReply: 0x4b, presets: 0x2d, presetGet: 0x2e, presetPut: 0x2f, presetDel: 0x30, sandbox: 0x31, preset: 0x4c, presetData: 0x4d, presetStored: 0x4e, testKey: 0x32, testTurn: 0x33, testScreen: 0x34, testPeak: 0x35, screen: 0x50, peak: 0x51, pattern: 0x36, song: 0x37, patternNow: 0x52, songNow: 0x53, armsNow: 0x54, arms: 0x39, tempo: 0x38, tempoNow: 0x55, locksNow: 0x56, keysNow: 0x57, guideNow: 0x58, deviceSettings: 0x3a, deviceSettingsReply: 0x59, originNow: 0x5a, pats: 0x3b, pat: 0x5b, patGet: 0x3c, patData: 0x5c, patPut: 0x3d, patStored: 0x5d, patDel: 0x3e, patLinkNow: 0x5e, slotGet: 0x02, slotData: 0x69 } as const; // diag: bring-up diagnostics (tools/m1_link.py diag; the editor does not use it)
@@ -322,7 +328,13 @@ export const parseVoiceNow = (payload: number[]): { module: number; voice: Uint8
   payload.length >= 129 ? { module: payload[0], voice: Uint8Array.from(payload.slice(1, 129)) } : null;
 export const PROTO_VERSION = 1;
 export const CHUNK_BYTES = 384;
-export const STATUS_TEXT = ['ok', 'bad offset or size', 'checksum mismatch', 'the firmware refused the patch', 'flash error', 'unknown command', 'nothing to store', 'the preset store is full', 'no such preset', 'still in use', 'the bank holds more than 48 patches'];
+/** what the editor says when the FM-1 refused an edit because a palette switch waits for the bar line (D-2039): the FM-1's
+ *  own bar text (messages.h MSG_PAL_NO_EDIT) */
+export const SWITCH_WAITS = 'SWITCHING AT NEXT BAR';
+export const STATUS_TEXT = ['ok', 'bad offset or size', 'checksum mismatch', 'the firmware refused the patch', 'flash error', 'unknown command', 'nothing to store', 'the preset store is full', 'no such preset', 'still in use', 'the bank holds more than 48 patches', SWITCH_WAITS];
+/** an ACK's status for an edit (PARAM, ATT, RANGE, MAP, VOICE, TRACK, PATTERN, SONG, BYPASS, PRESET_LIVE, PRESET_LOAD) the
+ *  FM-1 refused while a palette switch waits for the bar line, unasked but for PRESET_LOAD's (D-2039, STATUS_TEXT[11]) */
+export const STATUS_SWITCH_WAITS = 11;
 /** an ACK's status for PRESET_PUT when the FM-1's preset store has no room (STATUS_TEXT[7]) */
 export const STATUS_PRESETS_FULL = 7;
 /** an ACK's status for PRESET_DEL when the FM-1 has no preset of that structure and name (STATUS_TEXT[8]) */
@@ -503,15 +515,21 @@ export function parseTrack(payload: number[]): { module: number; notes: StepNote
   return { module: payload[0], notes, pat: Math.min(PATTERNS_MAX - 1, b & 0x7f), more: !!(b & TRACK_MORE) };
 }
 /** a device-form lock as the FM-1 reports it (LOCKS_NOW, #524): step, module index, parameter index, value */
-export interface RawLock { at: number; module: number; param: number; value: number }
+export interface RawLock { at: number; module: number; param: number; value: number; motion?: number }
+/** eng_locks_list's records, shared by the link and the emulated panel. */
+export function readRawLocks(bytes: ArrayLike<number>, offset: number, count: number): RawLock[] {
+  return Array.from({ length: count }, (_, j) => {
+    const o = offset + 7 * j;
+    const at = bytes[o], param = bytes[o + 2];
+    const value = (bytes[o + 3] | (bytes[o + 4] << 8) | (bytes[o + 5] << 16) | (bytes[o + 6] << 24)) / 65536;
+    return { at: at & 63, module: bytes[o + 1], param: param & 31, value, ...lockMotion(at, param) };
+  });
+}
 /** a LOCKS_NOW payload (unasked, after a lock edit on the SEQ page): the track's module index, the pattern (0-based) and
  * that pattern's locks, 7 bytes each (step, module, parameter, i32 LE Q16 value) */
 export function parseLocksNow(payload: number[]): { module: number; pat: number; locks: RawLock[] } | null {
   if (payload.length < 3 || payload.length < 3 + 7 * payload[2]) return null;
-  const locks = Array.from({ length: payload[2] }, (_, j) => {
-    const o = 3 + 7 * j;
-    return { at: payload[o], module: payload[o + 1], param: payload[o + 2], value: (payload[o + 3] | (payload[o + 4] << 8) | (payload[o + 5] << 16) | (payload[o + 6] << 24)) / 65536 };
-  });
+  const locks = readRawLocks(payload, 3, payload[2]);
   return { module: payload[0], pat: Math.min(PATTERNS_MAX - 1, payload[1]), locks };
 }
 /** the patch's pattern (0-based) and the song playing (0 none) */
@@ -610,6 +628,9 @@ export interface Info {
   /** INFO byte 27 (M1_FEATURES7, feature bits 48..55), the feature bits from 1.36 on: FEATURE27_*; 0 from firmware that
    *  sends fewer bytes */
   features27: number;
+  /** the FM-1's controls layout (#552), its firmware image's (D-1962): INFO's flags bit 4; absent from firmware without
+   *  feature bit 50, which has CLASSIC's (LEGACY's) alone */
+  layout?: LayoutKey;
   /** INFO byte 28 (#1702): why the FM-1 gave up its second core until power-off (ONE_CORE_WHY's keys); absent when it runs
    *  both, and from firmware before it */
   oneCore?: number;
@@ -641,6 +662,9 @@ export const FEATURE27_PRESET_LOAD = 1;
 /** INFO byte 27 bit 1 (feature bit 49, 1.40): palette scenes (#1481): the FM-1 recalls an entry whose last device is the
  *  scene marker (SCENE_DEV) in place, and takes a PUT of one; the editor writes no scene to an FM-1 without it */
 export const FEATURE27_SCENES = 2;
+/** INFO byte 27 bit 2 (feature bit 50): the FM-1 says its controls layout (#552) in INFO's flags bit 4 (Info.layout): each
+ *  layout has its own firmware image (D-1962), so it says which image runs */
+export const FEATURE27_LAYOUT = 4;
 /** INFO byte 25 bit 0 (#1202 K2, D-1062): a top-level card with a Steps track inside is that track's device (SEQ, the
  *  environment, P-locks, SEL); the editor sends a patch with such a card only to firmware with it (pages.ts holdsTrackCard) */
 export const FEATURE25_TRACK_CARD = 1;
@@ -773,8 +797,10 @@ export const FEATURE_PATTERN_OP = 1 << 30;
  *  rate (a STEPS_RATES index) + 1 in its second byte and the swing level + 1 in its third (0: firmware before 1.43). Op 8
  *  (shape, #1898): pattern `from` of the Steps module `to` has its own length in the low byte (0 the track's), rate in
  *  bits 8..11 and swing level in bits 12..15 (15 each the track's). Op 9 (drop, #333): the Steps module `to` (device form)
- *  no longer has pattern `from` (an undo on the FM-1 took back the take that made it) */
-export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, track: 7, shape: 8, drop: 9 } as const;
+ *  no longer has pattern `from` (an undo on the FM-1 took back the take that made it). Op 10 (copyScope):
+ *  copy `from` to `to` without selecting it; hash 0 for all tracks, else the Steps module's device index + 1.
+ *  A separate op keeps older editors from mistaking a single part for an all-track replacement. */
+export const PATTERN_OP = { report: 0x65, copy: 1, clearAll: 2, double: 4, halve: 5, rotate: 6, track: 7, shape: 8, drop: 9, copyScope: 10 } as const;
 /** a PATTERN_OP payload, null when short */
 export function parsePatternOp(payload: number[]): { op: number; from: number; to: number; hash: number } | null {
   if (payload.length < 7) return null;
@@ -831,6 +857,8 @@ export const FX_BYPASS_PARAM = 0xff;
 
 /** INFO's flags bit 3: EDITOR at IGNORE (with feature bit 19) */
 const INFO_EDITOR_IGNORE = 8;
+/** INFO's flags bit 4: the controls layout is MODERN (with feature bit 50, #552) */
+const INFO_MODERN = 16;
 /** a preset's values at most over the link: with feature bit 17, and before it */
 export const PRESET_VALUES_MAX = 176;
 export const PRESET_VALUES_OLD = 88;
@@ -850,6 +878,7 @@ export function parseInfo(p: Parsed): Info | null {
     ...(p.payload.length >= 14 ? { bufferAllocation: p.payload[13] } : {}),
     midiOut: features & FEATURE_SANDBOX ? !!(p.payload[3] & 4) : null,
     editorIgnored: !!(features & FEATURE_EDITOR_SETTING) && !!(p.payload[3] & INFO_EDITOR_IGNORE),
+    ...((p.payload[27] ?? 0) & FEATURE27_LAYOUT ? { layout: p.payload[3] & INFO_MODERN ? 'modern' as const : 'classic' as const } : {}),
     ...(p.payload.length >= 9 ? { patchFormats: { min: p.payload[7], max: p.payload[8] } } : {}),
     ...(p.payload.length >= 12 ? { firmware: { major: p.payload[9], minor: p.payload[10], patch: p.payload[11] } } : {}),
     ...(p.payload.length >= 16 && p.payload[15] ? { slots: p.payload[15] } : {}),
@@ -1056,9 +1085,10 @@ export async function readStoredPattern(ask: (frame: Uint8Array, match: (p: Pars
 }
 export const parsePatStored = (p: Parsed): { id: number; status: number; count: number } | null =>
   p.cmd === CMD.patStored && p.payload.length >= 4 ? { id: p.payload[0] | (p.payload[1] << 8), status: p.payload[2], count: p.payload[3] } : null;
-/** a PAT_LINK_NOW payload: the pattern index, the stored id it links now (0 none) and its payload hash */
-export const parseLinkNow = (payload: number[]): { pattern: number; id: number; hash: number } | null =>
-  payload.length >= 7 ? { pattern: payload[0], id: payload[1] | (payload[2] << 8), hash: u32at(payload, 3) } : null;
+/** PAT_LINK_NOW: history sends the music separately, even for a pattern with unsaved edits. */
+export const parseLinkNow = (payload: number[]): { pattern: number; id: number; hash: number; referenceOnly?: boolean } | null =>
+  payload.length >= 7 ? { pattern: payload[0] & 0x7f, id: payload[1] | (payload[2] << 8), hash: u32at(payload, 3),
+    ...(payload[0] & 0x80 ? { referenceOnly: true } : {}) } : null;
 
 // ---- sandbox mode: the editor's device page for the FM-1 to draw (SANDBOX, firmware/src/sandbox_msg.h)
 

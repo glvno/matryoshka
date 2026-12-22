@@ -225,7 +225,7 @@ static void m1_send(const uint8_t *f, uint32_t n)
 static int midi_out_on = 1;                                   /* GLO > MIDI > NOTES > MIDI OUT (INFO's flag bit 2) */
 static int m1_midi_out(void) { return midi_out_on; }
 static int editor_ignore_on;                                   /* GLO > LINK > CONNECTIONS > EDITOR at IGNORE (INFO's flag bit 3, #702) */
-static int m1_editor_ignore(void) { return editor_ignore_on; }
+static uint32_t m1_panel_flags(void) { return editor_ignore_on ? 8u : 0u; }   /* (M1_INFO_EDITOR_IGNORE) */
 static uint32_t one_core_why;                                  /* why the second core is barred (INFO byte 28, #1702), 0 none */
 static uint32_t m1_one_core(void) { return one_core_why; }
 #include "../src/sandbox_msg.h"
@@ -332,6 +332,14 @@ static uint32_t m1_font_commit(const uint8_t *h);
 static uint32_t m1_fx_count(void);
 static uint32_t m1_fx_entry(uint32_t k, uint8_t *out);
 static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n);
+static int pal_waits;                                          /* a palette switch waits for the bar line (ui.c pal_refuse's
+                                                                * stand-in): the editor's edits are refused */
+static int pal_refused;
+static int pal_refuse(void)
+{
+    pal_refused += pal_waits;
+    return pal_waits;
+}
 #include "../src/proto.c"
 #ifndef PROTO_TEST_FACTORY
 static uint32_t fact_begins, fact_sector, fact_off, fact_n, fact_commits;
@@ -1055,6 +1063,37 @@ static int locks_test(const char *kit_path)
                 }
     }
     CHECK(eng_locks_count() == 0 && m1_patch_locks() && locks_agree() && !(m1_cur[7] & ENG_FLAG_LOCKS));
+    /* A motion point and a manual lock share step 1. Keep their identities through the patch, undo and LOCKS_NOW. */
+    {
+        uint32_t j = FILTER_P_CUTOFF | 5u << 5;
+        CHECK(eng_lock_set(t0, 0, ENG_MOTION | ENG_JOIN, o0, OSC_P_WAVE, 0, ENG_ONE, 1) < 0);
+        CHECK(!eng_lock_set(t0, 0, ENG_MOTION, o0, OSC_P_WAVE, 0, ENG_ONE, 1));
+        CHECK(m1_patch_locks() && !eng_load(m1_cur, m1_cur_len));
+        CHECK(eng_lock_get(t0, 0, ENG_MOTION, o0, OSC_P_WAVE, &v) == 1 && v == ENG_ONE);
+        CHECK(!eng_lock_drop(t0, 0, ENG_MOTION, o0, OSC_P_WAVE));
+        CHECK(!eng_lock_set(t0, 0, 0, f0, FILTER_P_CUTOFF, 0, 900 * ENG_ONE, 1));
+        eng_undo_begin(0);
+        CHECK(!eng_lock_set(t0, 0, ENG_MOTION | ENG_JOIN, f0, j, 0, 100 * ENG_ONE, 1));
+        CHECK(!eng_lock_set(t0, 0, ENG_MOTION | 4u, f0, j, 0, 500 * ENG_ONE, 1));
+        eng_undo_end();
+        CHECK(eng_undo_swap() == 1 && eng_locks_count() == 1 && !eng_has_motion());
+        CHECK(eng_undo_swap() == 1 && eng_locks_count() == 3 && eng_has_motion());
+        CHECK(m1_patch_locks() && m1_cur[1] == ENG_MOTION_FMT && locks_agree());
+        CHECK(!eng_load(m1_cur, m1_cur_len));
+        CHECK(eng_lock_get(t0, 0, ENG_MOTION, f0, j, &v) == 2 && v == 100 * ENG_ONE);
+        CHECK(eng_lock_get(t0, 0, 0, f0, FILTER_P_CUTOFF, &v) == 1 && v == 900 * ENG_ONE);
+        r0 = nreplies;
+        m1_locks_now(t0, 0);
+        CHECK(nreplies == r0 + 1u && m1_unpack7(replies[r0] + 5, reply_len[r0] - 6u, d, sizeof d) == 24);
+        CHECK(d[10] == (ENG_MOTION | ENG_JOIN) && d[12] == j && d[17] == (ENG_MOTION | 4u));
+        nreplies = r0;
+        eng_locks_shift(t0, 0, 8, -1);
+        CHECK(eng_lock_get(t0, 0, ENG_MOTION | 7u, f0, j, &v) == 2 && v == 100 * ENG_ONE);
+        CHECK(eng_motion_clear(t0, 0, f0, FILTER_P_CUTOFF, 60, 1, 1));
+        CHECK(!eng_lock_get(t0, 0, ENG_MOTION | 7u, f0, j, 0) && eng_lock_get(t0, 0, 7, f0, FILTER_P_CUTOFF, 0));
+        m1_cur[1] = ENG_MOTION_FMT - 1;
+        CHECK(eng_load(m1_cur, m1_cur_len) != 0);
+    }
     /* a format 48 binary refuses the section; malformed sections are refused */
     memcpy(m1_cur, kit, (size_t)nk);
     m1_cur_len = (uint32_t)nk;
@@ -1302,6 +1341,42 @@ static int param_range_test(const char *path)
         }
     }
     free(kit);
+    {                                                    /* D-2039: a palette switch waits: the editor's PARAM, ATT and
+                                                          * PATTERN are refused, nothing marked edited; each answered by an
+                                                          * unasked ACK with S_WAIT, PARAM also by PARAM_NOW with the value the
+                                                          * FM-1 keeps (an editor of any version follows it back) */
+        int32_t was = eng_get_param(ch, CHORUS_P_DEPTH), v = ENG_ONE / 4, got;
+        uint8_t pl[6] = {(uint8_t)ch, CHORUS_P_DEPTH, (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)((uint32_t)v >> 24)};
+        uint8_t at[6] = {(uint8_t)ch, 0, 0, 0, 1, 0}, pt[2] = {3, 0}, q[16];
+        uint32_t from, j, acks = 0, nows = 0, ackw = 0;
+        int pat = eng_pattern();
+        CHECK(was != v);
+        memcpy(keep, m1_cur, m1_cur_len);
+        keep_len = m1_cur_len;
+        m1_edited = 0;
+        pal_waits = 1;
+        from = nreplies;
+        CHECK(send_frame(C_PARAM, pl, 6u) == 1 && send_frame(C_ATT, at, 6u) == 1 && send_frame(C_PATTERN, pt, 2u) == 1);
+        pal_waits = 0;
+        for (k = 0; k < 100u; k++)
+            eng_render(l, r, 128);
+        for (j = from; j < nreplies; j++) {
+            uint32_t n = m1_unpack7(replies[j] + 5, reply_len[j] - 6u, q, sizeof q);
+            if (replies[j][4] == R_ACK && n >= 3u && q[2] == S_WAIT) {
+                acks++;
+                ackw |= 1u << (q[0] == C_PARAM ? 0 : q[0] == C_ATT ? 1 : q[0] == C_PATTERN ? 2 : 3);
+            }
+            if (replies[j][4] == R_PARAM_NOW && n >= 6u && q[0] == ch && q[1] == CHORUS_P_DEPTH) {
+                got = (int32_t)((uint32_t)q[2] | (uint32_t)q[3] << 8 | (uint32_t)q[4] << 16 | (uint32_t)q[5] << 24);
+                nows += got == was;
+            }
+        }
+        CHECK(eng_get_param(ch, CHORUS_P_DEPTH) == was && eng_pattern() == pat && !m1_edited && m1_cur_len == keep_len
+              && !memcmp(keep, m1_cur, keep_len));
+        CHECK(acks == 3u && ackw == 7u && nows == 1u && pal_refused == 3);
+        CHECK(send_frame(C_PARAM, pl, 6u) == 1 && eng_get_param(ch, CHORUS_P_DEPTH) == v && m1_edited);   /* (no switch: taken) */
+        printf("PARAM ok: a palette switch waiting refuses the editor's edits, answered ACK S_WAIT and PARAM_NOW (D-2039)\n");
+    }
     printf("PARAM ok: values, parameters and modules the patch does not have dropped; the ends of a range and the Delay's reach taken\n");
     return 0;
 }
@@ -1316,7 +1391,8 @@ int main(int argc, char **argv)
         CHECK(m1_handle(q, sizeof q) == 1 && replies[0][4] == R_INFO);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
         CHECK(n == 29u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
-              && (p[27] & 1u));   /* (byte 27, feature bits 48..55, 1.36: bit 48 PRESET_LOAD, D-1698) */
+              && (p[27] & 1u) && (p[27] & 4u));   /* (byte 27, feature bits 48..55, 1.36: bit 48 PRESET_LOAD, D-1698; bit 50 the
+                                                    * controls layout, #552) */
         CHECK(p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4 && p[15] == 64u);
         printf("allocation rule %u advertised with unchanged format range %u..%u\n", p[13], p[7], p[8]);
         {                                                    /* #1196: feature bit 31 (INFO byte 14 bit 7) and PALETTE (0x1E) goes

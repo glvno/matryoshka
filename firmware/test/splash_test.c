@@ -3,7 +3,8 @@
  * (tools/gen_splash.py, export-defs) decoded onto the framebuffer pixel for pixel equal to the art as 1.34 compiled it
  * in (splash_ref.h, run-length coded); MATRYOSHKA in its place with no region, a region without the section (header
  * bytes 60..61 zero), an older layout, a section version this firmware does not draw, and safe mode; heads out of range
- * draw nothing of their image. tools/splash_test.sh. */
+ * draw nothing of their image. The LOGO section is read from the MODERN image as it ships (ui_preview.c
+ * preview_logo_region): the host tests' image (factory_region.h) has none. tools/splash_test.sh. */
 #define UI_PREVIEW_LIB
 #include "ui_preview.c"
 #include "splash_ref.h"
@@ -85,9 +86,15 @@ int main(void)
     uint32_t off = 0, n, other, i, j, x0;
     host_fr_load();
     fc_scan();
+    check(fc_region && !fc_logo(&off), "the host tests' region has no LOGO section (export-defs: room for both layouts' help)");
+    if (preview_logo_region()) {
+        printf("FAIL %s: missing or longer than the region (run from the checkout's root)\n", PREVIEW_LOGO_IMG);
+        return 1;
+    }
     n = fc_logo(&off);
     check(n > 2u + 2u * SPLASH_HEAD && off + n == FC_HDR + fr.len, "today's region ends with the LOGO section");
     printf("     LOGO section %u B, decoder state %u B (stack)\n", n, (unsigned)sizeof(splash_dec_t));
+    check(fc_radio() != 0, "  the radio section found by walking back from it through the HELP section");
     memset(fb, 0, sizeof fb);
     splash_draw(0);
     check(!ref_diff(&SPLASH_LOGO), "the logo decoded equals 1.34's art pixel for pixel");
@@ -105,13 +112,13 @@ int main(void)
     check(text_only(1), "safe mode (plain): MATRYOSHKA, no logo");
     region_edit(no_logo, 0);
     check(!fc_logo(&off) && text_only(0), "a region without the section (bytes 60..61 zero): MATRYOSHKA");
-    host_fr_load();
+    preview_logo_region();
     region_edit(layout4, 0);
     check(!fc_region && !fc_logo(&off) && text_only(0), "a layout 4 region (1.30 .. 1.33's), refused on 1.38 (D-1705): MATRYOSHKA");
-    host_fr_load();
+    preview_logo_region();
     region_edit(version2, 1);
     check(fc_region && fc_logo(&off) && text_only(0), "a section version this firmware does not draw: MATRYOSHKA");
-    host_fr_load();
+    preview_logo_region();
     region_edit(wide, 1);
     memset(fb, 0, sizeof fb);
     splash_draw(0);

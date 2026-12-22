@@ -8,7 +8,7 @@
 #define FELUCCA_ID "FM-1_7000000"  /* package identity (build.py: the .fwsc marker string): FM-1_7MMmmpp, 7000000 dev / CI */
 #endif
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v1.44.0-DEV"
+#define FELUCCA_VERSION "v1.45.0-DEV"
 #endif
 #define FELUCCA_FLASH 1
 #define FELUCCA_OTA 1
@@ -179,7 +179,7 @@ static void m1_transport(int run);                             /* main.c: the ed
 static void m1_focus(uint32_t dev, uint32_t pg);               /* main.c: the editor's FOCUS command (a device page) */
 static void m1_live(uint32_t paused);                          /* live.c: the editor's LIVE command (it drives the FM-1; paused: its patch is a sandbox patch) */
 static int m1_midi_out(void);                                  /* main.c: GLO > MIDI > NOTES > MIDI OUT (INFO says it) */
-static int m1_editor_ignore(void);                             /* main.c: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (INFO says it, #702) */
+static uint32_t m1_panel_flags(void);                          /* main.c: INFO's flags bits 3 (EDITOR at IGNORE, #702) and 4 (MODERN, #552) */
 static uint32_t m1_one_core(void);                             /* main.c: why the second core is barred (INFO byte 28, #1702) */
 #include "sandbox_msg.h"
 static void m1_sandbox(const sb_page_t *s);                    /* sandbox_ui.c: the editor's page in sandbox mode */
@@ -254,6 +254,7 @@ static uint32_t pages_gen(void) { return m1_gen; }
 #include "splash.c"
 #include "help_ui.c"         /* the controls sheet and the quick start (#450) */
 #include "pal_ui.c"          /* the palette's overview and its keys' taps (#1196) */
+#include "held_ui.c"         /* the held layers (D-1900): a button held alone a moment shows its combinations */
 #define M1_KEYS_NOW          /* panel.c reports its key edges to the editor (main.c m1_keys_now, #549) */
 #include "panel.c"
 #include "main.c"

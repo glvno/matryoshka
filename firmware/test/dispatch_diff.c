@@ -16,6 +16,8 @@
  * by the controls sheet's state (help_ui.c help_state); with BIND_COUNT (a build whose panel.c dispatches from the binding
  * table) also how often each row of the table fired. */
 #define UI_PREVIEW_LIB
+#define CTL_FROZEN                                      /* (both builds CLASSIC as 1.43 had it: no CONTROLS row to switch, none in
+                                                         * INFO: menu.c, pages_ui.c; so a BASE that has the row is pinned too) */
 #ifdef DD_BIND_COUNT                                    /* (the table build: panel.c counts each row as it fires) */
 #define BIND_COUNT
 #endif
@@ -63,11 +65,13 @@ static void m1_info(void) { ev(10, 0, 0, 0); }
 /* each row of the layout: how often it fired, and the rows that never did */
 static void bind_cover(FILE *f)
 {
-    uint32_t i, hit = 0;
-    for (i = 0; i < BIND_N; i++)
+    /* The generated list starts with LEGACY; MODERN is never selected in this comparison. */
+    const ctl_layout_t *l = &CTL_LAYOUT_CLASSIC;
+    uint32_t i, n = l->n_edges + l->n_knobs + l->n_keys, hit = 0;
+    for (i = 0; i < n; i++)
         hit += bind_hits[i] != 0;
-    fprintf(f, "binding rows fired: %u of %u\n", (unsigned)hit, (unsigned)BIND_N);
-    for (i = 0; i < BIND_N; i++)
+    fprintf(f, "binding rows fired: %u of %u\n", (unsigned)hit, (unsigned)n);
+    for (i = 0; i < n; i++)
         fprintf(f, "  %7u  %s\n", (unsigned)bind_hits[i], BIND_WHAT[i]);
 }
 #endif
@@ -334,7 +338,15 @@ static void apply(const pass_t *in, FILE *log)
         hd = fnv_bytes(fnv_bytes(fnv_bytes(fnv(0x811C9DC5u, pv_len), pv_bin, pv_len), host_ps_flash, sizeof host_ps_flash),
                        host_pt_flash, sizeof host_pt_flash);
         hd = fnv(fnv(fnv(fnv(hd, saves), settings_saves), host_preset_stored), (uint32_t)(host_updates << 8 | host_defaults));
+#ifdef ctl_modern                                   /* (the settings main had: the layout, #552, is the build's own) */
+        if (ctl_modern) {                               /* (a comparison of CLASSIC alone: MODERN reached is a broken pin) */
+            fprintf(stderr, "dispatch_diff: pass %u reached the MODERN layout; the comparison is of CLASSIC alone\n", (unsigned)pass_no);
+            exit(3);
+        }
+        hd = fnv_bytes(hd, &cfg, (uint32_t)((const uint8_t *)&cfg.layout - (const uint8_t *)&cfg));
+#else
         hd = fnv_bytes(hd, &cfg, sizeof cfg);
+#endif
         fprintf(log, "%u %s | scr %08x ui %08x eng %08x led %08x store %08x told %08x midi %u:%08x\n", (unsigned)pass_no, what,
                 (unsigned)fnv_bytes(0x811C9DC5u, fb, sizeof fb), (unsigned)hs, (unsigned)he, (unsigned)hl, (unsigned)hd,
                 (unsigned)h_ev, (unsigned)n_midi, (unsigned)h_midi);
@@ -458,6 +470,13 @@ int main(int argc, char **argv)
     log = fopen(argv[3], "w");
     if (!log)
         return 2;
+#ifdef FC_HELP_SIG_LEGACY
+    /* The host's dual-layout region does not contain the device image's HELP section. */
+    if (preview_logo_region() || !fc_help()) {
+        fprintf(stderr, "dispatch_diff: no matching LEGACY help in %s\n", PREVIEW_LOGO_IMG);
+        return 2;
+    }
+#endif
     for (s = 0; s < seeds; s++) {
         pass_t in;
         uint32_t o;

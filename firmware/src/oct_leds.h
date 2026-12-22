@@ -11,8 +11,15 @@
 static void leds_octave(void)
 {
     uint8_t map[ENG_DRUM_LIST], row[ENG_DRUM_LIST];
-    uint32_t b, n = page == 0 || page == PAGE_ENV ? drum_rows_now(map, row) : 0u;
-    int32_t s = n > DRUM_KEYS ? (int32_t)drum_bank_in(n) : octave;
+    uint32_t b;
+    int32_t s = octave;
+    if (ctl_modern && ((panel_held | lay_lock_bit) & PAGER_BTNS))
+        s = g1s.verb_pg;                            /* the numbered layer's bank, including its first (both dark) */
+    else if (page == 0 || page == PAGE_ENV) {
+        uint32_t n = drum_rows_now(map, row);
+        if (n > DRUM_KEYS)
+            s = (int32_t)drum_bank_in(n);
+    }
     uint32_t m = (uint32_t)(s < 0 ? -s : s);
     for (b = 0; b < 2u; b++) {                      /* BTN_OCT_DOWN 0, BTN_OCT_UP 1 */
         uint32_t lv = (b ? s > 0 : s < 0) ? m : 0u;

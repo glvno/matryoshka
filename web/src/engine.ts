@@ -10,15 +10,17 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 // shared output gets that one buffer.
 
 import { CLICK_ACCENT_HZ, CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_HZ, CLICK_MS, CLICK_OFF, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsLead, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
-import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, processingOrder, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
+import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, lockAllowed, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, processingOrder, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
 import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
 import { kindOf, switches, toggleTargets } from './buttons';
-import { fixNotes, PATTERNS_MAX, SONGS_MAX, type SongEntry, type StepNote } from './track';
-import { lockPlan, lockValue } from './locks';
+import { fixNotes, PATTERNS_MAX, SONGS_MAX, type SongEntry, type StepLock, type StepNote } from './track';
+import { LOCK_PAIRS_MAX, lockPlan, lockValue } from './locks';
+import { motionValue, type MotionPoint } from './motion';
+import type { RowTarget } from './assembly';
 import { arpBlock, arpClear, arpInit, arpKeyDrop, arpKeyOff, arpKeyOn, type ArpParams, type ArpState, PPQN } from './arpeggiator';
 import { harmButton, harmButtonOf, harmChord, harmSnapshot, harmClear, harmInit, harmKey, harmRetrig, type HarmParams, type HarmState } from './harmonizer';
-import { DEFS, DELAY_SWELL_DEN, DELAY_SWELL_NUM, DYN_SIDE, dx7Done, dx7Voice, quantScales, RIGHT_IN, stutilSize, stutilThru, wtTables } from './modules';
+import { DEFS, DELAY_SWELL_DEN, DELAY_SWELL_NUM, DYN_SIDE, dx7Done, dx7Voice, quantScales, RIGHT_IN, stepsLength, stutilSize, stutilThru, wtTables } from './modules';
 import { voiceBytes } from './dx7-voice';
 import { speakBytes, type SpeakState } from './speak';
 import { rackPlan } from './rack-plan';
@@ -126,17 +128,31 @@ interface Node {
   /** the parameters the part flaws move (FLAW_TARGETS), with their definitions */
   flawParams: { key: 'bright' | 'env' | 'level'; pd: ParamDef }[];
   /** the P-locks on it now (#524): per parameter the value a track's step locks it to, in place of `params` (null: none) */
-  lock: Record<string, number> | null;
+  lock: Record<string, number | undefined> | null;
   fx: { effect: FxEffect; run: FxRun } | null;
 }
 
-/** a Steps track's P-locks as it plays them (locks.ts lockPlan): per locked row the parameters it sets, per pattern its
- * locks, and the pattern and step it applied last (-2: apply again) */
-interface LockRun {
-  rows: { node: Node; pd: ParamDef }[][];
-  pats: Map<number, { at: number; row: number; value: number }[]>;
-  key: number;
+/** Live recording replaces one row in a pattern, without reloading the sound or interrupting held notes. `locks` is
+ * the pattern after the edit; `value` is what the knob plays until the gesture ends (null). */
+export interface LiveLockEdit extends RowTarget {
+  id: number;
+  pat: number;
+  locks?: StepLock[];
+  also?: RowTarget[];
+  value: number | null;
 }
+interface LockRow {
+  targets: { node: Node; pd: ParamDef }[];
+  pats: Map<number, MotionPoint[]>;
+  monitor: number | null;
+  base?: number;
+  slope: number;
+}
+/** Last step and pattern applied (-2: apply again); with motion, also the eighth and playing length. */
+interface LockRun { rows: LockRow[]; key: number }
+const hasMotion = (p: MotionPoint): boolean => p.motion !== undefined;
+/** The block's last sample within the step, in eighths (128 subdivisions each, as in engine.c). */
+const motionPhase = (s: StepsState): number => s.sl ? Math.min(1023, Math.floor(s.ago * 1024 / s.sl)) / 128 : 0;
 
 /** a part: what its Part module outputs plus what the allocator needs */
 interface VoiceState extends Voice {
@@ -618,7 +634,7 @@ export class Engine {
       if (m.type === 'steps')
         for (const inst of node.inst) {
           const st = inst.state as StepsState;
-          st.pats = [{ notes: (m.notes ?? []).map((n) => ({ ...n })), ...(m.swingNote ? { swingNote: m.swingNote } : {}) }, ...(m.patterns ?? []).map((x) => (x ? { ...x, notes: (x.notes ?? []).map((n) => ({ ...n })) } : null))];
+          st.pats = [{ notes: (m.notes ?? []).map((n) => ({ ...n })), locks: m.locks, ...(m.swingNote ? { swingNote: m.swingNote } : {}) }, ...(m.patterns ?? []).map((x) => (x ? { ...x, notes: (x.notes ?? []).map((n) => ({ ...n })) } : null))];
           st.song = this.song;
           st.conds = this.conds;
           st.trk = this.conds.tracks.length;
@@ -727,14 +743,20 @@ export class Engine {
     for (const t of this.tracks) (t.inst[0].state as StepsState).host = t; // (the switch reads every track's: stepsLead)
     for (const t of this.tracks) (t.inst[0].state as StepsState).coalesce = chainedHarmonizer(source);
     for (const id of this.thruHeld.keys()) if (!this.tracks.some(n => n.id === id)) this.thruHeld.delete(id);
-    this.lockRuns = new Map(lockPlan(source, patch).map((t) => [
-      next.get(patch.modules[t.track].id)!,
-      {
-        rows: t.rows.map((r) => r.map(([i, j]) => { const node = next.get(patch.modules[i].id)!; return { node, pd: node.impl.def.params[j] }; })),
-        pats: new Map(t.pats.map((x) => [x.p, x.locks])),
-        key: -2,
-      },
-    ]));
+    this.lockRuns.clear();
+    for (const t of lockPlan(source, patch)) {
+      const rows: LockRow[] = t.rows.map((r) => ({
+        targets: r.map(([i, j]) => { const node = next.get(patch.modules[i].id)!; return { node, pd: node.impl.def.params[j] }; }),
+        pats: new Map(), monitor: null, slope: 0,
+      }));
+      for (const x of t.pats) for (const l of x.locks) {
+        const pats = rows[l.row].pats;
+        const points = pats.get(x.p);
+        if (points) points.push(l);
+        else pats.set(x.p, [l]);
+      }
+      this.lockRuns.set(next.get(patch.modules[t.track].id)!, { rows, key: -2 });
+    }
     // tracks whose keys in a cable from Main's keys feeds: those keys pass through them while no track is armed (#138)
     this.maps = this.order.filter((n) => n.type === 'drummap').flatMap((node) => {
       const m = source.modules.find((x) => x.id === node.id);
@@ -946,12 +968,44 @@ export class Engine {
   /** the tracks with P-locks (#524) */
   private lockRuns = new Map<Node, LockRun>();
 
-  /**
-   * A track's P-locks after its block (#524; engine.c locks_step, the same rule): while it plays (the transport runs, or a
-   * clock is in clk; not bypassed) and its playhead moved to another step or pattern, its locked rows go back to their
-   * normal values and the locks of the step it is on (of the pattern it plays: one it has not got plays its first's) set
-   * theirs. The modules after it in the processing order play them from this block, the others from the next.
-   */
+  /** Change only the recorded row. New patterns inherit the first pattern's notes and all its other rows. */
+  liveLocks(edit: LiveLockEdit): void {
+    const { id, pat, module, param, value, locks } = edit;
+    const track = this.nodes.get(id), s = this.stepsOf(id);
+    if (!track || !s) return;
+    let run = this.lockRuns.get(track);
+    if (!run) this.lockRuns.set(track, run = { rows: [], key: -2 });
+    let row = run.rows.find((r) => r.targets[0].node.id === module && r.targets[0].pd.name === param);
+    if (!row) {
+      const targets: LockRow['targets'] = [];
+      for (const x of [edit, ...(edit.also ?? [])]) {
+        const node = this.nodes.get(x.module), pd = node?.impl.def.params.find((q) => q.name === x.param);
+        if (!node || !pd || node.type === 'part' || targets.some((t) => t.node === node && t.pd === pd)) continue;
+        targets.push({ node, pd });
+        if (targets.length === LOCK_PAIRS_MAX) break;
+      }
+      if (!targets.length) return;
+      run.rows.push(row = { targets, pats: new Map(), monitor: null, slope: 0 });
+    }
+    if (!s.pats[pat]) {
+      while (s.pats.length <= pat) s.pats.push(null);
+      s.pats[pat] = { notes: s.pats[0]!.notes };
+      for (const r of run.rows) {
+        const first = r.pats.get(0);
+        if (first) r.pats.set(pat, first);
+      }
+    }
+    s.pats[pat]!.locks = locks;
+    const pd = row.targets[0].pd;
+    const points = locks?.filter((l) => l.module === module && l.param === param && lockAllowed(pd, l.motion));
+    if (points?.length) row.pats.set(pat, points);
+    else row.pats.delete(pat);
+    row.monitor = value;
+    run.key = -2;
+  }
+
+  /** Apply after the track's block (#524, engine.c locks_step). Modules after it hear the new value this block,
+   * the others next block. Manual locks cover a step; motion advances every block, even with no note on the step. */
   private locksStep(node: Node): void {
     const run = this.lockRuns.get(node);
     if (!run) return;
@@ -959,12 +1013,28 @@ export class Engine {
     const p = s.pats[s.pat] ? s.pat : 0;
     const key = !node.bypass && s.pos >= 0 && (s.run || node.connected.clk) ? p * 64 + s.pos : -1;
     if (key === run.key) return;
-    run.key = key;
-    for (const row of run.rows) for (const t of row) if (t.node.lock) delete t.node.lock[t.pd.name];
-    if (key < 0) return;
-    for (const l of run.pats.get(p) ?? [])
-      if (l.at === s.pos)
-        for (const t of run.rows[l.row]) (t.node.lock ??= {})[t.pd.name] = lockValue(t.pd, l.value);
+    const len = stepsLength(s, node.inst[0].eff), phase = motionPhase(s), eighth = Math.floor(phase);
+    const grid = key | (eighth << 12) | (len << 15);
+    if (grid !== run.key) {
+      run.key = key;
+      for (const row of run.rows) {
+        for (const t of row.targets) if (t.node.lock) t.node.lock[t.pd.name] = undefined;
+        if (key < 0) {
+          row.monitor = null;
+          continue;
+        }
+        const points = row.pats.get(p);
+        row.slope = 0;
+        row.base = row.monitor ?? (points && motionValue(points, len, s.pos, eighth, row));
+        if (row.monitor === null && points?.some(hasMotion)) run.key = grid;
+      }
+      if (key < 0) return;
+    }
+    for (const row of run.rows) {
+      if (row.base === undefined) continue;
+      const value = row.base + row.slope * (phase - eighth);
+      for (const t of row.targets) (t.node.lock ??= {})[t.pd.name] = lockValue(t.pd, value);
+    }
   }
 
   /**
@@ -1177,10 +1247,11 @@ export class Engine {
   }
   /** where every Steps module is (the step playing, -1 before the first), whether it is muted and its drum rows muted
    *  (row-mutes.ts words), for the editor's grid */
-  stepsView(): { id: number; pos: number; mute: boolean; rows: number[] }[] {
-    return this.order.filter((n) => n.type === 'steps').map((n) => {
+  stepsView(): { id: number; pos: number; phase?: number; mute: boolean; rows: number[] }[] {
+    return this.tracks.map((n) => {
       const s = n.inst[0].state as StepsState;
-      return { id: n.id, pos: this.running || n.connected.clk ? s.pos : -1, mute: s.mute, rows: [...s.rmute] };
+      const pos = this.running || n.connected.clk ? s.pos : -1;
+      return { id: n.id, pos, ...(s.rec && pos >= 0 ? { phase: Math.floor(motionPhase(s)) } : {}), mute: s.mute, rows: [...s.rmute] };
     });
   }
 
@@ -1235,7 +1306,7 @@ export class Engine {
       m.params[name] = value;
       const n = this.nodes.get(id);
       if (n) n.params[name] = value;
-      this.load(this.liveSource(this.src!), this.compiled);
+      this.reload();
       return;
     }
     const n = this.nodes.get(id);
@@ -1579,7 +1650,7 @@ export class Engine {
     for (const node of this.tracks) this.thruOff(node.inst[0].state as StepsState);
     this.keysOff();
     this.armedKeys = list;
-    if (this.src) this.load(this.liveSource(this.src), this.compiled);
+    if (this.src) this.reload();
   }
   /** a key let go: the last one held through an arm lets the arm take */
   private keyUp(note: number, ch: number): void {
@@ -1589,6 +1660,22 @@ export class Engine {
       const list = this.armWait;
       this.armWait = null;
       this.armApply(list);
+    }
+  }
+
+  /** Only an internal rebuild of the same patch inherits live knob turns. */
+  private reload(): void {
+    let monitors: Map<string, number> | undefined;
+    for (const [track, run] of this.lockRuns) for (const row of run.rows) {
+      if (row.monitor === null) continue;
+      const target = row.targets[0];
+      (monitors ??= new Map()).set(`${track.id}/${target.node.id}/${target.pd.name}`, row.monitor);
+    }
+    this.load(this.liveSource(this.src!), this.compiled);
+    if (!monitors) return;
+    for (const [track, run] of this.lockRuns) for (const row of run.rows) {
+      const target = row.targets[0];
+      row.monitor = monitors.get(`${track.id}/${target.node.id}/${target.pd.name}`) ?? null;
     }
   }
 
@@ -1620,6 +1707,8 @@ export class Engine {
           const notes = (st.pats[0]?.notes ?? []).map((x) => ({ ...x }));
           if (notes.length) out.notes = notes;
           else delete out.notes;
+          if (st.pats[0]?.locks?.length) out.locks = st.pats[0].locks;
+          else delete out.locks;
           const pats = st.pats.slice(1).map((x) => (x ? { ...x, notes: x.notes.map((y) => ({ ...y })) } : null));
           while (pats.length && !pats[pats.length - 1]) pats.pop();
           if (pats.length) out.patterns = pats.map((x) => (x ? { ...(x.notes.length ? { notes: x.notes } : {}), ...(x.len !== undefined ? { len: x.len } : {}), ...(x.rate !== undefined ? { rate: x.rate } : {}), ...(x.swing !== undefined ? { swing: x.swing } : {}), ...(x.swingNote ? { swingNote: x.swingNote } : {}), ...(x.locks?.length ? { locks: x.locks } : {}) } : null));

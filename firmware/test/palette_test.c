@@ -227,7 +227,10 @@ static int m1_store(const uint8_t *p, uint32_t n)
     return 0;
 }
 static char *put(char *d, const char *s) { while (*s) *d++ = *s++; return d; }
+static char *put0(char *d, const char *s) { d = put(d, s); *d = 0; return d; }
+static char *put_ab0(char *d, const char *a, const char *b) { return put0(put(d, a), b); }
 static void fmt_int(char *b, int32_t v) { sprintf(b, "%d", (int)v); }
+static char *put_int(char *d, int32_t v) { fmt_int(d, v); return d + strlen(d); }
 
 /* midi_ble.c's FM-1 LINK (link_sync.h): this FM-1 leads it (`leading`); the switches it told the other FM-1 */
 #define LK_AT_ONCE 0x3FFFu

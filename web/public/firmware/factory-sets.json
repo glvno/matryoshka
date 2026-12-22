@@ -2,13 +2,25 @@
   "sets": [
     {
       "file": "matryoshka-factory.bin",
-      "version": 34,
-      "set": "3a1584",
+      "version": 35,
+      "set": "5fb9dc",
       "layout": 7,
       "format": 73,
-      "bytes": 72691,
+      "bytes": 72842,
       "help": [
-        "05322e90"
+        "5959faaa"
+      ],
+      "radio": 3
+    },
+    {
+      "file": "matryoshka-factory-legacy.bin",
+      "version": 35,
+      "set": "5fb9dc",
+      "layout": 7,
+      "format": 73,
+      "bytes": 72601,
+      "help": [
+        "cf6e2c6d"
       ],
       "radio": 3
     },

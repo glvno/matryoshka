@@ -15,6 +15,7 @@ RAM code (.ram_text: the flash driver, run with the flash off; .c1_text: the sec
 at -O2 could break that.
   size_fns.py IN.ll OUT.ll"""
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -70,10 +71,13 @@ def inline_calls(body):
 # only); then the code run per event, not per sample (key, step, transport and note events). Then the factory patches'
 # light module kernels, least audio time per byte freed first, and Math (D-1132, os-cpu-138): measured on the test FM-1,
 # the 21 factory patches run 4.1 % faster in all with them built for size. The oscillators, filters, Select, Scale, VCA,
-# envelopes (ADSR), Shape and Reverb stay at -O2: built for size they cost the oscillator-heavy patches 2-6 %. Then
+# envelopes (ADSR), Shape and Reverb stay at -O2: built for size they cost the oscillator-heavy patches 2-6 % (the two
+# filters and the analog oscillator's FM path since D-1139, below). Then
 # (D-1138, #1904: 0.9 KB) the audio-path functions no factory patch runs while notes are held (per-event code: the
 # voices' note on / off, the arpeggiator's and harmonizer's notes, the quantizer's lookups; the palette fade, the morph's
-# space, the link's ticks). A name the audio path no longer reaches fails the build.
+# space, the link's ticks). Then (D-1139: 2.5 KB) the Multimode filter, the Ladder filter and the analog oscillator's FM
+# path, which run on every sample: on the test FM-1 the 21 factory patches ran 0.3 % faster in all with them built for
+# size, no patch more than 1.8 % either way. A name the audio path no longer reaches fails the build.
 COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m_range", "m_rateenv", "m_sampler",
         "m_shift", "m_shreg", "m_speak", "m_string", "m_stutil", "dx7_edge", "euclid_out", "smp_seek", "smp_dec",
         "smp_value", "eq_design",
@@ -88,7 +92,16 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         "pal_fade_half", "steps_sw_at", "steps_lead", "quant_find", "unison_switch", "group_off_mpe", "eng_samples_to",
         "harm_emit_on", "morph_unit", "mono_part", "nto_off", "dx7_outlevel", "harm_root_off", "arp_note_on", "para_w",
         "quant_scale", "smp_xip_piece", "lnk_tick_here", "arp_note_off", "nto_sweep", "harm_emit_off", "cab_scale",
-        "sc_below", "qg_deg")
+        "sc_below", "qg_deg",
+        # (D-1139)
+        "m_filter", "m_ladder", "m_osc_ana")
+# A subset of the size-built functions uses -Oz rather than -Os (D-1140). Keep the same call boundaries:
+# the COLD entry points stay out of line, their private helpers may still inline.
+MIN_SIZE = frozenset((
+    "m_string", "str_run", "eq_design", "eq_expm1", "m_shift", "smp_value", "smp_dec", "m_eq", "m_stutil",
+    "m_shreg", "smp_xip_piece", "steps_fire", "steps_feel", "quant_find", "pal_fade_half", "mono_part", "key_sets",
+    "steps_keys", "co_transport", "harm_intervals", "steps_hit", "steps_turn", "steps_hold", "m_steps",
+))
 # main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
 # (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
 LOAD_SPEED = ("wt_build",)
@@ -142,6 +155,90 @@ def cold_closure(ir, speed, timing, external):
         closure |= more
 
 
+# the variables the compiler merged into blocks (its GlobalMerge pass: .L_MergedGlobals, one base address for many) get
+# 16-byte alignment only for being larger than 16 B, which leaves up to 12 B of RAM unused after each of the ~25 blocks;
+# no member asks more than 4 (the machine has no wider access). build.py sets each block's section to its members' largest
+# alignment (a piece of a split variable, its variable's), at least 4 (the compiler may have counted on a word-aligned
+# base), ~100 B of .bss+.data less
+IR_ALIGN = re.compile(r", align (\d+)$")
+MERGED_MIN_ALIGN = 4
+
+
+def elf_object(obj):
+    """an ELF32 little-endian object's section names and its symbols as (name, section index), symbol table order"""
+    b = Path(obj).read_bytes()
+    shoff, = struct.unpack_from("<I", b, 0x20)
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", b, 0x2E)
+    if b[:6] != b"\x7fELF\x01\x01" or shnum == 0:
+        raise SystemExit(f"size_fns: {obj} is not a little-endian ELF32 object with its section count in the header")
+    sh = [struct.unpack_from("<10I", b, shoff + i * shentsize) for i in range(shnum)]
+
+    def name(strtab, at):
+        start = sh[strtab][4] + at
+        return b[start:b.index(b"\0", start)].decode()
+    names = [name(shstrndx, s[0]) for s in sh]
+    tab = next(i for i, s in enumerate(sh) if s[1] == 2)   # SHT_SYMTAB
+    syms = [(name(sh[tab][6], st_name) if st_name else "", shndx)
+            for st_name, _, _, _, _, shndx in struct.iter_unpack("<IIIBBH", b[sh[tab][4]:sh[tab][4] + sh[tab][5]])]
+    return b, sh, names, syms
+
+
+def merged_align(obj, ir):
+    """llvm-objcopy's --set-section-alignment arguments for the GlobalMerge blocks' sections of the object `obj` (ELF32,
+    little-endian, -fdata-sections) compiled from the IR `ir`: each to its members' largest alignment in the IR, at
+    least MERGED_MIN_ALIGN; a block with a member the IR does not name an alignment for is left as it is"""
+    _, sh, names, syms = elf_object(obj)
+    merged = {i: n for i, n in enumerate(names) if ".L_MergedGlobals" in n}
+    align = {m.group(1): IR_ALIGN.search(m.group(2)) for m in IR_GLOBAL.finditer(ir)}
+    members = {i: [] for i in merged}
+    for sym, shndx in syms:
+        if shndx in members and sym:
+            members[shndx].append(sym)
+
+    def of(m):                                          # (a piece of a variable the optimizer split, cfg.3: at most its
+        while m not in align and re.search(r"\.\d+$", m):   # variable's alignment)
+            m = m[:m.rindex(".")]
+        return align.get(m)
+    out = []
+    for i, n in merged.items():
+        got = [of(m) for m in members[i] if not m.startswith(".L")]
+        if not got or None in got:
+            continue
+        want = max(MERGED_MIN_ALIGN, *(int(a.group(1)) for a in got))
+        if want < sh[i][8]:
+            out.append(f"--set-section-alignment={n}={want}")
+    return out
+
+
+# A call reaches 4 MiB either way (the pi32v2's 23-bit call, in half-words), and the code that build.py runs from RAM
+# (FAST_TEXT: .fast_text, in NOINIT at 0x01C7C000..) sits 3.5 MiB below the flash's code (0x02000120..): a call between
+# the two reaches only the first ~510 KB of .text, about all of it. build.py renames the code sections that call a
+# FAST_TEXT function, or that a FAST_TEXT function calls, .text.near.NAME, and app.ld puts them first in .text, so the
+# rest of the code can grow without a call to or from the RAM code going out of reach. Each relocation but an absolute
+# word (R_PI32V2 5: an address, any distance) counts as a call
+ABS32 = 5
+
+
+def near_fast(obj, fast):
+    """llvm-objcopy's --rename-section arguments that put .text.NAME as .text.near.NAME for every code section of `obj`
+    (ELF32, -ffunction-sections, before FAST_TEXT's renames) that calls one of `fast` (the FAST_TEXT functions) or that
+    one of them calls"""
+    b, sh, names, syms = elf_object(obj)
+    ram = {f".text.{f}" for f in fast}
+    near = set()
+    for s in sh:
+        if s[1] != 4 or not names[s[7]].startswith(".text."):   # SHT_RELA, on a code section
+            continue
+        src = names[s[7]]
+        for _, info, _ in struct.iter_unpack("<IIi", b[s[4]:s[4] + s[5]]):
+            if info & 0xFF == ABS32:
+                continue
+            dst = names[syms[info >> 8][1]] if syms[info >> 8][1] < len(names) else ""
+            if src != dst and dst.startswith(".text.") and (src in ram) != (dst in ram):
+                near.add(dst if src in ram else src)
+    return [a for n in sorted(near) for a in ("--rename-section", f"{n}=.text.near.{n[len('.text.'):]}")]
+
+
 def main(src, dst, *keep_out):
     ir = Path(src).read_text()
     speed = speed_set(ir)
@@ -154,6 +251,9 @@ def main(src, dst, *keep_out):
     external = set(ASM_ENTRIES) | set(keep_out) | set(LIBCALLS)
     sized, ram, small, local = [], [], [], []
     closure = cold_closure(ir, speed, timing, external)   # (with all FAST_TEXT reaches: the audio path as before #1904)
+    unexpected = MIN_SIZE.difference(COLD, closure)
+    if unexpected:
+        raise SystemExit(f"size_fns: not in COLD or its private helpers: {', '.join(sorted(unexpected))}")
     body = {m.group(1): m.group(2) for m in IR_BODY.finditer(ir)}
     if [f for f in OS_KEEP if f not in body]:
         raise SystemExit(f"size_fns: OS_KEEP names a function the IR does not define: {', '.join(OS_KEEP)}")
@@ -164,14 +264,17 @@ def main(src, dst, *keep_out):
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
         if name in LOAD_SPEED:
             return m.group(1) + " noinline" + m.group(3)
-        if name in speed and not ramcode and name not in COLD:
-            if name in closure:
-                sized.append(name)
-                return m.group(1) + " optsize" + m.group(3)
-            return m.group(0)
-        if name in COLD:
+        if name in COLD or name in closure:
             sized.append(name)
-            return m.group(1) + " optsize noinline" + m.group(3)
+            mode = " optsize"
+            if name in MIN_SIZE:
+                small.append(name)
+                mode += " minsize"
+            if name in COLD:
+                mode += " noinline"
+            return m.group(1) + mode + m.group(3)
+        if name in speed and not ramcode:
+            return m.group(0)
         (ram if name in speed else sized).append(name)
         if name in timing or ramcode:
             return m.group(1) + " optsize" + m.group(3)

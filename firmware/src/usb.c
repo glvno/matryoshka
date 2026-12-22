@@ -1937,10 +1937,10 @@ static void uac_service(void)
  * index % EMB_N. Everything else (the rings, SysEx, the OTA frames, the editor link) is the normal path. */
 #define EMB_N 256u
 static struct {
-    uint32_t magic0, magic1;
+    volatile uint32_t magic0, magic1;
     volatile uint32_t in_w, in_r, out_w, out_r;
     uint32_t in[EMB_N], out[EMB_N];
-} m1_emu_mb __attribute__((used)) = {0x4D31454Du, 0x4D494449u, 0, 0, 0, 0, {0}, {0}};   /* "M1EM" "MIDI" */
+} m1_emu_mb __attribute__((used));
 
 static void emu_mb_put(uint32_t pkt)
 {
@@ -2149,6 +2149,11 @@ static inline __attribute__((always_inline)) void usb_attach_start(void)   /* us
 #define USB_RESET_MS 25u
 static void usb_start(void)                             /* boot (the app's retries: usb_retry, in two steps) */
 {
+#if M1_EMU_MIDI && !defined(FELUCCA_LOADER)
+    /* Publish only at the permanent address. A .data initializer would make m1emu latch onto the unpacking buffer. */
+    m1_emu_mb.magic0 = 0x4D31454Du;                    /* "M1EM" */
+    m1_emu_mb.magic1 = 0x4D494449u;                    /* "MIDI" */
+#endif
     usb.timeouts = 0;
     fm1_usb_reset();                                    /* reset whatever the ROM left */
     fm1_delay_ms(USB_RESET_MS);

@@ -10,7 +10,7 @@ static uint8_t live_mout_told = 0xFFu;                  /* GLO > MIDI > NOTES > 
 /* paused: the editor's patch is a sandbox patch (over the FM-1's budget), so it is not here: sandbox mode (sandbox_ui.c)
  * mutes the FM-1 and shows the editor's page while it lasts. PRESET waits all the same (the editor's Live is on). A MIDI
  * OUT setting changed since the editor last heard it goes out as INFO (the editor says how to turn it on) */
-static void m1_live(uint32_t paused)
+static __attribute__((noinline)) void m1_live(uint32_t paused)
 {
     live_until = fm1_ms + LIVE_HOLD_MS;
     live_seen = 1;

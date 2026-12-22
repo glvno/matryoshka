@@ -8,3 +8,8 @@
 #pragma once
 
 #define FM1_INLINE static inline __attribute__((always_inline))
+
+/* FM1_OPAQUE(p): p, as a value the compiler cannot see through. A global's address it would load again (6 bytes) at each
+ * use under register pressure; through this it keeps the pointer in a register or on the stack instead (src/drawer.c,
+ * src/midi_ble.c, src/held_ui.c). The host builds, which have no hal/, take p as it is (src/engine.h) */
+#define FM1_OPAQUE(p) ({ __typeof__(p) fm1__o = (p); __asm__("" : "+r"(fm1__o)); fm1__o; })

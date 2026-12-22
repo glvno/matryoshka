@@ -15,14 +15,36 @@ PASSES="${3:-400}"
 T=build/dispatch_diff
 rm -rf "$T" && mkdir -p "$T/base"
 git archive "$BASE" firmware | tar -x -C "$T/base"
+src="$T/base/firmware/src"
+CF="-O1 -w -Wno-macro-redefined -DFM1_LAYOUT=0"
+if grep -q '^#define BI_NOT ' "$src/controls.h"; then
+    # Across the 1.44 -> two-image boundary, compare dispatch, not two different sets
+    # of patches, recorders and help sheets. Keep the base panel AND its ordered rows.
+    # The old matcher reads negation from the condition, not the usage byte. Use the
+    # symbolic effect names so the new layout's extra effects cannot renumber them.
+    echo "Comparing $BASE's single-layout panel and bindings on the same LEGACY firmware"
+    {
+        grep '^#define BI_NOT ' "$src/controls.h"
+        sed -n '/^static const ctl_bind_t CLASSIC_EDGES/,/^static const ctl_layout_t CTL_LAYOUT_CLASSIC/p' "$src/controls.h" |
+            sed 's/CLASSIC/REFERENCE/g'
+        echo '#define CTL_LAYOUT_CLASSIC CTL_LAYOUT_REFERENCE'
+        # LEGACY has neither a second lock-page axis nor a held HOME device view.
+        echo '#define seq_lock_step(d) seq_lock_step(d,0)'
+        echo '#define seq_track_knob(k,c,f,h) seq_track_knob(k,c,f,h,0)'
+        cat "$src/panel.c"
+    } > "$T/reference.c"
+    cp -R firmware/src firmware/test "$T/base/firmware/"
+    mv "$T/reference.c" "$src/panel.c"
+fi
 cp firmware/test/dispatch_diff.c "$T/base/firmware/test/"
-CF="-O1 -w -Wno-macro-redefined"
 gcc $CF -o "$T/base_dd" "$T/base/firmware/test/dispatch_diff.c" -lm & b=$!
 gcc $CF -DDD_BIND_COUNT -o "$T/new_dd" firmware/test/dispatch_diff.c -lm & n=$!
-wait $b && wait $n
+wait $b
+wait $n
 "$T/base_dd" "$SEEDS" "$PASSES" "$T/base.log" & b=$!
 "$T/new_dd" "$SEEDS" "$PASSES" "$T/new.log" "$T/cover.txt" & n=$!
-wait $b && wait $n
+wait $b
+wait $n
 if cmp -s "$T/base.log" "$T/new.log"; then
     echo "ok    the panel's dispatch: $(grep -c '' "$T/new.log") passes the same as $BASE ($SEEDS seeds of $PASSES)"
     head -1 "$T/cover.txt"

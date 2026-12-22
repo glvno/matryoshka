@@ -806,7 +806,8 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
 
   it('a patch of the user\'s is never rewired: keys that run another way than the factory\'s ever did are stored, and upgradeToSlot refuses them', async () => {
     const wanderer = rekeyed().find((s) => factoryOf(s) === 'Wanderer')!;
-    expect(upgradeToSlot(wanderer.patch, FM1_PRESETS['Wanderer']())?.takes).toEqual([`Wanderer's ${KEYS}`]);
+    // (and the track's name, LINE since D-1808, where 1.30.1 named it PATTERN)
+    expect(upgradeToSlot(wanderer.patch, FM1_PRESETS['Wanderer']())?.takes).toEqual([`Wanderer's ${KEYS}`, 'Wanderer\'s track named LINE']);
     // (Steps straight into the Voicing, the Arp left out of the keys)
     const mine = structuredClone(wanderer.patch);
     const steps = mine.modules.find((m) => m.type === 'steps')!, arp = mine.modules.find((m) => m.type === 'arp')!;
@@ -823,5 +824,15 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
     expect(await palette.send([{ name: 'My Wanderer', patch: mine, presets: [] }], { id: 'u', name: 'Mine' })).toBe(true);
     await fm1.quiet();
     expect([sentCmds(fm1).includes(CMD.slot), fm1.entries[0]?.slot]).toEqual([true, NAMES.length]);
+  });
+  it('a Wanderer saved while its track was PATTERN (D-1808) goes in on its factory slot and takes the name LINE', async () => {
+    const old = FM1_PRESETS['Wanderer']();
+    old.modules.find((m) => m.type === 'steps')!.name = 'PATTERN';
+    const up = upgradeToSlot(old, FM1_PRESETS['Wanderer']())!;
+    expect([up.takes, up.patch.modules.find((m) => m.type === 'steps')!.name]).toEqual([['Wanderer\'s track named LINE'], 'LINE']);
+    const { fm1, palette } = await reset();
+    expect(await palette.send([{ name: 'Wanderer', patch: old, presets: [] }], { id: 'w', name: 'W' })).toBe(true);
+    await fm1.quiet();
+    expect([sentCmds(fm1).includes(CMD.slot), fm1.entries[0]?.slot]).toEqual([false, NAMES.indexOf('Wanderer')]);
   });
 });

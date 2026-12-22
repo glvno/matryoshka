@@ -212,6 +212,45 @@ WASM_EXPORT("fm1e_track") int32_t fm1e_track(uint32_t mod, int32_t pat, uint32_t
     p = pat >= 0 ? pat : eng_pattern_playing(mod);
     return p < 0 ? -1 : eng_pattern_set_notes(mod, (uint32_t)p, words, n);
 }
+/* Live P-lock recording: replace one row without reloading the patch. At fm1e_words, n pairs (packed step and
+ * parameter as in eng_locks_list, Q16 value), then the further parameters of the row as eng_lock_set takes them. */
+WASM_EXPORT("fm1e_locks") void fm1e_locks(uint32_t mod, uint32_t pat, uint32_t target, uint32_t par, uint32_t n, int32_t v, int on)
+{
+    uint8_t was[7 * ENG_PAT_LOCKS];
+    const uint8_t *also;
+    uint32_t k;
+    int i, count;
+    if (!loaded || mod >= (uint32_t)eng_nmodules() || pat >= ENG_PATTERNS || n > ENG_PAT_LOCKS)
+        return;
+    also = (const uint8_t *)(words + 2 * n);
+    if (!eng_pattern_has(mod, pat) && eng_pattern_playing(mod) == (int)pat) {
+        if (eng_locks_pattern(mod) < 0)
+            return;
+    } else if (!eng_pattern_has(mod, pat)) {
+        /* The browser's playhead can be a block ahead or behind across a pattern switch. Make the pattern it
+         * recorded, not necessarily the one this engine is playing. */
+        const uint32_t *notes;
+        int size = eng_pattern_notes(mod, 0, &notes);
+        if (size < 0 || !eng_pattern_set_notes(mod, pat, notes, (uint32_t)size))
+            return;
+        pat_from(E.node[mod].trk, pat, 0);
+    }
+    count = eng_locks_list(mod, pat, was, sizeof was);
+    for (i = 0; i < count; i++) {
+        const uint8_t *l = was + 7 * i;
+        if (l[1] != target || (l[2] & 31u) != par)
+            continue;
+        for (k = 0; k < n && words[2 * k] != (l[0] | (uint32_t)l[2] << 8); k++)
+            ;
+        if (k == n)
+            eng_lock_drop(mod, pat, l[0], target, l[2]);
+    }
+    for (k = 0; k < n; k++) {
+        uint32_t key = words[2 * k];
+        eng_lock_set(mod, pat, key & 255u, target, key >> 8, also, (int32_t)words[2 * k + 1], 1);
+    }
+    eng_motion_monitor(mod, target, par, v, on);
+}
 WASM_EXPORT("fm1e_thru") void fm1e_thru(uint32_t mod, uint32_t note, uint32_t vel)
 {
     if (loaded && mod < (uint32_t)eng_nmodules())

@@ -132,7 +132,7 @@ The owner-facing word for the FM-1's buttons, knobs and keys and what they do. O
 
 ### Controls layout
 
-Which [gesture](#gesture) on the FM-1 does which [action](#action): for each button, knob and key held with a button, on each page, what it does. It is the layout's [bindings](#binding), their [hints](#hint) and a few switches of its own ([D-1960](device-ui.md#D-1960)). The FM-1 has one, the controls as they are in 1.43, named CLASSIC in the code and [LEGACY](#legacy) to owners. A second, MODERN, is developed on the `controls-redesign` branch ([D-1776](releases.md#D-1776)). It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
+Which [gesture](#gesture) on the FM-1 does which [action](#action): for each button, knob and key held with a button, on each page, what it does. It is the layout's [bindings](#binding), their [hints](#hint) and a few switches of its own ([D-1960](device-ui.md#D-1960)). The FM-1 has one in a release, the controls as they are in 1.43, named CLASSIC in the code and [LEGACY](#legacy) to owners. A second, MODERN, the grammar G1 ([D-1905](device-ui.md#D-1905), [D-1914](device-ui.md#D-1914)), is developed on the `controls-redesign` branch ([D-1776](releases.md#D-1776)). Switching from one to the other is installing again from the editor ([D-194](firmware-install.md#D-194)). It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
 
 ### Controls sheet
 
@@ -288,7 +288,7 @@ An FM-1 with GLO › LINK › BT SYNC › SYNC at FOLLOW: it listens to the [lea
 
 ### Font area
 
-The 10 flash sectors outside the firmware that hold the screen type's larger sizes, from 1.26. The installer writes them after the firmware, and without them the FM-1 shows only its small type ([D-184](firmware-install.md#D-184)).
+The 10 flash sectors outside the firmware that hold the screen type's sizes other than its small type, from 1.26. The installer writes them after the firmware, and without them the FM-1 shows only its small type ([D-184](firmware-install.md#D-184)).
 
 ### Format 35
 
@@ -348,7 +348,7 @@ A module between the keys and an engine that plays a whole chord from one key, w
 
 ### Held layer
 
-What the FM-1's screen shows while a button is held alone for a moment: what that button does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. HOME's held layer shows the [palette](#palette) on its keys. Only the MODERN [controls layout](#controls-layout) has held layers ([D-1912](device-ui.md#D-1912)); they are on the `controls-redesign` branch, not in a release.
+What the FM-1's screen shows while a button is held alone for a moment: the [layer](#layer) of that button, what it does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. ENV's held layer shows the [palette](#palette) on its keys. Whether a layout has held layers is one of its switches ([D-1960](device-ui.md#D-1960)). Of the shipped layouts only MODERN has them ([D-1912](device-ui.md#D-1912)); they are on the `controls-redesign` branch, not in a release.
 
 ### Hint
 
@@ -542,9 +542,13 @@ Up to 8 sounds collected for a project, in order, to switch among them. Each ent
 
 The two inputs `p1` and `p2` most modules have, each with an attenuverter, routed onto parameters by a matrix.
 
+### Knob motion
+
+The path a knob takes during recording. The track keeps points along that path, each with a time and a value. It plays the changes between connected points, even on steps without notes.
+
 ### P-lock
 
-A value of its own for one row of a device on one step of a Steps track's pattern (parameter lock, after Elektron's). The row plays it while the playhead is on that step and its normal value on the other steps. A knob turned while REC records writes P-locks on the steps it plays over.
+A value for one row of a device on one step of a Steps track's pattern (parameter lock, after Elektron's). It takes the place of the row's usual value or recorded knob motion for just that step.
 
 ### Paraphonic
 
@@ -688,6 +692,10 @@ The FM-1 chip's other processor core (core 1). The firmware runs on core 0; the 
 
 The rows under one card heading; it holds one or more groups.
 
+### Selected step
+
+In the MODERN controls layout, a step selected with SEL held and its white key on STEPS. It stays held after both are let go, under its bar, until HOME is tapped ([D-1930](device-ui.md#D-1930)). On SONG an entry is selected the same way.
+
 ### Selector
 
 The control for a choice parameter: a notched groove with the jack on the live choice.
@@ -766,7 +774,7 @@ A way out of a [statechart state](#statechart-state) back towards rest, such as 
 
 ### Statechart region
 
-A part of a [statechart](#statechart) that is in exactly one of its own [states](#statechart-state) at a time, beside the other regions: for the controls, the held set, the timers, a confirm card, the step in hand and the [page](#page) are each a region.
+A part of a [statechart](#statechart) that is in exactly one of its own [states](#statechart-state) at a time, beside the other regions: for the controls, the held set, the timers, a confirm card, the selected step and the [page](#page) are each a region.
 
 ### Statechart rule
 
@@ -879,6 +887,10 @@ An in-app mode with only USB and firmware updates running, no audio engine, left
 ### Variation
 
 A saved copy of the learner's patch kept by the tutorial, so work replaced by a chapter start or by Back can be restored.
+
+### Verb
+
+In the MODERN controls layout, a button held with a key: it acts on that key's thing on the page on screen. For example, hold FX to switch a device, REC to arm a track or PLAY to mute one ([D-2050](device-ui.md#D-2050), [D-2051](device-ui.md#D-2051)). ENV held with a black key is the palette ([D-1914](device-ui.md#D-1914)).
 
 ### Version map
 

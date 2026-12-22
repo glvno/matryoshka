@@ -378,7 +378,7 @@ static void lk_poll(void)
             if (m != gt_meter) {
                 gt_set_meter(m, fm1_ms);        /* (kept 5 s later, as any TIME SIG) */
                 m1_tempo_now();                 /* (the editor follows, D-990) */
-                ui_dirty = ui_dirty ? ui_dirty : 1;
+                ui_rows();
             }
         }
     }
@@ -600,16 +600,18 @@ static void blk_poll(void)
     uint8_t pdu[2u + 37u];
     uint16_t rssi;
     uint32_t i, n;
-    uint8_t was = blk.run.st;
+    __typeof__(blk) *k = FM1_OPAQUE(&blk);   /* (through a pointer: its fields off one register, not the address again at
+                                                 * each, about 0.2 KB) */
+    uint8_t was = k->run.st;
     for (i = 0; i < BLE_SCAN_RING && (n = ble_ll_scan_take(pdu, &rssi)); i++)
-        ble_scan_add(&blk.found, pdu, n, rssi, fm1_ms);
-    if (fm1_ms - blk.aged >= 1000u) {
-        blk.aged = fm1_ms;
-        ble_scan_age(&blk.found, fm1_ms);
+        ble_scan_add(&k->found, pdu, n, rssi, fm1_ms);
+    if (fm1_ms - k->aged >= 1000u) {
+        k->aged = fm1_ms;
+        ble_scan_age(&k->found, fm1_ms);
     }
-    if (blk_step(&blk.run, &blk.found, link_peer, link_on, fm1_ms))
+    if (blk_step(&k->run, &k->found, link_peer, link_on, fm1_ms))
         gt_changed(fm1_ms);
-    if (blk.run.st == BLK_LINKED && was != BLK_LINKED) {   /* linked: the hello tells the other FM-1 (link_panel.h) */
+    if (k->run.st == BLK_LINKED && was != BLK_LINKED) {   /* linked: the hello tells the other FM-1 (link_panel.h) */
         ble_midi_out(LINK_HELLO_P1);
         ble_midi_out(LINK_HELLO_P2);
     }
@@ -753,7 +755,7 @@ static void ble_halt(void)
  * frames that found no room; an adopted count-in's ticks left (0xFFFF none) | its bars << 16 | the link-up's state << 24 */
 static void cin_follow_state(uint32_t *v);
 static uint32_t cin_link_diag(void);
-static uint32_t ble_diag(uint32_t page, uint8_t *out)
+static __attribute__((noinline)) uint32_t ble_diag(uint32_t page, uint8_t *out)
 {
     uint32_t v[8];
     if (page >= BSY_PAGE)

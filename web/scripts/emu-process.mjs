@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { spawn } from 'node:child_process';
+import { basename, join } from 'node:path';
+
+/** the factory region's image that goes with a firmware file (D-1962): LEGACY's for the LEGACY image (tools/build.py's
+ *  matryoshka-legacy* files), else MODERN's; tools/emu_smoke.sh picks it the same way */
+export const factoryFor = (root, fw) =>
+  join(root, 'web/public/firmware', basename(fw).startsWith('matryoshka-legacy') ? 'matryoshka-factory-legacy.bin' : 'matryoshka-factory.bin');
 
 /** Bound a smoke/boot process and stop its process group before releasing the emulator slot. */
 export function runEmulatorProcess(command, args, { cwd, timeoutMs = 1800000, killAfterMs = 5000, log = console.log, stdio = 'inherit' } = {}) {

@@ -11,6 +11,8 @@
 #define MSG_KEYS_WIRED "KEYS WIRED"                     /* the bar's, as the last device is disarmed */
 #define MSG_NO_KEYS_REACH "NO KEYS REACH THIS DEVICE"
 #define MSG_NOTHING_TAKES_KEYS "NOTHING HERE TAKES KEYS"
+#define MSG_NO_KEYS_REACH_M "NO KEYS REACH IT"          /* MODERN's refusals, short, say where to go when the FM-1 has a place (D-1978) */
+#define MSG_NOTHING_TAKES_KEYS_M "TAKES NO KEYS"
 #define MSG_ARMED " ARMED"                              /* after a device's or a track's name */
 #define MSG_DISARMED " DISARMED"
 #define MSG_ARMED_PLUS " + "                            /* a device + the track that came along: DRUM MAP + DRUMS ARMED */
@@ -26,6 +28,28 @@
 #define MSG_NONE_PATCHES "NONE. HOME+PRESET: PATCHES"
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"
+#define MSG_NONE_PATCHES_M "PATCHES: HOLD ENV"              /* MODERN: PRESET on a module; ENV held + PRESET steps the patches (D-1978) */
+#define MSG_PATTERNS_M "PATTERNS: HOLD SEQ"
+#define MSG_PATTERNS_KEYS_M "PATTERNS: BLACK KEYS"
+#define MSG_ARM_WHERE_M "ARM: REC ON STEPS/TRACKS"
+#define MSG_FX_WHERE_M "FX: ON A DEVICE PAGE"               /* MODERN: FX on STEPS or SONG, where it has no job (D-2004) */
+#define MSG_LFO_WHERE_M "LFO: WHILE RECORDING"
+#define MSG_TRACK_NOT_RECORDING "TRACK NOT RECORDING"
+#define MSG_ONE_PITCH_M "HOLD ONE LIT KEY"
+#define MSG_RELEASE_PITCH_M "RELEASE KEY FOR MICRO"
+#define MSG_NO_HIT_M "NO NOTE TO COPY"
+#define MSG_END_STEP_M "END STEP RECORD FIRST"
+#define MSG_ENTRY_BARS_M "BARS IS THE ENTRY'S LENGTH"
+#define MSG_OCT_WHERE_M "OCTAVE: ON THE PAGES"               /* MODERN: OCT let go in the settings, where it changes nothing */
+#define MSG_BARS_M "BARS IS THE SONG'S LENGTH"              /* MODERN: SONG's K4, under its BARS cap, turns nothing */
+#define MSG_NO_ROW_M "NO ROW ON THIS KNOB HERE"             /* MODERN: K1..K4 with nothing on them on this page */
+#define MSG_LOCK_PAGES_M "SELECT: LOCK PAGES"               /* MODERN: ALGO on a selected step's stop of one page */
+#define MSG_NONE_YET_M "STORE ONE: HOLD SAVE"         /* MODERN: SAVE held + the device's black key stores it (D-1978) */
+#define MSG_COPY_WHERE_M "COPY PATTERNS: ON STEPS"     /* MODERN: SAVE held + a white key off the sequencer's pages (D-2032) */
+#define MSG_COPY_KEYS_M "COPY PATTERNS: BLACK KEYS"    /* MODERN: .. on one with no copy for it: SAVE + a black key copies the pattern */
+#define MSG_ENTRY_WHERE_M "SELECT AN ENTRY: HOLD SEL"  /* MODERN: SAVE + a white key on SONG, no entry selected */
+#define MSG_STORE_WHERE_M "STORE PRESETS: ON DEVICES"  /* MODERN: SAVE held + a black key off a device page (D-2033) */
+#define MSG_STEP_WHERE_M "SELECT A STEP: HOLD SEL"     /* MODERN: a key held on the roll + K1..K4 or ARP: a note, not a step (D-2036) */
 #define MSG_OLD_ROW "OLD PATCH: SET IN EDITOR"         /* a row its format cannot hold (pages_ui.c row_old, D-1041) */
 #define MSG_EFFECT_MISSING "EFFECT MISSING "            /* then its structure (8 hex digits): a drawer preset's effect the
                                                          * FM-1 has no definition of (drawer.c, fw-contract.md (b)) */
@@ -95,6 +119,7 @@
 #define MSG_ASK_DONT "DON'T SAVE"
 #define MSG_ASK_CANCEL "CANCEL"
 #define MSG_ASK_KEYS "THE KEYS STILL PLAY"
+#define MSG_ASK_BLACK_M "THE BLACK KEYS STILL PLAY"     /* MODERN, a drum grid on STEPS: its white keys do nothing then */
 
 /* SAVE keeps changed devices as presets (Q13 on a factory slot, Q12 on the user's own; fm1_save.h, D-1692): the bar names
  * what it kept, fitted to the bar: SAVED: VELOUR BASS + PATTERN, SAVED: VELOUR BASS + PATCH, SAVED: 3 PRESETS + PATTERN */
@@ -115,6 +140,7 @@
 #define MSG_PAL_SAVED_AND ", PALETTE "
 #define MSG_PAL_BANK_FULL "BANK FULL: NOT SAVED"
 #define MSG_PAL_NEXT "NEXT: "                           /* the bar while a switch waits: NEXT: 3 BRIGHT PAD (D-942) */
+#define MSG_PAL_NO_EDIT "SWITCHING AT NEXT BAR"         /* an edit refused while a switch waits (ui.c pal_refuse) */
 #define MSG_PAL_SEP " | "                               /* the mirror's name: presets, then the patch (ui.c pal_label) */
 #define MSG_PAL_HOLD_TO_SAVE "HOLD A BLACK KEY TO SAVE"  /* the sidebar of an empty palette, over the first three keys */
 #define MSG_PAL_UNNAMED "PATCH "                        /* a patch from the editor stored with no name sent: PATCH 31 */
@@ -165,14 +191,28 @@
 #define MSG_REC "REC "                                  /* then the track's name, or the count and MSG_REC_TRACKS */
 #define MSG_REC_TRACKS " TRACKS"
 #define MSG_REC_NO_TRACK "REC: NO TRACK ARMED"
+#define MSG_REC_NO_TRACK_M "ARM ON TRACKS: HOLD REC"    /* MODERN: REC's refusal beside the track (D-1976); REC held + a black key on TRACKS arms (D-1978) */
+#define MSG_NO_LOCKS_M "NO LOCKS HERE"                  /* MODERN: SEQ + REC twice with a step in hand, none to clear */
 #define MSG_REC_OFF "REC OFF"
 #define MSG_REC_OFF_STEP MSG_REC_OFF ": STEP RECORD"
+#define MSG_SR_OFF "STEP RECORD OFF"           /* (MODERN: HOME ended step record, D-2023) */
 #define MSG_CLEAR "CLEAR "                              /* CLEAR name? REC AGAIN */
 #define MSG_REC_AGAIN "? REC AGAIN"
 #define MSG_CLEARED " CLEARED"                          /* after the track's name */
 #define MSG_NOT_CLEARED "NOT CLEARED"
+#define MSG_CLEARED_M "CLEARED"                         /* MODERN: the ring on TRACKS, beside the track (D-1976) */
 #define MSG_COPIED_TO " COPIED TO "                     /* P03 COPIED TO P04 (SEQ held + SAVE, #1177) */
 #define MSG_ALL_USED "ALL 64 PATTERNS USED"
+#define MSG_COPY_TRACK_M "T"
+#define MSG_COPY_ALL_M "ALL"
+#define MSG_COPY_DONE_M " COPIED"
+#define MSG_COPY_ASK_M " REPLACE?"
+#define MSG_COPY_SELF " SAME"
+#define MSG_COPY_EMPTY_M " EMPTY"
+#define MSG_COPY_PLAYING " PLAYING"
+#define MSG_COPY_UNDO_M " NO UNDO"
+#define MSG_COPY_FULL_M " FULL"
+#define MSG_COPY_TAKE_M " END TAKE"
 #define MSG_NOT_COPIED " EMPTY: NOT COPIED"             /* after the pattern: P03 EMPTY: NOT COPIED */
 #define MSG_FULL_NOT_COPIED "PATCH FULL: NOT COPIED"
 #define MSG_CLEAR_ALL "CLEAR ALL? HOME AGAIN"           /* SEQ held + HOME (#1178) */
@@ -182,6 +222,8 @@
 #define MSG_REDONE "REDONE"
 #define MSG_UNDONE_NO_REDO "UNDONE: NO ROOM FOR REDO"
 #define MSG_NOTHING_TO_UNDO "NOTHING TO UNDO"
+#define MSG_NOTHING_TO_REDO "NOTHING TO REDO"         /* MODERN: HOME + OCT+ with nothing undone */
+#define MSG_UNDONE_M "UNDONE"                          /* MODERN: HOME + OCT- (#552); no gesture named (D-1978) */
 #define MSG_UNDO_TOO_BIG "TOO BIG TO UNDO"
 #define MSG_NOT_LOADED "NOT LOADED"
 #define MSG_NO_PATTERN_STORE "NO PATTERN STORE"
@@ -191,7 +233,7 @@
 #define MSG_BACKING_UP "BACKING UP SLOT "               /* SLOT_GET mode 1 (#1202 P2): BACKING UP SLOT 3 */
 #define MSG_DOUBLED "DOUBLED: "                         /* DOUBLED: 32 STEPS (SEQ held + OCT+, D-838: the longest track) */
 #define MSG_STEPS_AFTER " STEPS"
-#define MSG_DOUBLE_STEPS "64 STEPS MAX: NOT DOUBLED"
+#define MSG_DOUBLE_STEPS "64 STEPS MAX: NOT DOUBLED"    /* (MODERN: PAD: 64 STEPS MAX, its words before the colon) */
 #define MSG_DOUBLE_NOTES "TOO MANY NOTES TO DOUBLE"
 #define MSG_DOUBLE_LOCKS "TOO MANY P-LOCKS TO DOUBLE"
 #define MSG_DOUBLE_FULL "PATCH FULL: NOT DOUBLED"
@@ -223,6 +265,7 @@
 #define MSG_CUE_OFF "NEXT: AS THE SONG GOES"            /* LFO on the entry cued: the cue goes */
 #define MSG_CUE_NEXT "NEXT: ENTRY "                     /* NEXT: ENTRY 05, from the end of the longest track's pass */
 #define MSG_CUE_IDLE "PLAY THE SONG FIRST"              /* LFO with this song not playing, or stopped */
+#define MSG_CUE_IDLE_M "SONG NOT PLAYING"               /* MODERN: only why (D-1978) */
 
 /* MIDI learn (midi_learn.c, #1067) */
 #define MSG_LEARN "LEARN "                              /* LEARN name: MOVE A CONTROL */

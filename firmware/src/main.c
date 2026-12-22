@@ -6,9 +6,11 @@
  * second before any patch loads; the boot-loop guard (one failed boot -> safe mode with the fallback patch, two -> update
  * mode); OCT- + OCT+ held at power-on and GLO > SYSTEM > UPDATE > UPDATE MODE -> update mode (USB + OTA only); the audio overload guard
  * (audio.c) keeps the main loop alive. The chip's mask-ROM mode only by its explicit SysEx (chip_boot). */
-extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
-extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], _c1_start[], _c1_end[], _c1_load[];
-extern uint32_t _ft_start[], _ft_end[], _ft_load[];
+#include "ram_unpack.h"
+extern uint32_t _data_start[], _data_end[], _bss_start[], _bss_end[];
+extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _c1_start[], _c1_end[];
+extern uint32_t _ft_start[], _ft_end[];
+extern const uint8_t _app_start[], _app_limit[], _ram_bytes[];
 
 
 /* Diagnostics for the device bring-up (#140), read with tools/m1_link.py diag: what the last run left behind. When the main
@@ -273,7 +275,10 @@ static void fm1_fault(const fm1_crash_t *c)
 
 /* proto.c hooks */
 static int m1_flash_ok(void) { return flash_ok; }
-static int m1_editor_ignore(void) { return cfg.editor_ignore; }   /* proto.c INFO: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702) */
+static uint32_t m1_panel_flags(void)            /* proto.c INFO's flags: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702); the MODERN image (#552, D-1962) */
+{
+    return (cfg.editor_ignore ? M1_INFO_EDITOR_IGNORE : 0u) | (CTL_LAYOUT ? M1_INFO_MODERN : 0u);
+}
 static int m1_midi_out(void) { return cfg.midi_out; }   /* proto.c INFO: GLO > MIDI > NOTES > MIDI OUT (sandbox mode needs it) */
 static void m1_send(const uint8_t *f, uint32_t n) { (void)ota_wire_send(f, n); }
 static void pal_cancel(void);                   /* palette.c (#1196): a waiting switch dropped, no entry playing */
@@ -776,7 +781,7 @@ static void m1_transport(int run)
 {
     eng_transport(run);
     leds_play();
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
 
 /* The bank (slotstore.c) is the only patch list: 60 slots (64 while the pattern store is off: bank_slots, slotstore.c
@@ -799,7 +804,8 @@ static int slot_free(uint32_t s) { return s < bank_slots && !((bank_mask | smp_m
  * from before reads as on, and an older firmware reads the accel as before; bits 2..3: OUTPUT, #612: 0 STEREO, 1 MONO, 2
  * MONO L, a record from before reads as STEREO; bit 4: EDITOR, #702: 0 ALLOW, 1 IGNORE, a record from before reads as
  * ALLOW; bits 5..6: CLICK, 0 COUNT-IN, 1 ALWAYS, 2 OFF, so a record from before reads as COUNT-IN and a firmware before
- * CLICK ignores them, as it ignored bits 5..7, where a development build wrote USB LEVEL, #600, never released; bit 7 unused), the
+ * CLICK ignores them, as it ignored bits 5..7, where a development build wrote USB LEVEL, #600, never released; bit 7:
+ * the layout of the image that wrote it, D-1962: 0 LEGACY, 1 MODERN; nothing reads it, an image has one layout, D-194), the
  * global tempo's low byte (byte 5,
  * D-907; was CPU in the bar), clock in (bit 0; bit 1: CLOCK OUT off, #473, read alike; bit 2: 3.5MM OUT off, #631, a
  * record from before reads as ON; bit 3: TRANSPORT OUT off, bit 4: TRANSPORT IN off, #596, read alike), TEMPO, the time
@@ -809,63 +815,12 @@ static int slot_free(uint32_t s) { return s < bank_slots && !((bank_mask | smp_m
  * it, SET_MIN bytes, reads as OFF), the last processed factory set (bytes 13..15, #441: a
  * record without them reads as unknown). The version stays 1, so an older firmware reads the longer record too; it
  * must stay at most 16 bytes: firmware up to 1.6 reads it into a buffer of 12 + 4 bytes without a bound */
-#define SET_VERSION 1u
-#define SET_MIN 12u
-#define SET_LEN 16u
 /* Last processed patch format (settings byte 10) and factory set (bytes 13..15).
  * A change adds the factory names new to the bank, gives an untouched released factory copy today's patch (bank_upgrade.h)
  * and migrates user assembly presets; it never rewrites a slot a user changed. */
 static uint8_t bank_fmt;
 static uint32_t bank_set;
-static void settings_pack(uint8_t *d)
-{
-    d[0] = SET_VERSION;
-    d[1] = (uint8_t)cur_preset;
-    d[2] = (uint8_t)(octave + 8);
-    d[3] = cfg.leds;
-    d[4] = (uint8_t)(cfg.accel | (cfg.quick ? 0u : 2u) | (uint8_t)(out_mono << 2) | (cfg.editor_ignore ? 16u : 0u)   /* (bits 2..3: OUTPUT, #612; bit 4: EDITOR, #702) */
-                     | (eng_click_get() == ENG_CLICK_ALWAYS ? 32u : eng_click_get() == ENG_CLICK_OFF ? 64u : 0u));   /* (bits 5..6: CLICK) */
-    d[6] = (uint8_t)(co_set_byte(cfg.clock_in, cfg.clock_out, cfg.transport_in, cfg.transport_out) | (out_off ? 4u : 0u));
-                                                /* (bits 1, 3, 4: CLOCK OUT, TRANSPORT OUT, TRANSPORT IN off, #473, #596:
-                                                 * clock_out.h; bit 2: 3.5MM OUT off, #631) */
-    gt_pack(d);                                 /* bytes 5 and 7: the global tempo and TEMPO (D-907) */
-    d[8] = cfg.ch;
-    d[9] = cfg.midi_out;                        /* (was the mixer's level before #60: values over 1 read as on) */
-    d[10] = bank_fmt;
-    d[11] = (uint8_t)sel;
-    d[12] = cfg.count_in;
-    d[13] = (uint8_t)bank_set;
-    d[14] = (uint8_t)(bank_set >> 8);
-    d[15] = (uint8_t)(bank_set >> 16);
-}
-static int settings_unpack(const uint8_t *d, uint32_t len, uint32_t *slot, uint32_t *module)
-{
-    if (len < SET_MIN || d[0] != SET_VERSION)
-        return -1;
-    *slot = d[1];
-    octave = clampi((int32_t)d[2] - 8, -3, 3);
-    cfg.leds = d[3] > 2u ? 2u : d[3];
-    cfg.accel = d[4] & 1u;
-    cfg.quick = !(d[4] & 2u);
-    out_mono = (uint8_t)(d[4] >> 2 & 3u);       /* (a record from before reads as STEREO) */
-    if (out_mono > 2u)
-        out_mono = 0;
-    cfg.editor_ignore = (uint8_t)(d[4] >> 4 & 1u);  /* (a record from before reads as ALLOW) */
-    eng_click_mode((d[4] >> 5 & 3u) == 1u ? ENG_CLICK_ALWAYS : (d[4] >> 5 & 3u) == 2u ? ENG_CLICK_OFF : ENG_CLICK_COUNT_IN);   /* (CLICK, to the engine) */
-    cfg.clock_in = d[6] & 1u;
-    cfg.clock_out = co_set_clock_out(d[6]);     /* (a record from before reads as ON) */
-    cfg.transport_out = co_set_transport_out(d[6]);   /* (#596: a record from before reads as ON) */
-    cfg.transport_in = co_set_transport_in(d[6]);
-    out_off = (uint8_t)(d[6] >> 2 & 1u);        /* (a record from before reads as ON) */
-    gt_unpack(d, len);                          /* bytes 5 and 7 (CPU in the bar and program change before): the global tempo */
-    cfg.ch = d[8] > 16u ? 0u : d[8];
-    cfg.midi_out = d[9] == 0u ? 0u : 1u;
-    bank_fmt = d[10];
-    *module = d[11];
-    cfg.count_in = len > 12u ? (d[12] > 2u ? 2u : d[12]) : 0u;
-    bank_set = len > 15u ? (uint32_t)d[13] | (uint32_t)d[14] << 8 | (uint32_t)d[15] << 16 : 0u;
-    return 0;
-}
+#include "settings_rec.h"                      /* the settings record: SET_LEN, settings_pack, settings_unpack (settings_rec_test.c) */
 
 #include "settings_ext.h"                       /* the settings record's extension: the master EQ (#1107) */
 
@@ -905,8 +860,7 @@ static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out)
         } else {
             meq_unpack(p);
             gt_changed(fm1_ms);
-            if (!ui_dirty)
-                ui_dirty = 1;
+            ui_rows();
         }
     }
     meq_pack(out + 1);
@@ -946,8 +900,7 @@ static void m1_tempo(uint32_t patch, uint32_t bpm, uint32_t meter)
     gt_set(patch, bpm, fm1_ms);
     if (meter < METER_N)
         gt_set_meter(meter, fm1_ms);
-    if (!ui_dirty)
-        ui_dirty = 1;
+    ui_rows();
 }
 
 static char label_buf[M1_NAME + 1];              /* the running patch's name (its slot's) */
@@ -1038,7 +991,7 @@ static int preset_load(uint32_t n)
     }
     cur_preset = n;
     cur_from_editor = 0;
-    put(label_buf, slot_name)[0] = 0;
+    put0(label_buf, slot_name);
     patch_label = label_buf;
     if (shadow) {
         pages_ensure();
@@ -1289,7 +1242,7 @@ static int m1_preset_put2(uint32_t structure, const char *name, const int32_t *b
         return -1;
     return ps_put2(structure, name, body, nw);
 }
-static int m1_preset_del(uint32_t structure, const char *name)
+static __attribute__((noinline)) int m1_preset_del(uint32_t structure, const char *name)
 {
     int rc;
     if (!flash_ok)
@@ -1305,7 +1258,7 @@ static int m1_preset_del(uint32_t structure, const char *name)
 
 /* the editor's SLOT and SLOT_ERASE; then the stored patterns no patch links any more go (patlink.c pl_gc, #1202: p, in
  * m1_up, is written by then) */
-static int m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len)
+static __attribute__((noinline)) int m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len)
 {
     int rc;
     if (slot < M1_SLOTS && (smp_mask >> slot & 1u))
@@ -2007,9 +1960,9 @@ static __attribute__((noinline)) void m1_arms(eng_mset_t mask)   /* (not inlined
         return;
     eng_arm_mask(mask);
     seq_rec_sync();
-    ui_dirty = ui_dirty ? ui_dirty : 1;
+    ui_rows();
 }
-static void m1_ui_rows(void) { ui_dirty = ui_dirty ? ui_dirty : 1; }   /* proto.c: the editor moved a parameter (Live) */
+static void m1_ui_rows(void) { ui_rows(); }   /* proto.c: the editor moved a parameter (Live) */
 
 /* The device test mode (#291): a script on the Mac drives the panel over the editor link and reads the screen and the
  * output level, as `m1emu serve` does the emulator's. A key goes into the HAL's scan as a closed contact (fm1_input.h
@@ -2277,7 +2230,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         diag_alive = fm1_ms;
         usb_retry(fm1_ms);
         bg_alive(&bootguard, fm1_ms);                   /* a crash or hang in the first 30 s counts (bootguard.h) */
-        panel_status();
+        panel_scan_status(fm1_in.pressed);
         pal_switch_poll();                              /* (a palette switch whose bar line came: the load, #1196) */
         drw_poll();                                     /* (a drawer rebuild whose bar line came: its switch, #1544) */
         midi_drain();
@@ -2326,19 +2279,26 @@ void fm1_cstart(void)
     fm1_irq_init();
     for (d = _bss_start; d < _bss_end; d++)
         *d = 0;
-    for (d = _pool_start; d < _pool_end; d++)
-        *d = 0;
     lowram_prove();
     stack_paint(_ustack_lo, _ustack_top);
     stack_paint(_sstack_lo, _sstack_top);
-    for (s = _data_load, d = _data_start; d < _data_end; s++, d++)
-        *d = *s;
-    for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++)
-        *d = *s;                                /* flash driver code that must run from RAM */
-    for (s = _c1_load, d = _c1_start; d < _c1_end; s++, d++)
-        *d = *s;                                /* the second core's waiting loop (fm1_cpu1.h, #271) */
-    for (s = _ft_load, d = _ft_start; d < _ft_end; s++, d++)
-        *d = *s;                                /* hot engine code (build.py FAST_TEXT, app.ld .fast_text): before any render */
+    /* The pool is scratch until its clear. Decode and check the complete image there before copying any code.
+     * The order is tools/build.py's, the sizes the linker's. Neither interrupts nor core 1 can run yet. */
+    if (!ram_unpack(_app_start, (uintptr_t)_etext - (uintptr_t)_app_start, (uintptr_t)_app_limit - (uintptr_t)_etext,
+                    (uint8_t *)_pool_start, (uintptr_t)_ram_bytes))
+        for (;;)                                /* never execute damaged RAM code: watchdog reset */
+            ;
+    s = _pool_start;
+    for (d = _rt_start; d < _rt_end; d++)
+        *d = *s++;                               /* flash driver code that must run from RAM */
+    for (d = _c1_start; d < _c1_end; d++)
+        *d = *s++;                               /* the second core's waiting loop (fm1_cpu1.h, #271) */
+    for (d = _data_start; d < _data_end; d++)
+        *d = *s++;
+    for (d = _ft_start; d < _ft_end; d++)
+        *d = *s++;                               /* hot engine code (build.py FAST_TEXT, app.ld .fast_text) */
+    for (d = _pool_start; d < _pool_end; d++)
+        *d = 0;
     fm1_mailbox_clear();
     if (!update)                                /* the stock V15 supply setup (#735, Melodee's): interrupts off, the second
                                                  * core held, the RAM set up, before the peripherals. Update mode keeps the

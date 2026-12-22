@@ -4,11 +4,12 @@ import type { Patch } from './patch';
 import type { HostMsg } from './worklet';
 import type { ParameterValues } from './engine';
 import type { ViewData } from './scope-stream';
-import type { StepNote } from './track';
+import { patternLocks, type StepNote } from './track';
+import { devicesOf, findRow, type Device } from './pages';
 import type { PatternView } from './engine';
 import type { Fm1Op } from './fm1-engine';
 import { Fm1Bridge } from './fm1-engine-host';
-import { CLICK_COUNT_IN, METER_DEFAULT } from './modules';
+import { CLICK_COUNT_IN, DEFS, METER_DEFAULT } from './modules';
 import { EQUAL } from './tuning';
 
 /** the engine heard (#941): the browser's (engine.ts) or the FM-1's (engine.c as WebAssembly, fm1-engine.ts) */
@@ -44,6 +45,7 @@ export class AudioHost {
   private frame = 0;
   /** the audio went on or off (running and not muted): the deck's Audio on / Panic button follows it */
   onState: () => void = () => {};
+  onReload: () => void = () => {};
   onValues: (values: ParameterValues | null) => void = () => {};
   onError: (msg: string) => void = () => {};
   /** a watched output's mean over the last two blocks (a sidebar slider's source, by key) */
@@ -52,7 +54,7 @@ export class AudioHost {
   onView: (key: string, chans: ViewData[], sr: number, voices: (ViewData[] | null)[] | null) => void = () => {};
   /** where the Steps modules are (Engine.stepsView), when that changes: the step playing, the mute, the drum rows muted
    *  (#1510, row-mutes.ts words) */
-  onSteps: (view: { id: number; pos: number; mute: boolean; rows: number[] }[], pats?: PatternView) => void = () => {};
+  onSteps: (view: { id: number; pos: number; phase?: number; mute: boolean; rows: number[] }[], pats?: PatternView) => void = () => {};
   /** the transport started or stopped in the engine (play once's own start and stop, #632; also an echo of transport()) */
   onRun: (on: boolean) => void = () => {};
   /** notes a Steps track recorded live (#135, Engine.takeRecorded; timed: QUANTIZE kept their micro timing, D-843) */
@@ -131,6 +133,7 @@ export class AudioHost {
       o = { op: 'load', bin: new Uint8Array() };   // (it goes silent: no stale patch plays on)
     }
     this.node.port.postMessage({ t: 'fm1', o } satisfies HostMsg);
+    this.onReload();
   }
 
   /** a reload soon (edits in a row, a drag: one load) */
@@ -227,6 +230,7 @@ export class AudioHost {
       if (this.listenOn) this.send({ t: 'listen', srcs: this.listenOn });
       for (const msg of this.early) this.send(msg);
       this.early = [];
+      this.onReload();
       for (const msg of this.watches.values()) node.port.postMessage(msg);
       this.startFm1();
       if (this.engine === 'fm1') node.port.postMessage({ t: 'fm1use', on: true } satisfies HostMsg);
@@ -264,11 +268,13 @@ export class AudioHost {
    *  browser engine hides its seam (Engine.load, #1545) */
   setPatch(patch: Patch, glide?: number[]): void {
     this.pending = patch;
+    this.lockDevices = null;
     this.revision++;
     this.latestValues = null;
     this.onValues(null);
     this.send({ t: 'patch', patch, revision: this.revision, ...(glide ? { glide } : {}) });
     this.fm1Queue(30);
+    this.onReload();
   }
 
   /** silence both engines before a snapshot switch (D-970): `patch` (the one on screen) loads again with every voice let go
@@ -276,6 +282,7 @@ export class AudioHost {
    *  at once (its load starts every module from rest), so the switch's own messages reach the patch they are made for */
   silence(patch: Patch): void {
     this.pending = patch;
+    this.lockDevices = null;
     this.revision++;
     this.latestValues = null;
     this.onValues(null);
@@ -404,6 +411,19 @@ export class AudioHost {
   setSample(num: number, pieces: Uint8Array[] | null): void {
     this.samples.set(num, pieces);
     this.node?.port.postMessage({ t: 'sample', num, pieces } satisfies HostMsg);
+  }
+
+  /** Build the device pages once per patch, not on every knob event. Only the locks cross to the audio
+   * thread: a full patch load interrupts the FM-1 engine and loses the notes being played through the track. */
+  private lockDevices: Device[] | null = null;
+  liveLocks(patch: Patch, id: number, pat: number, module: number, param: string, value: number | null): void {
+    const track = patch.modules.find((m) => m.id === id);
+    if (!track || (pat > 0 && !track.patterns?.[pat - 1])) return;
+    if (this.fm1Queued) this.fm1Load(); // a pending load must happen before the first monitor value
+    const devices = this.lockDevices ??= devicesOf(patch, DEFS);
+    const at = findRow(devices, module, param);
+    const also = at && devices[at.device].pages[at.page].rows[at.row].also;
+    this.send({ t: 'locks', id, pat, module, param, value, locks: patternLocks(track, pat), also });
   }
 
   send(msg: HostMsg): void {

@@ -427,6 +427,14 @@ int main(void) {
         assert(m1_device_settings(on,2,reply)==37 && reply[0]==0 && reply[36]==1 && !cfg.ask_off);
         cfg.vel_level=0; cfg.limiter=2;
     }
+    {   /* D-194, D-1962: the two bytes 4, layout (which set the controls layout on branch builds before the two images) are
+         * refused, status 1 with the 34 bytes, and write nothing: an image has one layout */
+        uint8_t modern[2]={4,1}, classic[2]={4,0};
+        memcpy(saved,flash,sizeof flash);
+        assert(m1_device_settings(modern,2,reply)==34 && reply[0]==1 && !memcmp(flash,saved,sizeof flash));
+        assert(m1_device_settings(classic,2,reply)==34 && reply[0]==1 && !memcmp(flash,saved,sizeof flash));
+        assert(!strcmp((char *)reply+1,"RIG") && reply[17]==40);
+    }
     puts("Device identity: legacy payload, CRC, atomic header persistence and reset passed");
     settings_ext_test();
 }

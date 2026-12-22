@@ -2,6 +2,9 @@
 //! MIDI input, judged by what the LCD shows (the firmware's own font, font.rs), the audio it
 //! makes and the flash it writes. No symbols needed: it runs on the release binary.
 //!
+//! The outline names LEGACY's controls. MODERN uses its own gestures and feedback, selected with the factory
+//! region: in particular ENV + PRESET for patches, GLO + K1 for tempo and PRESET for the track on STEPS.
+//!
 //! 1. boot: the loading screen, then the main page of factory patch 0 under the quick start (D-247); OCT- + OCT+ opens
 //!    the controls sheet in its place (D-245), ALGO its EVERYWHERE tab, HOME closes it; OCT acts on its release
 //! 2. sound: silent without keys, a note on a panel key, silent again after the release
@@ -62,6 +65,10 @@ static DEFS_H: LazyLock<String> = LazyLock::new(|| crate::repo::text("firmware/s
 pub(crate) const OCT_DOWN: u8 = 0;
 pub(crate) const OCT_UP: u8 = 1;
 const FX: u8 = 2;
+const EDIT: u8 = 6;
+const BLACK1: u8 = 14 + 1;
+const BLACK2: u8 = 14 + 3;
+const BLACK3: u8 = 14 + 5;
 const ARP: u8 = 10;
 const SEQ: u8 = 11;
 const REC: u8 = 13;
@@ -370,6 +377,7 @@ pub(crate) struct Run {
     pub(crate) warns: Vec<String>,
     pub(crate) checks: u32,
     pub(crate) shot: u32,
+    modern: bool,
     /// a part's snapshots start with its name (`run_parts`)
     prefix: String,
     /// a part's lines, kept until `run_parts` prints them in order; None prints each line as it comes
@@ -378,7 +386,32 @@ pub(crate) struct Run {
 
 impl Run {
     pub(crate) fn new(out: &str) -> Run {
-        Run { out: out.to_string(), fails: Vec::new(), warns: Vec::new(), checks: 0, shot: 0, prefix: String::new(), lines: None }
+        Run { out: out.to_string(), fails: Vec::new(), warns: Vec::new(), checks: 0, shot: 0, modern: false, prefix: String::new(), lines: None }
+    }
+
+    fn view(&mut self, m: &Machine, what: &str, ok: bool) {
+        self.snap(m, &what.replace(' ', "-"));
+        self.check(what, ok, if ok { String::new() } else { format!("LCD at {} ms", m.ms()) });
+    }
+
+    fn message(&mut self, m: &Machine, what: &str, s: &str) {
+        if self.modern {
+            self.view(m, what, said(m.lcd(), s));
+        } else {
+            self.screen(m, what, s);
+        }
+    }
+
+    fn patch_button(&self) -> u8 {
+        if self.modern { ENV } else { HOME }
+    }
+
+    fn patch_turn(&self, m: &mut Machine, clicks: i32, after: u64) -> Result<(), String> {
+        m.key(self.patch_button(), true);
+        m.run_for(100)?;
+        m.turn(PRESET, clicks, 100)?;
+        m.key(self.patch_button(), false);
+        m.run_for(after)
     }
 
     /// A line of the report (now, or when its part is printed)
@@ -434,6 +467,7 @@ pub(crate) type Part<'a> = (&'static str, Box<dyn FnOnce(&mut Run, &mut u64) -> 
 pub(crate) fn run_parts(t: &mut Run, emulated: &mut u64, parts: Vec<Part>) {
     std::thread::scope(|s| {
         let out = t.out.clone();
+        let modern = t.modern;
         let running: Vec<_> = parts
             .into_iter()
             .enumerate()
@@ -441,6 +475,7 @@ pub(crate) fn run_parts(t: &mut Run, emulated: &mut u64, parts: Vec<Part>) {
                 let out = out.clone();
                 (i, name, s.spawn(move || {
                     let mut r = Run::new(&out);
+                    r.modern = modern;
                     r.prefix = if i == 0 { String::new() } else { format!("{name}-") };
                     r.lines = Some(Vec::new());
                     let mut e = 0u64;
@@ -475,10 +510,15 @@ pub(crate) fn run_parts(t: &mut Run, emulated: &mut u64, parts: Vec<Part>) {
     });
 }
 
-/// The patch's name on the screen (the footer, PRESET's toast), else in the environment's bar: a patch loads with nothing
-/// armed (D-1494: the footer names the patch alone). ENV opens and closes the environment.
+/// The footer can show a preset name or cut a long patch name. LEGACY's environment shows the whole name;
+/// on MODERN, step back and forward from the boot slot to read its toast. Only used on unedited slots in MODERN.
 fn patch_screen(t: &mut Run, m: &mut Machine, what: &str, name: &str) -> Result<bool, String> {
     if font::on_screen(m.lcd(), name) {
+        return Ok(t.screen(m, what, name));
+    }
+    if t.modern {
+        t.patch_turn(m, -1, 500)?;
+        t.patch_turn(m, 1, 500)?;
         return Ok(t.screen(m, what, name));
     }
     m.tap(ENV, 120, 500)?;
@@ -500,16 +540,21 @@ fn patch_shown(t: &mut Run, m: &Machine, what: &str, name: &str, before: bool) {
     t.check(what, why.is_empty(), if why.is_empty() { String::new() } else { format!("{name}: {} at {} ms", why.join(", "), m.ms()) });
 }
 
+/// `s` on the LCD in one line, or split at a space into two (MODERN's messages beside the first section, D-1976)
+fn said(fb: &[u16], s: &str) -> bool {
+    font::on_screen(fb, s) || s.match_indices(' ').any(|(i, _)| font::on_screen(fb, &s[..i]) && font::on_screen(fb, &s[i + 1..]))
+}
+
 /// Run up to `max` ms more until `s` shows (checked every 50 ms).
 pub(crate) fn wait_text(m: &mut Machine, s: &str, max: u64) -> Result<bool, String> {
     let end = m.ms() + max;
     while m.ms() < end {
-        if font::on_screen(m.lcd(), s) {
+        if said(m.lcd(), s) {
             return Ok(true);
         }
         m.run_for(50)?;
     }
-    Ok(font::on_screen(m.lcd(), s))
+    Ok(said(m.lcd(), s))
 }
 
 /// After power-on the quick start shows over the first page (D-247): wait up to `max` ms for it, then HOME closes it
@@ -570,9 +615,10 @@ fn settles(m: &mut Machine, max: u64) -> Result<bool, String> {
 
 /// `levels`: build/emu/levels.txt from web/scripts/emu-levels.ts (the reference engine's peak per factory patch);
 /// `strict`: level differences fail the test too.
-pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool) -> ExitCode {
+pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool, modern: bool, only: Option<&str>) -> ExitCode {
     let _ = std::fs::create_dir_all(out);
     let mut t = Run::new(out);
+    t.modern = modern;
     let t0 = std::time::Instant::now();
     let mut emulated = 0;
     // NAME, peak, and whether it has Steps tracks (PLAY around its note); an old two-field file reads as no tracks
@@ -589,14 +635,14 @@ pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool) -> ExitCod
     // each part boots its own machines: they run side by side (run_parts), a thread each
     let presets = factory();
     let (p, l) = (&presets, &levels);
-    let parts: Vec<Part> = vec![
+    let mut parts: Vec<Part> = vec![
         ("steps 1-7", Box::new(move |t: &mut Run, e: &mut u64| steps(app, t, e, l, p))),
         ("knobs", Box::new(move |t: &mut Run, e: &mut u64| knobs(app, t, e))),
         ("safety", Box::new(move |t: &mut Run, e: &mut u64| safety(app, t, e, p))),
         ("store", Box::new(move |t: &mut Run, e: &mut u64| store(app, t, e, p))),
         ("upgrade", Box::new(move |t: &mut Run, e: &mut u64| upgrade(app, t, e, p))),
         ("new-patch", Box::new(move |t: &mut Run, e: &mut u64| new_patch(app, t, e, p))),
-        ("panel", Box::new(move |t: &mut Run, e: &mut u64| panel(app, t, e))),
+        ("panel", Box::new(move |t: &mut Run, e: &mut u64| panel(app, t, e, p))),
         ("seq", Box::new(move |t: &mut Run, e: &mut u64| seq(app, t, e, p))),
         ("count-in", Box::new(move |t: &mut Run, e: &mut u64| count_in(app, t, e))),
         ("global-tempo", Box::new(move |t: &mut Run, e: &mut u64| global_tempo(app, t, e))),
@@ -606,6 +652,14 @@ pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool) -> ExitCod
         ("pad-map", Box::new(move |t: &mut Run, e: &mut u64| pad_map(app, t, e, p))),
         ("limiter", Box::new(move |t: &mut Run, e: &mut u64| limiter(app, t, e))),
     ];
+    if let Some(part) = only {
+        if !parts.iter().any(|(name, _)| *name == part) {
+            eprintln!("unknown smoke part {part:?}; expected one of: {}", parts.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
+            return ExitCode::from(2);
+        }
+        parts.retain(|(name, _)| *name == part);
+        println!("Only {part}: not a full smoke result");
+    }
     run_parts(&mut t, &mut emulated, parts);
     let wall = t0.elapsed().as_secs_f64();
     println!("\n{} (every machine of the run; a stack's run ends where its deepest use began)", crate::machine::report(&crate::machine::untouched_all()));
@@ -636,12 +690,12 @@ fn diagram(m: &Machine) -> Vec<u16> {
     (24..220).flat_map(|y| (164..240).map(move |x| fb[y * 240 + x])).collect()
 }
 
-/// HOME held + PRESET (#395): the next / previous patch; HOME's release then goes nowhere
-fn patch_turn(m: &mut Machine, clicks: i32, after: u64) -> Result<(), String> {
-    m.key(HOME, true);
-    m.run_for(100)?;
-    m.turn(PRESET, clicks, 100)?;
-    m.key(HOME, false);
+/// A button held before a tap; let it go before judging the page under its layer.
+fn chord(m: &mut Machine, held: u8, key: u8, after: u64) -> Result<(), String> {
+    m.key(held, true);
+    m.run_for(150)?;
+    m.tap(key, 120, 100)?;
+    m.key(held, false);
     m.run_for(after)
 }
 
@@ -706,7 +760,7 @@ fn store(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8
     let written = wait_text(&mut m, "FACTORY BANK WRITTEN", 1000)?;
     t.check("store: the first boot writes the factory bank (said once the quick start closes)", written, String::new());
     m.run_for(1000)?;                          // (it holds the bar for 2 s: the first full redraw must not wipe it)
-    t.screen(&m, "store: the boot message stays up", "FACTORY BANK WRITTEN");
+    t.message(&m, "store: the boot message stays up", "FACTORY BANK WRITTEN");
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     t.screen(&m, "store: factory slot 0 plays", &presets[0].0);
@@ -1063,10 +1117,14 @@ fn new_patch(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Ve
 }
 
 /// The patch buttons (#60): a held button (FX) opens a VCA while held; a switching one (ARP, saved on) flips on each press.
-fn panel(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
+fn panel(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)]) -> Result<(), String> {
     let patch = std::fs::read("build/emu/panel.m1p").map_err(|e| format!("build/emu/panel.m1p: {e} (run web/scripts/emu-patches.ts)"))?;
     let mut flash = crate::machine::installed_flash();
     flash[0xA0000..0xA1000].copy_from_slice(&record(0, 1, "EMU PANEL", &patch, false));
+    if t.modern {
+        let silver = presets.iter().find(|p| p.0 == "SILVER BOX").ok_or("no factory Silver Box")?;
+        flash[0xA1000..0xA2000].copy_from_slice(&record(1, 2, &silver.0, &silver.1, false));
+    }
     let mut m = Machine::boot(app, Some(&flash));
     quick_start(&mut m, 9000)?;
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
@@ -1086,13 +1144,38 @@ fn panel(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     let p = hold(&mut m, false)?;
     t.check("panel: silent while FX is not held", p < QUIET, format!("peak {p}"));
     let p = hold(&mut m, true)?;
-    t.check("panel: FX held opens the VCA (ARP saved on)", p > LOUD, format!("peak {p}"));
-    m.tap(ARP, 120, 300)?;
-    let p = hold(&mut m, true)?;
-    t.check("panel: ARP switched off closes the second VCA", p < QUIET, format!("peak {p}"));
-    m.tap(ARP, 120, 300)?;
-    let p = hold(&mut m, true)?;
-    t.check("panel: ARP switched on again", p > LOUD, format!("peak {p}"));
+    if t.modern {
+        // MODERN's FX and ARP don't press a patch's assigned buttons. The saved ARP output stays high;
+        // FX + Main's black key holds the cabled gate (D-2054). ARP switches an actual arpeggiator.
+        t.check("panel: FX alone does not open the VCA", p < QUIET, format!("peak {p}"));
+        m.tap(ARP, 120, 300)?;
+        t.message(&m, "panel: ARP does not toggle the saved patch button", "NO ARPEGGIATOR");
+        m.key(FX, true);
+        m.run_for(150)?;
+        let p = note_peak(&mut m, BLACK1, 300)?;
+        t.check("panel: FX + Main opens both VCAs (ARP still saved on)", p > LOUD, format!("peak {p}"));
+        m.run_for(150)?;
+        let mk = m.mark();
+        m.run_for(300)?;
+        let p = m.peak_since(mk);
+        t.check("panel: letting go of Main closes the VCA while FX stays down", p < QUIET, format!("peak {p}"));
+        m.key(FX, false);
+        m.run_for(300)?;
+        m.midi(&[0xC0, 1], 500)?;
+        t.screen(&m, "panel: Silver Box loads", "SILVER BOX");
+        for state in ["ARP ON", "ARP OFF"] {
+            m.tap(ARP, 120, 300)?;
+            t.screen(&m, &format!("panel: ARP switches Silver Box's arpeggiator: {state}"), state);
+        }
+    } else {
+        t.check("panel: FX held opens the VCA (ARP saved on)", p > LOUD, format!("peak {p}"));
+        m.tap(ARP, 120, 300)?;
+        let p = hold(&mut m, true)?;
+        t.check("panel: ARP switched off closes the second VCA", p < QUIET, format!("peak {p}"));
+        m.tap(ARP, 120, 300)?;
+        let p = hold(&mut m, true)?;
+        t.check("panel: ARP switched on again", p > LOUD, format!("peak {p}"));
+    }
     *emulated += m.ms();
     Ok(())
 }
@@ -1228,7 +1311,6 @@ fn pad_map(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<
         return Ok(());
     };
     const PAD: u8 = 100; // E7: a note no row of the 808 Kit plays
-    const BLACK1: u8 = 15; // F#3, black key 1: row 1, BD
     let open = |flash: Option<&[u8]>| -> Result<Machine, String> {
         let mut m = Machine::boot(app, flash);
         quick_start(&mut m, 9000)?;
@@ -1242,21 +1324,30 @@ fn pad_map(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<
     t.screen(&m, "pad map: the 808 Kit loads", &presets[slot].0);
     let before = midi_note_peak(&mut m, PAD, 300)?;
     m.run_for(1000)?;
-    m.key(HOME, true);
-    m.run_for(150)?;
-    m.tap(SEL, 120, 150)?;
-    m.key(HOME, false);
-    m.run_for(400)?;
-    t.screen(&m, "pad map: HOME + SEL on a kit: LEARN: KNOB OR DRUM KEY", "KNOB OR DRUM KEY");
+    if t.modern {
+        m.tap(GLO, 120, 400)?;
+        m.turn(SELECT, 1, 400)?;
+        m.turn(ALGO, 1, 400)?;
+        t.screen(&m, "pad map: MIDI > LEARN", "LEARN");
+        m.turn(K3, 1, 500)?;
+        t.message(&m, "pad map: K3 on a kit starts MIDI learn", "LEARN: KNOB OR DRUM KEY");
+    } else {
+        m.key(HOME, true);
+        m.run_for(150)?;
+        m.tap(SEL, 120, 150)?;
+        m.key(HOME, false);
+        m.run_for(400)?;
+        t.screen(&m, "pad map: HOME + SEL on a kit: LEARN: KNOB OR DRUM KEY", "KNOB OR DRUM KEY");
+    }
     m.tap(BLACK1, 120, 400)?;
-    t.screen(&m, "  black key 1: 1 BD: HIT A PAD", "1 BD: HIT A PAD");
+    t.message(&m, "  black key 1: 1 BD: HIT A PAD", "1 BD: HIT A PAD");
     m.midi(&[0x90, PAD, 100], 300)?;
     m.midi(&[0x80, PAD, 0], 200)?;
-    t.screen(&m, "  the pad's note: NOTE E7 > 1 BD", "NOTE E7 > 1 BD");
+    t.message(&m, "  the pad's note: NOTE E7 > 1 BD", "NOTE E7 > 1 BD");
     m.run_for(1200)?;
-    t.screen(&m, "  a second later row 2 waits: 2 SD: HIT A PAD", "2 SD: HIT A PAD");
+    t.message(&m, "  a second later row 2 waits: 2 SD: HIT A PAD", "2 SD: HIT A PAD");
     m.tap(HOME, 120, 400)?;
-    t.screen(&m, "  a HOME tap ends learn mode: PADS: 1 LEARNED", "PADS: 1 LEARNED");
+    t.message(&m, "  a HOME tap ends learn mode: PADS: 1 LEARNED", "PADS: 1 LEARNED");
     m.run_for(2500)?;
     let after = midi_note_peak(&mut m, PAD, 300)?;
     t.check("pad map: note 100 played nothing before, now it plays BD", before < QUIET && after > 4 * QUIET, format!("peak before {before}, after {after}"));
@@ -1345,57 +1436,191 @@ fn old_silver_box(f: &mut [u8], presets: &[(String, Vec<u8>)]) -> Result<u8, Str
     Ok(slot as u8)
 }
 
+const MODERN_GRID: usize = 70;
+const CORAL: u16 = 0xe3ab; // C_ACC in ui.c
+
+/// MODERN's arm disc (font_bc.c): before the name in the device footer, after it in the band under STEPS.
+fn arm_disc(m: &Machine) -> bool {
+    m.lcd()[227 * 240..238 * 240].chunks_exact(240).any(|row| row[..100].contains(&0xe249))
+}
+
+fn armed(m: &Machine, track: &str) -> bool {
+    arm_disc(m) && in_footer(m, track)
+}
+
+fn step_record(t: &mut Run, m: &Machine, what: &str, track: &str, step: u8) {
+    if t.modern {
+        t.view(m, what, font::on_screen(m.lcd(), &format!("STEP {step:02}/16")) && armed(m, track));
+    } else {
+        t.screen(m, what, &format!("STEP {step}/16  {track} ARM"));
+    }
+}
+
+fn roll_view(t: &mut Run, m: &Machine, what: &str, low: &str, high: &str, row: usize) {
+    // The header names the selected pitch alone; check both ends of the actual window and the highlight.
+    t.view(m, what, armed(m, "PATTERN") && font::on_screen(m.lcd(), low) && font::on_screen(m.lcd(), high)
+        && m.lcd()[(MODERN_GRID + 19 * row + 1) * 240 + 49] == CORAL);
+}
+
 /// The same piano-roll assertions used by full smoke and the focused normal-firmware probe, on <7PH in slot `gb`.
 fn piano_roll(m: &mut Machine, gb: u8, t: &mut Run) -> Result<(), String> {
     // D-823: all piano keys play outside step record; only REC changes entry mode.
     m.midi(&[0xC0, gb], 500)?;
     t.screen(m, "roll: <7PH loads", "<7PH");
+    // Wait for the patch banner to give the footer back to the device before switching pages.
+    if t.modern {
+        let ready = wait_text(m, DEVICE_PAGE, 3000)?;
+        t.check("roll: the device page is ready", ready, String::new());
+    }
     m.tap(SEQ, 120, 400)?;
-    m.turn(ALGO, 1, 600)?;               // DRUMS, then PATTERN
-    t.screen(m, "roll: PATTERN's piano roll", "PATTERN ARM");
-    t.screen(m, "roll: its pitch rows (A#3 the median)", "A#3");
-    t.screen(m, "roll: the bar names the fixed page of the median (G#3-D#4, D-809)", "PATTERN ARM G#3-D#4");
+    if t.modern {
+        t.view(m, "roll: SEQ opens the first track", armed(m, "DRUMS"));
+    }
+    m.turn(if t.modern { PRESET } else { ALGO }, 1, 600)?; // DRUMS, then PATTERN
+    if t.modern {
+        t.view(m, "roll: PATTERN's piano roll", armed(m, "PATTERN"));
+        t.screen(m, "roll: its pitch rows (A#3 the median)", "A#3");
+        roll_view(t, m, "roll: the median's fixed page (G#3-D#4)", "G#3", "D#4", 5);
+    } else {
+        t.screen(m, "roll: PATTERN's piano roll", "PATTERN ARM");
+        t.screen(m, "roll: its pitch rows (A#3 the median)", "A#3");
+        t.screen(m, "roll: the bar names the fixed page of the median (G#3-D#4, D-809)", "PATTERN ARM G#3-D#4");
+    }
     // Compare the whole stopped grid, including selected row, notes and off-window markers.
     // Audio must sound and release as well: an inert key must not pass the no-edit assertion.
-    let grid = m.lcd()[44 * 240..196 * 240].to_vec();
+    let y = if t.modern { MODERN_GRID } else { 44 };
+    let rows = y * 240..(y + 152) * 240;
+    let grid = m.lcd()[rows.clone()].to_vec();
     for (key, label) in [(1, "black key 1 (F#3)"), (8, "black key 4 (C#4)"), (4, "white key (A3)")] {
         let peak = note_peak(m, 14 + key, 300)?;
         t.check(&format!("roll: {label} plays"), peak > LOUD, format!("peak {peak}"));
         let quiet = settles(m, 3000)?;
         t.check(&format!("roll: {label} releases"), quiet, String::new());
         t.check(&format!("roll: {label} leaves notes and selected row unchanged"),
-            m.lcd()[44 * 240..196 * 240] == grid, String::new());
-        t.screen(m, &format!("roll: {label} keeps PATTERN and its view"), "PATTERN ARM G#3-D#4 P");
+            m.lcd()[rows.clone()] == grid, String::new());
+        let what = format!("roll: {label} keeps PATTERN and its view");
+        if t.modern {
+            roll_view(t, m, &what, "G#3", "D#4", 5);
+        } else {
+            t.screen(m, &what, "PATTERN ARM G#3-D#4 P");
+        }
     }
-    let below = m.lcd()[192 * 240 + 57]; // step 1's marker under the bottom row: A#2 is below the window
-    let above = m.lcd()[42 * 240 + 57]; // (nothing above it on step 1)
+    let below = m.lcd()[(y + 148) * 240 + 57]; // step 1's marker under the bottom row: A#2 is below the window
+    let above = m.lcd()[(y - if t.modern { 1 } else { 2 }) * 240 + 57]; // (nothing above it on step 1)
     t.check("roll: a marker under a step with a note below the window", below != above,
         format!("{below:#06x} / {above:#06x}"));
     t.snap(m, "roll-keys-no-edit");
-    t.screen(m, "roll: ALGO arms the track it shows (#395)", "PATTERN ARM");
-    m.turn(SELECT, 1, 600)?;             // SELECT: the view a page of 8 pitches down (D-809)
-    t.screen(m, "roll: SELECT pages the view 8 pitches down (C3-G3)", "PATTERN ARM C3-G3");
-    m.turn(SELECT, -1, 600)?;
-    t.screen(m, "roll: SELECT back (G#3-D#4)", "PATTERN ARM G#3-D#4");
+    if t.modern {
+        t.view(m, "roll: PRESET arms track 2 and lights its dash", armed(m, "PATTERN") && m.lcd()[239 * 240 + 28] == 0xce36);
+        // One semitone per click, with one row of margin at either edge (seq_row_step).
+        m.turn(SELECT, 9, 700)?;          // A#3 -> C#3
+        roll_view(t, m, "roll: SELECT scrolls down to C3-G3", "C3", "G3", 6);
+        m.turn(SELECT, -13, 800)?;        // C#3 -> D4; restore the same window before returning to A#3
+        m.turn(SELECT, 4, 600)?;
+        roll_view(t, m, "roll: SELECT back (G#3-D#4)", "G#3", "D#4", 5);
+    } else {
+        t.screen(m, "roll: ALGO arms the track it shows (#395)", "PATTERN ARM");
+        m.turn(SELECT, 1, 600)?;             // SELECT: the view a page of 8 pitches down (D-809)
+        t.screen(m, "roll: SELECT pages the view 8 pitches down (C3-G3)", "PATTERN ARM C3-G3");
+        m.turn(SELECT, -1, 600)?;
+        t.screen(m, "roll: SELECT back (G#3-D#4)", "PATTERN ARM G#3-D#4");
+    }
     m.tap(REC, 120, 600)?;               // stopped: step record (D-804)
-    t.screen(m, "roll: REC, stopped: step record", "STEP 1/16  PATTERN ARM");
+    step_record(t, m, "roll: REC, stopped: step record", "PATTERN", 1);
     m.tap(14 + 4, 120, 400)?;
-    t.screen(m, "roll: a released note advances step record", "STEP 2/16  PATTERN ARM");
+    step_record(t, m, "roll: a released note advances step record", "PATTERN", 2);
     m.tap(PLAY, 120, 1300)?;             // PLAY in step record: the transport starts, PATTERN (armed by the page) records
     t.screen(m, "roll: PLAY in step record: a live take of the melodic track armed", "PATTERN REC");
     m.tap(REC, 120, 300)?;
     m.tap(PLAY, 120, 300)?;
+    m.tap(if t.modern { HOME } else { SEQ }, 120, 400)?;
+    Ok(())
+}
+
+fn drum_band(m: &Machine) -> bool {
+    // The 808 Kit's one track: a single sand dash across the whole 40-pixel strip.
+    armed(m, "DRUMS") && m.lcd()[239 * 240 + 6..239 * 240 + 46].iter().all(|&c| c == 0xce36)
+}
+
+fn playhead(m: &Machine) -> bool {
+    m.lcd()[222 * 240 + 52..223 * 240].contains(&CORAL)
+}
+
+/// On MODERN, EDIT's STORE page loads directly with K1, without a browser. Check both adjacent entries
+/// of the migrated store, the untouched grid on closing without loading, and the restored notes after loading.
+fn modern_song(m: &mut Machine, old: u8, t: &mut Run) -> Result<(), String> {
+    m.midi(&[0xC0, old], 500)?;
+    t.screen(m, "song: Silver Box as 1.25 saved it loads", "SILVER OLD");
+    m.tap(SEQ, 120, 1200)?;
+    t.screen(m, "song: STEPS shows pattern 1", "PATTERN 1: 1-16");
+    chord(m, SEQ, BLACK2, 1200)?;
+    t.screen(m, "song: SEQ + black 2 picks pattern 2 at once while stopped", "PATTERN 2: 1-16");
+    let rows = MODERN_GRID * 240..222 * 240;
+    let notes = m.lcd()[rows.clone()].to_vec();
+    let store = |m: &mut Machine| {
+        m.key(EDIT, true);
+        m.run_for(150)?;
+        m.turn(ALGO, 1, 400)
+    };
+    store(m)?;
+    t.screen(m, "store: EDIT + ALGO shows STORE", "STORE");
+    t.view(m, "store: K1 LOAD and K2 KEEP", font::on_screen(m.lcd(), "LOAD") && font::on_screen(m.lcd(), "KEEP"));
+    m.key(EDIT, false);
+    m.run_for(600)?;
+    t.view(m, "store: release closes without loading", !font::on_screen(m.lcd(), "LOAD") && m.lcd()[rows.clone()] == notes);
+    t.screen(m, "store: still on pattern 2", "PATTERN 2: 1-16");
+    store(m)?;
+    m.turn(K1, 1, 400)?;
+    t.message(m, "store: K1 loads the next entry into pattern 2", "P2: SILVER OLD P03");
+    t.view(m, "store: the loaded notes change the grid", m.lcd()[rows.clone()] != notes);
+    m.turn(K1, -1, 400)?;
+    t.message(m, "store: K1 back loads the entry pattern 2 linked", "P2: SILVER OLD P02");
+    m.key(EDIT, false);
+    m.run_for(1600)?;
+    t.view(m, "store: pattern 2 restored, STORE closed without opening SONG", font::on_screen(m.lcd(), "PATTERN 2: 1-16")
+        && !font::on_screen(m.lcd(), "LOAD") && !font::on_screen(m.lcd(), "SONG 1") && m.lcd()[rows] == notes);
+
+    let mk = m.mark();
+    m.tap(PLAY, 120, 700)?;
+    let p = m.peak_since(mk);
+    t.check("song: PLAY plays pattern 2 (pattern 1 is empty)", p > LOUD, format!("peak {p}"));
+    chord(m, SEQ, BLACK3, 150)?;
+    t.message(m, "song: running, pattern 3 waits for the end of the pass", "PATTERN 03 NEXT");
+    m.run_for(3000)?;
+    t.screen(m, "song: at the end of the pass, pattern 3", "PATTERN 3: 1-16");
+    m.tap(PLAY, 120, 300)?;
+    chord(m, SEQ, BLACK1, 1200)?;
+    m.tap(SEQ, 120, 600)?;
+    t.screen(m, "song: SEQ tapped opens SONG", "SONG 1 OFF: 1-16");
+    // Silver Box starts with pattern 2: an ivory hit in the first column of SONG's second row.
+    t.view(m, "song: the first entry plays pattern 2", m.lcd()[(MODERN_GRID + 19 + 1) * 240 + 52] == 0xffbd);
+    chord(m, PLAY, BLACK1, 400)?;
+    t.view(m, "song: PLAY + black 1 turns song 1 on, stopped", font::on_screen(m.lcd(), "SONG 1: 1-16") && !playhead(m));
+    let mk = m.mark();
+    m.tap(PLAY, 120, 2000)?;
+    let p = m.peak_since(mk);
+    t.check("song: PLAY plays the song", p > LOUD, format!("peak {p}"));
+    t.view(m, "song: song 1 has a moving playhead", font::on_screen(m.lcd(), "SONG 1: 1-16") && playhead(m));
+    t.snap(m, "song-page");
+    m.tap(PLAY, 120, 300)?;
+    chord(m, PLAY, BLACK1, 400)?;
+    t.screen(m, "song: PLAY + black 1 again returns to the pattern", "SONG 1 OFF: 1-16");
     m.tap(SEQ, 120, 400)?;
+    t.screen(m, "song: SEQ returns to STEPS on the first entry's pattern", "PATTERN 2: 1-16");
+    chord(m, SEQ, BLACK1, 1200)?;
+    t.screen(m, "song: back to pattern 1", "PATTERN 1: 1-16");
+    m.tap(HOME, 120, 400)?;
     Ok(())
 }
 
 /// Run only the piano-roll contract on normal firmware bytes; this is not a full-smoke gate.
-pub fn roll_probe(app: &[u8], out: &str) -> ExitCode {
+pub fn roll_probe(app: &[u8], out: &str, modern: bool) -> ExitCode {
     if let Err(e) = std::fs::create_dir_all(out) {
         eprintln!("{out}: {e}");
         return ExitCode::FAILURE;
     }
     let mut t = Run::new(out);
+    t.modern = modern;
     let presets = factory();
     let (flash, gb) = match bank_with_7ph(app, &presets) {
         Ok(b) => b,
@@ -1447,10 +1672,16 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     m.midi(&[0xC0, kit as u8], 500)?;
     t.screen(&m, "seq: the 808 Kit loads", "808 KIT");
     m.run_for(1200)?;                        // (PRESET's toast over)
+    let unarmed = |m: &Machine| !arm_disc(m) && !in_footer(m, "DRUMS") && font::on_screen(m.lcd(), DEVICE_PAGE);
     t.check("arm: a patch loads with nothing armed, the footer names no track (#395, D-1494)",
-        !font::on_screen(m.lcd(), "ARM ") && font::on_screen(m.lcd(), DEVICE_PAGE), String::new());
-    m.tap(SEL, 120, 300)?;                   // the home device, the kit card with DRUMS inside (D-1062): SEL arms it with DRUMS
-    t.screen(&m, "arm: SEL on a card holding its track arms the card with its track (#395, D-1062), named too (#582)", "808 KIT ARMED");
+        if t.modern { unarmed(&m) } else { !font::on_screen(m.lcd(), "ARM ") && font::on_screen(m.lcd(), DEVICE_PAGE) }, String::new());
+    if t.modern {
+        chord(&mut m, SEL, BLACK2, 300)?;    // Main, then the 808 Kit
+        t.view(&m, "arm: SEL + black 2 arms the kit with DRUMS", armed(&m, "DRUMS"));
+    } else {
+        m.tap(SEL, 120, 300)?;
+        t.screen(&m, "arm: SEL on a card holding its track arms the card with its track (#395, D-1062), named too (#582)", "808 KIT ARMED");
+    }
     m.run_for(1200)?;
     let mk = m.mark();
     m.tap(14 + 1, 120, 300)?;                // F#3, black key 1, on the device page: the kick (Main's keys into DRUMS, #141)
@@ -1462,8 +1693,17 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     let p = m.peak_since(mk);
     t.check("seq: a white key plays nothing on a Drum map", p < QUIET, format!("peak {p}"));
     m.tap(SEQ, 120, 400)?;
-    t.screen(&m, "seq: SEQ opens the drum grid on its track", "ALGO track");
-    t.screen(&m, "arm: the SEQ page arms the track it shows (#395)", "DRUMS ARM");
+    let grid = if t.modern { "PATTERN 1: 1-16" } else { "ALGO track" };
+    t.screen(&m, "seq: SEQ opens the drum grid on its track", grid);
+    if t.modern {
+        t.view(&m, "arm: the grid shows DRUMS armed", armed(&m, "DRUMS"));
+        m.tap(ENV, 120, 500)?;
+        t.screen(&m, "seq: ENV opens TRACKS", "TRACKS");
+        m.tap(HOME, 120, 500)?;
+        t.screen(&m, "seq: HOME returns to the drum grid", grid);
+    } else {
+        t.screen(&m, "arm: the SEQ page arms the track it shows (#395)", "DRUMS ARM");
+    }
     let format = presets[kit].1[1];
     match drum_row_names(&presets[kit].1).and_then(|r| if r[7].is_empty() { Err("row 8 has no name".into()) } else { Ok(r[7].clone()) }) {
         Ok(row8) => {
@@ -1471,10 +1711,11 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
         }
         Err(e) => t.check(&format!("seq: the row names come with the patch (format {format}): row 8"), false, e),
     }
-    let name = |m: &Machine, r: usize| m.lcd()[(44 + 19 * r + 1) * 240 + 49]; // a row name's field (x 4..49), coral when selected
+    let y = if t.modern { MODERN_GRID } else { 44 };
+    let name = |m: &Machine, r: usize| m.lcd()[(y + 19 * r + 1) * 240 + 49]; // a row name's field (x 4..49), coral when selected
     let (sel, unsel) = (name(&m, 0), name(&m, 1));
     t.check("seq: row 1 selected", sel != unsel, format!("{sel:#06x} / {unsel:#06x}"));
-    let cell = |m: &Machine| m.lcd()[57 * 240 + 67]; // the kick's step 2 (x 63..72, y 44..58)
+    let cell = |m: &Machine| m.lcd()[(y + 13) * 240 + 67]; // the kick's step 2 (x 63..72)
     let before = cell(&m);
     m.tap(14 + 2, 120, 300)?;                // G3: the second white key = step 2
     let after = cell(&m);                    // lit = C_FG (ui.c), ivory
@@ -1493,34 +1734,43 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     m.run_for(2000)?;
     let p = m.peak_since(mk);
     t.check("seq: PLAY runs the track", p > LOUD, format!("peak {p}"));
-    m.key(SEQ, true);
+    let (mute, button) = if t.modern { (PLAY, "PLAY") } else { (SEQ, "SEQ") };
+    m.key(mute, true);
     m.run_for(200)?;
-    m.tap(14 + 1, 120, 100)?;                // SEQ held + F#3: on a drum-grid track, the row black key 1 plays muted
-    // (D-1551 / D-1552, firmware 1.34: SEQ held + a black key mutes that ROW of a drum-grid track, the bar naming the row)
+    m.tap(BLACK1, 120, 100)?;
     let row1 = drum_row_names(&presets[kit].1).map_or_else(|_| "?".into(), |r| r[0].clone());
-    t.screen(&m, &format!("seq: SEQ held + a black key mutes the drum row it plays ({row1} MUTED, D-1552)"), &format!("{row1} MUTED"));
-    m.tap(14 + 1, 120, 100)?;
-    m.key(SEQ, false);
+    t.screen(&m, &format!("seq: {button} held + a black key mutes the drum row it plays ({row1} MUTED, D-1552)"), &format!("{row1} MUTED"));
+    m.tap(BLACK1, 120, 100)?;
+    m.key(mute, false);
     m.run_for(1200)?;
-    t.screen(&m, "seq: the page stays after the mute", "ALGO track");
+    t.screen(&m, "seq: the page stays after the mute", grid);
     m.tap(REC, 120, 300)?;
     m.run_for(1100)?;
     t.screen(&m, "seq: REC, running: the track shown records", "DRUMS REC");
     m.tap(REC, 120, 300)?;
     m.tap(PLAY, 120, 300)?;
-    m.key(REC, true);                        // REC held + F#3: DRUMS (armed by the SEQ page) disarmed, then armed again;
-    m.run_for(200)?;                         // REC's release records nothing
-    m.tap(14 + 1, 120, 100)?;
-    t.screen(&m, "arm: REC held + a black key disarms the track the page armed", "DRUMS DISARMED");
-    m.tap(14 + 1, 120, 100)?;
-    t.screen(&m, "arm: REC held + a black key arms the track", "DRUMS ARMED");
-    m.key(REC, false);
-    m.run_for(1300)?;
-    t.screen(&m, "arm: REC's release after arming records nothing, the bar says ARM", "DRUMS ARM");
-    t.screen(&m, "arm: the track's line says ARMED (#179)", "TRACK 1/1  ARMED");
+    if t.modern {
+        chord(&mut m, REC, BLACK1, 400)?;
+        t.view(&m, "arm: REC + black 1 disarms DRUMS", in_footer(&m, "DRUMS") && !arm_disc(&m));
+        chord(&mut m, REC, BLACK1, 400)?;
+        t.view(&m, "arm: REC + black 1 arms DRUMS", armed(&m, "DRUMS"));
+        t.screen(&m, "arm: REC's release after arming records nothing", grid);
+        t.view(&m, "arm: only track 1, armed", drum_band(&m));
+    } else {
+        m.key(REC, true);
+        m.run_for(200)?;
+        m.tap(BLACK1, 120, 100)?;
+        t.screen(&m, "arm: REC held + a black key disarms the track the page armed", "DRUMS DISARMED");
+        m.tap(BLACK1, 120, 100)?;
+        t.screen(&m, "arm: REC held + a black key arms the track", "DRUMS ARMED");
+        m.key(REC, false);
+        m.run_for(1300)?;
+        t.screen(&m, "arm: REC's release after arming records nothing, the bar says ARM", "DRUMS ARM");
+        t.screen(&m, "arm: the track's line says ARMED (#179)", "TRACK 1/1  ARMED");
+    }
     let mk = m.mark();
     m.tap(REC, 120, 600)?;                   // stopped, on the SEQ page: REC starts step record (D-548, D-804)
-    t.screen(&m, "rec: REC, stopped, on the SEQ page: step record on step 1", "STEP 1/16  DRUMS ARM");
+    step_record(t, &m, "rec: REC, stopped, on the SEQ page: step record on step 1", "DRUMS", 1);
     let p = m.peak_since(mk);
     t.check("rec: REC, stopped, on the SEQ page: the transport stays stopped", p < QUIET, format!("peak {p}"));
     let mk = m.mark();
@@ -1531,44 +1781,71 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     let p = m.peak_since(mk);
     t.check("rec: PLAY in step record starts the transport (the track sounds)", p > LOUD, format!("peak {p}"));
     m.tap(PLAY, 120, 1300)?;
-    t.screen(&m, "rec: PLAY stops the transport and the recording", "DRUMS ARM");
-    t.screen(&m, "rec: the stop turns the take back into step record on the page's first step (D-801)", "STEP 1/16  DRUMS ARM");
-    m.tap(SEQ, 120, 400)?;                   // SEQ ends step record (D-808); the page stays
-    m.tap(SEQ, 120, 400)?;
-    t.screen(&m, "seq: SEQ again closes the page", DEVICE_PAGE);
-    t.screen(&m, "arm: the device page names the armed track", "ARM DRUMS");
-    m.key(REC, true);
-    m.run_for(200)?;
-    m.tap(14 + 1, 120, 100)?;
-    t.screen(&m, "arm: REC held + the armed track's key disarms it", "DRUMS DISARMED");
-    m.key(REC, false);
-    m.run_for(1300)?;
+    if t.modern {
+        t.view(&m, "rec: PLAY stops the transport and the recording", armed(&m, "DRUMS") && !playhead(&m));
+    } else {
+        t.screen(&m, "rec: PLAY stops the transport and the recording", "DRUMS ARM");
+    }
+    step_record(t, &m, "rec: the stop turns the take back into step record on the page's first step (D-801)", "DRUMS", 1);
+    if t.modern {
+        m.tap(HOME, 120, 400)?;
+        t.message(&m, "seq: HOME ends step record on the grid", "STEP RECORD OFF");
+        m.tap(HOME, 120, 400)?;
+        t.screen(&m, "seq: HOME again closes the page", DEVICE_PAGE);
+        t.view(&m, "arm: the device page names the armed track", armed(&m, "DRUMS"));
+        chord(&mut m, SEL, BLACK2, 400)?;
+        t.view(&m, "arm: SEL + the armed kit's key disarms it", unarmed(&m));
+    } else {
+        m.tap(SEQ, 120, 400)?;
+        m.tap(SEQ, 120, 400)?;
+        t.screen(&m, "seq: SEQ again closes the page", DEVICE_PAGE);
+        t.screen(&m, "arm: the device page names the armed track", "ARM DRUMS");
+        m.key(REC, true);
+        m.run_for(200)?;
+        m.tap(BLACK1, 120, 100)?;
+        t.screen(&m, "arm: REC held + the armed track's key disarms it", "DRUMS DISARMED");
+        m.key(REC, false);
+        m.run_for(1300)?;
+    }
     t.check("arm: nothing armed, the footer names no track (D-1494)",
-        !font::on_screen(m.lcd(), "ARM DRUMS") && font::on_screen(m.lcd(), DEVICE_PAGE), String::new());
+        if t.modern { unarmed(&m) } else { !font::on_screen(m.lcd(), "ARM DRUMS") && font::on_screen(m.lcd(), DEVICE_PAGE) }, String::new());
     m.tap(REC, 120, 300)?;                   // nothing armed: REC runs, the device page stays (#395)
-    t.screen(&m, "rec: REC with nothing armed says so", "REC: NO TRACK ARMED");
+    t.message(&m, "rec: REC with nothing armed says so", no_track(t.modern));
     m.run_for(1200)?;
     t.screen(&m, "rec: REC never changes the page", DEVICE_PAGE);
-    m.tap(REC, 120, 300)?;
-    t.screen(&m, "rec: REC again: off", "REC OFF");
+    rec_off(t, &mut m, "rec: REC again: off")?;
     m.tap(PLAY, 120, 300)?;
     m.tap(SEQ, 120, 1300)?;
-    t.screen(&m, "seq: SEQ opens the grid again", "ALGO track");
-    t.screen(&m, "arm: the track line says ARMED (#395, #450)", "TRACK 1/1  ARMED");
+    t.screen(&m, "seq: SEQ opens the grid again", grid);
+    if t.modern {
+        t.view(&m, "arm: track 1 armed again", drum_band(&m));
+    } else {
+        t.screen(&m, "arm: the track line says ARMED (#395, #450)", "TRACK 1/1  ARMED");
+    }
     m.key(SEQ, true);                        // SEQ held + REC: the track's clear asks; REC again within 3 s clears it (#231)
     m.run_for(200)?;
     m.tap(REC, 120, 300)?;
-    t.screen(&m, "clear: SEQ held + REC asks first", "CLEAR DRUMS? REC AGAIN");
+    t.message(&m, "clear: SEQ held + REC asks first", if t.modern { "CLEAR P01? REC AGAIN" } else { "CLEAR DRUMS? REC AGAIN" });
     m.tap(REC, 120, 300)?;
-    t.screen(&m, "clear: REC again clears the track", "DRUMS CLEARED");
+    if t.modern {
+        m.key(SEQ, false);
+        m.run_for(400)?;
+        t.view(&m, "clear: REC again clears the pattern", !font::on_screen(m.lcd(), "REC AGAIN") && cell(&m) == before);
+    } else {
+        t.screen(&m, "clear: REC again clears the track", "DRUMS CLEARED");
+    }
     let c = cell(&m);
     t.check("clear: the grid's hits are gone (the kick's step 2 dark)", c != after, format!("{c:#06x}"));
-    m.key(SEQ, false);
+    if !t.modern {
+        m.key(SEQ, false);
+    }
     m.run_for(1500)?;
-    t.screen(&m, "clear: the page stays after it", "ALGO track");
-    m.tap(SEQ, 120, 400)?;
+    t.screen(&m, "clear: the page stays after it", grid);
+    m.tap(if t.modern { HOME } else { SEQ }, 120, 400)?;
     piano_roll(&mut m, gb, t)?;
-    {
+    if t.modern {
+        modern_song(&mut m, old, t)?;
+    } else {
         // the stored patterns' browser and patterns and songs (#375, #1202 G8): Silver Box as 1.25 saved it, its patterns
         // 2..64 inline, in a slot of its own; the boot moves them into the pattern store ("SILVER OLD P02" ..). On the SEQ
         // page PRESET picks the pattern (stopped: at once; the bar shows it); SEQ held + SEL lists the stored patterns from
@@ -1654,7 +1931,7 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     let p = m.peak_since(mk);
     t.check("overload: the heavy poly patch still sounds", p > QUIET, format!("peak {p}"));
     m.midi(&[0xB0, 123, 0], 300)?;
-    patch_turn(&mut m, 1, 0)?;                // the heavy mono patch: it is over the budget before any key
+    t.patch_turn(&mut m, 1, 0)?;              // the heavy mono patch: it is over the budget before any key
     m.midi(&[0x90, 60, 100], 0)?;
     let muted = wait_text(&mut m, "OVERLOAD: CHANGE PATCH", 4000)?;
     t.snap(&m, "overload-muted");
@@ -1664,7 +1941,7 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     let p = m.peak_since(mk);
     t.check("overload: silent while muted", p < QUIET, format!("peak {p}"));
     m.midi(&[0x80, 60, 0], 100)?;
-    patch_turn(&mut m, 1, 800)?;
+    t.patch_turn(&mut m, 1, 800)?;
     t.screen(&m, "overload: the next patch loads", "EMU LIGHT");
     let gone = !font::on_screen(m.lcd(), "OVERLOAD");
     t.check("overload: forgotten with the next patch", gone, String::new());
@@ -1682,7 +1959,7 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     t.check("safe mode: holding SAVE at power-on does not save", !saved, String::new());
     t.check("safe mode: no quick start (D-247)", !font::on_screen(m.lcd(), "QUICK START"), String::new());
     m.run_for(1500)?;                         // (the SAFE MODE message holds the bar for 4 s: still there)
-    t.screen(&m, "safe mode: the message stays up", "SAFE MODE");
+    t.message(&m, "safe mode: the message stays up", "SAFE MODE");
     let fallback = FACTORY_TIER_H.split("#define FALLBACK_NAME \"").nth(1).and_then(|s| s.split('"').next()).unwrap_or("FALLBACK_NAME");
     wait_text(&mut m, fallback, 6000)?;       // (then the patch's name shows)
     t.screen(&m, "safe mode: the fallback patch (factory_tier.h FALLBACK_NAME)", fallback);
@@ -1725,7 +2002,7 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     m.tap(GLO, 120, 400)?;
     t.check(
         "GLO the moment the first page appears (#248): the menu, on TIME > TEMPO (#1861)",
-        up && font::on_screen(m.lcd(), "TEMPO") && font::on_screen(m.lcd(), "COUNT-IN"),   // (not TIME SIG: its 4/4 bar crosses the label)
+        up && font::on_screen(m.lcd(), "TEMPO") && font::on_screen(m.lcd(), if t.modern { "GLOBAL" } else { "COUNT-IN" }),
         format!("header at {} ms", m.ms() - 520),
     );
     turn_until(&mut m, SELECT, -1, "QUICK START", 2)?;
@@ -1758,9 +2035,14 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     turn_until(&mut m, ALGO, 1, "GUIDE", 3)?;
     t.screen(&m, "menu: SYSTEM > GUIDE (D-248)", "GUIDE");
     m.tap(ENV, 120, 600)?;
-    t.screen(&m, "menu: ENV opens the environment (D-249)", "ENVIRONMENT");
-    m.tap(HOME, 120, 600)?;
-    t.screen(&m, "  HOME: back to the menu's GUIDE", "GUIDE");
+    if t.modern {
+        // TRACKS is reached through STEPS or SONG, not from the menu (see seq).
+        t.screen(&m, "menu: ENV leaves GUIDE open", "GUIDE");
+    } else {
+        t.screen(&m, "menu: ENV opens the environment (D-249)", "ENVIRONMENT");
+        m.tap(HOME, 120, 600)?;
+        t.screen(&m, "  HOME: back to the menu's GUIDE", "GUIDE");
+    }
     m.tap(HOME, 120, 600)?;
     t.screen(&m, "menu: HOME on the GUIDE: SYSTEM's first page, PANEL (#1861)", "QUICK START");
     turn_until(&mut m, ALGO, 1, "FACTORY RESET", 3)?;
@@ -1774,7 +2056,29 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     Ok(())
 }
 
-/// The count-in (#414): GLO > TIME > TEMPO > COUNT-IN, saved in the settings record (SAVE, then a boot on the same flash);
+fn no_track(modern: bool) -> &'static str {
+    if modern { "ARM ON TRACKS: HOLD REC" } else { "REC: NO TRACK ARMED" }
+}
+
+/// MODERN shows REC ending on the light, not in a message. Measure both states while PLAY keeps running.
+fn rec_off(t: &mut Run, m: &mut Machine, what: &str) -> Result<(), String> {
+    if t.modern {
+        m.leds();
+        m.run_for(150)?;
+        let on = m.leds()[REC as usize];
+        m.tap(REC, 120, 300)?;
+        m.leds();
+        m.run_for(150)?;
+        let off = m.leds()[REC as usize];
+        t.check(what, on > 0.0 && off == 0.0, format!("REC LED {on} -> {off}"));
+    } else {
+        m.tap(REC, 120, 300)?;
+        t.screen(m, what, "REC OFF");
+    }
+    Ok(())
+}
+
+/// The count-in (#414): GLO > TIME > TEMPO (MODERN: RECORD), saved in the settings record (SAVE, then a boot on the same flash);
 /// REC, stopped, then starts the transport, the bar counts the beats of a bar, and REC records from the next bar line
 /// (nothing armed here: it says so). REC while running punches in at once, with no count-in (#1895, D-803).
 fn count_in(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
@@ -1783,7 +2087,13 @@ fn count_in(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     m.tap(GLO, 120, 400)?;
-    t.screen(&m, "count-in: the menu opens on TIME > TEMPO, which has COUNT-IN (#1861)", "COUNT-IN");
+    if t.modern {
+        t.screen(&m, "count-in: the menu opens on TIME > TEMPO", "TEMPO");
+        m.turn(ALGO, 1, 400)?;
+        t.screen(&m, "count-in: TIME > RECORD has COUNT-IN", "COUNT-IN");
+    } else {
+        t.screen(&m, "count-in: the menu opens on TIME > TEMPO, which has COUNT-IN (#1861)", "COUNT-IN");
+    }
     t.screen(&m, "count-in: OFF as made", "OFF");
     m.turn(K3, 1, 400)?;
     t.screen(&m, "count-in: K3 turns it to 1 BAR", "1 BAR");
@@ -1796,33 +2106,47 @@ fn count_in(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     m.tap(GLO, 120, 400)?;
+    if t.modern {
+        m.turn(ALGO, 1, 400)?;
+    }
     t.screen(&m, "count-in: the setting survives a boot (the settings record's byte 12)", "1 BAR");
+    if t.modern {
+        m.tap(HOME, 120, 400)?;
+        t.screen(&m, "count-in: HOME returns to TIME > TEMPO", "TEMPO");
+    }
     m.tap(HOME, 120, 400)?;
     t.screen(&m, "count-in: HOME: the device page", DEVICE_PAGE);
     m.tap(REC, 120, 300)?;
     t.screen(&m, "count-in: REC, stopped: the transport starts and the bar says COUNT-IN", "COUNT-IN");
     t.check("count-in: the bar counts the beats (COUNT-IN 2)", wait_text(&mut m, "COUNT-IN 2", 3000)?, format!("at {} ms", m.ms()));
-    t.check("count-in: a bar later REC records (nothing armed: it says so)", wait_text(&mut m, "REC: NO TRACK ARMED", 4000)?, format!("at {} ms", m.ms()));
-    m.tap(REC, 120, 300)?;
-    t.screen(&m, "count-in: REC again: off", "REC OFF");
+    t.check("count-in: a bar later REC records (nothing armed: it says so)", wait_text(&mut m, no_track(t.modern), 4000)?, format!("at {} ms", m.ms()));
+    rec_off(t, &mut m, "count-in: REC again: off")?;
     m.tap(REC, 120, 300)?;
     let counting = font::on_screen(m.lcd(), "COUNT-IN");
-    t.screen(&m, "count-in: REC while running: records at once (#1895)", "REC: NO TRACK ARMED");
+    t.message(&m, "count-in: REC while running: records at once (#1895)", no_track(t.modern));
     t.check("count-in: REC while running: no count-in (#1895)", !counting, if counting { format!("COUNT-IN on the LCD at {} ms", m.ms()) } else { String::new() });
-    m.tap(REC, 120, 300)?;
-    t.screen(&m, "count-in: REC again: off, nothing recorded", "REC OFF");
+    rec_off(t, &mut m, "count-in: REC again: off, nothing recorded")?;
     m.tap(PLAY, 120, 300)?;
     *emulated += m.ms();
     Ok(())
 }
 
-/// PLAY held + PRESET by `clicks`: the tempo (the global one while TEMPO is GLOBAL); the bar says it
-fn tempo_turn(m: &mut Machine, clicks: i32) -> Result<(), String> {
-    m.key(PLAY, true);
+/// PLAY + PRESET (MODERN: GLO + K1) by `clicks`. MODERN's bar goes away with GLO; the footer keeps the value.
+fn tempo_turn(m: &mut Machine, modern: bool, clicks: i32) -> Result<(), String> {
+    let (held, knob) = if modern { (GLO, K1) } else { (PLAY, PRESET) };
+    m.key(held, true);
     m.run_for(100)?;
-    m.turn(PRESET, clicks, 300 + 20 * clicks.unsigned_abs() as u64)?;   // (every click in while PLAY is held)
-    m.key(PLAY, false);
+    m.turn(knob, clicks, 300 + 20 * clicks.unsigned_abs() as u64)?;
+    m.key(held, false);
     m.run_for(200)
+}
+
+fn tempo_shown(t: &mut Run, m: &Machine, what: &str, bpm: &str) {
+    if t.modern {
+        t.view(m, what, in_footer(m, bpm));
+    } else {
+        t.screen(m, what, &format!("TEMPO {bpm}"));
+    }
 }
 
 /// The master EQ (GLO > SOUND > EQ, #1107, D-938) on the first factory patch. Two twins boot alike and do the same presses: A turns
@@ -1919,16 +2243,18 @@ fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), Strin
     t.screen(&m, "tempo: the menu opens on TIME > TEMPO (#1861)", "TEMPO");
     t.screen(&m, "tempo: GLOBAL as made", "GLOBAL");
     m.tap(HOME, 120, 400)?;
-    tempo_turn(&mut m, 80)?;                 // (fast turns, x5: to the top, 300)
-    tempo_turn(&mut m, 1)?;                  // (one more: the bar says it again, 300 at most)
-    t.screen(&m, "tempo: PLAY held + PRESET sets the global tempo", "TEMPO 300");
-    m.key(HOME, true);
+    let modern = t.modern;
+    tempo_turn(&mut m, modern, 80)?;         // (fast turns, x5: to the top, 300)
+    tempo_turn(&mut m, modern, 1)?;
+    let gesture = if modern { "GLO held + K1" } else { "PLAY held + PRESET" };
+    tempo_shown(t, &m, &format!("tempo: {gesture} sets the global tempo"), "300");
+    m.key(t.patch_button(), true);
     m.run_for(100)?;
-    m.turn(PRESET, 1, 300)?;                 // HOME held + PRESET: the next patch
-    m.key(HOME, false);
+    m.turn(PRESET, 1, 300)?;
+    m.key(t.patch_button(), false);
     m.run_for(1500)?;
-    tempo_turn(&mut m, -1)?;
-    t.screen(&m, "tempo: the next patch plays at the global tempo (300, less a click)", "TEMPO 299");
+    tempo_turn(&mut m, modern, -1)?;
+    tempo_shown(t, &m, "tempo: the next patch plays at the global tempo (300, less a click)", "299");
     m.run_for(6000)?;                        // (the settings record, 5 s after the change: no SAVE)
     let flash = m.flash();
     *emulated += m.ms();
@@ -1936,11 +2262,12 @@ fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), Strin
     quick_start(&mut m, 9000)?;
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
-    tempo_turn(&mut m, 1)?;
-    t.screen(&m, "tempo: the global tempo survives a boot without SAVE (299, and a click)", "TEMPO 300");
+    tempo_turn(&mut m, modern, 1)?;
+    tempo_shown(t, &m, "tempo: the global tempo survives a boot without SAVE (299, and a click)", "300");
     m.tap(GLO, 120, 400)?;
-    m.turn(K1, 1, 400)?;
-    t.screen(&m, "tempo: K1 turns it to PATCH (TIME > TEMPO, D-936)", "PATCH");
+    let (mode, knob) = if modern { (K4, "K4") } else { (K1, "K1") };
+    m.turn(mode, 1, 400)?;
+    t.screen(&m, &format!("tempo: {knob} turns it to PATCH (TIME > TEMPO, D-936)"), "PATCH");
     m.tap(HOME, 120, 6000)?;                 // (out of the menu with HOME: no SAVE)
     let flash = m.flash();
     *emulated += m.ms();
@@ -1950,8 +2277,8 @@ fn global_tempo(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), Strin
     m.run_for(2500)?;
     m.tap(GLO, 120, 400)?;
     t.screen(&m, "tempo: PATCH survives a boot without SAVE", "PATCH");
-    m.turn(K1, -1, 400)?;
-    t.screen(&m, "tempo: K1 back: GLOBAL", "GLOBAL");
+    m.turn(mode, -1, 400)?;
+    t.screen(&m, &format!("tempo: {knob} back: GLOBAL"), "GLOBAL");
     *emulated += m.ms();
     Ok(())
 }
@@ -1977,13 +2304,17 @@ fn knobs(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     m.turn(K3, 1, 30)?;                       // (a plain click, 0.08)
     m.turn(K3, -1, 300)?;                     // 30 ms after it, the other way: a single click, so 0.07 is reached again
     t.screen(&m, "knobs: a click back 30 ms after one: a single click (#340), 0.07 again", "0.07");
-    m.key(HOME, true);
+    let (fine, key) = if t.modern { (OCT_DOWN, "OCT-") } else { (HOME, "HOME") };
+    m.key(fine, true);
     m.run_for(150)?;
     m.turn(K3, 1, 300)?;
-    t.screen(&m, "knobs: HOME held + K3: a fine click, 0.01 (the editor's step), 0.08", "0.08");
-    m.key(HOME, false);
+    t.screen(&m, &format!("knobs: {key} held + K3: a fine click, 0.01 (the editor's step), 0.08"), "0.08");
+    m.key(fine, false);
     m.run_for(400)?;
-    t.screen(&m, "knobs: HOME's release after a fine turn: the device page stays", DEVICE_PAGE);
+    t.screen(&m, &format!("knobs: {key}'s release after a fine turn: the device page stays"), DEVICE_PAGE);
+    if t.modern {
+        t.check("knobs: releasing OCT- after a fine turn leaves the octave alone", !in_footer(&m, "-1"), String::new());
+    }
     m.midi(&[0xB0, 18, 127], 400)?;          // CC 18: K3's row by position, the top of 0..1
     t.screen(&m, "knobs: MIDI CC 18 at 127: the DEPTH row at 1.00", "1.00");
     m.turn(K4, -1, 300)?;
@@ -2015,20 +2346,28 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.check("  the octave unchanged (OCT acts on its release, and not after the pair)", !font::on_screen(m.lcd(), "OCTAVE"), String::new());
     t.snap(&m, "controls-sheet");
     let sheet = m.lcd().to_vec();
-    m.turn(ALGO, 1, 400)?;
+    let (tab, encoder) = if t.modern { (SELECT, "SELECT") } else { (ALGO, "ALGO") };
+    m.turn(tab, 1, 400)?;
     t.snap(&m, "controls-sheet-everywhere");
-    t.check("ALGO on the sheet: its EVERYWHERE tab (the sheet changes, the tabs stay)", m.lcd()[..] != sheet[..] && font::on_screen(m.lcd(), "EVERYWHERE"), String::new());
+    t.check(&format!("{encoder} on the sheet: its EVERYWHERE tab (the sheet changes, the tabs stay)"), m.lcd()[..] != sheet[..] && font::on_screen(m.lcd(), "EVERYWHERE"), String::new());
     m.tap(HOME, 120, 400)?;
     let up = wait_text(&mut m, DEVICE_PAGE, 2000)?;
     t.check("HOME closes the sheet: the main page", up && !font::on_screen(m.lcd(), "EVERYWHERE"), format!("at {} ms", m.ms()));
     m.key(OCT_UP, true);                      // OCT acts on its release (D-245)
     m.run_for(300)?;
-    t.check("OCT+ held: the octave not yet", !font::on_screen(m.lcd(), "OCTAVE"), String::new());
+    let zero = |m: &Machine| in_footer(m, DEVICE_PAGE) && !in_footer(m, "+1") && !in_footer(m, "-1");
+    t.check("OCT+ held: the octave not yet", if t.modern { zero(&m) } else { !font::on_screen(m.lcd(), "OCTAVE") }, String::new());
     m.key(OCT_UP, false);
     m.run_for(300)?;
-    t.screen(&m, "  let go: OCTAVE +1", "OCTAVE +1");
-    m.tap(OCT_DOWN, 120, 300)?;
-    t.screen(&m, "OCT- tapped: OCTAVE 0", "OCTAVE 0");
+    if t.modern {
+        t.view(&m, "  let go: +1 in the footer", in_footer(&m, "+1"));
+        m.tap(OCT_DOWN, 120, 300)?;
+        t.view(&m, "OCT- tapped: the footer returns to octave 0", zero(&m));
+    } else {
+        t.screen(&m, "  let go: OCTAVE +1", "OCTAVE +1");
+        m.tap(OCT_DOWN, 120, 300)?;
+        t.screen(&m, "OCT- tapped: OCTAVE 0", "OCTAVE 0");
+    }
     m.run_for(2500)?;                         // (the first boot's FACTORY BANK WRITTEN, said once the card closed, leaves the bar after 2 s)
     t.screen(&m, "factory patch 0 loaded", &presets[0].0);
     if let Some(c) = cpu_figure(&m) {
@@ -2050,8 +2389,9 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     }
 
     // ---- 3. pages
+    let tempo_page = if t.modern { "GLOBAL" } else { "COUNT-IN" };
     for (key, what, text) in [
-        (GLO, "GLO: the menu, on TIME > TEMPO", "COUNT-IN"),
+        (GLO, "GLO: the menu, on TIME > TEMPO", tempo_page),
         (GLO, "GLO again: back to the device page", DEVICE_PAGE),
         (PLAY, "PLAY: the device page stays", DEVICE_PAGE),
         (PLAY, "PLAY again: it stops, the page stays", DEVICE_PAGE),
@@ -2086,25 +2426,31 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     }
     let tempo = footer_tempo(&m);             // (the patch's own; PLAY held + PRESET a click up)
     let bpm = tempo.map_or("?".into(), |b| (b + 1).to_string());
-    m.key(PLAY, true);                        // PLAY held + PRESET: the tempo; the release then does not start the transport
+    let (held, enc) = if t.modern { (GLO, K1) } else { (PLAY, PRESET) };
+    m.key(held, true);
     m.run_for(200)?;
-    m.turn(PRESET, 1, 300)?;
-    t.screen(&m, &format!("PLAY held + PRESET: the tempo a click up, TEMPO {bpm}"), &format!("TEMPO {bpm}"));
-    m.key(PLAY, false);
+    m.turn(enc, 1, 300)?;
+    if t.modern {
+        t.view(&m, &format!("GLO held + K1: the tempo a click up, TEMPO {bpm}"), font::on_screen(m.lcd(), "TEMPO") && font::on_screen(m.lcd(), &bpm));
+    } else {
+        t.screen(&m, &format!("PLAY held + PRESET: the tempo a click up, TEMPO {bpm}"), &format!("TEMPO {bpm}"));
+    }
+    m.key(held, false);
     m.run_for(1300)?;
     let shown = tempo.is_some() && in_footer(&m, &bpm);
     t.snap(&m, "tempo-footer");
     t.check(&format!("the release after a tempo turn: the footer's tempo {bpm}"), shown, String::new());
     m.tap(GLO, 120, 400)?;
-    t.screen(&m, "GLO: the menu on TIME > TEMPO", "COUNT-IN");
-    patch_turn(&mut m, 1, 500)?;
-    t.screen(&m, "HOME held + PRESET in the menu: the next patch, HOME's release stays in the menu", "COUNT-IN");
+    t.screen(&m, "GLO: the menu on TIME > TEMPO", tempo_page);
+    let key = if t.modern { "ENV" } else { "HOME" };
+    t.patch_turn(&mut m, 1, 500)?;
+    t.screen(&m, &format!("{key} held + PRESET in the menu: the next patch, {key}'s release stays in the menu"), tempo_page);
     // (the menu keeps the footer, which names the sound by its engines' presets, D-1694: the as-made Oracle V has its first
     // preset's values exactly, so it reads INIT, as the editor names it, sound-names.ts; patch 0's MONOLITH D is gone)
     let next = first_preset(&presets[1].1).unwrap_or_default();
     t.snap(&m, "--(the-next-patch)");
     t.check(&format!("  (the next patch: the footer names its sound, {next}, D-1694)"), !next.is_empty() && in_footer(&m, &next) && !in_footer(&m, &presets[0].0), format!("at {} ms", m.ms()));
-    patch_turn(&mut m, -1, 500)?;
+    t.patch_turn(&mut m, -1, 500)?;
     t.screen(&m, "  (and back, so step 4 starts from patch 1)", &presets[0].0);
     let info = menu_page(&mut m, "VERSION")?;   // (through the areas and their pages, however many)
     t.snap(&m, "menu-info");
@@ -2121,21 +2467,26 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     // panel_test.c); HOME held, patches
     let first = first_preset(&presets[0].1).map_or("PRESET ?".into(), |n| format!("PRESET {n}"));
     m.turn(PRESET, 1, 500)?;
-    t.screen(&m, &format!("PRESET alone on an assembly's page set to no preset: its first preset loaded, {first} in the bar (#395)"), &first);
-    // (the footer now names the engine by the preset just loaded, D-1694; the environment's bar names the patch)
-    patch_screen(t, &mut m, "  (the patch stays: the environment's bar names it)", &presets[0].0)?;
+    t.message(&m, &format!("PRESET alone on an assembly's page set to no preset: its first preset loaded, {first} in the bar (#395)"), &first);
+    // The footer now names the preset. Check the patch in LEGACY's environment or on MODERN's SAVE CHANGES? card.
+    if !t.modern {
+        patch_screen(t, &mut m, "  (the patch stays: the environment's bar names it)", &presets[0].0)?;
+    }
     m.run_for(1500)?;
     // (the preset PRESET loaded is a change not saved: HOME held + PRESET asks SAVE CHANGES? first, naming the patch it
     // would load, and REC loads it without saving, D-1496; the patches after it have none, so they load at once)
-    patch_turn(&mut m, 1, 500)?;
+    t.patch_turn(&mut m, 1, 500)?;
+    if t.modern {
+        t.screen(&m, "  (the patch stays: SAVE CHANGES? names it)", &format!("{} HAS CHANGES", presets[0].0));
+    }
     let ask = format!("NEXT: 02 {}", presets[1].0);
     let asked = font::on_screen(m.lcd(), ASK) && font::on_screen(m.lcd(), &ask);
     m.tap(REC, 120, 500)?;
-    patch_shown(t, &m, &format!("HOME held + PRESET +1 (first SAVE CHANGES?, {ask}; REC loads it, D-1496)"), &presets[1].0, asked);
-    patch_turn(&mut m, 1, 500)?;
-    patch_shown(t, &m, "HOME held + PRESET +1 again", &presets[2].0, true);
-    patch_turn(&mut m, -2, 500)?;
-    patch_shown(t, &m, "HOME held + PRESET -2", &presets[0].0, true);
+    patch_shown(t, &m, &format!("{key} held + PRESET +1 (first SAVE CHANGES?, {ask}; REC loads it, D-1496)"), &presets[1].0, asked);
+    t.patch_turn(&mut m, 1, 500)?;
+    patch_shown(t, &m, &format!("{key} held + PRESET +1 again"), &presets[2].0, true);
+    t.patch_turn(&mut m, -2, 500)?;
+    patch_shown(t, &m, &format!("{key} held + PRESET -2"), &presets[0].0, true);
 
     // ---- 4b. K1..K4 (#340, #405): on the test's own patch (knobs, its own part)
 
@@ -2208,7 +2559,10 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     // (D-1692 / D-1693, firmware 1.34: SAVE on a factory slot keeps the edit of an engine set to no preset as a new preset,
     // INIT 2, and the slot stays factory, so it loads with the factory values again; the rig's H1 checks the same)
     t.check("restart: the factory slot as made (the diagram: the edit went to a preset, D-1693)", diagram(&m) == as_made, String::new());
-    // (the octave saved at +1: OCT+'s light glows and OCT-'s is dark, the octave is on the lights alone, D-1494, D-1495)
+    // The octave saved at +1: OCT+'s light glows and OCT-'s is dark. MODERN also shows it in the footer.
+    if t.modern {
+        t.view(&m, "restart: +1 in the footer", in_footer(&m, "+1"));
+    }
     m.leds();
     m.run_for(500)?;
     let lit = m.leds();
@@ -2233,15 +2587,15 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     m.run_for(300)?;
     // (the footer names the sound by its engines' presets since firmware 1.34, D-1694: the environment's bar names the patch)
     patch_screen(t, &mut m, "bank: boot plays slot entry 0", "EMU BANK A")?;
-    patch_turn(&mut m, 1, 500)?;
-    t.screen(&m, "bank: HOME held + PRESET +1", "EMU BANK B");
+    t.patch_turn(&mut m, 1, 500)?;
+    t.screen(&m, &format!("bank: {key} held + PRESET +1"), "EMU BANK B");
     m.midi(&[0xC0, 5], 500)?;
     t.screen(&m, "bank: program change 5 (slot 5)", "EMU BANK C");
     m.midi(&[0xC0, 3], 500)?;
     t.screen(&m, "bank: program change to an empty slot: nothing", "EMU BANK C");
     let p = midi_note_peak(&mut m, 60, 500)?;
     t.check("bank: a note sounds", p > QUIET, format!("peak {p}"));
-    patch_turn(&mut m, 1, 500)?;
+    t.patch_turn(&mut m, 1, 500)?;
     let d = font::on_screen(m.lcd(), "EMU BANK D");
     t.screen(&m, "bank: PRESET wraps past the bad slot", "EMU BANK A");
     t.check("bank: the slot with a bad CRC is skipped", !d, String::new());

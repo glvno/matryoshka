@@ -6,7 +6,9 @@
  * two bytes 3, v set ASK TO SAVE (v 1 ON, 0 OFF). Reply status, name[16], percent, physical serial[16]; to the one-byte
  * reads also VEL TO LEVEL in % (cfg.vel_level, 0 off), to 2 and 3 then LIMITER (cfg.limiter: 0 OFF, k = 1..4 -3k dB), and
  * to 3 then ASK TO SAVE (1 ON, 0 OFF). A firmware before a read or a write answers it status 1 with the 34 bytes, so the
- * editor knows it cannot report or set it (an editor that asks 1 gets the 35 bytes it knows). Save before replying. */
+ * editor knows it cannot report or set it (an editor that asks 1 gets the 35 bytes it knows). The two bytes 4 (which set
+ * the controls layout on branch builds before the two images) answer status 1: an image has one layout, INFO's flags bit
+ * 4 says which (D-194, D-1962). Save before replying. */
 static __attribute__((noinline)) int m1_device_settings(const uint8_t *p, uint32_t n, uint8_t *out)   /* (not inlined: #1452) */
 {
     uint8_t status=0, more=n && n<=2 && p[0]>=1 && p[0]<=3 && (n==1 || p[0]==3) ? p[0] : 0;

@@ -64,7 +64,9 @@ typedef struct {
 _Static_assert(sizeof(drw_scratch_t) <= sizeof ps_vbuf, "the rebuild's maps and jacks fit in ps_vbuf");
 _Static_assert(PT_NAME + DRW_REC_MAX + DRW_CB_MAX + 4u * ENG_FX_EFFECTS <= M1_PATCH_MAX && (PT_NAME + DRW_REC_MAX + DRW_CB_MAX) % 4u == 0u,
                "the definition, the cable table and the drawer fit in sl_buf (the drawer word aligned)");
-#define drw_ps (*(drw_scratch_t *)(void *)ps_vbuf)
+/* the rebuild's scratch through a pointer the compiler keeps in a register or on the stack, not a 6-byte address load at
+ * each use (about 250 B of drw_build's code and its helpers') */
+#define drw_ps (*FM1_OPAQUE((drw_scratch_t *)(void *)ps_vbuf))
 #define drw_rec (sl_buf + PT_NAME)
 #define drw_cb (sl_buf + PT_NAME + DRW_REC_MAX)
 #define drw_st ((uint32_t *)(void *)(sl_buf + PT_NAME + DRW_REC_MAX + DRW_CB_MAX))
@@ -318,7 +320,7 @@ static void drw_rot(uint8_t *p, uint32_t a, uint32_t m, uint32_t b)
  * growth to 4 bytes a cable takes none of the patch's room): u16 n, n x (from, output, to, input), then its side section
  * (sized as the copy's format has them); drw_cbl its bytes. drw_cab_put puts them back, grouped again where they can be */
 static uint32_t drw_cbn(void) { return drw_rd16(drw_cb); }
-static uint8_t *drw_cab(uint32_t i) { return drw_cb + 2u + 4u * i; }
+static __attribute__((noinline)) uint8_t *drw_cab(uint32_t i) { return drw_cb + 2u + 4u * i; }   /* (not inlined: smaller) */
 
 /* delete cable q, its side entry with it */
 static void drw_cab_del(const uint8_t *p, uint32_t q)
@@ -1336,7 +1338,7 @@ static __attribute__((noinline)) int drw_preset(uint32_t d, const char *nm, int 
             *q++ = hex[st[miss] >> (28u - 4u * k) & 15u];
         *q = 0;
     } else
-        put(m, MSG_DRAWER_KEPT)[0] = 0;
+        put0(m, MSG_DRAWER_KEPT);
     ui_msg(m, 2000);
     dp_kept = 1;                                        /* (the bar says why: dev_preset_step leaves it) */
     return 0;
