@@ -3480,23 +3480,54 @@ static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
  * for both: on the FM-1 each 64 bytes of code a block touches cost about 2 us to fetch, more than these loops' branches */
 static __attribute__((noinline)) void sparse_scale(esig_t *out, const esig_t *in, int32_t g, int32_t o, uint32_t n)
 {
-    uint32_t i = 0;
-    while (i < n) {
-        out[i] = mul16(in[i], g) + o;
-        i = i + 4u < n || i == n - 1u ? i + 4u : n - 1u;
+    uint32_t i;
+/* POINT(j) at every sparse point, four a turn (a taken branch costs about 7.5 cycles, more than a point's work) */
+#define SPARSE_EACH(POINT) do {                                                         \
+        for (i = 0; i + 16u <= n; i += 16u) {                                           \
+            POINT(i); POINT(i + 4u); POINT(i + 8u); POINT(i + 12u);                     \
+        }                                                                               \
+        for (; i < n; i += 4u)                                                          \
+            POINT(i);                                                                   \
+        if (n)                                                                          \
+            POINT(n - 1u);                                                              \
+    } while (0)
+    if (g == ENG_ONE && !o) {
+#define SPARSE_COPY(j) out[j] = in[j]
+        SPARSE_EACH(SPARSE_COPY);
+        return;
     }
+#define SPARSE_SCALE(j) out[j] = mul16(in[j], g) + o
+    SPARSE_EACH(SPARSE_SCALE);
 }
-/* the unweighted sum of the ns sources at p, at the sparse points */
+/* the unweighted sum of the ns sources at p (two or more), at the sparse points: each worked out from all its sources at
+ * once, since SPARSE_EACH visits the block's last sample twice when it is also a fourth one */
 static __attribute__((noinline)) void sparse_sum(esig_t *dst, const esig_t *const *p, uint32_t ns, uint32_t n)
 {
-    uint32_t i = 0, q;
-    while (i < n) {
-        int32_t y = p[0][i] + p[1][i];
-        for (q = 2; q < ns; q++)
-            y += p[q][i];
-        dst[i] = y;
-        i = i + 4u < n || i == n - 1u ? i + 4u : n - 1u;
+    const esig_t *a = p[0], *b = p[1], *c, *d;
+    uint32_t i, q;
+    if (ns > 4u) {
+        for (i = 0; i < n; i = i + 4u < n || i == n - 1u ? i + 4u : n - 1u) {
+            int32_t y = a[i] + b[i];
+            for (q = 2; q < ns; q++)
+                y += p[q][i];
+            dst[i] = y;
+        }
+        return;
     }
+    if (ns == 2u) {
+#define SPARSE_SUM2(j) dst[j] = a[j] + b[j]
+        SPARSE_EACH(SPARSE_SUM2);
+        return;
+    }
+    c = p[2];
+    d = ns == 4u ? p[3] : zero_buf;
+#define SPARSE_SUM4(j) dst[j] = a[j] + b[j] + c[j] + d[j]
+    SPARSE_EACH(SPARSE_SUM4);
+#undef SPARSE_EACH
+#undef SPARSE_COPY
+#undef SPARSE_SCALE
+#undef SPARSE_SUM2
+#undef SPARSE_SUM4
 }
 /* does module m read its input j at the sparse points only */
 static int sparse_in(uint32_t m, uint32_t j)
@@ -9288,17 +9319,12 @@ void eng_all_notes_off(void)
 /* a constant block into an output; nothing for an unconnected one (they all share dummy_out, which nobody reads) */
 static void fill(esig_t *o, int32_t v, uint32_t n)
 {
-    uint32_t i = 0;
     if (IS_DUMMY(o))
         return;
-    for (; i + 4u <= n; i += 4u) {
-        o[i] = v;
-        o[i + 1u] = v;
-        o[i + 2u] = v;
-        o[i + 3u] = v;
-    }
-    for (; i < n; i++)
-        o[i] = v;
+    for (; n >= 8u; n -= 8u, o += 8)
+        o[0] = o[1] = o[2] = o[3] = o[4] = o[5] = o[6] = o[7] = v;
+    while (n--)
+        *o++ = v;
 }
 
 /* the Main module: the shared keyboard's note (pitch with the bend, gate, velocity), the knobs, the clock and the controls.
@@ -9695,6 +9721,21 @@ static __attribute__((noinline)) int sig_low(const esig_t *x, uint32_t n)
             return 0;
     for (; i < n; i++)
         if (x[i] >= 32768)
+            return 0;
+    return 1;
+}
+/* does a signal hold one value for the whole block */
+static __attribute__((noinline)) int sig_held(const esig_t *x, uint32_t n)
+{
+    const esig_t a = x[0];
+    uint32_t i;
+    if (x == zero_buf)
+        return 1;
+    for (i = 0; i + 4u <= n; i += 4u)
+        if ((x[i] ^ a) | (x[i + 1u] ^ a) | (x[i + 2u] ^ a) | (x[i + 3u] ^ a))
+            return 0;
+    for (; i < n; i++)
+        if (x[i] != a)
             return 0;
     return 1;
 }
@@ -10139,11 +10180,9 @@ static void m_lfo(const node_t *nd, inst_t *it, uint32_t n)
     int32_t div = clampi((EF(it, LFO_P_DIV) + 32768) >> 16, 0, DELAY_NDIV - 1), bpm = EF(it, LFO_P_BPM);
     int tempo = sync && round_q16(bpm) <= LFO_TEMPO;   /* TEMPO (#956): the engine's clock is the clk input, at its tick length */
     int32_t mi = clampi((EF(it, LFO_P_MULT) + 32768) >> 16, 0, LFO_NMULT - 1), range = clampi((EF(it, LFO_P_RANGE) + 32768) >> 16, 0, LFO_NRANGE - 1);
-    uint32_t num = (uint32_t)DELAY_DIV_NUM[div] * LFO_MULT_NUM[mi], den = (uint32_t)DELAY_DIV_DEN[div] * LFO_MULT_DEN[mi];
-    uint32_t per8 = 192u * num / den, g = per8 & 7u ? (per8 & 3u ? (per8 & 1u ? 1u : 2u) : 4u) : 8u;   /* g = gcd(per8, 8) */
-    uint32_t snap = per8 / g, cycles = 8u / g, dtbpm = 0, lrc[4] = {0}, off = 0, dtlive = 0;
+    uint32_t num, den, per8, g, snap, cycles, dtbpm = 0, lrc[4] = {0}, off = 0, dtlive = 0;
     int32_t ilive = 0;                           /* the clock interval dtlive is for (0: none yet; live needs one above 0) */
-    uint32_t duty = 32768u;
+    uint32_t duty = 32768u, rise, fall;
     if (nd->conn & (1u << LFO_I_SHAPE)) {
         int64_t sum = 0;
         for (i = 0; i < n; i++) sum += it->in[LFO_I_SHAPE][i];
@@ -10157,20 +10196,27 @@ static void m_lfo(const node_t *nd, inst_t *it, uint32_t n)
         if (kind != 1)
             depth = -depth;
     }
-    /* Reciprocal slopes once per block, within two Q16 steps of the exact per-sample division. */
-    uint32_t rise = duty && duty != 32768u ? 0xFFFFFFFFu / duty : 0;
-    uint32_t fall = duty != 65536u && duty != 32768u ? 0xFFFFFFFFu / (65536u - duty) : 0;
     if (range == 3)
         rate = (uint32_t)EF(it, LFO_P_WIDE);
     dtfree = range == 1 ? (uint32_t)(((uint64_t)rate << 16) / (25u * ENG_SR)) : range == 2 ? hz_turns(rate) << 1 : hz_turns(rate);
-    if (bpm < 65536)
-        bpm = 65536;
-    if (sync)                                    /* (a 64-bit division: only when it is used) */
-        dtbpm = (uint32_t)(((uint64_t)(uint32_t)bpm * den << 16) / ((uint64_t)60u * num * ENG_SR));
     if (!sync && duty == 32768u && IS_DUMMY(pulse) && sig_low(clk, n) && sig_low(rst, n)) {   /* (free, or nothing on its clock and reset) */
         lfo_free(it, out, dtfree, kind, depth, off, n);
         return;
     }
+    /* (the rest is for a synced or clocked LFO: worked out after the free one has left, whose block then fetches less code) */
+    num = (uint32_t)DELAY_DIV_NUM[div] * LFO_MULT_NUM[mi];
+    den = (uint32_t)DELAY_DIV_DEN[div] * LFO_MULT_DEN[mi];
+    per8 = 192u * num / den;
+    g = per8 & 7u ? (per8 & 3u ? (per8 & 1u ? 1u : 2u) : 4u) : 8u;   /* gcd(per8, 8) */
+    snap = per8 / g;
+    cycles = 8u / g;
+    /* Reciprocal slopes once per block, within two Q16 steps of the exact per-sample division. */
+    rise = duty && duty != 32768u ? 0xFFFFFFFFu / duty : 0;
+    fall = duty != 65536u && duty != 32768u ? 0xFFFFFFFFu / (65536u - duty) : 0;
+    if (bpm < 65536)
+        bpm = 65536;
+    if (sync)                                    /* (a 64-bit division: only when it is used) */
+        dtbpm = (uint32_t)(((uint64_t)(uint32_t)bpm * den << 16) / ((uint64_t)60u * num * ENG_SR));
     if (!it->s.lfo.wok) {                        /* the first block: the ramp starts where the wave does (as lfo_free) */
         it->s.lfo.wok = 1;
         it->s.lfo.wl = mul16(kind == LFO_RANDOM ? it->s.lfo.last : lfo_wave(kind, phase + off, 0, duty, rise, fall, lrc), depth);
@@ -10342,6 +10388,13 @@ static void m_glide(const node_t *nd, inst_t *it, uint32_t n)
      * glide (no step would move it) fills its level, as it would per sample; a moving one ramps to where ENG_CTL steps
      * take it. A moving input runs per sample. */
     int32_t kd = fall > 0 ? env_rate(fall) : k, kq = -1, kdq = -1;
+    if (n && sig_held(in, n)) {                  /* settled on an input that holds: its level for the whole block */
+        const int32_t d = (clampi(in[0], -(1 << 23), (1 << 23) - 1) << 8) - y;
+        if (!mulq(d >= 0 ? k : kd, d, 30)) {
+            fill(out, (y + 128) >> 8, n);
+            return;
+        }
+    }
     for (i = 0; i < n;) {
         int32_t d;
         if (!(i & (ENG_CTL - 1u)) && i + ENG_CTL <= n) {
@@ -10810,6 +10863,100 @@ HOT float filter_drive_loss(float a)
     return a * a * (1.0f / 6.75f);
 }
 
+/* clampf(x, FLT_LIM) by one test of x's bits (the sign shifted out): a state is over the limit next to never */
+HOT float flt_hold(float x)
+{
+    union { float f; uint32_t u; } b;
+    b.f = x;
+    return ENG_RARELY((b.u << 1) > (0x4C800000u << 1)) ? clampf(x, FLT_LIM) : x;   /* (0x4C800000: FLT_LIM) */
+}
+
+/* The Multimode filter with one output connected (which: lp24, or without drive lp12 or hp) and no self-oscillation:
+ * filter_run's general loop, the same operations on the same values, one stage after the other over the block. Each stage
+ * alone keeps its states and coefficients in the FM-1's 16 registers; both in one loop reloaded them from memory for most
+ * of each sample. For lp24 stage 1 leaves its lp12 in out as float bits, stage 2 takes it from there; g: the warped cutoff
+ * of each stretch of 4 samples. st: ic1, ic2, jc1, jc2. dr above 0: the drive (#670), stage 1 solved per sample. */
+static __attribute__((noinline)) void filter_one(int which, const esig_t *in, const esig_t *cv, esig_t *out, uint32_t n, uint32_t base, int32_t cvamt,
+                                                 float k, float r, float dr, float *st)
+{
+    float g[ENG_BLOCK / 4u], gc = cv ? 0.0f : svf_gf(base), s1 = st[0], s2 = st[1];
+    union { float f; uint32_t u; } b;
+    svf_f_t c;
+    int32_t lcv = 0;
+    uint32_t i, e;
+    for (i = 0; i < n;) {
+        e = i + 4u < n ? i + 4u : n;
+        if (cv && (i == 0 || cv[i] != lcv)) {
+            lcv = cv[i];
+            gc = svf_gf(exp2_scale(base, mul16(lcv, cvamt)));
+        }
+        g[i >> 2] = gc;
+        if (dr > 0.0f)
+            do {
+                float v0 = (float)in[i], v3, v1, v2, a, ke;
+                b.f = s1;
+                b.u &= 0x7FFFFFFFu;
+                a = dr * b.f;
+                if (ENG_RARELY(a > (float)FILTER_DRIVE_TOP_Q20 * (1.0f / 1048576.0f)))
+                    a = (float)FILTER_DRIVE_TOP_Q20 * (1.0f / 1048576.0f);
+                ke = k + r * filter_drive_loss(a);
+                svf_stagef(&c, gc, ke);
+                v3 = v0 - s2;
+                v1 = c.a1 * s1 + c.a2 * v3;
+                v2 = s2 + c.a2 * s1 + c.a3 * v3;
+                s1 = flt_hold(2.0f * v1 - s1);
+                s2 = flt_hold(2.0f * v2 - s2);
+                b.f = v2;
+                out[i] = (esig_t)b.u;
+            } while (++i < e);
+        else {
+            if (i == 0 || g[i >> 2] != g[(i >> 2) - 1u])
+                svf_stagef(&c, gc, k);
+            do {
+                float v0 = (float)in[i], v3, v1, v2;
+                v3 = v0 - s2;
+                v1 = c.a1 * s1 + c.a2 * v3;
+                v2 = s2 + c.a2 * s1 + c.a3 * v3;
+                s1 = flt_hold(2.0f * v1 - s1);
+                s2 = flt_hold(2.0f * v2 - s2);
+                b.f = v2;
+                if (which != FILTER_O_LP24) {
+                    if (which == FILTER_O_HP) {
+                        float kv1 = v1 * k;
+                        v2 = v0 - kv1 - v2;
+                    }
+                    b.u = (uint32_t)(int32_t)v2;
+                }
+                out[i] = (esig_t)b.u;
+            } while (++i < e);
+        }
+    }
+    st[0] = s1;
+    st[1] = s2;
+    if (which != FILTER_O_LP24)
+        return;
+    s1 = st[2];
+    s2 = st[3];
+    for (i = 0; i < n;) {
+        e = i + 4u < n ? i + 4u : n;
+        if (i == 0 || g[i >> 2] != g[(i >> 2) - 1u])
+            svf_stagef(&c, g[i >> 2], FLT_K2);
+        do {
+            float v2, w3, w1, w2;
+            b.u = (uint32_t)out[i];
+            v2 = b.f;
+            w3 = v2 - s2;
+            w1 = c.a1 * s1 + c.a2 * w3;
+            w2 = s2 + c.a2 * s1 + c.a3 * w3;
+            s1 = flt_hold(2.0f * w1 - s1);
+            s2 = flt_hold(2.0f * w2 - s2);
+            out[i] = (int32_t)w2;
+        } while (++i < e);
+    }
+    st[2] = s1;
+    st[3] = s2;
+}
+
 /* osc, drv: constants at each call (m_filter), so the ordinary filter carries none of the self-oscillation's or the
  * drive's work. drv (#670, drive above 0 and res above 0): the damping grows by r (1 - sat(a) / a), a = drive r |bp|,
  * so stage 1 is solved per sample, as with osc. */
@@ -10870,42 +11017,6 @@ HOT void filter_run(const node_t *nd, inst_t *it, uint32_t n, int osc, int drv)
             jc2 = clampf(2.0f * w2 - jc2, FLT_LIM);
             out[i] = (int32_t)(w2 + (h - w2) * mf);
         }
-    } else if (!osc && (used == (1u << FILTER_O_LP24) || (!drv && lp_only))) {
-        /* One connected output, no self-oscillation: the loop below without its unused ports and choices, the coefficients
-         * worked out between stretches of 4 samples. The same operations on the same values, so the same output. */
-        esig_t *const out = it->out[lp_only ? FILTER_O_LP12 : FILTER_O_LP24];
-#define FILTER_ONE(BODY)                                                                \
-        for (i = 0; i < n;) {                                                           \
-            const uint32_t e = i + 4u < n ? i + 4u : n;                                 \
-            if (!fixed && (i == 0 || cv[i] != lcv)) {                                   \
-                lcv = cv[i];                                                            \
-                gc = svf_gf(exp2_scale(base, mul16(lcv, cvamt)));                       \
-                if (!drv)                                                               \
-                    svf_stagef(&c, gc, k);                                              \
-                if (st2)                                                                \
-                    svf_stagef(&d, gc, FLT_K2);                                         \
-            }                                                                           \
-            for (; i < e; i++) {                                                        \
-                float v0 = (float)in[i], v3, v1, v2;                                    \
-                if (drv) {                                                              \
-                    float a = dr * (ic1 < 0.0f ? -ic1 : ic1), top = (float)FILTER_DRIVE_TOP_Q20 * (1.0f / 1048576.0f); \
-                    ke = k + r * filter_drive_loss(a > top ? top : a);                  \
-                    svf_stagef(&c, gc, ke);                                             \
-                }                                                                       \
-                v3 = v0 - ic2;                                                          \
-                v1 = c.a1 * ic1 + c.a2 * v3;                                            \
-                v2 = ic2 + c.a2 * ic1 + c.a3 * v3;                                      \
-                ic1 = clampf(2.0f * v1 - ic1, FLT_LIM);                                 \
-                ic2 = clampf(2.0f * v2 - ic2, FLT_LIM);                                 \
-                BODY                                                                    \
-            }                                                                           \
-        }
-        if (st2)
-            FILTER_ONE(float w3 = v2 - jc2; float w1 = d.a1 * jc1 + d.a2 * w3; float w2 = jc2 + d.a2 * jc1 + d.a3 * w3;
-                       jc1 = clampf(2.0f * w1 - jc1, FLT_LIM); jc2 = clampf(2.0f * w2 - jc2, FLT_LIM); out[i] = (int32_t)w2;)
-        else if (!drv)
-            FILTER_ONE(out[i] = (int32_t)v2;)
-#undef FILTER_ONE
     } else
         for (i = 0; i < n; i++) {
             float v0 = (float)in[i], v3, v1, v2, w3, w1, w2, h, kv1;
@@ -10981,17 +11092,33 @@ HOT void filter_run(const node_t *nd, inst_t *it, uint32_t n, int osc, int drv)
     nf_check(&it->s.flt.ic1, 4u);                /* (ic1, ic2, jc1, jc2: D-1128) */
 }
 
+static int only_output(const inst_t *it, uint32_t count);
 static __attribute__((noinline)) void m_filter(const node_t *nd, inst_t *it, uint32_t n)
 {
     int drv = EF(it, FILTER_P_DRIVE) > 0 && EF(it, FILTER_P_RES) > 0;   /* without resonance the drive has nothing to clip */
+    const int over = filter_over(it) != 0, only = only_output(it, FILTER_NOUT);
     if (it->s.flt.ic1 == 0.0f && it->s.flt.ic2 == 0.0f && it->s.flt.jc1 == 0.0f && it->s.flt.jc2 == 0.0f &&
-        !filter_over(it) && ring_quiet(it->in[FILTER_I_IN], n)) {   /* at rest with nothing coming in: silence (D-1109) */
+        !over && ring_quiet(it->in[FILTER_I_IN], n)) {   /* at rest with nothing coming in: silence (D-1109) */
         uint32_t k;
         for (k = 0; k < FILTER_NOUT; k++)
             fill(it->out[k], 0, n);
         return;
     }
-    if (filter_over(it))                         /* (drive 0 adds exactly 0 to the damping there: one loop for both) */
+    if (!over && (only == FILTER_O_LP24 || (!drv && (only == FILTER_O_LP12 || only == FILTER_O_HP)))) {
+        const int32_t cvamt = EF(it, FILTER_P_CVAMT), tr = EF(it, FILTER_P_TRACK) >= 32768 ? IT_PV(nd, it)->pitch : 0;
+        const float r = (float)EF(it, FILTER_P_RES) * (1.98f / 65536.0f);                    /* as filter_run's */
+        uint32_t base = hz_turns((uint32_t)EF(it, FILTER_P_CUTOFF));
+        float *st = &it->s.flt.ic1;              /* (ic1, ic2, jc1, jc2) */
+        if (tr)
+            base = exp2_scale(base, tr);
+        filter_one(only, it->in[FILTER_I_IN], cvamt && (nd->conn & (1u << FILTER_I_CV)) ? it->in[FILTER_I_CV] : 0, it->out[only], n, base, cvamt,
+                   2.0f - r, r, drv ? (float)EF(it, FILTER_P_DRIVE) * r * (1.0f / 4294967296.0f) : 0.0f, st);
+        if (ring_endf(st, 4) && ring_quiet(it->in[FILTER_I_IN], n))   /* (D-1109) */
+            st[0] = st[1] = st[2] = st[3] = 0.0f;
+        nf_check(st, 4u);                        /* (D-1128) */
+        return;
+    }
+    if (over)                         /* (drive 0 adds exactly 0 to the damping there: one loop for both) */
         filter_run(nd, it, n, 1, 1);
     else if (drv)
         filter_run(nd, it, n, 0, 1);
@@ -11478,6 +11605,13 @@ static void m_logic(const node_t *nd, inst_t *it, uint32_t n)     /* modules.ts 
     int only = only_output(it, LOGIC_NOUT);
     if (only >= 0) {
         esig_t *dst = o[only];
+        if (only != LOGIC_O_XOR && n && sig_held(ia, n)) {   /* a that holds decides the block: high for OR, low for AND */
+            const int a = ia[0] >= t;
+            if (only == LOGIC_O_NOT || a == (only == LOGIC_O_OR)) {
+                fill(dst, (only == LOGIC_O_NOT ? !a : a) ? ENG_ONE : 0, n);
+                return;
+            }
+        }
 #define LOGIC_ONE(Y) UNROLL4 for (i = 0; i < n; i++) { int a = ia[i] >= t, b = ib[i] >= t; (void)b; dst[i] = (Y) ? ENG_ONE : 0; }
         switch (only) {
         case LOGIC_O_AND: LOGIC_ONE(a && b) break;
