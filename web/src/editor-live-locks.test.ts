@@ -9,6 +9,9 @@ import { fixLocks, type StepLock } from './track';
 import { motionRow } from './patch';
 import { findRow } from './pages';
 import { FM1_PRESETS } from './presets';
+import { encodePayload } from './pattern-store';
+import { PATTERN_OP } from './protocol';
+import { deviceView } from './poly';
 import './factory-presets';
 
 vi.hoisted(() => {
@@ -231,4 +234,58 @@ it('keeps the phases, links and overlapping manual lock received from the device
   editor.locksFromDevice(id, locks, 1);
   expect(track().patterns?.[0]?.locks).toEqual(locks);
   expect(track().locks).toBeUndefined();
+});
+
+for (const populated of [false, true]) {
+  it(`ends an overdub before loading a ${populated ? 'populated' : 'lock-free'} pattern`, () => {
+    const { editor, track, row, at, turn, far } = recording();
+    const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+    track().locks = [old, { ...old, at: 6 }];
+    const replacement = structuredClone(editor.patch);
+    const next = replacement.modules.find((m) => m.id === track().id)!;
+    next.locks = populated ? [{ ...old, at: 4, value: 0.5 }] : undefined;
+    const payload = encodePayload(replacement, 0);
+    at(1);
+    turn(far);
+    vi.advanceTimersByTime(LIVE_LOCK_MS);
+    editor.loadStoredPattern(0, payload, null);
+    const loaded = structuredClone(track());
+    expect(track().locks ?? []).toEqual(next.locks ?? []);
+    at(5);
+    editor.setRec(false);
+    expect(track()).toEqual(loaded);
+  });
+}
+
+it('ends a dropped pattern overdub before falling back to the base pattern', () => {
+  const { editor, id, track, row, at, turn, far } = recording();
+  const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+  track().patterns = [{ notes: [], locks: [old, { ...old, at: 6 }] }];
+  at(1, 0, 1);
+  turn(far);
+  vi.advanceTimersByTime(LIVE_LOCK_MS);
+  const index = deviceView(editor.patch, true).patch.modules.findIndex((m) => m.id === id);
+  editor.patternOpFromDevice(PATTERN_OP.drop, 1, index);
+  const dropped = structuredClone(track());
+  at(5, 0, 1);
+  editor.setRec(false);
+  expect(track()).toEqual(dropped);
+  expect(track().patterns).toBeUndefined();
+  expect(track().locks).toBeUndefined();
+});
+
+it('keeps an overdub running when another pattern is loaded or dropped', () => {
+  const { editor, id, track, row, at, turn, far } = recording();
+  const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+  track().locks = [old, { ...old, at: 4 }];
+  const payload = encodePayload(editor.patch, 0);
+  at(1);
+  turn(far);
+  vi.advanceTimersByTime(LIVE_LOCK_MS);
+  editor.loadStoredPattern(1, payload, null);
+  const index = deviceView(editor.patch, true).patch.modules.findIndex((m) => m.id === id);
+  editor.patternOpFromDevice(PATTERN_OP.drop, 1, index);
+  at(5);
+  editor.setRec(false);
+  expect(track().locks).not.toContainEqual({ ...old, at: 4 });
 });

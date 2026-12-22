@@ -427,6 +427,41 @@ static void lrec_feedback_suite(void)
     ct_reset();
     cfg.layout = 0;
 }
+static void motion_remove_suite(void)
+{
+    if (ct_load("808 KIT")) return;
+    ct_seq(0, 0, 0);
+    uint32_t mod = seq_module(), m = 0, j = 0;
+    while (m < E.nmod && (!lock_ok(m, 0) || !lock_ok(m, 1))) m++;
+    check("motion removal has two parameter targets", m < E.nmod);
+    if (m == E.nmod) return;
+    int32_t a = eng_get_param(m, j), b = eng_get_param(m, j + 1u), v;
+    for (uint32_t mode = 0; mode < 3; mode++) {
+        eng_locks_clear(0);
+        eng_lock_set(mod, 0, ENG_MOTION, m, j, 0, a, 1);
+        eng_lock_set(mod, 0, ENG_MOTION, m, j + 1u, 0, b, 1);
+        if (mode == 0)
+            seq_unlock(mod, 0, 0, m, j);
+        else
+            eng_motion_clear(mod, 0, m, j, mode == 1 ? 0 : 8, mode == 1 ? 128 : 4, 0);
+        check("erase and rollback remove only the requested parameter, including a wrapped span",
+              !eng_lock_get(mod, 0, ENG_MOTION, m, j, &v)
+              && eng_lock_get(mod, 0, ENG_MOTION, m, j + 1u, &v) && v == b && eng_locks_count() == 1);
+    }
+    eng_locks_clear(0);
+    eng_lock_set(mod, 0, ENG_MOTION, m, j, 0, a, 1);
+    eng_lock_set(mod, 0, ENG_MOTION | 2u, m, j, 0, a, 1);
+    eng_lock_set(mod, 0, ENG_MOTION | 2u, m, j + 1u, 0, b, 1);
+    eng_motion_latch(mod, 0, m, j, 0);
+    eng_motion_splice(mod, 0, m, j, 24);
+    eng_motion_finish(mod, 0);
+    check("trim retains its recording anchor and the neighboring parameter",
+          eng_lock_get(mod, 0, ENG_MOTION, m, j, &v) && v == a
+          && !eng_lock_get(mod, 0, ENG_MOTION | 2u, m, j, &v)
+          && eng_lock_get(mod, 0, ENG_MOTION | 2u, m, j + 1u, &v) && v == b);
+    ct_reset();
+}
+
 static void lrec_suite(void)
 {
     uint16_t l[PG_PAGES];
@@ -592,4 +627,5 @@ static void lrec_suite(void)
           && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) != normal);
     ct_reset();
     lrec_feedback_suite();
+    motion_remove_suite();
 }

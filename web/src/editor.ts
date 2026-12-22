@@ -2254,6 +2254,7 @@ export class Editor {
   /** a stored pattern's payload loaded into pattern p (pattern-store.ts applyPayload), linked to `link` or to nothing: an
    *  undo step. What became of its locks; null when nothing changed */
   loadStoredPattern(p: number, payload: ArrayLike<number>, link: PatternLink | null): LocksLoaded | null {
+    this.endSweeps(undefined, p);
     let locks: LocksLoaded = 'none';
     const changed = this.change(() => {
       locks = applyPayload(this.patch, p, payload, true);
@@ -2447,6 +2448,7 @@ export class Editor {
     } else if (op === PATTERN_OP.drop && from > 0 && from < PATTERNS_MAX) {
       const id = deviceView(this.patch, true).patch.modules[to]?.id, m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
       if (!m || !m.patterns?.[from - 1]) return;
+      this.endSweeps(m.id, from);
       this.touch();
       const pats: (Pattern | null)[] = [...m.patterns];
       pats[from - 1] = null;

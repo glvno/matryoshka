@@ -8500,7 +8500,7 @@ int eng_motion_clear(uint32_t module, uint32_t p, uint32_t m, uint32_t j, uint32
 
 static int motion_remove(uint32_t r, uint32_t p, uint32_t len, uint32_t first, uint32_t end, int cut)
 {
-    uint32_t t = E.lt[r].trk, i, near = len + 1u, best = 0;
+    uint32_t t = E.lt[r].trk, rows = E.nlt, i, near = len + 1u, best = 0;
     int changed = 0;
     for (i = 0; i < E.nlk;) {
         lock_t *l = &E.lk[i];
@@ -8511,6 +8511,8 @@ static int motion_remove(uint32_t r, uint32_t p, uint32_t len, uint32_t first, u
                     undo_touch(t, p);
                 changed = 1;
                 lock_drop(i);
+                if (E.nlt != rows)
+                    return 1;
                 continue;
             }
             if (cut && q != first && motion_gap(q, first, len) < near) {
