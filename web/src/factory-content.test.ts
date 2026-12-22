@@ -73,6 +73,13 @@ describe('the factory set offered (#915)', () => {
     expect(pickSet(sets, info({ plays: 61 }))!.version).toBe(12);
     expect(pickSet(sets, info({ plays: 49 }))).toBeNull();
   });
+  it('of today\'s two images, the one with the HELP section the firmware reads: LEGACY\'s or MODERN\'s (D-1962)', () => {
+    const today = manifest.sets.slice(0, 2), fm1 = (helpSig?: number) => info({ reads: 7, plays: 73, helpSig });
+    for (const s of today) expect(pickSet(manifest.sets, fm1(Number.parseInt(s.help![0], 16)))).toBe(s);
+    expect(pickSet([...today].reverse(), fm1(Number.parseInt(today[0].help![0], 16)))).toBe(today[0]);
+    expect(pickSet(manifest.sets, fm1(0x12345678))?.version).toBe(today[0].version);   // (another firmware's help: either)
+    expect(pickSet(manifest.sets, fm1())?.version).toBe(today[0].version);
+  });
   it('offers an install when the region holds nothing valid or an install was cut off; an update for a newer set; else nothing', () => {
     expect(factoryOffer(info({ state: 0 }), set({}))!.action).toBe('Install');
     expect(factoryOffer(info({ state: 2 }), set({}))!.action).toBe('Install');
@@ -116,7 +123,9 @@ describe('the factory set offered (#915)', () => {
     expect(factoryOffer(info({ version: 30, set: 0xc8ed42 }), today)).toBeNull();                     // (a firmware before 1.36)
   });
   it('lists the signature of today\'s image\'s HELP section in the manifest, the firmware\'s own', () => {
-    expect(manifest.sets[0].help).toEqual([readFileSync(new URL('../../firmware/src/factory_tier.h', import.meta.url), 'utf8').match(/FC_HELP_SIG 0x([0-9a-f]{8})u/)![1]]);
+    const tierH = readFileSync(new URL('../../firmware/src/factory_tier.h', import.meta.url), 'utf8');
+    expect(manifest.sets.slice(0, 2).map((s) => [s.file, s.help])).toEqual([['matryoshka-factory.bin', 'MODERN'], ['matryoshka-factory-legacy.bin', 'LEGACY']]
+      .map(([f, l]) => [f, [new RegExp(`FC_HELP_SIG_${l} 0x([0-9a-f]{8})u`).exec(tierH)![1]]]));
     expect(manifest.sets.filter((s) => s.layout < 6).every((s) => s.help === undefined)).toBe(true);
   });
   it('offers the factory sounds again when a 1.38 FM-1 lacks the radio section its firmware reads and the set has it (D-1374)', () => {
@@ -128,9 +137,9 @@ describe('the factory set offered (#915)', () => {
     expect(factoryOffer({ ...held, radioReads: 4 }, today)).toBeNull();                              // (not the format it reads)
     expect(factoryOffer({ ...held, radioReads: undefined, radioOk: undefined }, today)).toBeNull();  // (a firmware before 1.38)
   });
-  it('names the radio section\'s format in the manifest for today\'s image only (layout 7)', () => {
-    expect(manifest.sets[0].radio).toBe(3);
-    expect(manifest.sets.slice(1).every((s) => s.radio === undefined)).toBe(true);
+  it('names the radio section\'s format in the manifest for today\'s images only (layout 7, LEGACY\'s and MODERN\'s)', () => {
+    expect(manifest.sets.slice(0, 2).map((s) => s.radio)).toEqual([3, 3]);
+    expect(manifest.sets.slice(2).every((s) => s.radio === undefined)).toBe(true);
   });
 });
 

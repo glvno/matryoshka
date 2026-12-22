@@ -10,7 +10,8 @@ import { DEFS } from './modules';
 import { safeValue, type Patch } from './patch';
 import { encodePatch, toQ16 } from './patchbin';
 import { ALLOC, deviceView } from './poly';
-import { noteWords, TRACK_NOTES_MAX } from './track';
+import { lockAtByte, lockIndexByte, noteWords, TRACK_NOTES_MAX } from './track';
+import { LOCK_PAIRS_MAX, lockValue } from './locks';
 import type { HostMsg } from './worklet';
 
 /** the bypass as a parameter index (fm1_engine.c fm1e_param, the link's PARAM_NOW sentinel) */
@@ -47,6 +48,25 @@ export class Fm1Bridge {
       case 'mute': return mod === undefined ? [] : [{ op: 'mute', mod, on: m.on }];
       case 'rmute': return mod === undefined ? [] : [{ op: 'rmute', mod, rows: m.rows }];
       case 'track': return mod === undefined ? [] : [{ op: 'track', mod, pat: m.pat ?? -1, words: noteWords(m.notes).slice(0, TRACK_NOTES_MAX) }];
+      case 'locks': {
+        const target = this.index.get(m.module), own = patch.modules.find((x) => x.id === m.module);
+        if (mod === undefined || !own) return [];
+        if (target === undefined) return 'reload'; // a newly locked module omitted by the last device compile
+        const par = DEFS[own.type].params.findIndex((q) => q.name === m.param);
+        if (par < 0) return [];
+        const pd = DEFS[own.type].params[par], words: number[] = [], also = [0];
+        for (const l of m.locks ?? []) if (l.module === m.module && l.param === m.param)
+          words.push(lockAtByte(l.at, l.motion) | (lockIndexByte(par, l.motion) << 8), toQ16(lockValue(pd, l.value)));
+        for (const x of m.also ?? []) {
+          const i = this.index.get(x.module), extra = patch.modules.find((q) => q.id === x.module);
+          if (i === undefined || !extra || extra.type === ALLOC) continue;
+          const j = DEFS[extra.type].params.findIndex((q) => q.name === x.param);
+          if (j < 0) continue;
+          also.push(i, j);
+          if (++also[0] === LOCK_PAIRS_MAX - 1) break;
+        }
+        return [{ op: 'locks', mod, pat: m.pat, target, par, words, also, v: m.value === null ? null : toQ16(lockValue(pd, m.value)) }];
+      }
       case 'thru': return mod === undefined ? [] : [{ op: 'thru', mod, note: m.note, vel: m.vel }];
       case 'arm': return [{ op: 'arm', words: armMask(patch, m.devices) }];
       // (rare edits the link sends in its own frames, a DX7's voice: here the whole patch again)

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { BUTTON_ID, CONDITIONS, CONTROLS, HELP_STATE_NAME, HELP_STATES, sheetRows, type Condition, type ControlRow, type HelpState } from './controls';
+import { BUTTON_ID, CONDITIONS, CONTROLS, HELP_STATE_NAME, HELP_STATE_TITLE, HELP_STATES, sheetRows, stateTitle, type Condition, type ControlRow, type HelpState } from './controls';
 import { ControlsStrip, conditionHolds, heldButtons, knobsOnlyHeld, MORE_KEY, SHEET_ROWS, stripPatch, stripView, type StripInput } from './controls-strip';
 import { setKind, setPages } from './buttons';
 import { DEFS } from './modules';
@@ -186,7 +186,7 @@ describe('the controls strip is made from the controls table (#554, controls.ts)
   });
 
   it('the SEQ page with no step held: K1..K4 the track\'s LEN, RATE, SWING, GATE (D-1462); a held drum step has its editing knobs', () => {
-    expect(HELP_STATES.filter(knobsOnlyHeld)).toEqual([]);
+    expect(HELP_STATES.filter((s) => knobsOnlyHeld(s))).toEqual([]);
     const track = Array(4).fill('len rate swing gate');
     expect(stripView(at('roll')).knobs).toEqual(track);
     expect(stripView(at('drum')).knobs).toEqual(track);
@@ -261,5 +261,26 @@ describe('ControlsStrip draws chips as the FM-1\'s sheet does', () => {
     s.draw(at('device', { device: d, devicePage: pg }), 'emu', sp);
     expect(s.el.classList.contains('no-kmap')).toBe(false);
     expect([...s.el.querySelectorAll('.cs-kmap > div')].map((k) => k.lastChild!.textContent)).toEqual(stripView(at('device', { device: d, devicePage: pg }), sp).knobs!.map((t) => t || '–'));
+  });
+
+  it.each(HELP_STATES)('%s in MODERN (#552): the layout\'s own rows, in its order, and its titles', (st) => {
+    const v = stripView(at(st), null, 'modern');
+    const mine = (tab: 'state' | 'everywhere') => sheetRows(st, tab, false, 'modern').filter((r): r is ControlRow => 'gesture' in r)
+      .filter((r) => conditionHolds(r.when, ALL_CONDS)).map((r) => r.id);
+    expect(ids([...v.rows, ...v.more])).toEqual(mine('state'));
+    expect(ids(v.everywhere)).toEqual(mine('everywhere'));
+    expect(v.title).toBe(stateTitle(st, 'modern'));
+  });
+
+  it('the strip draws the layout it is given: the environment is TRACKS in MODERN (G1), the environment in CLASSIC', () => {
+    const s = new ControlsStrip();
+    s.draw(at('env'), 'emu', null, 'modern');
+    expect(s.el.dataset.layout).toBe('modern');
+    expect(s.el.querySelector('[data-row="track-defaults"]'), 'MODERN: the track\'s values on K1..K4').not.toBeNull();
+    expect(s.el.querySelector('.cs-sub')!.textContent).toBe('on TRACKS (ENV)');
+    s.draw(at('env'), 'emu', null, 'classic');
+    expect(s.el.dataset.layout).toBe('classic');
+    expect(s.el.querySelector('[data-row="track-defaults"]'), 'CLASSIC: redrawn without them').toBeNull();
+    expect(s.el.querySelector('.cs-sub')!.textContent).toBe(HELP_STATE_TITLE.env);
   });
 });

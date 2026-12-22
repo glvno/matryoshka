@@ -6,8 +6,11 @@
  * the switch and the save are palette.c's (pal_request, pal_save; the FM-1 tab's copy: its imports, fm1_ui.c). The
  * sidebar (D-942) is the FM-1's keyboard on its side along the right edge, between the header and the footer: a band of
  * white key ends, then the eight black keys to the edge in their 3-2-3 groups, F#3 at the top, each holding its entry's
- * name (ui.c pal_name). The page goes on beside it, plain, its bars narrowed (pages_ui.c bar_w) and kept off the sidebar
- * (lcd_ovl.h OVL_SIDE). Needs ui.c, pages_ui.c and help_ui.c before it, panel.c after it. */
+ * name (ui.c pal_name). In the CLASSIC layout (D-1912) HOME held alone opens it here: the page goes on beside it, plain,
+ * its bars narrowed (pages_ui.c bar_w) and kept off the sidebar (lcd_ovl.h OVL_SIDE). In MODERN it is HOME's held
+ * layer's key side (held_ui.c sets pal_view, D-1901), an overlay over the full-size page (OVL_HELD), with HOME's other
+ * combinations in the layer's bottom bar. Needs ui.c, pages_ui.c and help_ui.c before it, held_ui.c and panel.c after
+ * it. */
 
 #define PAL_KEY_NONE 0xFFu
 #define PAL_NUDGE_MS 1500u                          /* (panel.c NUDGE_MS: a nudge's time, D-249) */
@@ -18,7 +21,7 @@
 #define PK_TX (PK_KX + 5u)                          /* a name's x .. */
 #define PK_ROOM (240u - PK_TX - 11u)                /* .. its room, 60 px, cut at the end to it; a scene's square after it */
 static const uint8_t PK_AT[PAL_N] = {1, 2, 3, 5, 6, 8, 9, 10};   /* each black key's place: the white keys' edge it sits on */
-static uint8_t pal_view;                            /* the sidebar shows */
+static uint8_t pal_view;                            /* the sidebar shows (MODERN: HOME's held layer's key side, held_ui.c) */
 static uint8_t pal_due;                             /* the sidebar to draw */
 static uint8_t pal_shut;                            /* no sidebar until HOME's next press (another combo used this hold) */
 static uint32_t pal_home_ms;                        /* fm1_ms of HOME's press */
@@ -48,7 +51,7 @@ static void pal_go(uint32_t pos)
     }
     q = put(m, MSG_PAL);                            /* PALETTE 3 EMPTY: HOLD KEY, PALETTE 3: MISSING (25, 18 characters) */
     *q++ = (char)('1' + pos);
-    put(q, pal_ix[pos].state == PAL_MISSING ? MSG_PAL_MISSING : MSG_PAL_EMPTY)[0] = 0;
+    put0(q, pal_ix[pos].state == PAL_MISSING ? MSG_PAL_MISSING : MSG_PAL_EMPTY);
     ui_msg(m, PAL_NUDGE_MS);
 }
 static void pal_tap(uint32_t pos)
@@ -104,11 +107,13 @@ static void pal_home_down(void)
     pal_shut = 0;
 }
 
-/* HOME let go (panel_edges; panel_align: the FM-1 the copy follows let it go): the sidebar closes, a palette key's hold
- * is no longer timed (its release is a tap) */
+/* HOME let go (panel_edges; panel_align: the FM-1 the copy follows let it go): a palette key's hold is no longer timed
+ * (its release is a tap); CLASSIC's sidebar closes (MODERN's with HOME's held layer, held_ui.c hl_release) */
 static void pal_home_up(void)
 {
     pal_timing = 0;
+    if (ctl_modern)
+        return;
     pal_shut = 1;
     pal_close();
 }
@@ -150,8 +155,9 @@ static int pal_key_up(uint32_t n)
 }
 
 /* from panel_status, every pass: a tap or a refusal the keys asked for, the palette key's hold (PAL_HOLD_MS: save, once),
- * HOME held alone (home_alone: no other button) PAL_VIEW_MS: the sidebar (not in sandbox mode, not under a card).
- * Returns 1 as the sidebar opens (HOME's release then only closes it) */
+ * in CLASSIC HOME held alone (home_alone: no other button) PAL_VIEW_MS: the sidebar (not in sandbox mode, not under a
+ * card; MODERN's opens as HOME's held layer, held_ui.c hl_poll). Returns 1 as the sidebar opens (HOME's release then
+ * only closes it) */
 static int pal_poll(int home_alone)
 {
     if (pal_sb_due) {
@@ -168,6 +174,8 @@ static int pal_poll(int home_alone)
         pal_fired = 1;
         pal_save((uint32_t)seq_black(pal_key));
     }
+    if (ctl_modern)
+        return 0;
     if (pal_view && (help_on || sb_on))
         pal_close();
     if (pal_view || pal_shut || !home_alone || sb_on || help_on || fm1_ms - pal_home_ms < PAL_VIEW_MS)
@@ -229,7 +237,7 @@ static void pal_draw(void)
             int star = pal_name(s + 1, i);          /* (the live asterisk kept past the cut, N7; the edited dot before) */
             fit(s + 1, &FONT_S, PK_ROOM - (star == 1 ? text_w(&FONT_S, "*", -1) : star ? ED_ADV(&FONT_S) : 0u));
             if (star == 1)
-                put(s + 1 + str_len(s + 1), "*")[0] = 0;
+                put0(s + 1 + str_len(s + 1), "*");
             s[0] = ED_DOT[0];
             text_bc(&FONT_S, PK_TX, y, star == 2 ? s : s + 1, ink, bg, PK_ROOM, TA_LEFT);
             if (pal_ix[i].rsv & PAL_IX_SCENE)

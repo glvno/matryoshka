@@ -433,6 +433,21 @@ export const KEY_ORDER_REVISIONS: readonly { since: string; engines: readonly st
 export const VALUE_REVISIONS: readonly { since: string; engine: string; type: string; param: string; was: number; now: number; says: string }[] = [
   { since: '1.31.0', engine: 'Silver Box', type: 'logic', param: 'thresh', was: 0.9, now: 0.79, says: 'new accent threshold: from velocity 101' },
 ];
+/** the factory's renames of a module no card row holds, the lineage of a name no preset can carry (D-1227): from the
+ *  release after 1.44.0, the factory patch whose engine (its definition's name) is `engine` names its `type` module `now`
+ *  where it was `was`. Wanderer's track LINE, so the band no longer reads PATTERN ARMED (owner 2026-12-20, D-1808) */
+export const NAME_REVISIONS: readonly { engine: string; type: string; was: string; now: string; says: string }[] = [
+  { engine: 'Wanderer', type: 'steps', was: 'PATTERN', now: 'LINE', says: 'track named LINE' },
+];
+/** `sound`, of `slot`'s structure (patchStructure: the same module ids), with each module the factory renamed since
+ *  (NAME_REVISIONS) named as the slot names it: no preset carries a name, and the slot's is the factory's */
+function takeRenames(sound: Patch, slot: Patch): void {
+  for (const r of NAME_REVISIONS) {
+    if (!slot.assemblies?.some((a) => a.name === r.engine)) continue;
+    for (const m of sound.modules)
+      if (m.type === r.type && m.name === r.was && slot.modules.find((x) => x.id === m.id)?.name === r.now) m.name = r.now;
+  }
+}
 /** the module types a keys-path revision rewires among */
 const KEY_CHAIN = new Set(KEY_ORDER_REVISIONS.flatMap((r) => r.now));
 /** a keys cable between two modules of KEY_CHAIN */
@@ -464,7 +479,8 @@ function keyChain(p: Patch): string[] | null {
  * the panel's targets and pages, notes and patterns); a module the revision added keeps the slot's. `takes` names what
  * the sound takes ("Algo Four's new velocity row"). A factory revision of the keys path (KEY_ORDER_REVISIONS) is a step
  * too: the sound's keys run as the factory's did, the slot's as they do now, every other cable the same; the sound takes
- * the slot's ("Wanderer's new key order: Harmonizer before Steps"). The effects the factory added to a drawer after the
+ * the slot's ("Wanderer's new key order: Harmonizer before Steps"). So is a module the factory renamed (NAME_REVISIONS):
+ * it takes the slot's name ("Wanderer's track named LINE"). The effects the factory added to a drawer after the
  * sound's (the factory Compressor, D-1241) that the slot holds switched off, as made, stay as the slot holds them, unnamed (narrowTo
  * `asMade`): a sound saved before them never had them; on their own they are no step (withSlotEffects takes that sound).
  * A drawer Drive or Overdrive from before the dc row takes it first, every switch as it was, when the slot's have it
@@ -612,7 +628,17 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
         revalued.push({ id: tid, param: r.param, now: t.params[r.param], says: `${engine.label || engine.name}'s ${r.says}` });
     }
   }
-  if (!changed.length && !translated.length && !rekeyed && !revalued.length) return null;
+  // (a module the factory renamed, NAME_REVISIONS: the sound has the earlier name, the slot the new one)
+  const renamed: { id: number; now: string; says: string }[] = [];
+  for (const r of NAME_REVISIONS) {
+    const engine = slot.assemblies?.find((a) => pairedAsms.has(a.id) && a.name === r.engine);
+    if (!engine) continue;
+    for (const [sid, tid] of mods) {
+      const s = sound.modules.find((m) => m.id === sid), t = slot.modules.find((m) => m.id === tid);
+      if (s?.type === r.type && s.name === r.was && t?.name === r.now) renamed.push({ id: tid, now: r.now, says: `${engine.label || engine.name}'s ${r.says}` });
+    }
+  }
+  if (!changed.length && !translated.length && !rekeyed && !revalued.length && !renamed.length) return null;
   // (the slot's patch with the sound's settings on the modules it had, in the slot's places; its effects as made too)
   const out = structuredClone(target);
   const ref = (key: string): string => {
@@ -656,6 +682,7 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
   if (sound.midiLearn?.length) out.midiLearn = sound.midiLearn.map((x) => ({ ...x, module: mods.get(x.module) ?? x.module }));
   else delete out.midiLearn;
   for (const v of revalued) out.modules.find((m) => m.id === v.id)!.params[v.param] = v.now;
+  for (const v of renamed) out.modules.find((m) => m.id === v.id)!.name = v.now;
   out.name = sound.name;
   const takes = changed.map(([, b]) => {
     const fresh = b.params.filter((r) => !paired.has(r.module) && added.has(r.module) && !EDITOR_ONLY.has(typeOf(slot, r.module) ?? '')).map((r) => r.label || r.param);
@@ -663,7 +690,7 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
     // (a row label that repeats, one per channel, named once)
     return fresh.length ? `${label}'s new ${[...new Set(fresh)].join(', ')} row${fresh.length > 1 ? 's' : ''}` : `${label}'s revision`;
   });
-  return { patch: out, takes: [...takes, ...translated.map((x) => x.says), ...(rekeyed ? [rekeyed] : []), ...new Set(revalued.map((v) => v.says))] };
+  return { patch: out, takes: [...takes, ...translated.map((x) => x.says), ...(rekeyed ? [rekeyed] : []), ...new Set(revalued.map((v) => v.says)), ...new Set(renamed.map((v) => v.says))] };
 }
 
 /** binary patch `b`'s SC OUT, a factory kit's since D-1241 (factory-bank.ts withSlotScOut): its device and module, as
@@ -1164,7 +1191,7 @@ function drawersAsPlayed(p: Patch): Patch {
  * as it is. Then the entry applied to `slot` (applyEntry) must give the sound byte for byte as `encode` writes it,
  * tempo and patterns aside (the entry plays the slot's, with the sound's selected pattern): anything else (a module's
  * setting outside its card, a device past `o.maxValues` values (default PRESET_VALUES_MAX; a 1.34 FM-1 takes
- * PRESET_VALUES_V2_MAX), the panel, names) is a reason to store the patch.
+ * PRESET_VALUES_V2_MAX), the panel, names but a factory rename's (takeRenames)) is a reason to store the patch.
  * Both are taken as the FM-1 plays their FX drawers (drawersAsPlayed).
  */
 export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: Patch) => Uint8Array, onFm1: readonly Preset[] = [], extra: readonly Preset[] = [], o: { overFactory?: boolean; maxValues?: number } = {}): PresetFit | { why: string } {
@@ -1176,6 +1203,7 @@ export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: P
   const named = structuredClone(drawersAsPlayed(sound)), held = drawersAsPlayed(slot);
   // (its cards where the slot's are: they set the device order the binary lists, D-1458)
   takePlaces(named, held);
+  takeRenames(named, held);
   const picks: PresetPick[] = [];
   const base = devicePresetName(name) || 'Preset';
   for (const d of layout(named).devs) {

@@ -131,6 +131,13 @@ static uint32_t sector_sum(uint32_t s)
         b[k] = (s || k >= FA_HDR) ? img[s * 0x1000u + k] : 0xFFu;
     return crc16_from(0xFFFFu, b, sizeof b);
 }
+/* the CRC-16 a blank sector sums to */
+static uint32_t sector_sum_ff(void)
+{
+    uint8_t b[0x1000];
+    memset(b, 0xFF, sizeof b);
+    return crc16_from(0xFFFFu, b, sizeof b);
+}
 /* the editor's install (web/src/font-content.ts, tools/m1_link.py font_install): BEGIN, each sector whose SUM differs
  * written in pages, then COMMIT. The status of the first step that failed, else S_OK */
 static uint32_t install(const uint8_t *hdr)
@@ -195,7 +202,7 @@ int main(int argc, char **argv)
 {
     FILE *fp = fopen(argc > 1 ? argv[1] : "web/public/firmware/matryoshka-font.bin", "rb");
     uint8_t other[FA_HDR];
-    uint32_t s, k, st;
+    uint32_t s, k, st, ne;
     int ok;
     if (!fp) {
         printf("FAIL: no image\n");
@@ -219,11 +226,11 @@ int main(int argc, char **argv)
     /* every table of the area's sizes, found where the image puts it (gen_font.py writes both from one layout) */
     ok = 1;
 #define T(x) ok &= table_ok(#x, x, sizeof x)
-    T(font_m_map); T(font_m_g); T(font_m_bits); T(font_l_map); T(font_l_g); T(font_l_bits); T(font_f_map); T(font_f_g);
-    T(font_f_bits); T(font_h_map); T(font_h_g); T(font_h_bits); T(font_n_map); T(font_n_g); T(font_n_bits); T(font_v_map);
-    T(font_v_g); T(font_v_bits); T(font_t_map); T(font_t_g); T(font_t_bits);
+    T(font_xs_map); T(font_xs_g); T(font_xs_bits); T(font_m_map); T(font_m_g); T(font_m_bits); T(font_l_map); T(font_l_g);
+    T(font_l_bits); T(font_f_map); T(font_f_g); T(font_f_bits); T(font_h_map); T(font_h_g); T(font_h_bits); T(font_n_map);
+    T(font_n_g); T(font_n_bits); T(font_v_map); T(font_v_g); T(font_v_bits); T(font_t_map); T(font_t_g); T(font_t_bits);
 #undef T
-    check("the image holds every table of FONT_M .. FONT_T (font_bc.h's bytes)", ok);
+    check("the image holds every table of FONT_XS and FONT_M .. FONT_T (font_bc.h's bytes)", ok);
     for (ok = 1, s = 0; s < FA_SECTORS; s++) {
         uint32_t o = s * 0x1000u + 0x10u + (s * 997u) % 0xFE0u;  /* (a byte of each sector, header bytes 16.. included) */
         if (o >= img_len)
@@ -289,8 +296,12 @@ int main(int argc, char **argv)
     probe = 0;
     fa_scan();
     check("a power cut after any programmed byte: the next boot finds the font whole or none", probe_bad == 0 && st == S_OK && font_ok);
-    for (k = 0; k < (img_len + 0xFFFu) / 0x1000u; k++) {
-        blank();                                           /* (every sector written, so each has its erase) */
+    /* the erases an install onto a blank area makes: BEGIN's, then one per sector of the image that is not all 0xFF (a
+     * blank sector's SUM already matches such a sector, which is skipped) */
+    for (ne = 1, s = 1; s < (img_len + 0xFFFu) / 0x1000u; s++)
+        ne += sector_sum(s) != sector_sum_ff();
+    for (k = 0; k < ne; k++) {
+        blank();
         cut_erase = (int)k;
         cut_hit = 0;
         (void)install(img);
@@ -304,7 +315,7 @@ int main(int argc, char **argv)
             break;
         }
     }
-    check("a power cut inside any erase: no font, the install run again finishes it", k == (img_len + 0xFFFu) / 0x1000u);
+    check("a power cut inside any erase: no font, the install run again finishes it", k == ne);
 
     printf(fails ? "FAIL: %d\n" : "all font area checks passed\n", fails);
     return fails ? 1 : 0;

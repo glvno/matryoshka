@@ -9,7 +9,8 @@
 // binding's: its held button and a part of its gesture), the rows its effect dispatches itself (`inside`, such as the
 // SONG page's knobs), and CODE names the rows panel.c dispatches before or after the table (the notes, out_combo ...).
 // Every row of controls.ts is one of these, so a gesture whose dispatch changes without its row fails export-defs.
-import { BUTTON_ID, CONTROLS, ENCODER_ID, type Button, type ControlRow, type Part } from './controls';
+import { BUTTON_ID, ENCODER_ID, LAYOUT_NAME, rowsOf, type Button, type ControlRow, type LayoutKey, type Part } from './controls';
+import { MODERN } from './controls-chart/modern-bindings.ts';
 
 /** the firmware's pages (panel.c page): a device page, the menu, the SEQ page, the environment, SONG, any other */
 export const PAGES = ['device', 'menu', 'seq', 'env', 'song', 'other'] as const;
@@ -35,13 +36,15 @@ export interface Binding {
   rows?: string[];
   inside?: string[];
 }
-export interface Layout { name: string; edges: Binding[]; knobs: Binding[]; keys: Binding[] }
+export interface Layout { key: LayoutKey; edges: Binding[]; knobs: Binding[]; keys: Binding[] }
 
 /** the conditions a binding can name (panel.c bind_if's cases BI_<NAME>) */
-export const BIND_CONDITIONS = [   // (at most 31: a row keeps one in 5 bits)
+export const BIND_CONDITIONS = [   // (at most 63: a row keeps one in 6 bits)
   'sb', 'fill', 'seq_rec', 'erase', 'browser', 'oct_banks', 'drum_banks', 'sr', 'sr_mapless', 'drum_nsr', 'play_keys',
   'npk_nsr', 'npk_nsr_held', 'keep', 'undo', 'learning', 'held_step', 'held_step_nsr', 'no_step_nsr', 'lock_page',
   'held_drum', 'held_roll', 'roll', 'module', 'sr_roll', 'menu_page', 'list', 'live_keys', 'rec_white', 'help',
+  'layer_held', 'locked', 'step_on', 'lock_page_m', 'take', 'home_view', 'paged', 'verb_held', 'drum', 'hand', 'keys_free',
+  'roll_key', 'sr_chord', 'fx_fill',
 ] as const;
 
 const ELSEWHERE: Page[] = ['device', 'menu', 'env', 'song', 'other'];
@@ -66,7 +69,7 @@ export const CODE: Record<string, string> = {
 
 /** the layout of 1.43 */
 export const CLASSIC: Layout = {
-  name: 'CLASSIC',
+  key: 'classic',
   edges: [
     { on: 'press FX', held: 'SEQ', if: '!sb', fire: 'fill', uses: 'held', rows: ['fill', 'fill-latch'] },
     { on: 'pass', if: 'fill', fire: 'fill_hold' },
@@ -167,7 +170,10 @@ export const CLASSIC: Layout = {
   ],
 };
 
-export const LAYOUTS: Layout[] = [CLASSIC];
+/** the modern layout: its bindings are the chart's (controls-chart/modern-bindings.ts, D-1964) */
+export { MODERN };
+
+export const LAYOUTS: Layout[] = [CLASSIC, MODERN];
 
 // ---- the rows as the firmware reads them
 
@@ -210,13 +216,14 @@ function partMask(t: Table, p: Part): number {
 /** a layout's checks: every name and word known, each binding's rows have its gesture, every row of controls.ts is
  *  dispatched (by a binding, inside one's effect or by CODE); throws with what is wrong */
 export function checkLayout(l: Layout): void {
-  if (BIND_CONDITIONS.length > 31) throw new Error('controls-layout: more than 31 conditions (a row keeps one in 5 bits)');
-  const ids = new Set(CONTROLS.map((r) => r.id));
+  if (BIND_CONDITIONS.length > 63) throw new Error('controls-layout: more than 63 conditions (a row keeps one in 6 bits)');
+  const rows = rowsOf(l.key), name = LAYOUT_NAME[l.key];
+  const ids = new Set(rows.map((r) => r.id));
   const seen = new Set(Object.keys(CODE));
   for (const t of ['edges', 'knobs', 'keys'] as Table[]) {
-    if (l[t].length > 255) throw new Error(`controls-layout: ${l.name} ${t}: more than 255 bindings`);
+    if (l[t].length > 255) throw new Error(`controls-layout: ${name} ${t}: more than 255 bindings`);
     l[t].forEach((b, i) => {
-      const at = `${l.name} ${t} ${i} (${b.on} -> ${b.fire})`;
+      const at = `${name} ${t} ${i} (${b.on} -> ${b.fire})`;
       const { kind, mask } = trigger(t, b.on);
       for (const u of (b.uses ?? '').split(' ').filter(Boolean))
         if (!(USES as readonly string[]).includes(u)) throw new Error(`controls-layout: ${at}: uses "${u}"`);
@@ -225,29 +232,56 @@ export function checkLayout(l: Layout): void {
       if ((b.uses ?? '').includes('else') && i === 0) throw new Error(`controls-layout: ${at}: 'else' with nothing before it`);
       if ((b.uses ?? '').includes('unless') && (t !== 'edges' || kind !== 2 || mask & (mask - 1))) throw new Error(`controls-layout: ${at}: 'unless' is for the release of one button`);
       for (const id of [...(b.rows ?? []), ...(b.inside ?? [])]) {
-        if (!ids.has(id)) throw new Error(`controls-layout: ${at}: no row ${id}`);
+        if (!ids.has(id)) throw new Error(`controls-layout: ${at}: no row ${id} in ${name}`);
         seen.add(id);
       }
       for (const id of b.rows ?? []) {
-        const g = (CONTROLS.find((r) => r.id === id) as ControlRow).gesture;
-        const hold = g.hold === 'step' || g.hold === 'row' ? undefined : g.hold;
+        const g = (rows.find((r) => r.id === id) as ControlRow).gesture;
+        const hold = g.hold === 'step' || g.hold === 'row' || g.hold === 'layer' ? undefined : g.hold;
         if (hold !== b.held) throw new Error(`controls-layout: ${at}: row ${id} is held with ${g.hold ?? 'nothing'}, the binding with ${b.held ?? 'nothing'}`);
         if (kind && !g.do.some((p) => partMask(t, p) & mask)) throw new Error(`controls-layout: ${at}: row ${id}'s gesture is not "${b.on}"`);
       }
     });
   }
   const left = [...ids].filter((id) => !seen.has(id));
-  if (left.length) throw new Error(`controls-layout: ${l.name} dispatches no row ${left.join(', ')} (bind it, name it inside an effect, or in CODE)`);
+  if (left.length) throw new Error(`controls-layout: ${name} dispatches no row ${left.join(', ')} (bind it, name it inside an effect, or in CODE)`);
+  if (l.key !== 'classic') checkOneHeld(l);
+}
+
+/** the conditions that need a step's key held (a held step counts as a held control; step record's cursor does not) */
+const HELD_STEP_IFS = ['held_step', 'held_step_nsr', 'npk_nsr_held', 'held_drum', 'held_roll'];
+/** a knob or an encoder turned needs at most one held control (owner, 2026-12-14): a held button, a held step or a
+ *  drum row's key held. CLASSIC is exempt (1.43's gestures, frozen). Each row with a turn in its gesture: its `hold`, and
+ *  the buttons its `do` holds together with the turn; each knob binding: its held button and a condition that needs a
+ *  held step. The optional HOME shortcut for LFO erase must keep its one-button device route (D-1908). */
+export function checkOneHeld(l: Layout): void {
+  const name = LAYOUT_NAME[l.key], bad: string[] = [];
+  for (const r of rowsOf(l.key)) {
+    const g = r.gesture;
+    if (!g.do.some((p) => 'knobs' in p || 'encoder' in p)) continue;
+    const held = (g.hold ? 1 : 0) + (g.join === 'together' ? g.do.filter((p) => 'button' in p).length : 0);
+    if (held === 2 && r.effect === 'live_erase' && g.hold === 'HOME' && g.do.length === 2
+      && 'button' in g.do[0] && g.do[0].button === 'LFO' && 'knobs' in g.do[1] && g.do[1].knobs === '1234'
+      && l.knobs.some((b) => b.fire === 'erase_locks' && b.held === 'LFO' && b.pages?.includes('device')
+        && b.on === 'turn K1-K4' && b.if === '!sb')) continue;
+    if (held > 1) bad.push(`row ${r.id} (${held} held)`);
+  }
+  l.knobs.forEach((b, i) => {
+    if (b.on === 'pass') return;
+    const held = (b.held ? 1 : 0) + (b.if && HELD_STEP_IFS.includes(b.if) ? 1 : 0);
+    if (held > 1) bad.push(`knobs ${i} (${b.on} -> ${b.fire}: ${held} held)`);
+  });
+  if (bad.length) throw new Error(`controls-layout: ${name}: a knob turn needs at most one held control (owner, 2026-12-14): ${bad.join(', ')}`);
 }
 
 /** a binding as the firmware's row: on, on_hi (the mask's bits 8..13, the kind in bits 6..7), held (15 none), pages,
- *  cond (BI_ index from 1, 32: not), fire (index into fires), uses (bits in USES' order) */
+ *  cond (BI_ index from 1), fire (index into fires), uses (bits in USES' order; bit 7: the condition must not hold) */
 export function bindRow(t: Table, b: Binding, fires: string[]): number[] {
   const { kind, mask } = trigger(t, b.on);
-  const cond = b.if ? (BIND_CONDITIONS.indexOf(b.if.replace(/^!/, '') as (typeof BIND_CONDITIONS)[number]) + 1) | (b.if.startsWith('!') ? 32 : 0) : 0;
+  const cond = b.if ? BIND_CONDITIONS.indexOf(b.if.replace(/^!/, '') as (typeof BIND_CONDITIONS)[number]) + 1 : 0;
   const pages = (b.pages ?? []).reduce((m, p) => m | 1 << PAGES.indexOf(p), 0);
   const uses = (b.uses ?? '').split(' ').filter(Boolean).reduce((m, u) => m | 1 << USES.indexOf(u as (typeof USES)[number]), 0);
-  return [mask & 255, (mask >> 8) | kind << 6, b.held === undefined ? 15 : BUTTON_ID[b.held], pages, cond, fires.indexOf(`${t}_${b.fire}`), uses];
+  return [mask & 255, (mask >> 8) | kind << 6, b.held === undefined ? 15 : BUTTON_ID[b.held], pages, cond, fires.indexOf(`${t}_${b.fire}`), uses | (b.if?.startsWith('!') ? 128 : 0)];
 }
 /** every effect of every layout, a table's own first (edges_*, knobs_*, keys_*), each once */
 export function fireNames(): string[] {

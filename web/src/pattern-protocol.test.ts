@@ -58,6 +58,7 @@ describe('pattern store frames', () => {
     expect(parsePatData({ cmd: CMD.patData, payload: [...u16(3), ...u16(4), ...u16(2), 9, 8] })).toEqual({ id: 3, total: 4, offset: 2, bytes: [9, 8] });
     expect(parsePatStored({ cmd: CMD.patStored, payload: [...u16(9), PAT_USED, 4] })).toEqual({ id: 9, status: PAT_USED, count: 4 });
     expect(parseLinkNow([3, ...u16(0x2a), ...u32(0xcafef00d)])).toEqual({ pattern: 3, id: 0x2a, hash: 0xcafef00d });
+    expect(parseLinkNow([0x83, ...u16(0x2a), ...u32(0xcafef00d)])).toEqual({ pattern: 3, id: 0x2a, hash: 0xcafef00d, referenceOnly: true });
     expect(parseLinkNow([3, 0])).toBeNull();
   });
 
@@ -227,6 +228,20 @@ describe('DeviceLink and the pattern store', () => {
 
   const flagsOf = (b: Uint8Array): number => b[6] | (b[7] << 8);
   const cmds = (fm1: ReturnType<typeof standIn>): number[] => fm1.sent.map((s) => s.cmd).filter((c) => c !== CMD.hello);
+
+  it('refuses a motion pattern on older firmware before writing it or any earlier pattern', async () => {
+    const fm1 = standIn('every');
+    const link = await linked(fm1);
+    link.info!.patchFormats = { min: 31, max: 80 };
+    const p = patch();
+    const k = addModule(p, DEFS.const, 0, 0);
+    p.modules.find((m) => m.type === 'steps')!.patterns!.push({ locks: [{ at: 0, module: k.id, param: 'value', value: 1, motion: 0 }] });
+    await expect(link.putPattern(0, 'MOTION', encodePayload(p, 2))).rejects.toThrow(/update it to sync/);
+    await expect(link.upload(p)).rejects.toThrow(/update it to sync/);
+    await expect(link.uploadSlot(0, 'MOTION', p)).rejects.toThrow(/update it to sync/);
+    expect(cmds(fm1)).not.toContain(CMD.patPut);
+    expect(fm1.entries.size).toBe(0);
+  });
 
   it('to an FM-1 that stores every pattern (#1202): the patterns go into its store first, then the patch, which carries references', async () => {
     const fm1 = standIn('every');

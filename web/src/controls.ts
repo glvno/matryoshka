@@ -18,6 +18,8 @@ export const HELP_STATE_NAME: Record<HelpState, string> = {
   device: 'DEVICE', env: 'ENVIRONMENT', drum: 'DRUM STEPS', roll: 'PIANO ROLL', live: 'LIVE TAKE', song: 'SONG', menu: 'SETTINGS',
   sandbox: 'SANDBOX', step: 'STEP RECORD',
 };
+/** the names in MODERN (D-1914): its environment page is TRACKS */
+export const HELP_STATE_NAME_MODERN: Record<HelpState, string> = { ...HELP_STATE_NAME, env: 'TRACKS' };
 
 /** the panel's buttons by matrix id (M-VAVE's order, panel.c; the same as fm1-ui.ts BUTTONS). OCT: either OCT button */
 export const BUTTON_ID = { 'OCT-': 0, 'OCT+': 1, FX: 2, SEL: 3, ENV: 4, LFO: 5, EDIT: 6, GLO: 7, HOME: 8, SAVE: 9, ARP: 10, SEQ: 11, PLAY: 12, REC: 13, OCT: 1 } as const;
@@ -30,7 +32,7 @@ export type Encoder = keyof typeof ENCODER_ID;
 export type Part =
   | { button: Button }
   | { encoder: Encoder }
-  | { knobs: '1' | '2' | '3' | '4' | '1234' }           // K1..K4: the ones named
+  | { knobs: '1' | '2' | '3' | '4' | '123' | '1234' }     // K1..K4: the ones named
   | { key: 'white' | 'black' | 'any' | 'keys' | 'chord' | 'top'; n?: number };   // a white key, a black key (n: black key
                                                         // n), any key, the keys played, keys pressed together, the three highest keys
 /** what is done: `do` while `hold` is held. Several parts in `do` are alternatives (either one), or with `join: 'list'`
@@ -40,7 +42,8 @@ export type Part =
  * the page ENV opens) */
 export interface Gesture {
   first?: Button;
-  hold?: Button | 'step' | 'row';                       // 'step': a step's white key held; 'row': a drum row's black key held
+  hold?: Button | 'step' | 'row' | 'layer';             // 'step': a step's white key held; 'row': a drum row's black key held;
+                                                        // 'layer': any button whose held layer shows (HELD_BUTTONS but HOME)
   do: Part[];
   join?: 'or' | 'list' | 'together';
   how?: 'tap' | 'twice' | 'held' | 'hold 1 s' | 'hold 2 s';
@@ -62,11 +65,13 @@ export const EFFECTS = [
   'pattern_copy', 'fill_latch', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
   'live_lock', 'live_erase', 'live_erase_notes',
   'tap_tempo', 'shift', 'row_offset', 'repeat', 'undo', 'song_cue', 'step_note', 'length', 'swing_note',
+  'lock_layer', 'erase_key', 'redo', 'note_move', 'note_copy', 'step_values', 'knob_page', 'seq_set', 'hand', 'entry_switch',
+  'song_take', 'arp_toggle', 'arp_panel', 'arp_instrument', 'arp_switch', 'arp_knobs',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
 /** the conditions a row can show under (help_ui.c hc_<name>); '!name': when it is false */
-export const CONDITIONS = ['list', 'dev_presets', 'dev_store', 'dev_keys', 'long_track', 'tracks', 'menu_guide', 'menu_page', 'menu_run', 'roll', 'harm', 'roll_preview', 'roll_silent', 'fx_rack', 'pattern_store', 'oct_banks', 'drum_banks', 'learning', 'fx_effect', 'harm_inv', 'live_rec', 'song_runs'] as const;
+export const CONDITIONS = ['list', 'dev_presets', 'dev_store', 'dev_keys', 'long_track', 'tracks', 'menu_guide', 'menu_page', 'menu_run', 'roll', 'harm', 'roll_preview', 'roll_silent', 'fx_rack', 'pattern_store', 'oct_banks', 'drum_banks', 'learning', 'fx_effect', 'harm_inv', 'live_rec', 'song_runs', 'taking'] as const;
 export type Condition = (typeof CONDITIONS)[number];
 
 export interface ControlRow {
@@ -94,9 +99,13 @@ export interface ControlRow {
   effect: Effect;
   /** its words in a hint line on an FM-1 page (HINTS): the control's name, then a short word ("WHITE step") */
   hint?: string;
-  /** a row held with SEQ: its words on SEQ's sidebar (SEQ held alone a moment, help_ui.c seq_side): the other control's
-   * name, a space, then a short word ("BLACK mute"); set from SIDE below */
+  /** a row held with a button (heldBy): its words on that button's held layer in MODERN (the button held alone a moment,
+   * held_ui.c), and for a row held with SEQ on CLASSIC's SEQ sidebar (help_ui.c seq_side, D-1912): the other control's
+   * name ('_' a space in it), a space, then a short word ("BLACK mute"); set from SIDE below. '-': the bar names it in
+   * another row's entry (MODERN's OCT-/+ halve/double) */
   side?: string;
+  /** The same gesture with a different target on a particular page. */
+  sideIn?: Partial<Record<HelpState, string>>;
   /** what it does, at length, for the editor's help (else `does`) */
   help?: string;
   /** what it does in plain words for the editor's controls strip (#554, D-957), about 3 to 9 words with no width limit,
@@ -104,6 +113,12 @@ export interface ControlRow {
   strip?: string;
   /** the strip's words on the tab of the states named, where they differ from `strip` */
   stripIn?: Partial<Record<HelpState, string>>;
+  /** a row held with PLAY or REC whose knobs set the page that button's layer shows (the modern layout's TIME › TEMPO and
+   * TIME › RECORD): the page names them, so the layer's bar does not */
+  onPage?: true;
+  /** a line of MODERN's sheet alone (D-1950): a held button's role, or a destructive combination in its words. Not a
+   * control of rowsOf: nothing drives it, the held layers and the layout do not list it */
+  sheetOnly?: true;
 }
 
 /** the patch buttons with a job in the loaded patch (help_ui.c help_patch_rows): made from the patch, not this table; this
@@ -120,7 +135,7 @@ const ERASE_NOTES_HELP = 'while REC records: SEQ held + LFO erases the notes of 
 
 const B = (button: Button): Part => ({ button });
 const E = (encoder: Encoder): Part => ({ encoder });
-const K = (knobs: '1' | '2' | '3' | '4' | '1234'): Part => ({ knobs });
+const K = (knobs: '1' | '2' | '3' | '4' | '123' | '1234'): Part => ({ knobs });
 const WHITE: Part = { key: 'white' };
 const BLACK: Part = { key: 'black' };
 const ANY_KEY: Part = { key: 'any' };
@@ -138,7 +153,7 @@ export const CONTROLS: ControlRow[] = [
   { id: 'home', gesture: { do: [B('HOME')] }, does: 'back', everywhere: at(5, but('sandbox')), effect: 'back',
     help: 'back one step, on release: on a device page to its device’s first page, then to the patch’s home page (its first device); out of the SEQ, SONG and environment pages, back where you were. Held alone a moment it shows the palette along the right edge as the keyboard’s eight black keys, each named by its preset or scene, until it is let go, and its release then goes nowhere' },
   { id: 'glo', gesture: { do: [B('GLO')] }, does: 'settings', everywhere: at(50, but('menu')), effect: 'menu',
-    help: 'the settings menu, in five areas, moved through as devices are: SELECT the area, ALGO its pages, HOME back to the area’s first page; it opens on TIME › TEMPO. TIME: TEMPO (TEMPO: GLOBAL or PATCH, with the tempo playing, or EXT while MIDI clock sets it, TIME SIG: 2/4 .. 12/8, 4/4 as made, the bar that play once and REC count in, CLICK counts and the arpeggiator’s bar rates fill, and the bars and beats the SEQ grid marks (patterns keep their lengths), COUNT-IN: OFF as made, 1 BAR or 2 BARS before REC records, and CLICK: COUNT-IN as made, a click on each beat of a count-in, ALWAYS, also one on each beat of the time signature while the transport runs, beat 1 higher, on the clock it follows, or OFF, the count-ins silent; on the speaker and the jacks, never on USB audio; kept without SAVE), RECORD (QUANTIZE: 100 % as made, every note of a live take on its step, 50 %, or OFF, each note on the nearest step keeping how early or late you played it as micro timing, and ROW PREVIEW: ON as made, a black key that picks a drum row on the SEQ page sounds it, or OFF, the pick is silent unless REC records the track), SYNC IN (CLOCK IN, TRANSPORT IN: Start, Continue, Stop and Song Position followed, ON as made, and CLOCK IN DELAY: 0 to 200 ms, 0 as made, the FM-1 follows the clock and transport it receives that much later, for a host whose clock runs ahead of its own audio, such as Reel at about 70 ms) and SYNC OUT (CLOCK OUT, TRANSPORT OUT: PLAY’s sent, ON as made). MIDI: NOTES (MIDI CHANNEL, MIDI OUT: the panel’s controls, VEL TO LEVEL: OFF as made, or 5 % to 100 %, how far every patch with a Voicing gets quieter the softer you play, on top of what the patch already does with velocity, and MPE EXP), LEARN (the mappings, CLEAR, LEARN) and PADS (the pad map: PAD MAP, the drum row, CLEAR, CLEAR ALL). SOUND: OUTPUT (OUTPUT: STEREO, MONO, the sum of both sides on both, for headphones or a stereo input, or MONO L, the sum on the left only and the right silent, for one mono cable into a recorder, 3.5MM OUT: ON, or OFF, the speaker and the headphone jack silent while USB audio plays on, USB RETURN: the level of playback from a phone or computer in your headphones against the synth, MASTER turning both, and LIMITER: -6 DB as made, or -3, -9, -12 DB or OFF, the loudest the sound gets, and a patch stuck at full volume goes silent until another loads; SAVE keeps it), EQ (the master EQ on the speaker and the headphone jack, for every patch: LOW, a shelf at 120 Hz, MID, a bell at MID FREQ, and HIGH, a shelf at 8 kHz, each ±12 dB in half decibels, and MID FREQ, 100 Hz to 8 kHz; flat as made, kept without SAVE, USB audio left as it is; a band off 0 dB costs CPU on every patch, about 3.5 % for the first and 1.3 % for each one after it, so the heaviest patches with every effect on may drop a voice with all three bands in use) and TUNING (TUNING: EQUAL as made, or JI C to JI B, every patch in just intonation on that key, or MTS for a tuning received over MIDI; TUNING OUT: OFF as made, or ON, the FM-1 sends its TUNING over USB when it changes). LINK: CONNECTIONS (BLUETOOTH: OFF as made, or ON, the FM-1 shows up as Matryoshka and four hex digits in a Mac’s or an iPad’s Bluetooth MIDI list, and notes, controls and clock go both ways as over USB, no pairing; ON reads WAITING, VISIBLE, CONNECTED, LEADING, or NO CONTENT without the factory content; FM-1 LINK: OFF as made, or ON on the one FM-1 that leads, with BLUETOOTH ON on both: it searches for the other FM-1 (the one it remembers, else the first it hears), connects to it and remembers it, again after each power-on, and notes and clock go both ways (the panel’s own controls stay on USB), so its CLOCK OUT drives the other’s CLOCK IN; ON reads SEARCHING, CONNECTING or LINKED, and while it searches no Mac can find it; FORGET: the FM-1 it remembers, by its four hex digits, or NONE; turned right, it forgets it and searches for any FM-1 again; kept without SAVE; and EDITOR: ALLOW, or IGNORE, so the editor and its Install panel leave this FM-1 alone) and BT SYNC (Bluetooth broadcast sync, timing only: no notes, CC or other MIDI go across, which USB, BT MIDI and FM-1 LINK carry; with BLUETOOTH ON: SYNC: OFF as made, LEAD on the one FM-1 whose clock the others play to, its adverts carry its tempo, beat and Start / Stop, or FOLLOW on any number of others, which play on the leader’s beat and ignore MIDI clock in meanwhile; LEAD reads LEADING, or PAUSED while a Mac is connected to it; FOLLOW reads LISTENING, WITH and the leader’s four hex digits, LOST and its digits while it plays on at the last tempo without hearing it, or 2 LEADERS; NEEDS BT while BLUETOOTH is OFF; LEAD or FOLLOW turns FM-1 LINK OFF and FM-1 LINK turns SYNC OFF; GROUP: A as made to H, a leader and its followers share one; START: AT ONCE as made, or TOGETHER on the leader, PLAY waits a quarter second so every follower starts on the same tick; kept without SAVE). SYSTEM: PANEL (LEDs, knob acceleration, quick start, ask to save: ON as made, OFF loads another patch over unsaved changes without SAVE CHANGES?), UPDATE (update mode, factory reset), INFO (version, CPU, bank slots, battery, processor, device name) and GUIDE (the ideas behind the FM-1)' },
+    help: 'the settings menu, in five areas, moved through as devices are: SELECT the area, ALGO its pages, HOME back to the area’s first page; it opens on TIME › TEMPO. TIME: TEMPO (TEMPO: GLOBAL or PATCH, with the tempo playing, or EXT while MIDI clock sets it, TIME SIG: 2/4 .. 12/8, 4/4 as made, the bar that play once and REC count in, CLICK counts and the arpeggiator’s bar rates fill, and the bars and beats the SEQ grid marks (patterns keep their lengths), COUNT-IN: OFF as made, 1 BAR or 2 BARS before REC records, and CLICK: COUNT-IN as made, a click on each beat of a count-in, ALWAYS, also one on each beat of the time signature while the transport runs, beat 1 higher, on the clock it follows, or OFF, the count-ins silent; on the speaker and the jacks, never on USB audio; kept without SAVE), RECORD (QUANTIZE: 100 % as made, every note of a live take on its step, 50 %, or OFF, each note on the nearest step keeping how early or late you played it as micro timing, and ROW PREVIEW: ON as made, a black key that picks a drum row on the SEQ page sounds it, or OFF, the pick is silent unless REC records the track), SYNC IN (CLOCK IN, TRANSPORT IN: Start, Continue, Stop and Song Position followed, ON as made, and CLOCK IN DELAY: 0 to 200 ms, 0 as made, the FM-1 follows the clock and transport it receives that much later, for a host whose clock runs ahead of its own audio, such as Reel at about 70 ms) and SYNC OUT (CLOCK OUT, TRANSPORT OUT: PLAY’s sent, ON as made). MIDI: NOTES (MIDI CHANNEL, MIDI OUT: the panel’s controls, VEL TO LEVEL: OFF as made, or 5 % to 100 %, how far every patch with a Voicing gets quieter the softer you play, on top of what the patch already does with velocity, and MPE EXP), LEARN (the mappings, CLEAR, LEARN) and PADS (the pad map: PAD MAP, the drum row, CLEAR, CLEAR ALL). SOUND: OUTPUT (OUTPUT: STEREO, MONO, the sum of both sides on both, for headphones or a stereo input, or MONO L, the sum on the left only and the right silent, for one mono cable into a recorder, 3.5MM OUT: ON, or OFF, the speaker and the headphone jack silent while USB audio plays on, USB RETURN: the level of playback from a phone or computer in your headphones against the synth, MASTER turning both, and LIMITER: -6 DB as made, or -3, -9, -12 DB or OFF, the loudest the sound gets, and a patch stuck at full volume goes silent until another loads; SAVE keeps it), EQ (the master EQ on the speaker and the headphone jack, for every patch: LOW, a shelf at 120 Hz, MID, a bell at MID FREQ, and HIGH, a shelf at 8 kHz, each ±12 dB in half decibels, and MID FREQ, 100 Hz to 8 kHz; flat as made, kept without SAVE, USB audio left as it is; a band off 0 dB costs CPU on every patch, about 3.5 % for the first and 1.3 % for each one after it, so the heaviest patches with every effect on may drop a voice with all three bands in use) and TUNING (TUNING: EQUAL as made, or JI C to JI B, every patch in just intonation on that key, or MTS for a tuning received over MIDI; TUNING OUT: OFF as made, or ON, the FM-1 sends its TUNING over USB when it changes). LINK: CONNECTIONS (BLUETOOTH: OFF as made, or ON, the FM-1 shows up as Matryoshka and four hex digits in a Mac’s or an iPad’s Bluetooth MIDI list, and notes, controls and clock go both ways as over USB, no pairing; ON reads WAITING, VISIBLE, CONNECTED, LEADING, or NO CONTENT without the factory content; FM-1 LINK: OFF as made, or ON on the one FM-1 that leads, with BLUETOOTH ON on both: it searches for the other FM-1 (the one it remembers, else the first it hears), connects to it and remembers it, again after each power-on, and notes and clock go both ways (the panel’s own controls stay on USB), so its CLOCK OUT drives the other’s CLOCK IN; ON reads SEARCHING, CONNECTING or LINKED, and while it searches no Mac can find it; FORGET: the FM-1 it remembers, by its four hex digits, or NONE; turned right, it forgets it and searches for any FM-1 again; kept without SAVE; and EDITOR: ALLOW, or IGNORE, so the editor and its Install panel leave this FM-1 alone) and BT SYNC (Bluetooth broadcast sync, timing only: no notes, CC or other MIDI go across, which USB, BT MIDI and FM-1 LINK carry; with BLUETOOTH ON: SYNC: OFF as made, LEAD on the one FM-1 whose clock the others play to, its adverts carry its tempo, beat and Start / Stop, or FOLLOW on any number of others, which play on the leader’s beat and ignore MIDI clock in meanwhile; LEAD reads LEADING, or PAUSED while a Mac is connected to it; FOLLOW reads LISTENING, WITH and the leader’s four hex digits, LOST and its digits while it plays on at the last tempo without hearing it, or 2 LEADERS; NEEDS BT while BLUETOOTH is OFF; LEAD or FOLLOW turns FM-1 LINK OFF and FM-1 LINK turns SYNC OFF; GROUP: A as made to H, a leader and its followers share one; START: AT ONCE as made, or TOGETHER on the leader, PLAY waits a quarter second so every follower starts on the same tick; kept without SAVE). SYSTEM: PANEL (LEDs, knob acceleration, quick start, ask to save: ON as made, OFF loads another patch over unsaved changes without SAVE CHANGES?), UPDATE (update mode, factory reset, controls: CLASSIC or MODERN), INFO (version, CPU, bank slots, battery, processor, device name, controls) and GUIDE (the ideas behind the FM-1)' },
   { id: 'env', gesture: { do: [B('ENV')] }, does: 'environment', everywhere: at(60, but('env', 'sandbox')), effect: 'env',
     help: 'the environment: every device from Main to the Output, each Steps track followed by what it plays (from the menu too)' },
   { id: 'seq', gesture: { do: [B('SEQ')] }, does: 'steps page', everywhere: at(70, but(...SEQ_STATES, 'sandbox')), effect: 'seq',
@@ -190,10 +205,10 @@ export const CONTROLS: ControlRow[] = [
     help: 'the focused device’s presets, loaded as it turns (a module on its own has none)' },
   { id: 'adjust', gesture: { do: [K('1234')] }, does: 'adjust values', when: '!learning', sheet: { device: 30 }, effect: 'param',
     help: 'the four rows of the page in focus (on a Matrix’s page: the framed column’s pins, in 1..in 4)' },
-  { id: 'rec-lock', gesture: { do: [K('1234')] }, does: 'REC: lock the step', plain: 'while REC records, lock the value on the step playing', when: 'live_rec', sheet: { device: 32 }, effect: 'live_lock',
-    help: 'while REC records and an armed Steps track drives the device on screen: the knob locks its row on the step the track plays (a P-lock), from that step’s lock or the row’s value, and the row’s own value stays. For a quarter of a second after each click every step the playhead reaches gets the same value, so a sweep locks each step it crosses. A step already locked on that row takes the new value; other rows and steps keep theirs. Turned back to the row’s own value, the lock goes. A full pattern (64 locks) or patch (256 locks, 32 rows) says NO ROOM FOR MORE LOCKS and changes nothing' },
+  { id: 'rec-lock', gesture: { do: [K('1234')] }, does: 'REC: record motion', plain: 'while REC records, record knob motion', when: 'live_rec', sheet: { device: 32 }, effect: 'live_lock',
+    help: 'while REC records, turn a knob on the device the armed track plays. The value stays until you turn it again or the loop ends. New motion replaces older motion from the first turn until recording stops or the loop ends. Playback follows a sweep smoothly. Pause for a quarter of a second and the next turn jumps to its new value instead. Choices such as waveforms always change in steps. A P-lock set by hand overrides motion for one step. The row’s usual value stays unchanged. Each saved point uses one lock slot (64 per pattern, 256 per patch, 32 rows)' },
   { id: 'rec-erase', gesture: { hold: 'SEQ', do: [K('1234')] }, does: 'REC: erase locks', plain: 'while REC records, erase the row’s locks on the steps it passes', when: 'live_rec', sheet: { device: 33 }, effect: 'live_erase',
-    help: 'while REC records: SEQ held + a knob erases its row’s P-locks on the step playing and on each step the playhead reaches for a quarter of a second after each click; SEQ’s release then does not open the SEQ page' },
+    help: 'while REC records, hold SEQ and turn a knob to erase its motion and P-locks on the steps the playhead passes. Erasing stops a quarter of a second after the last click. Releasing SEQ opens no page' },
   { id: 'rec-erase-notes', gesture: { hold: 'SEQ', do: [B('LFO')] }, does: 'REC: erase notes', plain: 'while REC records, erase the notes the playhead passes while LFO is held', when: 'live_rec', sheet: { device: 34 }, effect: 'live_erase_notes',
     help: ERASE_NOTES_HELP },
   { id: 'learn-row', gesture: { do: [K('1234')] }, does: 'pick row to learn', when: 'learning', sheet: { device: 31 }, effect: 'learn_row',
@@ -419,7 +434,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   // a device page
   'list-home': "leave {list}'s pages, back where you were", 'list-pages': "flip through {list}'s pages",
   adjust: 'turn the four values on this page', fine: 'turn a value in its smallest steps',
-  'rec-lock': 'while recording, lock this value on each step it plays over', 'rec-erase': "while recording, erase this value's locks on the steps it passes",
+  'rec-lock': 'while recording, record knob motion or stepped choices', 'rec-erase': "while recording, erase this row's motion and locks as it plays",
   'rec-erase-notes': 'while recording, hold to erase the notes the playhead passes',
   'arm-device': 'play only this device from the keys (again: stop)',
   'arm-several': 'open the environment to arm several devices at once (a layer)', 'device-pages': "flip through this device's pages",
@@ -481,58 +496,477 @@ for (const r of CONTROLS) {
   }
 }
 
-/** SEQ's sidebar (help_ui.c seq_side): each row held with SEQ, its words there. export-defs refuses a row held with SEQ
- * that has none, and words wider than the sidebar */
+/** the held layers (held_ui.c, D-1900, MODERN's alone: D-1912): each row held with one of HELD_BUTTONS, its words there. A
+ * row whose other control is a white key, a black key or any key (KEY) labels the keys on the layer's key side, its word
+ * the key side's legend; every other row is an entry of the layer's bottom bar. CLASSIC's rows held with SEQ list their
+ * words on SEQ's sidebar (help_ui.c seq_side). export-defs refuses a held row with no words, a legend wider than the key
+ * side, a bar of more than its lines and SEQ's words wider than its sidebar */
 const SIDE: Record<string, string> = {
   mute: 'BLACK mute', solo: 'WHITE solo', 'play-once': 'PLAY play once', fill: 'FX fill', 'fill-latch': 'FX twice: latch fill',
   undo: 'GLO undo', 'pattern-copy': 'SAVE copy', clear: 'REC clear track', 'clear-all': 'HOME clear all',
   'pattern-browse': 'SEL load pattern', 'pattern-double': 'OCT+ double', 'pattern-halve': 'OCT- halve',
   shift: 'ALGO/SELECT shift', 'rec-erase': 'K1-K4 erase locks', 'rec-erase-notes': 'LFO erase notes',
   'take-erase': 'LFO erase notes', 'song-delete': 'REC delete entry', 'swing-note': 'K3 swing note',
+  tempo: 'PRESET tempo', 'tap-tempo': 'GLO tap tempo',
+  patch: 'PRESET patches', palette: 'BLACK palette', 'palette-save': 'BLACK 1 s: save', fine: 'K1-K4 fine', 'learn-mode': 'SEL MIDI learn',
+  store: 'SAVE save preset',
+  arm: 'BLACK arm', 'step-record-there': 'WHITE step rec',
+  'roll-pitch': 'SELECT nudge', pen: 'KEY jump there', 'drum-bank-seq': 'OCT-/+ 8 rows', 'pattern-load': 'PRESET pattern',
+  'sr-preview-off': 'FX preview off', 'sr-preview-on': 'FX preview on', 'sr-note': 'KEY add/delete', 'sr-back-sel': 'BLACK_10 back',
+  accent: 'WHITE accent', 'pattern-new': 'SAVE keep copy', 'song-dup': 'K1 duplicate', 'take-accent': 'KEYS accent', 'sr-accent': 'KEYS accent',
+  tie: 'WHITE tie', 'row-drone': 'FX row drone',
 };
 for (const r of CONTROLS) if (SIDE[r.id]) r.side = SIDE[r.id];
+
+// ---- the layouts (#552): CONTROLS above is CLASSIC, the layout of 1.43. The modern layout (the clean slate, approved on #552
+// 2026-12-14) is CLASSIC's rows with MODERN_EDIT's changes (false: not in it) and MODERN_ONLY's rows. A row the modern layout
+// keeps unchanged is the same object in both, so its words on the sheet, the held layers and the hints are shared.
+
+/** the layouts by their index (controls.h CTL_LAYOUT_*, tools/build.py FM1_LAYOUT: each has its own firmware image,
+ *  D-1962; 0 CLASSIC, the layout every release before the two images had) */
+export const LAYOUT_KEYS = ['classic', 'modern'] as const;
+export type LayoutKey = (typeof LAYOUT_KEYS)[number];
+/** each layout's name on the FM-1 and in the editor. MODERN: the owner's name for it, 2026-12-14 (after Street Fighter 6's pair) */
+export const LAYOUT_NAME: Record<LayoutKey, string> = { classic: 'CLASSIC', modern: 'MODERN' };
+/** each layout's name for owners, in the editor and the docs: CLASSIC is LEGACY to them (D-1961) */
+export const LAYOUT_LABEL: Record<LayoutKey, string> = { classic: 'LEGACY', modern: 'MODERN' };
+// MODERN is G1, "thing, verb" (michael glaviano, 2026-12-16; D-1914..D-1921, D-1930..D-1936): SELECT picks down the list
+// on screen and ALGO turns sideways, to its next page (D-1932); HOME goes back, on STEPS to the track's instrument
+// (D-2060); SEQ jumps to STEPS (on STEPS to SONG), ENV to TRACKS. A held button + black key n acts on thing n, + white key n on place n.
+// OCT pages numbered keys; EDIT + OCT is history instead.
+/** the states MODERN's rows work in */
+const G1_SETS: HelpState[] = ['device', 'env', 'drum', 'roll', 'live', 'song', 'step'];
+const g1 = (order: number, ...out: HelpState[]): Partial<Record<HelpState, number>> => at(order, G1_SETS.filter((s) => !out.includes(s)));
+/** the modern layout's changes to CLASSIC's rows */
+const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
+  step: { does: "toggle row's step n" },   // (the sheet's words, MODERN's alone: LEGACY's are frozen, D-1961)
+  play: { everywhere: at(10, HELP_STATES),
+    help: 'tap to start or stop Main’s run output and clock, even with the controls sheet open. On SONG, PLAY starts the song shown even if it says OFF. It starts at the entry in the dotted frame (PLAY + a white key) or the first entry, sending Song Position and Continue. An empty song plays the pattern instead. With the song off, PLAY on STEPS plays the pattern' },
+  rec: { everywhere: at(20, ['device', 'env', 'live', 'menu']),
+    help: 'everywhere but STEPS and SONG. Tap REC to record the armed tracks. From a stop, playback and recording start together after COUNT-IN if it’s on. During playback, recording starts at once. Tap REC again to stop recording and keep playing. With no track armed the bar says ARM ON TRACKS: HOLD REC',
+    strip: 'record the armed tracks; tap again to stop recording and keep playing' },
+  save: { everywhere: g1(30), help: 'the patch into its slot, with the panel settings, when SAVE is let go after a tap (held, it is a verb: SAVE + a key)' },
+  home: { everywhere: at(5, ['device', 'env', 'step', 'song', 'menu']), sheet: at(5, ['drum', 'roll', 'live']),
+    doesIn: { drum: 'track instrument', roll: 'track instrument', live: 'track instrument' },
+    help: 'tap to dismiss a card, release a selection or end step record first. On STEPS, tap to open the instrument this track plays, on its last parameter page. Tap SEQ to return to the same grid. Elsewhere go back one page, or to the first device page if there’s nothing to leave',
+    strip: 'go back; with nothing to go back from, the first device page',
+    stripIn: { drum: 'open this track’s instrument', roll: 'open this track’s instrument', live: 'open this track’s instrument' } },
+  glo: { everywhere: at(50, [...G1_SETS, 'sandbox']), help: 'the settings, when GLO is let go after a tap; GLO again goes back. Held, its bar: K1..K4 the tempo, the time signature, the click, TEMPO IS; ALGO turns it to QUANTIZE, PREVIEW, COUNT-IN and ONCE' },
+  env: { gesture: { do: [B('SEQ')] }, does: 'STEPS/SONG', plain: 'jump to STEPS; on STEPS, to SONG', everywhere: g1(60), effect: 'seq_set', hint: 'SEQ song',
+    help: 'open STEPS, the grid of the track in view. If you left with HOME, you return to the same track. On STEPS, open SONG (the song’s grid: a row per pattern, a column per entry); again, STEPS. No Steps track: NO TRACK',
+    strip: 'jump to the steps; again, to the song' },
+  seq: false,
+  'seq-back': false,
+  octave: { everywhere: at(80, ['device', 'env', 'roll', 'live', 'sandbox']) },
+  'drum-bank': { everywhere: at(80, ['device', 'env']),
+    help: 'while the keys reach a drum track with more than 11 rows (the rows of every Drum map it plays, as one list), the bank 8 rows on or back: black keys 1..11 play 11 rows from its first (rows 1-11, 9-19, 17-24), OCT+’s light shows the bank as it shows an octave, and the bar names the rows and the first of them. On STEPS and SONG OCT is the octave alone: SELECT reaches the rows' },
+  tempo: false,   /* (play-page: GLO held + K1) */
+  'tap-tempo': { gesture: { hold: 'GLO', do: [B('PLAY')], how: 'tap' }, everywhere: at(91, [...G1_SETS, 'menu']), side: 'PLAY tap tempo',
+    help: 'tap PLAY on the beat, GLO held: from the second tap the tempo follows the average of the last 2 to 4 taps, within 20..300 bpm. PLAY neither starts nor stops, GLO opens nothing' },
+  patch: { gesture: { hold: 'ENV', do: [E('PRESET')] }, everywhere: at(100, [...G1_SETS, 'menu']), side: '-',
+    help: 'ENV held, from any page: the patches in the bank, loaded as PRESET turns. The palette leaves and the patch’s number and name show large, a dash per patch. With unsaved changes (the dot before the name) it asks first: SAVE CHANGES?' },
+  palette: { gesture: { hold: 'ENV', do: [BLACK], how: 'tap' }, everywhere: g1(102), side: 'BLACK palette',
+    help: 'hold ENV to see the palette. Tap a black key to load that entry, now if stopped or at the next bar if playing. Tap it again before the change to cancel' },
+  'palette-save': { gesture: { hold: 'ENV', do: [BLACK], how: 'hold 1 s' }, does: 'save there', everywhere: g1(103), side: '-' },
+  store: { gesture: { hold: 'SAVE', do: [BLACK] }, does: 'save preset', plain: 'save device n’s values as its preset', when: undefined, doesIn: undefined,
+    sheet: { device: 90 }, everywhere: undefined, side: 'BLACK store', help: 'on a device page: black key n is device n; its values become its preset (an assembly)' },
+  arm: { does: 'arm / disarm', everywhere: undefined, sheet: { env: 40, drum: 40.5, roll: 40.5, live: 32, step: 63 },
+    help: 'on TRACKS and STEPS, even while recording: toggle track n’s arm once. The track in view stays put. Holding longer never clears anything' },
+  mute: { gesture: { hold: 'PLAY', do: [BLACK] }, everywhere: undefined, sheet: at(130, but('song', 'sandbox')),
+    strip: 'mute or unmute track n', stripIn: { drum: 'mute or unmute drum row n' },
+    help: 'mute track n or let it play again. On a drum grid this mutes row n instead. Change several under one hold. Release PLAY to keep the mix without starting or stopping. On SONG use SEQ instead' },
+  solo: { gesture: { hold: 'SEL', do: [BLACK] }, does: 'solo', everywhere: undefined, sheet: { env: 45, drum: 45 }, side: 'BLACK solo',
+    help: 'on TRACKS: track n alone plays (again: the mutes from before); on a drum grid, row n' },
+  'play-once': false,   /* (rec-page: GLO held, ALGO, K4 ONCE) */
+  fill: { gesture: { hold: 'PLAY', do: [B('FX')], how: 'held' }, does: 'fill, tap: latch', plain: 'hold FX for a fill or tap it to fill to the end of the pass', everywhere: g1(137), side: '-',
+    help: 'hold PLAY first. Hold FX to play notes marked FILL and skip those marked NOT FILL until you release FX. You can let PLAY go first. To keep the fill going hands-free, tap FX while holding PLAY. Each track returns to normal when its pattern starts again',
+    strip: 'hold FX for a fill, tap FX to latch it' },
+  'fill-latch': false,   /* (fill: tap FX with PLAY held) */
+  undo: { gesture: { hold: 'EDIT', do: [B('OCT-')] }, does: 'undo', plain: 'undo the last edit', side: 'OCT- undo', everywhere: at(139, [...G1_SETS, 'menu']),
+    help: 'take back one musical edit, including a toggle, without rewinding playback. One uninterrupted hold or recording pass counts as one edit. EDIT + OCT+ redoes it',
+    strip: 'undo the last musical edit' },
+  'out-35mm': false,
+  'rec-erase': false,
+  'rec-erase-notes': false,
+  'take-erase': false,
+  'learn-mode': false,
+  fine: { gesture: { hold: 'OCT-', do: [K('1234')] }, side: undefined, help: 'OCT- held: K1..K4 in smaller steps; OCT-’s release then changes no octave' },
+  'arm-device': { gesture: { hold: 'SEL', do: [BLACK] }, does: 'alone', plain: 'device n alone takes the keys', when: undefined, side: 'BLACK alone',
+    help: 'on a device page: black key n is device n; it alone takes the keys (an effect: nothing)' },
+  'fx-switch': { gesture: { hold: 'FX', do: [BLACK] }, does: 'on / off', plain: 'switch device n on or off', when: undefined, side: 'BLACK on/off',
+    help: 'on DEVICE: switch processor n on or off, or add an instrument to the keys or remove it. The page stays put. OCT turns to the next eight devices. SWITCH and PULSER work only while both buttons are down' },
+  'arm-several': false,
+  'list-home': false,
+  'list-pages': false,
+  devices: { help: 'choose a device in patch order, including Main, Steps and Output' },
+  'device-pages': { when: undefined },
+  'env-rows': false,
+  'env-first-page': false,
+  'env-presets': false,
+  'env-presets-algo': false,
+  'env-arm': false,
+  'fx-open': { sheet: { device: 95 }, when: undefined,
+    help: 'tap FX to open the first effect of the instrument in view, otherwise of the armed instrument or Output. Tap again to return. With no effects the screen says so' },
+  'row-select': { help: 'the drum row the keys, a held step and the cursor edit, named at the header’s left (KICK, a dash per row); the grid follows, eight rows at a time, and the black keys’ bank with it' },
+  'roll-keys': { does: 'play / edit step', plain: 'play notes, or tap to add or remove a pitch on a selected step',
+    strip: 'play notes, or edit the selected step',
+    help: 'play each key’s own pitch, except for the Side chord buttons on a Harmonizer path. Select a step with SEL + a white key instead to edit it. Release SEL. Lit keys show notes starting there. Tap a lit key to remove its note or an unlit key to add one. Hold one lit key to edit only that note without toggling it' },
+  'track-knobs': { help: 'outside step record, with no step held or selected: K1 pattern length, K2 rate, K3 swing and K4 track gate. Pattern 1 uses the track’s values, or the controls mapped to them. Patterns 2 to 64 have their own length, rate and swing. On the piano roll, select a step with SEL + a white key. K1 now moves it, K2 sets velocity, K3 length and K4 chance or condition. All notes starting there change together. Hold one lit key to change just its note' },
+  'roll-view': false,
+  'drum-bank-seq': false,   /* (row-select: ALGO past the 8 rows shown) */
+  'row-drone': false,   /* (held-length: a length round the loop) */
+  'held-chance-select': false,
+  'held-cond': { does: 'chance, cond', plain: 'the held note’s chance, then its trig conditions', sheet: { drum: 125 }, effect: 'chance', hint: 'K4 chance',
+    help: 'K4 the held note’s chance: turned right it rises, up to 100 %; turned left it falls 5 % a click to 0 %, then steps through the trig conditions (FILL, PRE, 1:2 ..)' },
+  'roll-pitch': { gesture: { do: [E('SELECT')] }, does: 'a pitch', sheet: { roll: 80 }, side: undefined, hint: 'SELECT pitch',
+    help: 'the roll’s pitch, one at a time: the highlight moves, the roll scrolling only at its edge' },
+  pen: { gesture: { hold: 'SEL', do: [BLACK] }, does: 'jump to pitch', plain: 'the roll shows that key’s pitch, selected', sheet: { roll: 46 }, side: 'BLACK pitch', hint: undefined,
+    help: 'on the piano roll, step record too: SEL held + a black key brings that key’s pitch into view and selects it, writing nothing (the black keys under SEL have no other job there; on a drum grid SEL + a black key solos the row)' },
+  track: { gesture: { do: [E('SELECT')] }, sheet: { env: 10 }, hint: 'SELECT track', help: 'on TRACKS: the track in view, down the list (the keys play it, STEPS shows it)' },
+  'steps-page': { gesture: { do: [E('ALGO')] }, does: 'cursor', plain: 'the cursor a step a click', when: undefined, sheet: { drum: 90, roll: 85 },
+    effect: 'cursor', hint: 'ALGO step',
+    help: 'on STEPS: the cursor, a sky column on the selected row, a step a click (past the last step, the first); past step 16 the grid shows 17-32. It is always on screen, and REC starts step record there' },
+  pattern: false,   /* (track-preset, pattern-pick) */
+  tie: false,
+  accent: { help: 'hold FX first, then press a white key to accent that step. Holding the step first and tapping FX changes its ratchet instead' },
+  'take-accent': { help: 'hold FX first, then play the keys to accent the notes' },
+  'sr-accent': { help: 'hold FX first, then play the keys to write accented notes. Tapping FX alone changes the cursor step’s ratchet' },
+  'held-ratchet': { gesture: { hold: 'step', do: [B('FX')], how: 'tap' }, hint: 'FX ratchet',
+    help: 'hold or select a step, then tap FX to add a hit inside it, from 1 to 5, then a flam. In step record tap FX at the cursor. On the piano roll this affects the chord. Hold one lit pitch to change just that note' },
+  'held-micro': false,   /* (OCT tapped is the octave: sr-micro, OCT- held + K1, D-2044) */
+  'lock-pages': { does: 'lock pages', plain: 'the lock device’s next page in the step’s bar', sheet: { drum: 150 },
+    help: 'a step held or selected: its bar shows the next page of the device SELECT picked, its four rows at the step’s values; K1..K4 lock them. The grid stays' },
+  'lock-rows': { sheet: { drum: 160 }, help: 'on a lock page in the bar: that row locked on the held step (P-lock); turned back to the row’s normal value, the lock goes' },
+  'song-page': false,   /* (SEQ on STEPS: env's row; ENV is TRACKS', tracks-page, D-1981) */
+  // EDIT held on STEPS: a knob row (D-1926), its bar the four knobs of the four showing, in knob order: SHIFT, ROW, SWING
+  // NOTE, SIZE (ALGO 1/2); ALGO: LOAD, KEEP (ALGO 2/2). The sheet lists them in that order, the second four as ALGO's row
+  // (edit-page); the bar's entries are held_ui.c's (hv_make), not these rows' words
+  'pattern-new': { gesture: { hold: 'EDIT', do: [K('2')] }, does: 'KEEP a copy', side: '-', sheet: { drum: 74.6, roll: 64.6 }, listed: false,
+    help: 'EDIT held on STEPS, ALGO turned to its second four (the bar says ALGO 2/2): K2 KEEP turned right keeps a copy of the pattern in the pattern store' },
+  'pattern-load': { gesture: { hold: 'EDIT', do: [K('1')] }, does: 'LOAD stored', side: '-', hint: 'EDIT+ALGO+K1 load', sheet: { drum: 74.5, roll: 64.5 }, listed: false,
+    help: 'EDIT held on STEPS, ALGO turned to its second four (the bar says ALGO 2/2): K1 LOAD steps the stored patterns into the pattern playing' },
+  'pattern-copy': { gesture: { hold: 'SAVE', do: [BLACK] }, does: 'copy part', doesIn: { env: 'copy all parts', song: 'copy all parts' },
+    plain: 'copy to pattern n', strip: 'copy this part to pattern n', stripIn: { env: 'copy all tracks to pattern n', song: 'copy all tracks from the highlighted pattern to pattern n' },
+    sheet: { env: 50, drum: 128, roll: 68, song: 49, step: 80, live: 51 }, side: 'BLACK part', sideIn: { env: 'BLACK all tracks', song: 'BLACK all' },
+    help: 'on STEPS copy just this track’s part. On TRACKS copy all parts. On SONG copy all parts of the highlighted pattern. OCT pages the destinations in eights. To replace an existing part, keep SAVE held and press the same key again within three seconds. Playback stays put' },
+  clear: false,
+  'clear-all': { gesture: { do: [K('4')] }, does: 'arm clear all', plain: 'clear every pattern and song', sheet: { env: 70 }, side: undefined,
+    help: 'on TRACKS, ALGO to the track’s second four: K4 CLEAR ALL turned right arms it, GLO held 2 s then clears every pattern of every track and every song (PATTERNS + SONGS CLEARED)',
+    strip: 'arm CLEAR ALL, then hold GLO 2 s' },
+  'pattern-browse': false,
+  'pattern-double': { gesture: { hold: 'EDIT', do: [K('4')] }, does: 'SIZE x2 /2', plain: 'double the pattern (right) or halve it (left)', side: '-', sheet: { drum: 74.3, roll: 64.3 },
+    help: 'EDIT held on STEPS, its first four: K4 SIZE right doubles the pattern of the track in view (its steps twice), left halves it; the other tracks keep their lengths. The bar shows its length (size 16), or why nothing changed (PAD: 64 STEPS MAX, PAD: 1 STEP MIN)' },
+  'pattern-halve': false,   /* (pattern-double: K4 left) */
+  shift: { gesture: { hold: 'EDIT', do: [K('1')] }, does: 'SHIFT', plain: 'shift the pattern a step a click', side: '-', sheet: { drum: 74, roll: 64 },
+    help: 'EDIT held on STEPS, its first four: K1 SHIFT moves the whole pattern a step a click. The display adds up your turns until you release EDIT. SHIFT -3 means three steps earlier', strip: 'shift the pattern a step' },
+  'swing-note': { gesture: { hold: 'EDIT', do: [K('3')] }, does: 'SWING NOTE', side: '-', sheet: { drum: 74.2, roll: 64.2 }, listed: undefined,
+    help: 'EDIT held on STEPS, its first four: K3 SWING NOTE of the pattern playing, right 8THS, left 16THS; the bar shows it (swing 16THS)' },
+  'sr-preview-off': false,   /* (rec-page: GLO held, ALGO, K2 PREVIEW) */
+  'sr-preview-on': false,
+  'sr-keys': { help: 'play a note or chord and release to write it and advance. Tap FX to add a hit inside the cursor’s step. On the piano roll, hold one lit key and turn a knob or tap FX to edit that note instead. Releasing after an edit writes nothing and leaves the cursor in place' },
+  'sr-velocity': { help: 'piano roll: K2 sets velocity for all notes starting at the cursor. Hold one lit key to change only that note, from its own velocity' },
+  'sr-length': { help: 'piano roll: K3 sets length for all notes starting at the cursor. Hold one lit key to change only that note, from its own length' },
+  'sr-rest': { help: 'tap LFO alone to clear the cursor step and advance. Holding it alone writes nothing. Play notes first, then press LFO to tie those notes through the next step, even across the loop' },
+  'sr-cursor': { gesture: { do: [E('ALGO')] }, hint: 'ALGO cursor' },
+  'sr-note': { gesture: { hold: 'LFO', do: [ANY_KEY] }, does: 'add, take off', side: 'KEY add/off', hint: 'LFO+KEY add/off',
+    help: 'in step record on the piano roll: hold LFO first. A lit key removes its note from the cursor step. Any other key adds its pitch, as long and as loud as the longest note there. The cursor stays. Release LFO without writing a rest' },
+  'sr-back': false,
+  'sr-back-sel': false,
+  'step-record': { help: 'step record on or off, on REC’s release after a tap; REC held alone shows its layer, and its release then does nothing (not in a take)' },
+  'step-record-there': { sheet: { drum: 42, roll: 42, step: 60.5 }, does: 'step rec here', doesIn: { step: 'cursor here' }, sideIn: { step: 'WHITE cursor' },
+    help: 'start step record at the visible step. In step record, move the cursor there without writing. End a live take first' },
+  'song-dup': { gesture: { hold: 'SAVE', do: [WHITE] }, does: 'copy entry', plain: 'copy the selected entry over entry n', side: 'WHITE copy', hint: undefined,
+    help: 'on SONG: white key n is entry n of the 16 on screen; the selected entry is copied over it (one after the last: added), as SAVE + a white key copies a step on STEPS. No entry selected: SELECT AN ENTRY: HOLD SEL. Undo takes it back' },
+  'song-cue': { gesture: { hold: 'PLAY', do: [WHITE] }, does: 'plays next', plain: 'entry n plays next, the song on', when: undefined, side: 'WHITE next', hint: 'PLAY+WHITE next',
+    help: 'on SONG: white key n is entry n of the 16 on screen, and the song is on (SONG 1, not SONG 1 OFF). Playing, the entry plays next, where the longest track’s pass ends, its column in a dotted frame; the same key again takes the cue back. Stopped, its column gets the dotted frame and PLAY starts there (the start uses it up; the same key again: the first entry)' },
+  'song-entry': { does: 'pick a row', plain: 'the selected row; a selected entry: the next entry',
+    help: 'on SONG: the selected row, a pattern (the grid shows the eight it is among); with an entry selected, the next or previous entry selected (the header then reads ENTRY 05, a gold dash per entry)' },
+  'song-pattern': false,   /* (a white key gives an entry the selected row's pattern; K1 at rest: song-pen) */
+  'song-add': false,   /* (a white key past the last entry adds entries up to it) */
+  'song-shift': { gesture: { hold: 'step', do: [K('2')] }, does: "entry's shift", plain: 'the held entry’s shift', hint: undefined,
+    help: 'shift the entry under the cursor or the one held or selected by −12..+12 semitones. Drum tracks do not transpose' },
+  'song-repeat': { gesture: { hold: 'step', do: [K('3')] }, does: "entry's times", plain: 'how many times the held entry plays', hint: undefined,
+    help: 'set the entry under the cursor or the one held or selected to play 1, 2, 4 or 8 times. K4 shows its duration in bars' },
+  'song-play': false,   /* (no switch on K4: PLAY + a key, D-1983) */
+  'song-sel': { gesture: { hold: 'PLAY', do: [BLACK] }, does: 'song n', plain: 'choose song n or turn it off', sheet: { song: 76 }, side: 'BLACK song', hint: undefined,
+    help: 'on SONG choose song n (1..8). Stopped, tap PLAY to start it from the cue or first entry. Running, it starts when the longest pass ends. Hold PLAY and press the active song’s black key again to turn it off. While running, the current pattern loops. If stopped, tap PLAY on STEPS to hear the pattern. PLAY on SONG starts the song again' },
+  'song-preset': { does: 'song', plain: 'the song shown, not turned on', sheet: { song: 23 }, effect: 'song', hint: undefined,
+    help: 'on SONG: the next or previous song, shown and edited without turning it on (SONG 2 OFF in the header until PLAY starts it or PLAY + its black key turns it on); during a take, nothing' },
+  'song-delete': false,   /* (a white key on an entry of the selected row deletes it, song-cursor-key; SEQ + REC twice clears the song, seq-clear) */
+  'song-back': false,   /* (SEQ on SONG: env's row, D-1981) */
+  'menu-patches': false,
+};
+/** the modern layout's own rows */
+const MODERN_ONLY: ControlRow[] = [
+  { id: 'arp-toggle', gesture: { do: [B('ARP')], how: 'tap' }, does: 'arp on/off', everywhere: g1(131), effect: 'arp_toggle',
+    help: 'switch the instrument’s arpeggiator on or off. It plays the notes of a chord one after another' },
+  { id: 'arp-panel', gesture: { do: [B('ARP')], how: 'held' }, does: 'instrument panel', everywhere: g1(132), effect: 'arp_panel',
+    help: 'hold ARP on a device page, STEPS, TRACKS or SONG to see the instrument’s switches and arpeggiator knobs. Release ARP to return without toggling the arpeggiator. The panel cannot lock open' },
+  { id: 'arp-instrument', gesture: { hold: 'ARP', do: [E('SELECT')] }, does: 'instrument', everywhere: g1(133), effect: 'arp_instrument',
+    help: 'turn SELECT while holding ARP to cycle through the instruments in the patch' },
+  { id: 'arp-switch', gesture: { hold: 'ARP', do: [BLACK] }, does: 'switches 1-5', everywhere: g1(134), effect: 'arp_switch',
+    help: 'black keys always keep their places. 1 switches the arpeggiator (ARP), 2 the harmonizer (HARM), 3 the sidechain output (SC OUT) and 4 ducking. Hold 5 for SWITCH or PULSER, only while both keys are down. A missing control stays dark' },
+  { id: 'arp-knobs', gesture: { hold: 'ARP', do: [K('1234')] }, does: 'arp settings', everywhere: g1(135), effect: 'arp_knobs',
+    help: 'set the arpeggiator’s mode (K1), rate (K2), number of octaves (K3) and gate, how long each note sounds (K4)' },
+  { id: 'play-page', gesture: { hold: 'GLO', do: [K('1234')] }, does: 'clock; ALGO: rec', plain: 'the tempo, time signature, click, GLOBAL or PATCH; ALGO: QUANTIZE, PREVIEW, COUNT-IN, ONCE',
+    everywhere: at(90, [...G1_SETS, 'menu']), effect: 'tempo', onPage: true,
+    help: 'GLO held: its bar names K1 the tempo, K2 the time signature, K3 the click and K4 whether the tempo is the patch’s or the global one, with their values, then ALGO 1/2; turned, they set them and the page stays. ALGO turns the bar to its second four (ALGO 2/2): K1 QUANTIZE, K2 PREVIEW (whether a drum row’s pick sounds), K3 COUNT-IN, K4 ONCE (turned right: one bar counted in, the pattern or song once, then stop). PLAY tap tempo is on the line under the knobs. GLO’s release after a turn, or after a hold of 0.6 s, opens nothing',
+    strip: 'set the tempo, click; ALGO: quantize, count-in (hold GLO, turn)' },
+  { id: 'song-mute', gesture: { hold: 'SEQ', do: [BLACK] }, does: 'mute track', sheet: { song: 77 }, effect: 'mute', side: 'BLACK mute',
+    help: 'mute or unmute track n. PLAY and a black key choose a song here' },
+  { id: 'redo', gesture: { hold: 'EDIT', do: [B('OCT+')] }, does: 'redo', plain: 'redo what undo took back', when: 'tracks', everywhere: at(139.5, [...G1_SETS, 'menu']), effect: 'redo', side: 'OCT+ redo',
+    help: 'restore what EDIT + OCT- took back without rewinding playback', strip: 'redo what undo took back' },
+  { id: 'lock', gesture: { hold: 'layer', do: [B('HOME')] }, does: 'lock open', plain: 'keep the held button’s layer open', everywhere: at(150, G1_SETS), effect: 'lock_layer', side: '-',
+    help: 'keep a button’s layer open until you tap HOME or that button again. LFO and the ARP panel never lock',
+    strip: 'keep a held button’s key side open (HOME again closes)' },
+  { id: 'erase-key', gesture: { hold: 'LFO', do: [ANY_KEY] }, does: 'erase it', plain: 'erase that key’s notes as the playhead passes',
+    when: 'taking', sheet: { device: 34, env: 44, menu: 44, drum: 83, live: 31 }, effect: 'erase_key', side: 'KEY erase',
+    help: 'during a live take hold LFO first, then hold a pitch or drum key. Only notes starting on that pitch or row are erased as they play, on the track in view. That track must be recording. Release either to stop. Sustained notes and locks stay',
+    strip: 'erase that key’s notes as the playhead passes' },
+  { id: 'erase-locks', gesture: { hold: 'LFO', do: [K('1234')] }, does: 'erase row', plain: 'erase motion and P-locks until you release LFO',
+    when: 'live_rec', sheet: { device: 33 }, effect: 'live_erase', side: '-',
+    help: 'during a take, on the device page the armed track plays, hold LFO alone and turn a knob once. Keep holding LFO as the playhead erases that row’s motion and manual P-locks. Watch the counter for a full loop. Release LFO to stop and see the result' },
+  { id: 'home-erase', gesture: { hold: 'HOME', do: [B('LFO'), K('1234')], join: 'together' }, does: 'erase', plain: 'erase motion and P-locks without leaving STEPS',
+    when: 'taking', sheet: { drum: 84, live: 32 }, effect: 'live_erase', side: '-',
+    help: 'during a live take on STEPS with no step held or selected, hold HOME to find the instrument and page. Keep HOME down, hold LFO and turn a knob once. Hold both for a full loop to erase that row’s motion and manual P-locks throughout. Release either to stop and see the result. Releasing HOME returns to the grid' },
+  { id: 'home-devices', gesture: { hold: 'HOME', do: [E('SELECT')] }, does: 'devices', plain: 'cycle through the instruments played by armed tracks',
+    sheet: at(6, ['drum', 'roll', 'live']), effect: 'focus', side: '-',
+    help: 'on STEPS with no step held or selected, hold HOME to see an instrument above the grid. Start on this track’s last instrument if armed, otherwise the first one an armed track plays. SELECT cycles through those instruments. With no track armed the knobs change nothing' },
+  { id: 'home-pages', gesture: { hold: 'HOME', do: [E('ALGO')] }, does: 'pages', plain: 'cycle through this instrument’s pages',
+    sheet: at(7, ['drum', 'roll', 'live']), effect: 'device_page', side: '-',
+    help: 'while holding HOME on STEPS, turn ALGO to move between this instrument’s pages. Past the last page you return to the first' },
+  { id: 'home-rows', gesture: { hold: 'HOME', do: [K('1234')] }, does: 'live values', plain: 'adjust the instrument without leaving STEPS',
+    sheet: at(8, ['drum', 'roll', 'live']), effect: 'param', side: '-',
+    help: 'while holding HOME on STEPS, turn K1 to K4 to adjust the four values shown. During a live take this records knob motion. Release HOME after a turn to stay on the grid' },
+  { id: 'track-defaults', gesture: { do: [K('1234')] }, does: 'track values', plain: "the track's LEN, RATE, SWING and GATE",
+    sheet: { env: 30 }, effect: 'param',
+    help: 'on TRACKS: the track in view’s own values, which every pattern without its own plays (K1 length, K2 rate, K3 swing, K4 gate; its second four: K1 SWING NOTE, K4 CLEAR ALL)', strip: "set the track's default length, rate, swing and gate" },
+  { id: 'shift-row', gesture: { hold: 'EDIT', do: [K('2')] }, does: 'ROW', plain: 'shift the selected row a step a click',
+    sheet: { drum: 74.1, roll: 64.1 }, effect: 'shift', side: '-',
+    help: 'EDIT held on STEPS, its first four: K2 ROW moves the selected row’s notes (a drum sound, the roll’s pitch) a step a click, the P-locks staying on their steps. The display counts this row’s turns separately from K1',
+    strip: 'shift the selected row a step' },
+  { id: 'edit-page', gesture: { hold: 'EDIT', do: [E('ALGO')] }, does: 'LOAD, KEEP', plain: 'EDIT’s second four: K1 LOAD, K2 KEEP',
+    when: 'pattern_store', sheet: { drum: 74.4, roll: 64.4 }, effect: 'knob_page', side: '-',
+    help: 'EDIT held on STEPS: its bar shows the four knobs of the four showing, the first K1 SHIFT, K2 ROW, K3 SWING NOTE, K4 SIZE (ALGO 1/2); ALGO turned right shows the second, K1 LOAD and K2 KEEP (ALGO 2/2), left the first again. With the pattern store off EDIT has the first four alone',
+    strip: 'turn EDIT’s knobs to LOAD and KEEP' },
+  { id: 'held-move', gesture: { hold: 'step', do: [K('1')] }, does: 'move it', plain: 'move the held note a step a click',
+    sheet: { drum: 105, song: 58 }, effect: 'note_move', hint: 'K1 move',
+    help: 'move the note along its row until another note blocks it. On SONG move the entry under the cursor or the one held or selected, sliding its neighbours over',
+    strip: 'move the held note along the steps' },
+  { id: 'held-length', gesture: { hold: 'step', do: [K('3')] }, does: 'length', plain: 'the held note’s length',
+    sheet: { drum: 115 }, effect: 'length', hint: 'K3 len',
+    help: 'K3 the held note’s length, a step a click (past the pattern’s end it ties across the loop point)', strip: 'lengthen or shorten the held note' },
+  { id: 'held-copy', gesture: { hold: 'SAVE', do: [WHITE] }, does: 'copy step', plain: 'copy the selected step to step n',
+    sheet: { drum: 129, roll: 69 }, effect: 'note_copy', doesIn: { roll: 'copy step or note' }, side: 'WHITE hit', sideIn: { roll: 'WHITE step' },
+    help: 'select a step with SEL + a white key. Hold SAVE and press the destination’s white key. The source stays selected. On drums this copies the hit. On the piano roll it copies all notes starting there and the step’s manual P-locks. Choose a step with no notes or manual P-locks. To copy just one note without locks, hold its lit key before pressing SAVE. Recorded knob motion stays in place',
+    strip: 'copy the selected step to step n', stripIn: { roll: 'copy the selected step or one held note' } },
+  { id: 'sr-micro', gesture: { hold: 'OCT-', do: [K('1')] }, does: 'micro', plain: 'nudge timing by 1/24 of a step per click',
+    sheet: { step: 79.2, drum: 126, roll: 126 }, effect: 'micro',
+    help: 'hold OCT- and turn K1 to play the note earlier or later by 1/24 of a step per click, up to 23 clicks either way. On the piano roll this shifts every note starting on the selected step or at the step record cursor. Keep one lit key down while using OCT- and K1 to shift just that note', strip: 'nudge timing earlier or later' },
+  { id: 'hand', gesture: { hold: 'SEL', do: [WHITE] }, does: 'select step', plain: 'select step n: it stays selected, HOME lets go',
+    sheet: { drum: 41, roll: 41, song: 41 }, effect: 'hand', side: 'WHITE select',
+    help: 'select a visible step or song entry. HOME lets go. On the piano roll, release SEL. K1 moves all notes starting on the step, K2 sets velocity, K3 length, K4 chance or condition. Tap FX to add a hit. OCT- + K1 adjusts timing. Hold one lit key to edit just its note. Release it to return to all notes. Holding an unlit key or several keys blocks note edits. A whole step moves with its manual P-locks and stops before any step with notes or manual P-locks. One note moves along its pitch without locks. Recorded knob motion stays put. SELECT and ALGO reach device lock pages, where a P-lock sets a value for the whole step even with a pitch held',
+    strip: 'select a step (HOME lets go)', stripIn: { roll: 'select all notes starting on a step' } },
+  { id: 'sr-jump', gesture: { hold: 'SEL', do: [WHITE] }, does: 'cursor to n', plain: 'the cursor to step n of the 16 shown',
+    sheet: { step: 61 }, effect: 'cursor', side: 'WHITE cursor',
+    help: 'in step record: SEL held + white key n moves the cursor to step n of the 16 shown, nothing written. While SEL is held the white keys show the steps: dim a step with notes, bright the cursor’s',
+    strip: 'move the cursor to a step' },
+  { id: 'lock-devices', gesture: { hold: 'step', do: [E('SELECT')] }, does: 'device', plain: 'the next device to lock, on its first page, in the step’s bar',
+    sheet: { drum: 149 }, effect: 'lock_page',
+    help: 'a step held or selected: SELECT picks the device whose rows its bar shows (STEP first: the step’s own four), ALGO that device’s pages, as on a device page' },
+  { id: 'seq-clear', gesture: { hold: 'SEQ', do: [B('REC')] }, does: 'clear track', plain: 'clear the pattern on screen',
+    sheet: { drum: 80, roll: 200, song: 100, env: 41 }, effect: 'clear', side: '-', hint: 'SEQ+REC twice clear',
+    help: 'keep SEQ held and press REC twice within three seconds. On TRACKS or STEPS clear the part in view, including its locks. With a step selected, clear only its locks: all of them on STEP, or just the page shown on a device. On SONG clear the song. Another input cancels',
+    strip: 'clear the pattern (REC twice)' },
+  { id: 'track-page', gesture: { do: [E('ALGO')] }, does: 'next 4', plain: 'the track’s second four: SWING NOTE, CLEAR ALL',
+    sheet: { env: 11 }, effect: 'knob_page', help: 'on TRACKS: ALGO right shows the track’s second four (K1 SWING NOTE, K4 CLEAR ALL), left its first' },
+  // ---- the pages' swap (the owner's SONG grilling, 2026-12-17, D-1981): SEQ flips STEPS and SONG (env's row), ENV opens TRACKS
+  { id: 'tracks-page', gesture: { do: [B('ENV')], how: 'tap' }, does: 'TRACKS', plain: 'the TRACKS page', sheet: { drum: 70, roll: 60, song: 12 }, effect: 'env',
+    help: 'on STEPS or SONG: TRACKS, the patch’s tracks (SELECT the track, K1..K4 its LENGTH, RATE, SWING, GATE; ALGO: SWING NOTE, CLEAR ALL; REC + a black key arms it); ENV again goes back',
+    strip: 'open TRACKS; again, back' },
+  { id: 'tracks-back', gesture: { do: [B('ENV')], how: 'tap' }, does: 'back', plain: 'back to STEPS or SONG', sheet: { env: 9 }, effect: 'back',
+    help: 'on TRACKS: back to the page it was opened from (STEPS or SONG)' },
+  // ---- SONG's grid (the owner's SONG grilling, 2026-12-17: D-1980, D-1982, D-1983)
+  { id: 'song-pages', gesture: { do: [E('ALGO')] }, does: 'cursor', plain: 'the cursor a place a click', sheet: { song: 21 }, effect: 'entry',
+    help: 'on SONG: the cursor, a sky column, a place a click up to one after the last entry (then the first), as on STEPS; past place 16 the grid shows 17-32' },
+  { id: 'track-preset', gesture: { do: [E('PRESET')] }, does: 'track', plain: 'the next track, armed', sheet: { drum: 95, roll: 87, env: 10.5, step: 87, live: 87 }, effect: 'track',
+    help: 'on STEPS and TRACKS: show and arm the next or previous track. With one track the screen says PATTERNS: HOLD SEQ, or PATTERNS: BLACK KEYS when SEQ is already held',
+    strip: 'show and arm the next track' },
+  { id: 'song-cursor-key', gesture: { do: [WHITE] }, does: "toggle row's entry n", plain: 'entry n plays the selected row’s pattern', sheet: { song: 18 }, effect: 'entry_switch',
+    help: 'on SONG, on its release: white key n is entry n of the 16 on screen. An entry of another row now plays the selected row’s pattern, its shift and times kept; an entry of the selected row is deleted and the later ones close up; a key past the last entry adds entries up to it, all the selected row’s with the knob row’s SHIFT and TIMES. Held, the knob row is its entry’s, and turning a knob means its release switches nothing. Presses one after another are one undo' },
+  { id: 'song-pattern-key', gesture: { do: [BLACK] }, does: 'pick a row', plain: 'row n’s pattern is the selected row', sheet: { song: 19 }, effect: 'entry',
+    help: 'on SONG: black key n is row n, a pattern of the eight shown (SELECT past them: the next eight); it becomes the selected row, its key bright and its entries lit on the white keys. Nothing in the song changes and nothing sounds' },
+  { id: 'song-pen', gesture: { do: [K('123')] }, does: 'edit / prepare', plain: 'edit the entry or prepare a new one', sheet: { song: 30 }, effect: 'entry',
+    help: 'at an entry: K1 moves it, K2 shifts it, K3 sets repeats and K4 shows its duration. At the first empty column: K1 chooses the pattern, K2 the shift and K3 the repeats. K4 shows song length. Tap white to write' },
+  // ---- the pattern on STEPS and TRACKS (the owner 2026-12-18, idea 4 with PLAY of build/design/triage/header-grammar/v3.html)
+  { id: 'pattern-pick', gesture: { hold: 'SEQ', do: [BLACK] }, does: 'pattern n', plain: 'pattern n plays next', sheet: { env: 60, drum: 60, roll: 190, live: 50 },
+    effect: 'pattern', side: 'BLACK pattern',
+    help: 'outside step record on STEPS and TRACKS: choose pattern n for every track. OCT pages patterns in eights. Stopped, switch now. A missing part starts from the part in view. Playing outside a song, a track that can keep playing the same part switches now and keeps its place; edits go to the new pattern. Other tracks wait until the longest pass ends. When leaving a song, every track waits until then' },
+  // ---- SONG's take (the owner 2026-12-18, D-1995): REC records the patterns played as entries
+  { id: 'song-take', gesture: { do: [B('REC')] }, does: 'record a take', plain: 'record the patterns you play as entries', sheet: { song: 22 }, effect: 'song_take',
+    help: 'on SONG: a take of the patterns played, after the last entry. Stopped: after COUNT-IN’s bars the transport starts with the selected row’s pattern, its first pass the take’s first entry. Running: the take begins where the pass playing ends (REC blinks until then); a song playing is left there, its pattern looping on. A black key plays its pattern next, at the end of the pass. Each pass that begins is an entry; repeats fold into TIMES (3 passes: 2X then 1X). The header says SONG 1 REC, a red tick under the entry being written. REC again ends it, the pattern looping on and the song off; PLAY ends it and stops, the song on and the take’s first entry in the dotted frame, so PLAY plays it back. One undo takes the whole take back; at 64 entries it ends (SONG FULL). White keys, PLAY + a key and PRESET do nothing meanwhile',
+    strip: 'record the patterns you play as a song (REC again or PLAY ends it)' },
+];
+// ---- MODERN's controls sheet (D-1950, michael glaviano 2026-12-16): on each tab every control alone that works there,
+// one line per held button's role, and combinations that delete or overwrite or have no ordinary held layer entry.
+const MODERN_DIRECT: Record<string, true> = {
+  'pattern-copy': true, 'song-dup': true, 'held-copy': true, store: true, 'palette-save': true, 'erase-key': true, 'erase-locks': true, 'home-erase': true,
+  fill: true, 'held-ratchet': true, 'arp-instrument': true, 'arp-switch': true, 'arp-knobs': true,
+};
+/** each held button's role: its words, per state where they differ (`_`: elsewhere) */
+const MODERN_ROLE: Record<string, { _: string } & Partial<Record<HelpState, string>>> = {
+  HOME: { _: 'device knobs' },
+  GLO: { _: 'tempo, rec, tap' },
+  ENV: { _: 'palette, patches' },
+  SEQ: { _: 'pattern', song: 'mute a track' },
+  REC: { _: 'arm tracks', drum: 'arm, rec here', roll: 'arm, rec here', step: 'arm, cursor' },
+  LFO: { _: 'add, take off' },
+  SEL: { _: 'solo, select step', env: 'solo', roll: 'select step', song: 'select entry', device: 'alone', step: 'cursor' },
+  'OCT-': { _: 'fine', drum: 'fine, micro', roll: 'fine, micro', step: 'micro' },
+  PLAY: { _: 'mute a track', song: 'song, cue entry', drum: 'mute a row' },
+  FX: { _: 'accent', device: 'device on/off' },
+  EDIT: { _: 'OCT- undo, + redo' },
+  step: { _: 'edit, lock it' },
+  row: { _: 'row offset' },
+  layer: { _: 'lock: no ARP/LFO' },
+};
+const roleGesture = (h: string): Gesture =>
+  h === 'step' ? { do: [WHITE], how: 'held' } : h === 'row' ? { do: [BLACK], how: 'held' } : h === 'layer' ? { hold: 'layer', do: [B('HOME')] } : { do: [B(h as Button)], how: 'held' };
+/** MODERN's own sheet lines: a role per held button where it has combinations (EVERYWHERE where they are everywhere's), and
+ * SEQ + REC twice as the two clears it does */
+const modernSheetOnly = (): ControlRow[] => {
+  const rows = rowsOf('modern');
+  const out: ControlRow[] = Object.keys(MODERN_ROLE).map((h, i) => {
+    const mine = rows.filter((r) => r.gesture.hold === h && !MODERN_DIRECT[r.id] && r.listed !== false && r.id !== 'seq-clear');
+    if (!mine.length) throw new Error(`controls: MODERN's role words name ${h}, held by no row`);
+    const sheet: Partial<Record<HelpState, number>> = {}, everywhere: Partial<Record<HelpState, number>> = {};
+    for (const r of mine) {
+      for (const s of Object.keys(r.everywhere ?? {}) as HelpState[]) everywhere[s] = 500 + i;
+      for (const s of Object.keys(r.sheet ?? {}) as HelpState[]) if (everywhere[s] === undefined) sheet[s] = 500 + i;
+    }
+    const w = MODERN_ROLE[h], doesIn = Object.fromEntries(HELP_STATES.filter((s) => w[s]).map((s) => [s, w[s]!]));
+    return { id: `role-${h}`, gesture: roleGesture(h), does: w._, doesIn, sheet, everywhere, when: h === 'LFO' ? 'roll' : undefined, effect: 'shift', sheetOnly: true,
+      help: h === 'layer' ? mine[0].help : `held: ${w._}; the button held alone a moment lists its combinations on its layer` };
+  });
+  for (const r of rows) if (r.gesture.hold && !MODERN_DIRECT[r.id] && !MODERN_ROLE[r.gesture.hold] && r.listed !== false)
+    throw new Error(`controls: MODERN's sheet has no role words for ${r.gesture.hold} (${r.id})`);
+  out.push(
+    { id: 'clear-x2', gesture: { hold: 'SEQ', do: [B('REC')], how: 'twice' }, does: 'clear part', sheet: { drum: 80, roll: 200, env: 41 }, effect: 'clear', sheetOnly: true,
+      help: 'on STEPS and TRACKS: hold SEQ, press REC again within three seconds to clear the part in view with its locks' },
+    { id: 'clear-locks', gesture: { hold: 'SEQ', do: [B('REC')], how: 'twice', where: 'selected' }, does: 'step locks', sheet: { drum: 81, roll: 201 }, effect: 'clear', sheetOnly: true,
+      help: 'with a step selected, hold SEQ. REC asks, REC again clears that step’s locks on the page shown. On STEP it clears all that step’s locks' },
+    { id: 'roll-all', gesture: { do: [K('1234'), B('FX')] }, does: 'step: all notes', sheet: { roll: 31 }, effect: 'velocity', sheetOnly: true,
+      help: 'on a selected step, the knobs and a tap on FX edit all notes starting there' },
+    { id: 'roll-one', gesture: { do: [ANY_KEY], how: 'held' }, does: 'lit: one note', sheet: { roll: 32 }, effect: 'pitch', sheetOnly: true,
+      help: 'hold one lit key on a selected step to edit just that note' },
+    // (step record: the cursor's step's own knobs and FX, alone, where the held step's role line would say WHITE held)
+    { id: 'sr-move', gesture: { do: [K('1')] }, does: 'move the step', sheet: { step: 75 }, effect: 'note_move', sheetOnly: true,
+      help: 'in step record: K1 moves the drum hit or piano roll chord and the cursor a step a click. The chord takes its manual P-locks, not recorded motion. Hold one lit pitch to move just that note without locks' },
+    { id: 'sr-chance', gesture: { do: [K('4')] }, does: 'chance, cond', sheet: { step: 78 }, effect: 'chance', sheetOnly: true,
+      help: 'in step record: K4 sets the cursor step’s chance, right up to 100 %, left down to 0 % and then the trig conditions. On the piano roll hold one lit pitch to change only that note' },
+    { id: 'sr-ratchet', gesture: { do: [B('FX')], how: 'tap' }, does: 'step ratchet', sheet: { roll: 33, step: 79 }, effect: 'ratchet', sheetOnly: true,
+      help: 'tap FX to add a hit inside the selected step or the cursor’s step in step record, up to 5, then a flam. On the piano roll hold one lit pitch to change only that note' },
+    { id: 'clear-song', gesture: { hold: 'SEQ', do: [B('REC')], how: 'twice' }, does: 'clear song', sheet: { song: 100 }, effect: 'clear', sheetOnly: true,
+      help: 'on SONG: SEQ held, REC asks (CLEAR SONG 1? REC AGAIN), REC again clears the song on screen; undo brings it back. Let go of SEQ first: not cleared' },
+  );
+  return out;
+};
+let modernSheet: ControlRow[] | undefined;
+/** MODERN's sheet-only lines (controls-h.ts gives them their lines) */
+export const modernSheetLines = (): ControlRow[] => (modernSheet ??= modernSheetOnly());
+let modernRows: ControlRow[] | undefined;
+/** a layout's rows: CLASSIC is CONTROLS; the modern layout CONTROLS with MODERN_EDIT's changes, then MODERN_ONLY's rows */
+export function rowsOf(l: LayoutKey = 'classic'): ControlRow[] {
+  if (l === 'classic') return CONTROLS;
+  if (!modernRows) {
+    for (const id of Object.keys(MODERN_EDIT)) if (!CONTROLS.some((r) => r.id === id)) throw new Error(`controls: MODERN_EDIT names no row ${id}`);
+    modernRows = [...CONTROLS.flatMap((r) => {
+      const e = MODERN_EDIT[r.id];
+      if (e === false) return [];
+      if (!e) return [r];
+      const out = { ...r, ...e } as ControlRow;
+      for (const k of Object.keys(e) as (keyof ControlRow)[]) if (e[k] === undefined) delete out[k];
+      return [out];
+    }), ...MODERN_ONLY];
+  }
+  return modernRows;
+}
+/** the buttons whose held layer lists their combinations (D-1900), in controls.h's order (HL_BTN). ENV's key side is the
+ * palette (pal_ui.c, D-942) */
+export const HELD_BUTTONS = ['SEQ', 'PLAY', 'HOME', 'ENV', 'REC', 'SEL', 'FX', 'SAVE', 'GLO', 'EDIT', 'LFO'] as const;
+/** the button a row's gesture holds while another control acts, for its held layer: `hold`, or FX held while the keys
+ * play (`how: 'held'`); undefined: none of HELD_BUTTONS (a held step, a held row key) */
+export function heldBy(r: ControlRow): (typeof HELD_BUTTONS)[number] | 'layer' | undefined {
+  const g = r.gesture;
+  if (g.hold === 'layer') return 'layer';
+  const b = g.hold ?? ((g.how === 'held' || g.how === 'hold 1 s') && g.do.length === 1 && 'button' in g.do[0] ? g.do[0].button : undefined);
+  return (HELD_BUTTONS as readonly string[]).includes(b ?? '') ? (b as (typeof HELD_BUTTONS)[number]) : undefined;
+}
+/** a row on button h's held layer: held with it, or with any layer (HOME's own layer is the palette's) */
+export const onLayer = (r: ControlRow, h: (typeof HELD_BUTTONS)[number]): boolean => {
+  const b = heldBy(r);
+  return b === h || (b === 'layer' && h !== 'HOME' && h !== 'LFO');
+};
+/** a held row that labels the keys on its layer's key side: a white key, a black key or any key, not one key by number
+ * (BLACK10, beyond the drawn keys, is a bar entry) */
+export const keySide = (r: ControlRow): boolean =>
+  r.gesture.do.length === 1 && 'key' in r.gesture.do[0] && ['white', 'black', 'any'].includes(r.gesture.do[0].key) && !r.gesture.do[0].n;
 
 /** a hint line on an FM-1 page (FONT_S): its rows' hints in order, two spaces apart, after `lead`; an item's `text`
  * stands for the rows named (two rows in one: "BLACK/SELECT row"); `width`: the line's field in pixels. export-defs
  * writes each as HINT_<ID> into controls.h and refuses a line wider than its field */
-export interface HintLine { id: string; lead?: string; items: (string | { row: string | string[]; text: string })[]; width: number }
+export interface HintLine {
+  id: string; lead?: string; items: (string | { row: string | string[]; text: string })[]; width: number;
+  /** the modern layout's line where it differs (its lead and items); false: MODERN draws no such line */
+  modern?: false | { lead?: string; items: (string | { row: string | string[]; text: string })[] };
+}
 export const HINTS: HintLine[] = [
-  // the SEQ page's line under the grid (seq_ui.c seq_grid_draw)
+  // the SEQ page's line under the grid (seq_ui.c seq_grid_draw); MODERN's STEPS has none, its controls sheet teaches
+  // (D-1942: "cryptic and also maybe not necessary", the owner 2026-12-17)
   // (#582 p7: LFO's two jobs apart, the tie with a key held; K4's move left to the sheet for the room)
-  { id: 'step_record', items: ['sr-keys', { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228 },
-  { id: 'step_roll', items: ['sr-note', 'sr-velocity', 'sr-length'], width: 228 },
-  { id: 'step_silent', items: [{ row: 'sr-keys', text: 'SILENT' }, { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228 },
-  { id: 'live', items: ['take', 'roll-view', 'octave', 'take-accent'], width: 228 },
-  { id: 'held_drum', lead: 'HELD:', items: ['held-velocity', 'held-chance-select', 'lock-pages'], width: 228 },
-  { id: 'drum_rec_long', items: [{ row: 'row-key', text: 'BLACK rec' }, 'row-select', 'step', 'steps-page'], width: 228 },
-  { id: 'drum_rec', items: [{ row: 'row-key', text: 'BLACK rec' }, 'row-select', 'step', 'accent'], width: 228 },
-  { id: 'drum_long', items: [{ row: ['row-key', 'row-select'], text: 'BLACK/SELECT row' }, 'step', 'accent', 'steps-page'], width: 228 },
-  { id: 'drum', items: ['row-key', 'step', 'accent', 'song-page'], width: 228 },
-  { id: 'roll', items: ['roll-keys', 'roll-view', 'octave', 'song-page'], width: 228 },
+  { id: 'step_record', items: ['sr-keys', { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228, modern: false },
+  { id: 'step_roll', items: ['sr-note', 'sr-velocity', 'sr-length'], width: 228, modern: false },
+  { id: 'step_silent', items: [{ row: 'sr-keys', text: 'SILENT' }, { row: 'sr-rest', text: 'LFO rest  KEY+LFO tie' }, 'sr-end'], width: 228, modern: false },
+  { id: 'live', items: ['take', 'roll-view', 'octave', 'take-accent'], width: 228, modern: false },
+  { id: 'held_drum', lead: 'HELD:', items: ['held-velocity', 'held-chance-select', 'lock-pages'], width: 228, modern: false },
+  { id: 'drum_rec_long', items: [{ row: 'row-key', text: 'BLACK rec' }, 'row-select', 'step', 'steps-page'], width: 228, modern: false },
+  { id: 'drum_rec', items: [{ row: 'row-key', text: 'BLACK rec' }, 'row-select', 'step', 'accent'], width: 228, modern: false },
+  { id: 'drum_long', items: [{ row: ['row-key', 'row-select'], text: 'BLACK/SELECT row' }, 'step', 'accent', 'steps-page'], width: 228, modern: false },
+  { id: 'drum', items: ['row-key', 'step', 'accent', 'song-page'], width: 228, modern: false },
+  { id: 'roll', items: ['roll-keys', 'roll-view', 'octave', 'song-page'], width: 228, modern: false },
   // (a patch without a note in any pattern while the store holds patterns, #1202 G8: how to fill it)
-  { id: 'empty', lead: 'EMPTY ', items: ['pattern-browse'], width: 228 },
+  { id: 'empty', lead: 'EMPTY ', items: ['pattern-browse'], width: 228, modern: false },
   // (the stored patterns' browser, seq_ui.c seq_br_draw)
-  { id: 'browse', items: [{ row: 'pattern-browse', text: 'PRESET choose  SEL load  HOME cancel' }], width: 228 },
-  { id: 'no_track', items: ['seq-back'], width: 224 },
+  { id: 'browse', items: [{ row: 'pattern-browse', text: 'PRESET choose  SEL load  HOME cancel' }], width: 228,
+    modern: { items: [{ row: 'pattern-pick', text: 'PRESET choose  SEL load  HOME cancel' }] } },   // (MODERN opens no browser)
+  { id: 'no_track', items: ['seq-back'], width: 224, modern: false },   // (MODERN: the page says Patch has no SEQ, D-1971)
   // the SONG page's two lines (seq_ui.c song_draw; FX+K1's copy is on the controls sheet only, for K3's room). While the
   // song shown plays, LFO's cue takes the delete's place: deleting an entry of a playing song is what an owner who does
   // not know the cue does instead (the delete stays on the controls sheet)
-  { id: 'song_1', items: ['song-entry', 'song-pattern', 'song-shift', 'song-repeat'], width: 224 },
-  { id: 'song_2', items: ['song-sel', 'song-preset', 'song-delete', 'song-back'], width: 228 },
-  { id: 'song_2_runs', items: ['song-sel', 'song-preset', 'song-cue', 'song-back'], width: 228 },
+  // (MODERN's SONG has none: its knob row names the knobs, the controls sheet teaches the rest, D-1980)
+  { id: 'song_1', items: ['song-entry', 'song-pattern', 'song-shift', 'song-repeat'], width: 224, modern: false },
+  { id: 'song_2', items: ['song-sel', 'song-preset', 'song-delete', 'song-back'], width: 228, modern: false },
+  { id: 'song_2_runs', items: ['song-sel', 'song-preset', 'song-cue', 'song-back'], width: 228, modern: false },
   // a device page's line above the footer (pages_ui.c page_row): PRESET's three jobs there; a device without presets,
   // the two held ones
-  { id: 'device', lead: 'PRESET:', items: [{ row: 'device-presets', text: 'preset' }, { row: 'patch', text: 'HOME+ patch' }, { row: 'tempo', text: 'PLAY+ tempo' }], width: 228 },
-  { id: 'device_plain', lead: 'PRESET:', items: [{ row: 'patch', text: 'HOME+ patch' }, { row: 'tempo', text: 'PLAY+ tempo' }], width: 228 },
+  // (MODERN has neither line, nor the settings page's: the controls sheet teaches, D-1970)
+  { id: 'device', lead: 'PRESET:', items: [{ row: 'device-presets', text: 'preset' }, { row: 'patch', text: 'HOME+ patch' }, { row: 'tempo', text: 'PLAY+ tempo' }], width: 228,
+    modern: false },
+  { id: 'device_plain', lead: 'PRESET:', items: [{ row: 'patch', text: 'HOME+ patch' }, { row: 'tempo', text: 'PLAY+ tempo' }], width: 228,
+    modern: false },
   // a settings page's line (the same place): PRESET still steps the patches there
-  { id: 'menu', items: ['menu-patches', 'menu-save', { row: 'menu-back', text: 'GLO back' }], width: 228 },
+  { id: 'menu', items: ['menu-patches', 'menu-save', { row: 'menu-back', text: 'GLO back' }], width: 228, modern: false },
 ];
-/** the parts the SEQ page's track line adds where they fit (seq_ui.c), each alone: HINT_ROW_<ROW> */
+/** the parts the SEQ page's track line adds where they fit (seq_ui.c), each alone: HINT_ROW_<ROW>; the modern layout's
+ *  (HINT_ROW_<ROW>_N) stand in the same places, a row it has not got by its own row */
 export const HINT_ROWS = ['sr-accent', 'sr-back', 'sr-back-sel', 'track', 'clear'];
+export const HINT_ROWS_MODERN: Record<string, string> = { 'sr-accent': 'sr-cursor', 'sr-back': 'sr-cursor', 'sr-back-sel': 'sr-cursor', clear: 'env', track: 'row-select' };
 
-/** a hint line's text */
-export function hintText(h: HintLine): string {
-  const rows = new Map(CONTROLS.map((r) => [r.id, r]));
+/** a hint line's text in a layout */
+export function hintText(h: HintLine, l: LayoutKey = 'classic'): string {
+  const rows = new Map(rowsOf(l).map((r) => [r.id, r]));
+  if (l !== 'classic' && h.modern === false) throw new Error(`controls: ${LAYOUT_NAME[l]} has no hint ${h.id}`);
+  if (l !== 'classic' && h.modern) h = { ...h, lead: h.modern.lead, items: h.modern.items };
   const items = h.items.map((it) => {
     for (const id of typeof it === 'string' ? [it] : [it.row].flat()) if (!rows.has(id)) throw new Error(`controls: hint ${h.id} names no row ${id}`);
     if (typeof it !== 'string') return it.text;
@@ -564,6 +998,7 @@ export function gestureSpec(g: Gesture): string {
   if (g.how === 'hold 2 s' && g.join !== 'together') out.push('t:hold');   // (buttons together: joined by "+", then 2 s)
   if (g.hold === 'step') out.push('t:hold step +');
   else if (g.hold === 'row') out.push('t:hold row +');
+  else if (g.hold === 'layer') out.push('t:hold a button +');
   else if (g.hold) out.push(`k:${g.hold}`, 't:+');
   out.push(g.do.map(part).join(g.join === 'list' ? '|' : g.join === 'together' ? '|t:+|' : '|t:/|'));
   if (g.how === 'tap') out.push('t:tap');
@@ -597,11 +1032,14 @@ export const stripDoes = (r: ControlRow, state?: HelpState): string =>
 
 /** the rows of one tab of one state in order (`patch-buttons` where the patch's buttons go): those the sheet lists, or
  * with `all` the rows `listed: false` keeps off it too */
-export function sheetRows(state: HelpState, tab: 'state' | 'everywhere', all = false): (ControlRow | typeof PATCH_BUTTONS)[] {
+export function sheetRows(state: HelpState, tab: 'state' | 'everywhere', all = false, l: LayoutKey = 'classic'): (ControlRow | typeof PATCH_BUTTONS)[] {
   const place = (r: { sheet?: Partial<Record<HelpState, number>>; everywhere?: Partial<Record<HelpState, number>> }): number | undefined =>
     tab === 'state' ? r.sheet?.[state] : r.everywhere?.[state];
-  const rows: (ControlRow | typeof PATCH_BUTTONS)[] = [...CONTROLS, PATCH_BUTTONS];
-  return rows.filter((r) => place(r) !== undefined && (all || !('listed' in r) || r.listed !== false)).sort((a, b) => place(a)! - place(b)!);
+  const modern = l === 'modern' && !all;   // (MODERN's sheet: D-1950; `all`, every row where it works, is the same in both)
+  const rows: (ControlRow | typeof PATCH_BUTTONS)[] = [...rowsOf(l), ...(modern ? modernSheetLines() : [])];
+  if (l === 'classic') rows.push(PATCH_BUTTONS);
+  return rows.filter((r) => place(r) !== undefined && (all || !('listed' in r) || r.listed !== false)
+    && (!modern || !('gesture' in r) || r.sheetOnly || (!r.gesture.hold && !r.gesture.first) || MODERN_DIRECT[r.id])).sort((a, b) => place(a)! - place(b)!);
 }
 
 // ---- the editor's and the README's words for the table
@@ -612,6 +1050,13 @@ export const HELP_STATE_TITLE: Record<HelpState, string> = {
   live: 'in a live take (REC on the SEQ page while running)', song: 'on the SONG page (SEL tapped on the SEQ page)', menu: 'in the settings menu (GLO)',
   sandbox: 'in sandbox mode (the editor’s patch over budget under Live)', step: 'in step record (REC on the SEQ page while stopped)',
 };
+/** the modern layout's titles where they differ: its sets (G1, D-1914) */
+const STATE_TITLE_MODERN: Partial<Record<HelpState, string>> = {
+  env: 'on TRACKS (ENV)', drum: 'on STEPS, a drum grid', roll: 'on STEPS, the piano roll',
+  live: 'in a live take (REC while running)', song: 'on SONG', step: 'in step record (REC on STEPS while stopped)',
+};
+/** a state's title in a layout */
+export const stateTitle = (s: HelpState, l: LayoutKey = 'classic'): string => (l === 'classic' ? undefined : STATE_TITLE_MODERN[s]) ?? HELP_STATE_TITLE[s];
 /** a condition in words: where the row applies */
 export const CONDITION_TEXT: Record<Condition, string> = {
   list: 'while a Page button’s list shows', dev_presets: 'a device with presets', dev_store: 'an assembly', dev_keys: 'a device that takes keys',
@@ -623,6 +1068,7 @@ export const CONDITION_TEXT: Record<Condition, string> = {
   oct_banks: 'the keys on a drum track of more than 11 rows', drum_banks: 'a drum track of more than 8 rows',
   learning: 'while MIDI learn mode waits for a knob or a drum key (HOME + SEL)', fx_effect: 'an effect, in an FX drawer or on the canvas',
   live_rec: 'while REC records and an armed track drives the device', song_runs: 'while the song shown plays',
+  taking: 'during a take (REC on, playing)',
 };
 
 /** K1..K4 named in a text: K2, or a range K1-K4 / K1..K4 (its first and last knob) */
@@ -649,7 +1095,7 @@ export function gestureText(g: Gesture): string {
   const part = (p: Part): string => {
     if ('button' in p) return p.button === 'OCT' ? 'OCT- / OCT+' : p.button;
     if ('encoder' in p) return p.encoder;
-    if ('knobs' in p) return p.knobs === '1234' ? 'K1..K4' : `K${p.knobs}`;
+    if ('knobs' in p) return p.knobs.length > 1 ? `K1..K${p.knobs.length}` : `K${p.knobs}`;
     switch (p.key) {
       case 'white': return 'a white key';
       case 'black': return p.n ? `black key ${p.n}` : 'a black key';
@@ -662,10 +1108,10 @@ export function gestureText(g: Gesture): string {
   let t = g.do.map(part).join(g.join === 'list' ? ', ' : g.join === 'together' ? ' + ' : ' / ');
   if (g.how === 'tap') t += ' tapped';
   if (g.how === 'twice') t += ' twice';
-  if (g.how === 'held') t += ' held + the keys';
+  if (g.how === 'held') t += !g.hold && 'button' in g.do[0] && g.do[0].button === 'FX' ? ' held + the keys' : ' held';
   if (g.how === 'hold 1 s') t += ' held 1 s';
   if (g.how === 'hold 2 s') t += ' held 2 s';
-  if (g.hold) t = `${g.hold === 'step' ? 'a held step' : g.hold === 'row' ? 'a held row key' : `${g.hold} held`} + ${t}`;
+  if (g.hold) t = `${g.hold === 'step' ? 'a held step' : g.hold === 'row' ? 'a held row key' : g.hold === 'layer' ? 'a button held' : `${g.hold} held`} + ${t}`;
   if (g.where) t += ` ${g.where}`;
   if (g.first) t = `${g.first} then ${t}`;
   return t;
@@ -691,18 +1137,18 @@ export function onlyIn(r: ControlRow): string {
   return s.length && s.length <= 4 ? ` (${s.map((x) => HELP_STATE_NAME[x].toLowerCase()).join(', ')})` : '';
 }
 /** the rows of a state's tab in the sheet's order, without the patch buttons, with those the sheet leaves out */
-export const stateRows = (s: HelpState): ControlRow[] => sheetRows(s, 'state', true).filter((r): r is ControlRow => 'gesture' in r);
+export const stateRows = (s: HelpState, l: LayoutKey = 'classic'): ControlRow[] => sheetRows(s, 'state', true, l).filter((r): r is ControlRow => 'gesture' in r);
 /** the rows any EVERYWHERE tab lists, each once, in their order */
-export function everywhereRows(): ControlRow[] {
+export function everywhereRows(l: LayoutKey = 'classic'): ControlRow[] {
   const first = (r: ControlRow): number => Math.min(...Object.values(r.everywhere ?? {}));
-  return CONTROLS.filter((r) => r.everywhere).sort((a, b) => first(a) - first(b));
+  return rowsOf(l).filter((r) => r.everywhere).sort((a, b) => first(a) - first(b));
 }
 
 /** what a fixed button does (modules.ts FIXED_DOES: the dock and the button editor): its rows, and the states' tabs that
  * list them */
-export function fixedDoes(b: Button): string {
+export function fixedDoes(b: Button, l: LayoutKey = 'classic'): string {
   const mine = (p: Part): boolean => 'button' in p && p.button === b;
-  return CONTROLS.filter((r) => r.gesture.join !== 'list' && (r.gesture.first === b || r.gesture.hold === b || r.gesture.do.some(mine))).map((r) => {
+  return rowsOf(l).filter((r) => r.gesture.join !== 'list' && (r.gesture.first === b || r.gesture.hold === b || r.gesture.do.some(mine))).map((r) => {
     const g = r.gesture;
     const how = g.first === b ? `then ${gestureText({ ...g, first: undefined })}: ` : g.first ? `after ${g.first}: ` : g.hold === b ? `held + ${gestureText({ ...g, hold: undefined })}: ` : g.join === 'together' ? `${gestureText(g)}: ` : g.how === 'hold 2 s' ? 'held 2 s: '
       : g.how === 'tap' ? 'tapped: ' : g.hold ? `with ${g.hold === 'step' ? 'a held step' : g.hold === 'row' ? 'a held row key' : `${g.hold} held`}: ` : '';
@@ -716,8 +1162,14 @@ export const README_END = '<!-- controls: end -->';
 /** the README's list of the FM-1's controls, between README_START and README_END (export-defs writes it, a test checks it) */
 export function readmeControls(): string {
   const line = (r: ControlRow, s?: HelpState): string => `**${gestureText(r.gesture)}** ${plainDoes(r, s) || 'go to the editor'}${whenText(r)}`;
-  const L = [README_START, '', `* **Everywhere:** ${everywhereRows().map((r) => line(r) + onlyIn(r)).join(' · ')}`];
-  for (const s of HELP_STATES) L.push(`* **${HELP_STATE_TITLE[s][0].toUpperCase()}${HELP_STATE_TITLE[s].slice(1)}:** ${stateRows(s).map((r) => line(r, s)).join(' · ')}`);
+  const L = [README_START];
+  for (const l of LAYOUT_KEYS) {
+    L.push('', `**${LAYOUT_LABEL[l]}** (${l === 'classic' ? 'the installer\'s box `Use legacy controls layout` ticked' : 'the box unticked'})`, '', `* **Everywhere:** ${everywhereRows(l).map((r) => line(r) + onlyIn(r)).join(' · ')}`);
+    for (const s of HELP_STATES) {
+      const t = stateTitle(s, l), rows = stateRows(s, l);
+      if (rows.length) L.push(`* **${t[0].toUpperCase()}${t.slice(1)}:** ${rows.map((r) => line(r, s)).join(' · ')}`);
+    }
+  }
   L.push('', README_END);
   return L.join('\n');
 }

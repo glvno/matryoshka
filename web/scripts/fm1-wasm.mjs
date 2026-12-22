@@ -5,7 +5,7 @@
 // or a Debian / Ubuntu clang-NN + lld-NN.
 //   npm run fm1-wasm [-- OUT.wasm]      (the engine goes to fm1-engine.wasm in OUT's folder)
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -31,15 +31,21 @@ function build(src, to) {
   const ld = findWasmLd();
   if (!clang || !ld) throw new Error(`fm1-wasm: needs clang with the wasm32 target (${clang ?? 'none found'}) and wasm-ld (${ld ?? 'none found'}): set CLANG / WASM_LD`);
   mkdirSync(dirname(to), { recursive: true });
-  const obj = `${to}.o`;
-  execFileSync(clang, [
-    '--target=wasm32', '-O2', '-ffreestanding', '-nostdlib', '-fno-builtin',
-    '-Wall', '-Werror', '-Wno-unused-function', '-Wno-incompatible-library-redeclaration',
-    '-c', '-o', obj, resolve(root, 'firmware/wasm', src),
-  ], { stdio: 'inherit' });
-  execFileSync(ld, ['--no-entry', '-z', 'stack-size=262144', '-o', to, obj], { stdio: 'inherit' });
-  rmSync(obj);
-  return to;
+  // Vitest workers and the emulator can build the same file at once. Share only the finished module.
+  const dir = mkdtempSync(resolve(dirname(to), '.fm1-build-'));
+  const obj = resolve(dir, 'app.o'), wasm = resolve(dir, 'app.wasm');
+  try {
+    execFileSync(clang, [
+      '--target=wasm32', '-O2', '-ffreestanding', '-nostdlib', '-fno-builtin',
+      '-Wall', '-Werror', '-Wno-unused-function', '-Wno-incompatible-library-redeclaration',
+      '-c', '-o', obj, resolve(root, 'firmware/wasm', src),
+    ], { stdio: 'inherit' });
+    execFileSync(ld, ['--no-entry', '-z', 'stack-size=262144', '-o', wasm, obj], { stdio: 'inherit' });
+    renameSync(wasm, to);
+    return to;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export const buildFm1Wasm = (to = out) => build('fm1_ui.c', to);

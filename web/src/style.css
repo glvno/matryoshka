@@ -2342,6 +2342,11 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .step > u { display: none; position: absolute; left: calc(50% - 4px); bottom: 0; z-index: 3; width: 8px; height: 8px; border-radius: 50%;
   background: var(--secondary); box-shadow: 0 0 0 1px var(--bar); cursor: pointer; }
 .step.locked > u { display: block; }
+/* Knob motion: a line across the same target, with the dot on it for a manual override. */
+.step.motion > u { display: block; left: 1px; right: 1px; width: auto; background: none; box-shadow: none; }
+.step.motion > u::before, .step.motion.locked > u::after { content: ''; position: absolute; background: var(--secondary); box-shadow: 0 0 0 1px var(--bar); }
+.step.motion > u::before { inset: 3px 0 2px; border-radius: 1px; }
+.step.motion.locked > u::after { inset: 0 calc(50% - 4px); border-radius: 50%; }
 .steps-screen { position: relative; }
 .lock-pop { position: fixed; min-width: 220px; max-width: 320px; padding: 6px; border-radius: 6px; background: var(--panel);
   border: 1px solid var(--line); box-shadow: 0 4px 14px rgb(0 0 0 / .35); font-size: 12px; }
@@ -2349,6 +2354,8 @@ svg.slack-cable .cable.pending { pointer-events: none; }
   letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .lock-pop .lock-row { display: grid; grid-template-columns: 1fr 90px 20px; gap: 4px; align-items: center; margin-top: 3px; }
 .lock-pop .lock-add { grid-template-columns: 1fr; }
+.lock-pop .lock-motion { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-top: 3px; }
+.lock-pop .lock-motion button { flex: none; }
 .lock-pop input, .lock-pop select { min-width: 0; font-size: 12px; }
 .lock-pop button { padding: 0 4px; background: none; border: 0; color: var(--muted); cursor: pointer; }
 .lock-pop button:hover { color: var(--secondary); }

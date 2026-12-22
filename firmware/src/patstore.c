@@ -89,7 +89,8 @@ static uint32_t pt_fnv(uint32_t h, const void *p, uint32_t n)
     return h;
 }
 
-static uint32_t pt_size(uint32_t len) { return PT_HDR + ((len + 3u) & ~3u); }
+static __attribute__((noinline)) uint32_t pt_size(uint32_t len) { return PT_HDR + ((len + 3u) & ~3u); }   /* (not inlined:
+                                                 * 90 B less) */
 static uint32_t pt_room(uint32_t sec) { return pt_tail[sec] ? PT_SEC - pt_tail[sec] : 0u; }
 
 static void pt_ensure(void)

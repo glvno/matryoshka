@@ -425,19 +425,24 @@ static void help_region_suite(void)
     uint32_t at = fc_help(), t, s, k, bad = 0;
     FILE *v30;
     check("the factory region holds this firmware's HELP section (D-1466)", at != 0u);
-    for (t = 0; t < 2u; t++)
+    for (t = 0; t < 2u * CTL_NLAYOUTS; t++)            /* (each layout's two tabs, #552) */
         for (s = 0; s < HS_COUNT; s++) {
             bad += fc_help_tab(at, t * HS_COUNT + s, l, sizeof l) != 0;
-            for (k = 0; k < CTL_TAB_MAX && CTL_SHEET[t][s][k] != CTL_END; k++)
-                bad += l[k] != CTL_SHEET[t][s][k];
+            for (k = 0; k < CTL_TAB_MAX && CTL_SHEET[t / 2u][t & 1u][s][k] != CTL_END; k++)
+                bad += l[k] != CTL_SHEET[t / 2u][t & 1u][s][k];
             bad += k == CTL_TAB_MAX || l[k] != CTL_END;
         }
     check("  each tab's lines as controls.h has them", bad == 0u);
-    for (k = bad = 0; k < CTL_NLINES; k++) {
+    for (k = bad = 0; k < CTL_NLINES; k++) {            /* (a line no tab shows: blank, help-section.ts) */
+        uint32_t shown = 0, t2, s2, j;
         int32_t n = fc_help_str(at, k, 1u, b, sizeof b);
-        bad += n < 0 || (k == CTL_PATCH_LINE) != (n == 0) || (n > 0 && !strchr(b, ':'));
+        for (t2 = 0; t2 < 2u * CTL_NLAYOUTS; t2++)
+            for (s2 = 0; s2 < HS_COUNT; s2++)
+                for (j = 0; j < CTL_TAB_MAX && CTL_SHEET[t2 / 2u][t2 & 1u][s2][j] != CTL_END; j++)
+                    shown |= CTL_SHEET[t2 / 2u][t2 & 1u][s2][j] == k;
+        bad += n < 0 || (k == CTL_PATCH_LINE || !shown) != (n == 0) || (n > 0 && !strchr(b, ':'));
     }
-    check("  every line's words, only the patch buttons' place empty", bad == 0u);
+    check("  every line a tab shows has its words, only the patch buttons' place and lines no tab shows empty", bad == 0u);
     check("  then the GUIDE's lines; none past them", fc_help_guide(at) > 100u && fc_help_str(at, CTL_NLINES, 1u, b, sizeof b) > 0
           && !strcmp(b, "#PRESS OCT- + OCT+") && fc_help_str(at, CTL_NLINES + fc_help_guide(at), 1u, b, sizeof b) < 0);
     check("  a string cut to the room given", fc_help_str(at, CTL_NLINES, 1u, b, 6u) == 5 && !strcmp(b, "#PRES"));

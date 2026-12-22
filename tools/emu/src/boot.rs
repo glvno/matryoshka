@@ -27,8 +27,9 @@
 //!    the bar says FACTORY PATCHES UPDATED, and the next boot rewrites nothing. Then the screen font (#602): an FM-1 with
 //!    the factory region but no font says SCREEN FONT MISSING:, then CONNECT TO MATRYOSHKA.LOL, INFO names the font it
 //!    lacks, the editor's install (FONT BEGIN, WRITE, COMMIT) is taken, INFO says the font is there, its sectors hold the
-//!    image and the screen is drawn as after a boot with the font. Without --link these checks are not made, and the
-//!    summary says so.
+//!    image and the screen is drawn as after a boot with the font. The same again over another, well-formed font in the
+//!    area (an FM-1 updating from a firmware that needed an older font, D-195): it is refused as missing, and the
+//!    install replaces it. Without --link these checks are not made, and the summary says so.
 //!
 //! Every machine but the font check's has the screen font in its flash (machine.rs installed_flash, font_only_flash):
 //! the part without the factory region is an FM-1 whose font install went through.
@@ -105,7 +106,8 @@ pub fn run(app: &[u8], link: Option<&[u8]>, out: &str) -> ExitCode {
         parts.push(("link", Box::new(move |t: &mut Run, e: &mut u64| linked(l, t, e))));
         parts.push(("factory-install", Box::new(move |t: &mut Run, e: &mut u64| factory_install(l, t, e))));
         parts.push(("slot-upgrade", Box::new(move |t: &mut Run, e: &mut u64| slot_upgrade(l, t, e))));
-        parts.push(("font-install", Box::new(move |t: &mut Run, e: &mut u64| font_install(l, t, e))));
+        parts.push(("font-install", Box::new(move |t: &mut Run, e: &mut u64| font_install(l, false, t, e))));
+        parts.push(("font-upgrade", Box::new(move |t: &mut Run, e: &mut u64| font_install(l, true, t, e))));
     }
     run_parts(&mut t, &mut emulated, parts);
     let wall = t0.elapsed().as_secs_f64();
@@ -463,44 +465,57 @@ fn install(m: &mut Machine, l: &mut Link, img: &[u8], font: bool) -> Result<(Opt
 /// The screen font over the link on the M1_EMU_MIDI build (#602): an FM-1 with the factory region but no font draws every
 /// size in its small type and says SCREEN FONT MISSING; INFO says the font area lacks the font this firmware needs (the
 /// image's id); the editor's install is taken, INFO says it holds the font, its sectors hold the image byte for byte, and
-/// the screen is drawn again in the full type: the same frame as an FM-1 booted with the font
-fn font_install(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
+/// the screen is drawn again in the full type: the same frame as an FM-1 booted with the font. `older`: the area holds
+/// another font first (an FM-1 updating from a firmware that needed it, D-195), well formed under its own id
+fn font_install(app: &[u8], older: bool, t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     let id = u32::from_le_bytes(FONT_IMAGE[12..16].try_into().unwrap());
-    let mut m = Machine::boot(app, Some(&factory_only_flash()));
+    let w = if older { "font upgrade" } else { "font link" };
+    let mut flash = factory_only_flash();
+    if older {
+        let mut old = FONT_IMAGE.to_vec();
+        old[0x1000] ^= 0x11;                            // (a byte of a table changed, the header's id its CRC again)
+        let crc = crate::png::crc32(&old[16..]);
+        old[12..16].copy_from_slice(&crc.to_le_bytes());
+        for (s, at) in crate::machine::font_sectors(&old).into_iter().enumerate() {
+            let part = &old[s * 0x1000..((s + 1) * 0x1000).min(old.len())];
+            flash[at..at + part.len()].copy_from_slice(part);
+        }
+    }
+    let mut m = Machine::boot(app, Some(&flash));
     let mut l = Link::new();
     l.run(&mut m, 1500)?;
     quick_start(&mut m, 9000)?;
     let missing = wait_text(&mut m, "SCREEN FONT MISSING", 4000)?;
-    t.snap(&m, "font-missing");
-    t.check("font link: without the font the bar says SCREEN FONT MISSING:", missing, format!("at {} ms", m.ms()));
+    t.snap(&m, if older { "font-older" } else { "font-missing" });
+    t.check(&format!("{w}: without its font the bar says SCREEN FONT MISSING:"), missing, format!("at {} ms", m.ms()));
     let connect = wait_text(&mut m, "CONNECT TO MATRYOSHKA.LOL", 6000)?;
-    t.check("font link: then CONNECT TO MATRYOSHKA.LOL", connect, format!("at {} ms", m.ms()));
+    t.check(&format!("{w}: then CONNECT TO MATRYOSHKA.LOL"), connect, format!("at {} ms", m.ms()));
     l.run(&mut m, 500)?;
     l.send(&[0xF0, PREFIX[0], PREFIX[1], PREFIX[2], HELLO, 0xF7]);
     let before = l.wait(&mut m, 1500, font_info)?;
-    t.check("font link: INFO says the firmware reads the font area, which lacks its font, and names the image's id",
+    t.check(&format!("{w}: INFO says the firmware reads the font area, which lacks its font, and names the image's id"),
         before == Some((1, id)), format!("{before:x?}, the image's id {id:#x}"));
     let (begin, pages, commit) = install(&mut m, &mut l, FONT_IMAGE, true)?;
-    t.check("font link: FONT BEGIN is acknowledged S_OK", begin == Some(0), format!("{begin:?}"));
-    t.check("font link: FONT WRITE takes every page of the image", pages.is_ok(), pages.map_or_else(|e| e, |n| format!("{n} pages")));
-    t.check("font link: FONT COMMIT is acknowledged S_OK", commit == Some(0), format!("{commit:?}"));
+    t.check(&format!("{w}: FONT BEGIN is acknowledged S_OK"), begin == Some(0), format!("{begin:?}"));
+    t.check(&format!("{w}: FONT WRITE takes every page of the image"), pages.is_ok(), pages.map_or_else(|e| e, |n| format!("{n} pages")));
+    t.check(&format!("{w}: FONT COMMIT is acknowledged S_OK"), commit == Some(0), format!("{commit:?}"));
     l.send(&[0xF0, PREFIX[0], PREFIX[1], PREFIX[2], HELLO, 0xF7]);
     let after = l.wait(&mut m, 1500, font_info)?;
-    t.check("font link: INFO says the font area holds the font", after == Some((3, id)), format!("{after:x?}"));
+    t.check(&format!("{w}: INFO says the font area holds the font"), after == Some((3, id)), format!("{after:x?}"));
     let f = m.flash();
     let placed = crate::machine::font_sectors(FONT_IMAGE).into_iter().enumerate().all(|(s, at)| {
         let part = &FONT_IMAGE[s * 0x1000..((s + 1) * 0x1000).min(FONT_IMAGE.len())];
         &f[at..at + part.len()] == part
     });
-    t.check("font link: the font area holds the image byte for byte", placed, String::new());
+    t.check(&format!("{w}: the font area holds the image byte for byte"), placed, String::new());
     // the home page again in the full type: the same frame as an FM-1 that booted with the font, at the same moment
     let mut done = Machine::boot(app, Some(&f));
     quick_start(&mut done, 9000)?;
     wait_text(&mut done, DEVICE_PAGE, 9000)?;
     done.run_for(6000)?;
     m.run_for(6000)?;
-    t.snap(&m, "font-installed");
-    t.check("font link: after the install the screen is drawn in the full type (as after a boot with the font)",
+    t.snap(&m, if older { "font-upgraded" } else { "font-installed" });
+    t.check(&format!("{w}: after the install the screen is drawn in the full type (as after a boot with the font)"),
         m.lcd() == done.lcd(), String::new());
     *emulated += m.ms() + done.ms();
     Ok(())

@@ -658,4 +658,7 @@ static void nudge_suite(void)
 
     teach_suite();
     seq_side_suite();
+    cfg.layout = 1;                                     /* (the held layers are MODERN's alone, D-1912) */
+    held_suite();
+    cfg.layout = 0;
 }

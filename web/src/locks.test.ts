@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // P-locks (#524): the model (track.ts), the binary (patchbin.ts lockRecord, locks.ts lockPlan) and the playing (engine.ts
-// locksStep). engine.c plays the same: golden kits steps-locks, steps-locks-poly.
+// locksStep). engine.c plays the same: golden kits steps-locks, steps-locks-poly, steps-motion, steps-motion-wave.
 import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
 import { DEFS } from './modules';
@@ -56,6 +56,33 @@ describe('P-locks: the model', () => {
     expect(setLock(setLock(l, 0, 5, 'res', null), 2, 5, 'cutoff', null)).toBeUndefined();
   });
 
+  it('keeps a manual override separate from the points under it, replacing only a matching phase', () => {
+    const row = lock(2, 5, 'cutoff', 300);
+    const first = { ...row, motion: 0 }, second = { ...row, motion: 15, value: 900 };
+    const points = fixLocks([second, { ...first, motion: 8, value: 100 }, first]);
+    expect(points).toEqual([first, second]);
+    const manual = setLock(points, 2, 5, 'cutoff', 400);
+    expect(locksAt(manual, 2)).toEqual([{ ...row, value: 400 }]);
+    expect(setLock(manual, 2, 5, 'cutoff', null)).toEqual(points);
+    const edited = setLock(manual, 2, 5, 'cutoff', 800, 7);
+    expect(edited).toEqual([{ ...row, value: 400 }, first, { ...row, motion: 7, value: 800 }]);
+    expect(setLock(edited, 2, 5, 'cutoff', null, 8)).toEqual([{ ...row, value: 400 }, { ...row, motion: 7, value: 800 }]);
+  });
+
+  it('allows a held choice but drops joins on choices and any motion on a fixed row', () => {
+    const { p, st, k } = rig();
+    const wave = lock(1, addModule(p, DEFS.osc, 0, 0).id, 'wave', 1);
+    const held = { ...wave, motion: 7, value: 3 };
+    const fixed = lock(2, addModule(p, DEFS.delay, 0, 0).id, 'length', 240);
+    const point = { ...lock(1, k.id, 'value', 1), motion: 0 };
+    const invalid = [{ ...wave, motion: 8 }, { ...fixed, motion: 0 }, { ...fixed, motion: 15 }];
+    st.locks = [wave, held, ...invalid, point, ...[-1, 16, 0.5].map((motion) => ({ ...point, motion, value: 2 }))];
+    st.patterns = [{ locks: [...invalid, held, point] }];
+    const track = validatePatch(p, DEFS).modules.find((m) => m.id === st.id)!;
+    expect(track.locks).toEqual([point, wave, held]);
+    expect(track.patterns?.[0]?.locks).toEqual([point, held]);
+  });
+
   it('validatePatch keeps a track\'s locks and drops them elsewhere', () => {
     const { p, st, k } = rig();
     st.locks = [lock(1, k.id, 'value', 2)];
@@ -82,6 +109,18 @@ describe('P-locks: the binary', () => {
     expect(deviceBudget(p).items.find((i) => i.key === 'locks')!.used).toBe(2);
   });
 
+  it('uses the high bits of the same six bytes for a motion point, including phase zero', () => {
+    const { p, st, k } = rig();
+    const row = lock(63, k.id, 'value', -1.5);
+    st.locks = [row, { ...row, motion: 0 }, { ...row, motion: 15 }];
+    expect(formatOf(p)).toBe(81);
+    expect(lockRecord(p, deviceView(p, true).patch).slice(9)).toEqual([
+      63, 0, 0, 0x80, 0xfe, 0xff,
+      0xbf, 0, 0, 0x80, 0xfe, 0xff,
+      0xff, 0xe0, 0, 0x80, 0xfe, 0xff,
+    ]);
+  });
+
   it('a lock on a module that is gone, or on an allocator setting, does not play; values are clamped to the range', () => {
     const { p, st, k } = rig();
     const al = addModule(p, DEFS.alloc, 0, 0);
@@ -105,6 +144,85 @@ describe('P-locks: the binary', () => {
 });
 
 describe('P-locks: the engine', () => {
+  it('interpolates at block rate under a manual lock, then holds the endpoint until the loop wraps', () => {
+    const { p, st, k } = rig();
+    st.locks = [
+      { ...lock(0, k.id, 'value', 0), motion: 10 },
+      lock(1, k.id, 'value', -0.5),
+      { ...lock(2, k.id, 'value', 0.8), motion: 2 },
+    ];
+    const e = new Engine(SR);
+    e.load(p);
+    e.transport(true);
+    const l = new Float32Array(STEP * 5);
+    e.render(l, new Float32Array(l.length));
+    expect(l[500]).toBe(0.5); // before the first point
+    expect(l[STEP / 2]).toBeCloseTo(0.1, 1);
+    expect(l[STEP / 2 + 256]).toBeGreaterThan(l[STEP / 2]); // same eighth, different blocks
+    expect(l[STEP + 500]).toBe(-0.5);
+    expect(l[2 * STEP - 500]).toBe(-0.5);
+    expect(l[2 * STEP + 600]).toBeCloseTo(0.74, 1);
+    expect(l[2 * STEP + 5000]).toBeCloseTo(0.8);
+    expect(l[3 * STEP + 5000]).toBeCloseTo(0.8);
+    expect(l[4 * STEP + 500]).toBe(0.5);
+    expect(l[4 * STEP + STEP / 2]).toBeCloseTo(0.1, 1);
+  });
+
+  it('holds a single turn over retriggers and resumes after a manual lock without carrying over the loop', () => {
+    const { p, st, k } = rig();
+    st.locks = [{ ...lock(0, k.id, 'value', 0.75), motion: 6 }, lock(2, k.id, 'value', -0.25)];
+    const e = new Engine(SR);
+    e.load(p);
+    e.transport(true);
+    expect(steps(e, 6)).toEqual([0.5, 0.75, -0.25, 0.75, 0.5, 0.75]);
+  });
+
+  it('wraps an explicit segment at the pattern length and holds its endpoint until the next sweep', () => {
+    const { p, st, k } = rig();
+    st.patterns = [{ len: 3, locks: [
+      { ...lock(0, k.id, 'value', 0.8), motion: 4 },
+      { ...lock(2, k.id, 'value', 0), motion: 12 },
+      { ...lock(3, k.id, 'value', -1), motion: 0 },
+    ] }];
+    const e = new Engine(SR);
+    e.load(p);
+    e.setPattern(1);
+    e.transport(true);
+    const l = new Float32Array(STEP * 4);
+    e.render(l, new Float32Array(l.length));
+    expect(l[STEP / 4]).toBeCloseTo(0.6, 1);
+    expect(l[STEP + 500]).toBeCloseTo(0.8);
+    expect(l[2 * STEP + 500]).toBeCloseTo(0.8);
+    expect(l[3 * STEP - STEP / 4]).toBeCloseTo(0.2, 1);
+    expect(l[3 * STEP + STEP / 4]).toBeCloseTo(0.6, 1);
+  });
+
+  it('reports the recording phase and monitors the knob across a note and a step until released', () => {
+    const { p, st, k } = rig();
+    const e = new Engine(SR);
+    e.load(p);
+    e.setRec(st.id, true);
+    e.transport(true);
+    e.render(new Float32Array(3200), new Float32Array(3200));
+    expect(e.stepsView()[0]).toMatchObject({ pos: 0, phase: 4 });
+    const edit = { id: st.id, pat: 0, module: k.id, param: 'value', locks: [
+      { ...lock(0, k.id, 'value', 0.25), motion: 4 }, lock(1, k.id, 'value', -0.25),
+    ] };
+    e.liveLocks({ ...edit, value: 0.75 });
+    e.thru(st.id, 64, 100);
+    const l = new Float32Array(4000);
+    e.render(l, new Float32Array(l.length));
+    expect(l[500]).toBe(0.75);
+    expect(l[3500]).toBe(0.75);
+    e.liveLocks({ ...edit, value: null });
+    e.render(l, new Float32Array(l.length));
+    expect(l[500]).toBe(-0.25);
+    e.render(l, new Float32Array(l.length));
+    expect(l[3500]).toBe(0.25); // the recorded value, not the monitor or the row's base
+    e.transport(false);
+    expect(steps(e, 1)).toEqual([0.5]);
+  });
+
   it('a locked step plays its lock, the next step the normal value; stop lets go', () => {
     const { p, st, k } = rig();
     st.locks = [lock(1, k.id, 'value', 0.9), lock(3, k.id, 'value', -0.7)];
@@ -148,3 +266,35 @@ describe('P-locks: the engine', () => {
     expect(steps(e, 4)).toEqual([0.5, 0.9, 0.5, 0.5]);
   });
 });
+
+for (const rebuild of ['arm', 'deferred arm', 'allocator', 'other patch'] as const) {
+  it(`keeps monitoring only across internal rebuilds: ${rebuild}`, () => {
+    const { p, st, k } = rig();
+    const allocator = addModule(p, DEFS.alloc, 0, 0);
+    st.locks = [lock(0, k.id, 'value', 0.2)];
+    const e = new Engine(SR);
+    e.load(p);
+    e.arm(st.id);
+    e.transport(true);
+    e.liveLocks({ id: st.id, pat: 0, module: k.id, param: 'value', value: 0.8, locks: st.locks });
+    const hear = () => {
+      const l = new Float32Array(256);
+      e.render(l, new Float32Array(256));
+      return l[255];
+    };
+    expect(hear()).toBeCloseTo(0.8);
+    if (rebuild === 'allocator') e.setParam(allocator.id, 'voices', 2);
+    else if (rebuild === 'other patch') e.load(structuredClone(p));
+    else {
+      if (rebuild === 'deferred arm') e.noteOn(60, 100);
+      e.arm([`m${st.id}`, `m${allocator.id}`]);
+      if (rebuild === 'deferred arm') {
+        expect(hear()).toBeCloseTo(0.8);
+        e.noteOff(60);
+      }
+    }
+    expect(hear()).toBeCloseTo(rebuild === 'other patch' ? 0.2 : 0.8);
+    e.liveLocks({ id: st.id, pat: 0, module: k.id, param: 'value', value: null, locks: st.locks });
+    expect(hear()).toBeCloseTo(0.2);
+  });
+}

@@ -248,7 +248,7 @@ static void fs_presets(fs_did_t *r, int named_only)
             continue;
         }
         if (!r->n++)
-            put(r->first, nm)[0] = 0;
+            put0(r->first, nm);
         r->what |= what;
     }
 }
@@ -256,22 +256,21 @@ static void fs_presets(fs_did_t *r, int named_only)
  * counted when they do not fit the bar (SAVED: 3 PRESETS); a preset not stored: why */
 static void fs_msg(char *out, const fs_did_t *r, int slot)
 {
-    char num[8], *q = put(out, MSG_SAVED);
+    char *q = put(out, MSG_SAVED);
     if (r->err && !r->n) {
-        put(out, r->err == DS_FULL ? "PRESETS FULL" : r->err == DS_NAME_FULL ? "PRESET NAME FULL" : "PRESET NOT STORED")[0] = 0;
+        put0(out, r->err == DS_FULL ? "PRESETS FULL" : r->err == DS_NAME_FULL ? "PRESET NAME FULL" : "PRESET NOT STORED");
         if (slot)                                       /* (the slot kept the values: PRESETS FULL, PATCH SAVED) */
-            put(out + str_len(out), ", PATCH SAVED")[0] = 0;
+            append(out, ", PATCH SAVED");
         return;
     }
     if (!r->n && !(r->what & DS_PATTERN)) {             /* (only the slot: SAVED, as SAVE always said) */
-        put(out, slot ? "SAVED" : MSG_SAVED_NOTHING)[0] = 0;
+        put0(out, slot ? "SAVED" : MSG_SAVED_NOTHING);
         return;
     }
     if (r->n == 1u)
         q = put(q, r->first);
     else if (r->n) {
-        fmt_int(num, (int32_t)r->n);
-        q = put(put(q, num), MSG_SAVED_PRESETS);
+        q = put(put_int(q, (int32_t)r->n), MSG_SAVED_PRESETS);
     }
     if (r->what & DS_PATTERN)
         q = put(q, r->n ? MSG_SAVED_PATTERN : &MSG_SAVED_PATTERN[3]);   /* (alone: SAVED: PATTERN) */
@@ -279,7 +278,7 @@ static void fs_msg(char *out, const fs_did_t *r, int slot)
         q = put(q, MSG_SAVED_PATCH);
     *q = 0;
     if (r->n == 1u && text_w(&FONT_S, out, -1) > 236u) {   /* (one long name: counted instead) */
-        q = put(put(out, MSG_SAVED), "1 PRESET");
+        q = put_ab(out, MSG_SAVED, "1 PRESET");
         if (r->what & DS_PATTERN)
             q = put(q, MSG_SAVED_PATTERN);
         if (slot)
@@ -307,11 +306,11 @@ static int fs_save(uint8_t *slot, uint32_t len, uint32_t cap, int factory, char 
     write = r.err || (r.what & DS_PATFULL) || !cur || !fs_same_rest(cur, n, slot, len)
         || (!(r.what & DS_PATTERN) && !fs_same_steps(cur, n, slot, len));
     if (!write && !r.n && !(r.what & DS_PATTERN)) {
-        put(msg, MSG_SAVED_NOTHING)[0] = 0;
+        put0(msg, MSG_SAVED_NOTHING);
         return 0;
     }
     fs_msg(msg, &r, write);
     if (r.what & DS_PATFULL)
-        put(msg, MSG_SAVED_PAT_FULL)[0] = 0;
+        put0(msg, MSG_SAVED_PAT_FULL);
     return write;
 }

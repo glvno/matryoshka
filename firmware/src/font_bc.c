@@ -16,7 +16,8 @@
 static uint8_t font_ok;                         /* the font area holds this firmware's font (font_area.c fa_scan) */
 #endif
 
-/* the font f's tables, or FONT_S's in f's line box (in fb) while the font area does not hold this firmware's font */
+/* the font f's tables, or FONT_S's in f's line box (in fb) while the font area does not hold this firmware's font (FONT_S
+ * is the firmware's own) */
 static const font_t *font_use(const font_t *f, font_t *fb)
 {
 #if FONT_AREA
@@ -64,6 +65,32 @@ static const uint16_t KNOB_HUE[4] = {P_CORAL, P_GOLD, P_SEA, P_SAND};   /* K1..K
 #define CAP_H 13u
 static uint32_t cap_w(uint32_t k);
 #define CAP_ADV(k) (cap_w(k) + 1u)                    /* a keycap's advance: it and a pixel */
+/* a track's record arm in a text, MODERN (D-1979, Ableton Live's Arm button): the byte 14 (ARM_ON) a disc filled in the
+ * record red, the byte 15 (ARM_OFF, armable and not armed) its ring in the muted ink; as high as the capitals, centred
+ * on them, a gap after. On the coral of a selection or on red both take the text's ink. The same renderers draw them
+ * as the knobs; the screen as text names them ARMED and UNARMED (screen_text.h scr_words) */
+#define ARM_ON "\016"
+#define ARM_OFF "\017"
+#define P_RED 0xE249u                                 /* (ui.c C_RED) */
+#define P_MUTED 0x9CF2u                               /* (ui.c C_DIM) */
+#define ARM_D(f) (((uint32_t)(f)->base - 2u) | 1u)    /* its diameter: the capitals' height, odd */
+#define ARM_ADV(f) (ARM_D(f) + 3u)
+
+/* row r of the arm mark (on: filled) onto row[] (w px wide) from px; fg the text's ink */
+static void arm_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, int on, uint32_t px, uint16_t fg)
+{
+    int32_t d = (int32_t)ARM_D(f), i = (int32_t)r - 1 - ((int32_t)f->base - d) / 2, dy = 2 * i + 1 - d, j, in = d - 3;
+    uint32_t m = px + (uint32_t)d / 2u;
+    uint16_t c;
+    if (i < 0 || i >= d)
+        return;
+    c = m < w && (row[m] == P_CORAL || row[m] == P_RED) ? fg : on ? P_RED : P_MUTED;
+    for (j = 0; j < d; j++) {
+        int32_t dx = 2 * j + 1 - d, q = dx * dx + dy * dy;
+        if (q <= d * d && (on || q > in * in) && px + (uint32_t)j < w)
+            row[px + (uint32_t)j] = c;
+    }
+}
 
 /* row r of the edited dot onto row[] (w px wide) from px, in c: rows 1 .. base of the line box hold the capitals */
 static void ed_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint32_t px, uint16_t c)
@@ -113,7 +140,11 @@ static uint32_t letters_w(const font_t *f, const char *s)
 }
 
 /* the width of the first n characters of s (n < 0: all of it) */
-static uint32_t text_w(const font_t *f, const char *s, int32_t n)
+static uint32_t text_w(const font_t *f, const char *s, int32_t n);
+/* text_w(f, s, -1), the whole text's width, a shorter call at its ~50 places */
+static __attribute__((noinline)) uint32_t text_w1(const font_t *f, const char *s) { return text_w(f, s, -1); }
+#define text_w(f, s, n) (__builtin_constant_p(n) && (n) == -1 ? text_w1((f), (s)) : (text_w)((f), (s), (n)))
+static uint32_t (text_w)(const font_t *f, const char *s, int32_t n)
 {
     font_t fb;
     uint32_t w = 0;
@@ -128,18 +159,27 @@ static uint32_t text_w(const font_t *f, const char *s, int32_t n)
             w += KNOB_ADV(f);
         else if (c == 5u)
             w += ED_ADV(f);
+        else if (c - 14u < 2u)
+            w += ARM_ADV(f);
         else if (c - 6u < 2u)
             w += CAP_ADV(c - 6u);
     }
     return w;
 }
 
-/* the coverage of glyph g's row r of the line box (two pixels a byte, high nibble first), or 0 for an empty row: font_bc.h
- * keeps only a glyph's ink rows, from g->y until the next glyph's begin */
-static const uint8_t *glyph_row(const font_t *f, const fglyph_t *g, uint32_t r)
+/* glyph g's row r of the line box: the nibble of its first pixel in its font's bits (two pixels a byte, high nibble
+ * first, the rows with no padding: D-195), or -1 for an empty row. font_bc.h keeps only a glyph's ink rows, from g->y
+ * until the next glyph's begin */
+static int32_t glyph_row(const fglyph_t *g, uint32_t r)
 {
-    uint32_t o = g->off + (r - g->y) * ((g->w + 1u) / 2u);
-    return r >= g->y && o < g[1].off ? f->bits + o : 0;
+    uint32_t o = 2u * g->off + (r - g->y) * g->w;
+    return r >= g->y && o + g->w <= 2u * g[1].off ? (int32_t)o : -1;
+}
+
+/* the coverage (0..15) of nibble q of bits */
+static inline uint32_t glyph_a(const uint8_t *bits, uint32_t q)
+{
+    return q & 1u ? bits[q >> 1] & 15u : bits[q >> 1] >> 4;
 }
 
 /* the ink -> paper ramp of one text (16 coverage steps) */
@@ -175,9 +215,9 @@ static void cap_row(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, uint
     text_ramp(lut, bg, c);
     for (x = px + 4u, q = 0; lab[q]; q++) {
         const fglyph_t *g = &s->g[s->map[lab[q] - 0x20u]];
-        const uint8_t *bits = glyph_row(s, g, (uint32_t)i - 1u);
-        for (j = 0; bits && j < (int32_t)g->w; j++) {
-            uint32_t a = (j & 1) ? bits[j >> 1] & 15u : bits[j >> 1] >> 4, at = x + (uint32_t)(j + g->x);
+        int32_t n = glyph_row(g, (uint32_t)i - 1u);
+        for (j = 0; n >= 0 && j < (int32_t)g->w; j++) {
+            uint32_t a = glyph_a(s->bits, (uint32_t)(n + j)), at = x + (uint32_t)(j + g->x);
             if (a && at < w)
                 row[at] = lut[a];
         }
@@ -216,7 +256,7 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
         for (k = 0; s[k] && (n < 0 || k < n); k++) {
             uint32_t c = (uint8_t)s[k], gw, j;
             const fglyph_t *g;
-            const uint8_t *bits;
+            int32_t nb;
             uint8_t gi = c >= 0x20u && c < 0x7Fu ? f->map[c - 0x20u] : 255u;
             if (c - 1u < 4u) {                   /* a knob */
                 knob_row(row, w, f, r, c - 1u, px);
@@ -230,6 +270,12 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
                     break;
                 continue;
             }
+            if (c - 14u < 2u) {                  /* the arm mark */
+                arm_row(row, w, f, r, c == 14u, px, fg);
+                if ((px += ARM_ADV(f)) >= w)
+                    break;
+                continue;
+            }
             if (c - 6u < 2u) {                   /* an OCT keycap */
                 cap_row(row, w, f, r, c - 6u, px, fg);
                 if ((px += CAP_ADV(c - 6u)) >= w)
@@ -240,9 +286,9 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
                 continue;
             g = &f->g[gi];
             gw = g->w;
-            bits = glyph_row(f, g, r);
-            for (j = 0; bits && j < gw; j++) {
-                uint32_t a = (j & 1u) ? bits[j >> 1] & 15u : bits[j >> 1] >> 4, at = px + (uint32_t)((int32_t)j + g->x);
+            nb = glyph_row(g, r);
+            for (j = 0; nb >= 0 && j < gw; j++) {
+                uint32_t a = glyph_a(f->bits, (uint32_t)nb + j), at = px + (uint32_t)((int32_t)j + g->x);
                 if (a && at < w)
                     row[at] = lut[a];
             }

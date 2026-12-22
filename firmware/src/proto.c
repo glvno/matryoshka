@@ -45,8 +45,9 @@
  *                                                               bit 2 PATTERN, bit 3 SONG
  *   static void m1_sandbox(const sb_page_t *s);                 SANDBOX: the editor's page while its patch is a sandbox patch
  *   static int  m1_midi_out(void);                              GLO > MIDI > NOTES > MIDI OUT is on (INFO says so, with feature bit 8)
- *   static int  m1_editor_ignore(void);                         GLO > LINK > CONNECTIONS > EDITOR is at IGNORE (INFO says so, with feature
- *                                                               bit 19; the firmware refuses nothing, #702)
+ *   static uint32_t m1_panel_flags(void);                       INFO's flags M1_INFO_EDITOR_IGNORE (GLO > LINK > CONNECTIONS > EDITOR
+ *                                                               is at IGNORE, with feature bit 19; the firmware refuses nothing, #702)
+ *                                                               and M1_INFO_MODERN (the MODERN image, with feature bit 50, #552)
  *   static uint32_t m1_one_core(void);                          why the FM-1 runs on one core until power-off (INFO byte 28,
  *                                                               #1702: hal/fm1_cpu1.h FM1_C1_*), 0 = not barred
  *   static int  m1_test_key(uint32_t id, int down);             the device test mode (#291): a panel key held / let go as if
@@ -144,7 +145,7 @@ enum { C_PADS = 0x1D, R_PADS_NOW = 0x64 };                  /* the global pad ma
 enum { R_PATTERN_OP = 0x65 };                               /* unasked (#1177, #1178, D-838, D-841, D-848): the SEQ page copied
                                                              * a pattern, cleared every pattern and song, doubled, halved or
                                                              * shifted a pattern; op u8, from u8, to u8, hash u32 LE (0 but for
-                                                             * op 6's shift; op 3 is retired; m1_pattern_op_now) */
+                                                             * shifts and scope; op 3 is retired; m1_pattern_op_now) */
 enum { C_VOICE = 0x03, R_VOICE_NOW = 0x6A };               /* a DX7's voice (#1338, feature bit 37): VOICE module u8 + its
                                                              * DX7_NDATA packed bytes, from the editor, into the running patch
                                                              * live, no answer; unasked VOICE_NOW the same after a voice row
@@ -214,22 +215,26 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #define M1_FEATURES6_SAMPLES 0u
 #endif
 #define M1_FEATURES6 (127u | M1_FEATURES6_SAMPLES)           /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 (1.35) = loading a v2 drawer preset rebuilds the drawer (drawer.c, D-1685); bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 (1.35) = EFFECTS / EFFECT, the built-in effects and the effect store (D-1687); bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694); bit 47 = stored samples (D-1614: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET; smp_link.c, the Sampler, format 75) */
-#define M1_FEATURES7 3u                                      /* INFO byte 27, feature bits 48..55 (1.36): bit 48 = PRESET_LOAD, the editor's Live pick of a stored drawer preset the FM-1 loads itself (D-1698; 1.35.0 has bit 41's drawer rebuild without it); bit 49 (1.40) = palette scenes: an entry whose last device is the SCN1 marker loads its presets into the patch playing, with no PARAM_NOW for their rows (palette.c, D-1393; web protocol.ts FEATURE27_SCENES) */
+#define M1_FEATURES7 7u                                      /* INFO byte 27, feature bits 48..55 (1.36): bit 48 = PRESET_LOAD, the editor's Live pick of a stored drawer preset the FM-1 loads itself (D-1698; 1.35.0 has bit 41's drawer rebuild without it); bit 49 (1.40) = palette scenes: an entry whose last device is the SCN1 marker loads its presets into the patch playing, with no PARAM_NOW for their rows (palette.c, D-1393; web protocol.ts FEATURE27_SCENES); bit 50 = the controls layout: INFO's flags bit 4 says MODERN (#552; each image has one, D-1962) */
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: GLO > MIDI > NOTES > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > LINK > CONNECTIONS > EDITOR is at IGNORE, the
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
+#define M1_INFO_MODERN 16u                                   /* INFO byte 3 (flags) bit 4: this is the MODERN image, else the
+                                                              * LEGACY one (with feature bit 50, #552, D-1962) */
 #define M1_PNAME 16u                                         /* a preset's name (presetstore.c PS_NAME) */
 #define M1_PVALS 176u                                        /* a preset's values at most in a v1 frame (PRESET_PUT, PRESET_DATA; 88 before feature bit 17) */
 #define M1_P2_WORDS 352u                                     /* a v2 payload's words at most (presetstore.c PS_MAXW, main.c checks) */
 #define M1_SLOTS 64u                                         /* the bank's ids (slotstore.c) */
 static uint32_t bank_slots = M1_SLOTS;                       /* the slots there are (slotstore.c pt_claim: 60 once the pattern store is on) */
 #define M1_NAME 20u
-enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED, S_BANK };
+enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED, S_BANK, S_WAIT };   /* (S_WAIT: a
+                                                              * palette switch waits for the bar line, the edit refused, D-2039) */
 #ifdef M1_SAMPLES
 static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len);   /* smp_link.c: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET (0x08 .. 0x0B) */
 #endif
 
-static uint8_t m1_up[M1_PATCH_MAX] ENG_POOL, m1_cur[M1_PATCH_MAX] ENG_POOL;     /* the patch as it runs (parameter edits included) */
+static uint8_t m1_up[M1_PATCH_MAX] ENG_POOL __attribute__((aligned(4)));      /* also pl_copy's rollback words */
+static uint8_t m1_cur[M1_PATCH_MAX] ENG_POOL;                                  /* the patch as it runs (parameter edits included) */
 static uint32_t m1_up_got, m1_up_total, m1_cur_len;
 
 static uint16_t m1_crc16(const uint8_t *d, uint32_t n) { return (uint16_t)crc16_from(0xFFFFu, d, n); }   /* (crc16.h) */
@@ -323,7 +328,7 @@ static void m1_info(void)
     p[1] = ENG_MAX_MODULES;
     p[2] = ENG_MAX_CABLES;
     p[3] = (uint8_t)((m1_flash_ok() ? 1u : 0u) | (m1_cur_len ? 2u : 0u) | (m1_midi_out() ? M1_INFO_MIDI_OUT : 0u)
-                     | (m1_editor_ignore() ? M1_INFO_EDITOR_IGNORE : 0u));
+                     | m1_panel_flags());
     p[4] = 255u;                                             /* (was the delay count: any number since 1.10, the effect memory holds their lines) */
     p[5] = M1_FEATURES;
     p[6] = M1_FEATURES2;
@@ -481,7 +486,7 @@ static void m1_panel_on(uint32_t mask)
     m1_edited = 1;
 }
 
-static void m1_patch_att(uint32_t mod, uint32_t input, int32_t v)
+static __attribute__((noinline)) void m1_patch_att(uint32_t mod, uint32_t input, int32_t v)
 {
     uint32_t at = m1_record(mod);
     if (!at || input >= 2u || DEFS[M1_TYPE(m1_cur[at])].cvbase < 0)
@@ -906,6 +911,11 @@ static int m1_wide_due(uint32_t s)
         return 0;
     return m1_can_wide() ? 1 : -1;
 }
+/* Do not reinterpret an old header: e.g. the same flag can mean disabled inputs or wavetables. */
+static int m1_motion_ready(void)
+{
+    return m1_cur[1] >= ENG_MOTION_FMT || !eng_raise(m1_cur, &m1_cur_len, M1_PATCH_MAX, ENG_MOTION_FMT);
+}
 /* a Steps section as the engine has it into the binary (SAVE keeps it): s ENG_SEC_NOTES the notes (pattern 1 of each
  * track), ENG_SEC_PATTERNS the patterns and songs (format 48), ENG_SEC_LOCKS the P-locks (format 49, #524), the patterns
  * of bit mask omit left out (the clean linked ones, m1_pat_clean: their content is the store's, #901; bit 0, pattern 1,
@@ -916,6 +926,8 @@ static int m1_steps_write(uint32_t s, uint64_t omit)
 {
     uint32_t sec, old;
     int n, up;
+    if (s == ENG_SEC_LOCKS && m1_cur[1] < ENG_MOTION_FMT && eng_has_motion() && !m1_motion_ready())
+        return 0;
     if (m1_steps_size(s, omit, &sec, &old, &n))
         return 0;
     up = n > 0 ? m1_wide_due(s) : 0;
@@ -973,6 +985,8 @@ static void m1_patch_patterns(void)
     if (!ok)
         m1_patch_full();
 }
+/* A pre-48 patch that could not be upgraded at load cannot store a copy (as in m1_steps_size). */
+static int m1_can_copy(void) { return m1_cur[1] >= 48u; }
 /* the patterns, songs and P-locks into the binary, saying whether they went in (#1177): 0 when it could not hold them
  * (it keeps its old sections then, and the caller undoes the engine's change) */
 static int m1_patterns_fit(void)
@@ -1128,7 +1142,8 @@ static int m1_patch_links(const uint8_t *s, uint32_t n)
     return 1;
 }
 /* unasked (#901): the running patch's link of pattern p changed on the FM-1 (the SEQ page's load, save and save as new,
- * SAVE writing it back): u8 pattern, u16 id (0 none), u32 the payload's hash as stored */
+ * SAVE writing it back): u8 pattern (bit 7: history restores just the link, not its payload), u16 id
+ * (0 none), u32 the payload's hash as stored */
 static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash)
 {
     uint8_t b[7];
@@ -1141,7 +1156,7 @@ static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash)
     m1_reply(R_PAT_LINK_NOW, b, sizeof b);
 }
 /* unasked (#1177, #1178): the SEQ page ran a pattern command the editor runs on its copy too, as one undo step there:
- * op u8 (patlink.c PATTERN_OP_*), from u8, to u8, hash u32 LE (0; the shift: its steps and row, protocol.ts PATTERN_OP) */
+ * op u8 (patlink.c PATTERN_OP_*), from u8, to u8, hash u32 LE (op 10: 0 all tracks, else module + 1; protocol.ts PATTERN_OP) */
 static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to, uint32_t hash)
 {
     uint8_t b[7], k;
@@ -1201,7 +1216,7 @@ static void m1_song_now(uint32_t s)
 
 /* the stored copy follows a macro range edit: update, append or remove the entry (the section comes last but for the
  * MIDI mappings, which follow it: what comes after it moves) */
-static void m1_patch_range(uint32_t mod, uint32_t pin, uint32_t par, int on, uint32_t lo, uint32_t hi)
+static __attribute__((noinline)) void m1_patch_range(uint32_t mod, uint32_t pin, uint32_t par, int on, uint32_t lo, uint32_t hi)
 {
     uint32_t sec = m1_range_section(), i, n, at;
     if (!sec) {
@@ -1382,6 +1397,34 @@ static __attribute__((noinline)) void m1_cmd_fact_read(const uint8_t *d, uint32_
 #define M1_RX_A (2u + 4u * M1_TRACK_WORDS + 8u)                 /* TRACK */
 #define M1_RX_B (5u + M1_PNAME + 4u * M1_PVALS)                 /* PRESET_PUT (PRESET_GET builds its reply, as long, in d) */
 #define M1_RX_MAX (M1_RX_A > M1_RX_B ? M1_RX_A : M1_RX_B)
+static int pal_refuse(void);                                 /* (ui.c: a palette switch waits, the patch is not edited) */
+/* an edit from the editor while a palette switch waits for the bar line (D-2038, D-2039): refused, as the panel's are.
+ * The editor hears an unasked ACK cmd, 0, S_WAIT (it says SWITCHING AT NEXT BAR; an older one ignores an ACK it did not
+ * ask for), and where a report exists the value the FM-1 keeps, so an editor of any version follows it back. 1: refused */
+static __attribute__((noinline)) int m1_wait_refused(uint32_t cmd, const uint8_t *d, uint32_t len)
+{
+    switch (cmd) {
+    case C_PARAM: case C_ATT: case C_RANGE: case C_MAP: case C_VOICE: case C_TRACK: case C_PATTERN: case C_SONG:
+    case C_BYPASS: case C_PRESET_LIVE: case C_PRESET_LOAD:
+        break;
+    default:
+        return 0;
+    }
+    if (!pal_refuse())
+        return 0;
+    if (cmd == C_PARAM && len >= 2u && eng_param_ok(d[0], d[1], eng_get_param(d[0], d[1])))
+        m1_param_now(d[0], d[1], eng_get_param(d[0], d[1]));
+    else if (cmd == C_TRACK && len >= 2u && eng_type(d[0]) == T_STEPS)
+        m1_track_now(d[0]);
+    else if (cmd == C_PATTERN)
+        m1_pattern_now();
+    else if (cmd == C_SONG && len >= 1u && d[0] < ENG_SONGS)
+        m1_song_now(d[0]);
+    else if (cmd == C_MAP)
+        m1_map_now(0, 0, 0);
+    m1_ack(cmd, 0, S_WAIT, 0);
+    return 1;
+}
 static int m1_handle(const uint8_t *f, uint32_t n)
 {
     static uint8_t d[M1_RX_MAX] ENG_POOL;              /* (the largest frame: TRACK or PRESET_PUT; static, in the pool) */
@@ -1399,6 +1442,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         m1_slot_back();                                      /* (a mode 1 SLOT_GET cut off: the running patch back first) */
     if (f[3] == C_PRESET_GET || f[3] == C_PRESET_PUT)
         p2_got = 0;
+    if (m1_wait_refused(f[3], d, len))
+        return 1;
     switch (f[3]) {
     case C_DEVICE_SETTINGS: {
         uint8_t out[37];                                     /* (37: the read 3's, D-1460, D-1128, D-908) */
