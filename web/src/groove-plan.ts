@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { canFitGroup, solveGroup, type PairResult, type PartChoice } from './groove-pair';
 
-export const maxParts = 4;
 export const newPart = (name: string): PartChoice => ({ name, minVoices: 1, keepFx: false });
 export type Plan = { groups: number[][]; unmatched: number[] };
 export type Lineup = { plans: Plan[]; results: Record<number, PairResult>; reason?: string };
@@ -25,23 +24,21 @@ export const patchesFor = (plan: Plan, lineup: Lineup) => plan.groups.map(group 
 
 /** One worker per dialog. Keep boolean answers across edits, not hundreds of complete patches. */
 export class Planner {
-  private fits = new Map<string, boolean>();
+  private known = new Map<string, boolean>();
   private solved = new Map<string, PairResult>();
 
   private possible(choices: PartChoice[]) {
     const key = JSON.stringify(choices);
-    let fits = this.fits.get(key);
+    let fits = this.known.get(key);
     if (fits === undefined) {
       fits = canFitGroup(choices);
-      this.fits.set(key, fits);
+      this.known.set(key, fits);
     }
     return fits;
   }
 
-  canAdd(parts: PartChoice[], units: number, name: string): boolean {
-    if (parts.length >= maxParts) return false;
-    const next = [...parts, newPart(name)];
-    return assignments(next.length, units).some(groups => groups.every(group => this.possible(group.map(i => next[i]))));
+  fits(parts: PartChoice[], units: number): boolean {
+    return assignments(parts.length, units).some(groups => groups.every(group => this.possible(group.map(i => parts[i]))));
   }
 
   arrange(parts: PartChoice[], units: number): Lineup {
@@ -54,9 +51,9 @@ export class Planner {
       const choices = group.map(i => parts[i]);
       const key = JSON.stringify(choices);
       const result = keep.get(key) ?? this.solved.get(key) ??
-        (this.fits.get(key) === false && units > 1 ? null : solveGroup(choices));
+        (this.known.get(key) === false && units > 1 ? null : solveGroup(choices));
       if (result) {
-        this.fits.set(key, !!result.patch);
+        this.known.set(key, !!result.patch);
         if (result.patch) keep.set(key, result);
         else if (units === 1) lineup.reason = result.reasons.join(' ');
       }

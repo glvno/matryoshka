@@ -4,12 +4,13 @@ import { cpuSettings } from './cpu';
 import { Fm1Engine } from './fm1-engine';
 import { DEVICE_SR } from './modules';
 import { encodePatch } from './patchbin';
-import { instruments, type Instrument, type PartChoice } from './groove-pair';
+import { instruments, whyNot, type Instrument, type PartChoice } from './groove-pair';
 import { Planner, type Lineup } from './groove-plan';
 import type { Patch } from './patch';
 
-export type Job = { parts: PartChoice[]; units: number; velLevel: number | null; add?: string } | { patches: Patch[]; wasm: string };
-export type Reply = { catalog: readonly Instrument[] } | { lineup: Lineup } | { available: boolean } | { audio: Float32Array[]; rate: number } | { error: string };
+/** `ask`: only whether the parts fit, or why they do not fit one FM-1, instead of the whole lineup */
+export type Job = { parts: PartChoice[]; units: number; velLevel: number | null; ask?: 'fits' | 'why' } | { patches: Patch[]; wasm: string };
+export type Reply = { catalog: readonly Instrument[] } | { lineup: Lineup } | { fits: boolean } | { why: string[] } | { audio: Float32Array[]; rate: number } | { error: string };
 const worker = globalThis as unknown as { onmessage(e: MessageEvent<Job>): void; postMessage(reply: Reply, transfer?: Transferable[]): void };
 let engine: WebAssembly.Module | undefined;
 let planner = new Planner();
@@ -44,8 +45,8 @@ worker.onmessage = async ({ data }) => {
         cpuSettings.velLevel = data.velLevel;
         planner = new Planner();
       }
-      worker.postMessage(data.add === undefined ? { lineup: planner.arrange(data.parts, data.units) }
-        : { available: planner.canAdd(data.parts, data.units, data.add) });
+      worker.postMessage(data.ask === 'fits' ? { fits: planner.fits(data.parts, data.units) }
+        : data.ask === 'why' ? { why: whyNot(data.parts) } : { lineup: planner.arrange(data.parts, data.units) });
     } else await preview(data.patches, data.wasm);
   } catch (error) { worker.postMessage({ error: (error as Error).message }); }
 };

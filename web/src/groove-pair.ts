@@ -31,6 +31,8 @@ export type Instrument = Performance & { name: string; voices: Voice; fx: boolea
 export type PartChoice = Partial<Performance> & { name: string; minVoices: number; keepFx: boolean };
 export type PairResult = {
   patch: Patch | null; voices: Voice[]; effects: string; free: number; cpu: number; room: boolean;
+  /** what each part kept of its own effects (null: it has none), and whether they share a delay and a reverb */
+  drawers: (Drawer | null)[]; shared: boolean;
   reasons: string[]; changes: string[];
 };
 
@@ -77,7 +79,7 @@ function lightKit(): AssemblyDef {
 
 type Part = { def: AssemblyDef; source?: { patch: Patch; card: AssemblyInst } };
 /** An instrument's drawer: whole, without the Delay and Reverb the parts share, or gone. */
-type Drawer = 'own' | 'inserts' | 'dry';
+export type Drawer = 'own' | 'inserts' | 'dry';
 type Spec = Instrument & { own: Part; inserts?: Part; dry?: Part };
 const specs = new Map<string, Spec>();
 let catalogue: Instrument[] | undefined;
@@ -523,12 +525,27 @@ export function canFitGroup(choices: PartChoice[]): boolean {
   return false;
 }
 
+/** The leanest build at the voice floors: what is still over the limits when nothing fits. */
+function shortfall(group: Group, { set, budget }: Candidate) {
+  const p = set(group.minimum, 'single', true);
+  const { over, playbackLines, cpu } = budget(), reasons = over.map(overText);
+  if (playbackLines.wtSine) reasons.push('The FM-1 would replace a wavetable with a sine wave.');
+  return { cpu: 100 * cpu.use, free: freeBytes(p), reasons };
+}
+
+/** Why a group that canFitGroup refuses does not fit, without searching for a fit again. */
+export function whyNot(choices: PartChoice[]): string[] {
+  const group = prepare(choices);
+  if (typeof group === 'string') return [group];
+  return shortfall(group, build(group, options(group).find(fx => !fx.shared && fx.mask === group.required)!)).reasons;
+}
+
 export function solvePair(a: PartChoice, b: PartChoice): PairResult {
   return solveGroup([a, b]);
 }
 
 export function solveGroup(choices: PartChoice[]): PairResult {
-  const failure: PairResult = { patch: null, voices: [], effects: '', free: 0, cpu: 0, room: false, reasons: [], changes: [] };
+  const failure: PairResult = { patch: null, voices: [], effects: '', free: 0, cpu: 0, room: false, drawers: [], shared: false, reasons: [], changes: [] };
   const group = prepare(choices);
   if (typeof group === 'string') return { ...failure, reasons: [group] };
   const { parts, stock, minimum, names, labels } = group;
@@ -606,14 +623,7 @@ export function solveGroup(choices: PartChoice[]): PairResult {
     fx.shared || fx.mask !== group.original ? names.filter((_, i) => keeps(fx, i)).map(name => `${name} keeps its effects`).join(' · ') : '',
     ...choices.map((c, i) => c.sidechainIn ? `${names[i]}: MIDI Compressor` : ''),
   ].filter(Boolean).join(' · ') || 'No effects drawers';
-  if (!best) {
-    const voices = minimum;
-    const candidate = candidateFor(leanFx);
-    const p = candidate.set(voices, 'single', true);
-    const budget = candidate.budget(), reasons = budget.over.map(overText);
-    if (budget.playbackLines.wtSine) reasons.push('The FM-1 would replace a wavetable with a sine wave.');
-    return { ...failure, voices, effects, cpu: 100 * budget.cpu.use, free: freeBytes(p), reasons };
-  }
+  if (!best) return { ...failure, voices: minimum, effects, ...shortfall(group, candidateFor(leanFx)) };
   const { voices, pattern, compact, free, cpu, room } = best;
   const patch = best.set(voices, pattern, compact);
   const changes: string[] = [];
@@ -628,5 +638,6 @@ export function solveGroup(choices: PartChoice[]): PairResult {
   if (pattern !== 'full') changes.push(pattern === 'single' ? 'One starter note per track.' : 'Fewer notes in the starter patterns.');
   if (free > stockFree) changes.push(`Saves ${free - stockFree} patch bytes.`);
   if (stockCpu - cpu >= .05) changes.push(`Estimated CPU drops from ${stockCpu.toFixed(1)}% to ${cpu.toFixed(1)}%.`);
-  return { patch, voices, effects, cpu, free, room, reasons: [], changes };
+  const drawers = parts.map((s, i) => s.fx ? drawerFor(fx, i) : null);
+  return { patch, voices, effects, cpu, free, room, drawers, shared: fx.shared, reasons: [], changes };
 }
