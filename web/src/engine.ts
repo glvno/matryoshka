@@ -1306,7 +1306,7 @@ export class Engine {
       m.params[name] = value;
       const n = this.nodes.get(id);
       if (n) n.params[name] = value;
-      this.load(this.liveSource(this.src!), this.compiled);
+      this.reload();
       return;
     }
     const n = this.nodes.get(id);
@@ -1650,7 +1650,7 @@ export class Engine {
     for (const node of this.tracks) this.thruOff(node.inst[0].state as StepsState);
     this.keysOff();
     this.armedKeys = list;
-    if (this.src) this.load(this.liveSource(this.src), this.compiled);
+    if (this.src) this.reload();
   }
   /** a key let go: the last one held through an arm lets the arm take */
   private keyUp(note: number, ch: number): void {
@@ -1665,6 +1665,19 @@ export class Engine {
 
   /** the patch as it plays now: what setParam / setAtt / setRange / setBypass / setTrack changed since it was loaded put
    * back into a copy, so a reload (arming) does not undo them */
+  private reload(): void {
+    const monitors = new Map<string, number>();
+    for (const [track, run] of this.lockRuns) for (const row of run.rows) {
+      const target = row.targets[0];
+      if (row.monitor !== null) monitors.set(`${track.id}/${target.node.id}/${target.pd.name}`, row.monitor);
+    }
+    this.load(this.liveSource(this.src!), this.compiled);
+    for (const [track, run] of this.lockRuns) for (const row of run.rows) {
+      const target = row.targets[0];
+      row.monitor = monitors.get(`${track.id}/${target.node.id}/${target.pd.name}`) ?? null;
+    }
+  }
+
   private liveSource(src: Patch): Patch {
     return {
       ...src,

@@ -266,3 +266,35 @@ describe('P-locks: the engine', () => {
     expect(steps(e, 4)).toEqual([0.5, 0.9, 0.5, 0.5]);
   });
 });
+
+for (const rebuild of ['arm', 'deferred arm', 'allocator', 'other patch'] as const) {
+  it(`keeps monitoring only across internal rebuilds: ${rebuild}`, () => {
+    const { p, st, k } = rig();
+    const allocator = addModule(p, DEFS.alloc, 0, 0);
+    st.locks = [lock(0, k.id, 'value', 0.2)];
+    const e = new Engine(SR);
+    e.load(p);
+    e.arm(st.id);
+    e.transport(true);
+    e.liveLocks({ id: st.id, pat: 0, module: k.id, param: 'value', value: 0.8, locks: st.locks });
+    const hear = () => {
+      const l = new Float32Array(256);
+      e.render(l, new Float32Array(256));
+      return l[255];
+    };
+    expect(hear()).toBeCloseTo(0.8);
+    if (rebuild === 'allocator') e.setParam(allocator.id, 'voices', 2);
+    else if (rebuild === 'other patch') e.load(structuredClone(p));
+    else {
+      if (rebuild === 'deferred arm') e.noteOn(60, 100);
+      e.arm([`m${st.id}`, `m${allocator.id}`]);
+      if (rebuild === 'deferred arm') {
+        expect(hear()).toBeCloseTo(0.8);
+        e.noteOff(60);
+      }
+    }
+    expect(hear()).toBeCloseTo(rebuild === 'other patch' ? 0.2 : 0.8);
+    e.liveLocks({ id: st.id, pat: 0, module: k.id, param: 'value', value: null, locks: st.locks });
+    expect(hear()).toBeCloseTo(0.2);
+  });
+}

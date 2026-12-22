@@ -482,3 +482,34 @@ for (const device of [false, true]) for (const wrap of [false, true]) {
     }
   });
 }
+
+for (const entry of ['parameter', 'shape', 'device'] as const) {
+  it(`suppresses and replaces newly exposed motion through ${entry} length changes`, () => {
+    const host = new AudioHost();
+    let audible: StepLock[] | undefined;
+    vi.spyOn(host, 'send').mockImplementation((m) => {
+      if (m.t === 'locks') audible = m.locks;
+    });
+    const { editor, id, track, row, at, turn } = recording(host);
+    track().params.len = 16;
+    const old = { at: 20, module: row.module, param: row.param, value: 0.2, motion: 0 };
+    track().locks = [{ ...old, at: 0 }, old, { ...old, at: 28 }];
+    at(1);
+    turn('0.8');
+    vi.advanceTimersByTime(LIVE_LOCK_MS);
+    if (entry === 'parameter') editor.setParam(id, 'len', 32);
+    else if (entry === 'shape') editor.setPatternShape(id, 0, { len: 32 });
+    else {
+      const index = deviceView(editor.patch, true).patch.modules.findIndex((m) => m.id === id);
+      editor.patternOpFromDevice(PATTERN_OP.track, 0, index, 32 | ((track().params.rate + 1) << 8));
+    }
+    expect(audible).toBeDefined();
+    expect(audible).not.toContainEqual(old);
+    expect(track().locks).toContainEqual(old);
+    at(21);
+    editor.setRec(false);
+    expect(track().locks).not.toContainEqual(old);
+    expect(motionValue(track().locks!, 32, 21)).toBeCloseTo(0.8);
+    expect(track().locks).toContainEqual({ ...old, at: 28 });
+  });
+}

@@ -64,6 +64,17 @@ export class MotionTake {
     return l.motion !== undefined && l.module === this.module && l.param === this.param && l.at * 8 < this.period;
   }
 
+  resize(t: ModuleInst, p: number): void {
+    const period = patternOf(t, p).len * 8;
+    if (period === this.period) return;
+    const started = this.period > 0;
+    this.period = period;
+    if (!started) return;
+    this.original = (playedLocks(t, p) ?? []).filter((l) => this.mine(l));
+    this.hasTail = this.original.length > 0 && this.through + 1 < period;
+    this.pause();
+  }
+
   private knot(tick: number, value: number, join = false): StepLock {
     return { at: tick >> 3, module: this.module, param: this.param, value, motion: (tick & 7) | (join ? 8 : 0) };
   }
@@ -119,6 +130,8 @@ export class MotionTake {
   /** Move the cut without inserting hold points. Passing a knot frees at least the slot needed to resume it,
    * so this cannot grow the lock list. In an empty lane or before the old motion starts nothing needs writing. */
   advance(t: ModuleInst, p: number, tick: number): StepLock[] | undefined {
+    this.resize(t, p);
+    tick = Math.min(tick, this.period - 1);
     if (tick <= this.through) return;
     const was = this.through;
     this.through = tick;
@@ -140,6 +153,7 @@ export class MotionTake {
   }
 
   write(patch: Patch, t: ModuleInst, p: number, at: number, phase: number, value: number): LiveLock {
+    this.resize(t, p);
     const tick = at * 8 + phase;
     const point = { tick, value };
     const same = this.current?.last.tick === tick;
@@ -149,7 +163,6 @@ export class MotionTake {
     const from = prev?.last.tick ?? tick;
     const span = tick - from;
     const first = this.through < 0;
-    if (first) this.period = patternOf(t, p).len * 8;
     const locks = was.filter((l) => !this.mine(l) || (!first && tickOf(l) < from));
     if (first) this.begin(was, tick, locks);
 

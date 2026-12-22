@@ -1892,6 +1892,10 @@ export class Editor {
 
   private sendSweep(s: Sweep, value: number | null, send = this.ev.onLiveLocks): void {
     if (!send) return this.ev.onStructure(this.patch);
+    for (const row of this.sweeps.values()) {
+      const track = this.patch.modules.find((m) => m.id === row.id);
+      if (track) row.motion.resize(track, row.pat);
+    }
     let playback: Patch | undefined;
     s.provisional = s.motion.hasTail;
     for (const row of this.sweeps.values()) {
@@ -10526,6 +10530,7 @@ export class Editor {
     this.touch();
     m.params[name] = v;
     this.ev.onParam(id, name, v);
+    if (m.type === 'steps' && name === 'len' && this.ev.onLiveLocks) this.replayLiveLocks(this.ev.onLiveLocks);
     this.mirror(id, name, v);
     this.chipsSoon();
     this.syncDials();
