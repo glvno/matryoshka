@@ -1831,6 +1831,53 @@ static void slot_get(void)
     printf("patlink: SLOT_GET mode 1 cut off (another command, 2 s), refused (0xFFFC, 0xFFFD, 0xFFFF) and too big (0xFFFE)\n");
 }
 
+static void motion_selection(void)
+{
+    uint32_t c = case_of("LOCKS P2");
+    OK(c < N_PATTERN_CASES);
+    if (c == N_PATTERN_CASES) return;
+    for (uint32_t mode = 0; mode < 5; mode++) {
+        OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+        uint32_t m = (uint32_t)eng_steps_module(0), target = (uint32_t)eng_find(T_CONST);
+        int32_t l[ENG_BLOCK], r[ENG_BLOCK], v;
+        eng_pattern_set(0);
+        eng_render(l, r, ENG_BLOCK);
+        eng_locks_clear(0);
+        OK(!eng_lock_set(m, 0, ENG_MOTION, target, 0, 0, 1000, 1));
+        OK(!eng_lock_set(m, 0, ENG_MOTION | 6u, target, 0, 0, 2000, 1));
+        eng_transport(1);
+        eng_render(l, r, ENG_BLOCK);
+        eng_motion_latch(m, 0, target, 0, 0);
+        if (mode == 0) eng_pattern_set(3);
+        if (mode == 1) eng_pattern_set_view(3);
+        if (mode == 2) {
+            OK(pl_copy(0, 3, 1) == 0);
+            eng_pattern_set_copy(3, 0);
+        }
+        if (mode == 3) eng_pattern_set(0);
+        if (mode == 4) {
+            OK(pl_copy(0, 3, 1) == 0);
+            eng_pattern_set(3);
+            OK(eng_pattern_queued(m) == 3);
+        }
+        eng_render(l, r, ENG_BLOCK);
+        eng_motion_finish(m, 1);
+        OK(eng_lock_get(m, 0, ENG_MOTION | 6u, target, 0, &v) && v == 2000);
+        if (mode < 3) {
+            OK(eng_pattern_playing(m) == 3);
+            OK(eng_motion_finish(m, 0) == -1);
+        } else {
+            uint32_t pass = eng_motion_pass(m);
+            for (uint32_t b = 0; b < 10000 && eng_motion_pass(m) == pass; b++)
+                eng_render(l, r, ENG_BLOCK);
+            eng_motion_finish(m, 1);
+            OK(eng_motion_pass(m) != pass);
+            OK(!eng_lock_get(m, 0, ENG_MOTION | 6u, target, 0, &v));
+        }
+        eng_transport(0);
+    }
+}
+
 int main(void)
 {
     memset(nor, 0xFF, sizeof nor);
@@ -1842,6 +1889,7 @@ int main(void)
         fprintf(stderr, "FAIL: the empty bank's claim did not turn the store on\n");
         return 1;
     }
+    motion_selection();
     vectors();
     ops();
     doubles();
