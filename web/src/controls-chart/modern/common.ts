@@ -214,11 +214,11 @@ export function machine(a: Alphabet, learn = false): Machine {
         { on: 'release HOME', from: ['sheet', 'quick'], if: 'HOME:down', to: 'closed', do: ['help_close'] },
         { on: 'release HOME', from: ['ask'], if: 'HOME:down', to: 'closed', do: ['ask_cancel'] },
       ] : []),
-      ...(has('REC') ? [{ on: 'press REC', from: ['ask'], if: '!lock:REC', exit: 'new patch', do: ['patch_discard'] }] : []),
+      ...(has('REC') ? [{ on: 'press REC', from: ['ask'], if: and('!lock:REC', not(performance)), exit: 'new patch', do: ['patch_discard'] }] : []),
       // (a palette key tapped, the patch edited: SAVE CHANGES? first, S8's `slice.asks`)
       ...a.keys.filter((k) => k.keyClass === 'black').map((k): Transition => ({ on: `up ${k.id}`, from: ['closed'], if: `#slice.asks@up ${k.id}`, to: 'ask', do: ['ask_save'] })),
       ...(has('SAVE') ? [
-        { on: 'press SAVE', from: ['ask'], if: '!lock:SAVE', exit: 'new patch', do: ['patch_save'] },
+        { on: 'press SAVE', from: ['ask'], if: and('!lock:SAVE', not(performance)), exit: 'new patch', do: ['patch_save'] },
         ...(has('HOME') ? [{ on: 'press SAVE', from: ['quick'], if: and('!lock:SAVE', downS('HOME')), to: 'closed', do: ['quick_off'] }] : []),
       ] : []),
       ...B.filter((b) => !quickKeeps(b)).map((b): Transition => ({ on: `press ${b}`, from: ['quick'], if: lockable.includes(b) ? `!lock:${b}` : undefined, to: 'closed', do: ['quick_close'] })),

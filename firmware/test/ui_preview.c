@@ -54,6 +54,7 @@ static uint32_t pal_preset(uint32_t pos, char *out) { (void)pos; out[0] = 0; ret
 static int pal_here(uint32_t pos) { (void)pos; return 0; }
 static int editor_live(void) { return 0; }
 /* (held_ui.c's, which the preview leaves out: no held layer, no STEPS caps, D-1946) */
+static const char *erase_hint(const ppage_t *pg, uint32_t k) { (void)pg; (void)k; return 0; }
 static int hs_want(void) { return 0; }
 static int hl_showing(uint32_t b) { (void)b; return 0; }
 static uint32_t hv_krow_sig(void) { return 0; }

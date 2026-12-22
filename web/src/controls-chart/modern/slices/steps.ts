@@ -26,8 +26,7 @@ export function steps(a: Alphabet): Slice {
   const blacks = a.keys.filter((k) => k.keyClass === 'black').map((k) => k.id);
   // (hand.off: a step in hand under neither W1 nor W2 on the steps shown: K1 moved it past W2's, or SEL took one with the
   // keys turned to steps 17.. The chart does not follow which: SEL with a key there again changes nothing in it)
-  // (held.W1.moved: W1 holds its step, which K1 moved onto W2's: letting go of either key lets go of it (seq_key's release
-  // matches the step or the key; the firmware's "a move takes the step away from it"))
+  // (held.W1.moved: W1 holds its step, which K1 moved onto W2's; only W1 releases it.)
   const k1 = a.knobs.includes('K1');
   const next = (w: string) => whites[whites.indexOf(w) + 1];
   const movers = k1 ? whites.filter((w) => next(w)) : [];
@@ -96,7 +95,6 @@ export function steps(a: Alphabet): Slice {
       { on: `down ${w}`, from: ['none', ...keyHands], if: and(fires('keys.hand', `down ${w}`), '!verb:p0', '@past16'), to: 'hand.off' },
       { on: `up ${w}`, from: [`held.${w}`], to: 'none', do: ['step_toggle'] },                                  // a tap switches it
       { on: `up ${w}`, from: usedOf(w), to: 'none' },
-      ...whites.filter((o) => next(o) === w && movers.includes(o)).map((o): Transition => ({ on: `up ${w}`, from: [`held.${o}.moved`], to: 'none' })),
     ];
   };
   /** the events that let go of the step held, by the rules below: the pattern cleared (REC), a take begun or ended on the

@@ -207,8 +207,22 @@ static void observe(int id)
     /* A motion point and a manual lock both count towards the total. Observe the manual lock separately. */
     const ppage_t *dev = pg == 0 && seq_rec && mod0 >= 0 ? pages_now() : 0;
     int k1_lock = dev && dev->nrows && eng_lock_get(mod0, seq_lock_pat(mod0), eng_steps_pos(mod0), dev->mod[0], dev->par[0], 0);
+    /* Postconditions for clear: manual locks on the displayed stop, and notes on the focused track. */
+    unsigned clear_locks = 0;
+    int focused_mod = seq_module();
+    if (hand_on() && focused_mod >= 0) {
+        uint16_t stops[PG_PAGES];
+        uint32_t count = seq_lock_pages(stops, PG_PAGES);
+        for (uint32_t i = 0; i < count; i++) {
+            if (seq_lpg && i + 1 != seq_lpg) continue;
+            const ppage_t *pg = &pg_page[stops[i]];
+            for (uint32_t k = 0; k < pg->nrows && k < 4; k++)
+                if (!(pg->par[k] & POLY_ROW))
+                    clear_locks += !!eng_lock_get(focused_mod, seq_lock_pat(focused_mod), seq_held, pg->mod[k], pg->par[k], 0);
+        }
+    }
     snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u %u %u %u %u %d %d %d %d %d %u %d"
-             " %d %d %d %d %d %d %u\n", id, pg,
+             " %d %d %d %d %d %d %u %u %d\n", id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), (int)sr_k, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
@@ -229,7 +243,7 @@ static void observe(int id)
              replacing && msg_until && strstr(msg_text, "REPLACE?"), dest == original ? 0 : dest == source ? 1 : 2,
              sr_on ? seq_len(seq_module()) : 0, target, entry, (unsigned)(song_pen | (uint8_t)song_pen_sh << 8), k1_lock,
              !!perf_stage, !!(oct_used & OU_ARP), perf_stage >= 2u, !!(perf_keys & key_sounding),
-             perf_stage && perf_target[PF_ARP] != 255u && pal_next == PAL_NONE, eng_steps_count(), track_mutes);
+             perf_stage && perf_target[PF_ARP] != 255u && pal_next == PAL_NONE, eng_steps_count(), track_mutes, clear_locks, focused_mod < 0 ? 0 : eng_steps_notes(focused_mod, &ws));
     size_t len = strlen(line);
     if (write(1, line, len) != (ssize_t)len)
         exit(2);

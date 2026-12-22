@@ -1465,7 +1465,7 @@ static __attribute__((noinline)) void seq_key(uint32_t n, int down)
     if (map < 0)
         return;                                  /* melodic keys belong to panel_key outside step record */
     if (!down) {
-        if (w >= 0 && !hand_on() && (seq_held == seq_pg * 16 + w || (ctl_modern && seq_held >= 0 && seq_held_key == (uint8_t)n))) {
+        if (w >= 0 && !hand_on() && (ctl_modern ? seq_held >= 0 && seq_held_key == (uint8_t)n : seq_held == seq_pg * 16 + w)) {
             seq_held_tap_done(mod);              /* (a tap: its step switched now; a step used while held: nothing) */
             if (ctl_modern)
                 vp_release();                    /* (its moves' and copies' undo) */

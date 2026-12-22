@@ -2424,6 +2424,10 @@ static void panel_edges(uint32_t p, uint32_t rel)
         rel = out_combo(p, rel);                    /* (MODERN: 3.5MM OUT only in GLO > SOUND > OUTPUT) */
     }
     if (help_on || pair) {                          /* a card shows, or the pair opens the sheet */
+        if (ctl_modern && (rel >> BTN_ARP & 1u) && perf_stage) {
+            dev_gate_up(27u);
+            perf_close();
+        }
         if (ctl_modern) {
             erase_key = -1;
             lfo_mode = 0;

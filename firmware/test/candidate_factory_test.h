@@ -103,6 +103,33 @@ static void performance_suite(void)
         check(first ? "ARP up ends Canvas PULSER" : "Black 5 up ends Sallen SWITCH",
               ok && eng_buttons_get() == before && !key_sounding);
     }
+    /* Performance owns other buttons until ARP is released, even if a palette key opens a card. */
+    for (uint32_t card = HELP_SHEET; card <= HELP_ASK; card++) {
+        ct_performance(HS_DRUM);
+        ct_down(BTN_ARP);
+        help_open(card);
+        ct_up(BTN_ARP);
+        check("ARP released under a card closes performance and preserves the card", !perf_stage && help_on == card);
+        help_close();
+    }
+    /* A moved selection belongs to its original key, in either direction, not the destination key. */
+    for (int dir = -1; dir <= 1; dir += 2) {
+        ct_load("808 KIT");
+        ct_seq(0, 0, 1);
+        int mod = seq_module();
+        eng_steps_toggle(mod, CT_STEP, seq_grid_note(seq_map(), seq_row), STEP_VEL);
+        uint32_t owner = ct_white(CT_STEP), other = ct_white(CT_STEP + dir);
+        ct_down(BTN_LFO);
+        ct_key(other, 1);
+        ct_up(BTN_LFO);
+        ct_key(owner, 1);
+        enc(2, dir);
+        int moved = seq_held;
+        ct_key(other, 0);
+        check("releasing a move's destination key preserves the held step", moved == CT_STEP + dir && seq_held == moved);
+        ct_key(owner, 0);
+        check("releasing a moved step's owner ends its hold", seq_held < 0);
+    }
     ok = !ct_load_factory("SILVER BOX");
     int m = eng_find(T_ARP);
     tap(BTN_ARP);
