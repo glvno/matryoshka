@@ -4500,7 +4500,9 @@ int eng_load(const uint8_t *p, uint32_t len)
                     E.sum[E.nsum].first = (uint16_t)first;
                     E.sum[E.nsum].n = (uint16_t)(n | (w ? SUM_SCL : 0u));
 #if ENG_SPARSE
-                    if (!w) {                        /* (a weighted sum is worked out whole) */
+                    if (w)
+                        E.sum[E.nsum].n |= sparse_in(i, j) ? SUM_SP : 0u;
+                    else {                           /* (a sum with a weighted source is worked out whole) */
                         for (v = 0; v < n && !E.sum_w[first + v]; v++)
                             ;
                         if (v == n)
@@ -17415,10 +17417,30 @@ static __attribute__((noinline)) void sum_weighted(const sum_t *sm, uint32_t n)
         const int32_t *g = &E.sclw[E.sum_w[sm->first]];
         const esig_t *a = p[0];
         const int32_t o = g[0], ga = g[1];
+        const uint32_t ns = sm->n & ~(SUM_SCL | SUM_SP);
+#if ENG_SPARSE
+        if (sm->n & SUM_SP) {                   /* read at the sparse points only: one source is a Scale's work */
+            if (ns == 1u) {
+                sparse_scale(dst, a, ga, o, n);
+                return;
+            }
+            for (i = 0; i < n; i = i + 4u < n || i == n - 1u ? i + 4u : n - 1u) {
+                int32_t y = mul16(a[i], ga) + o;
+                for (q = 1; q < ns; q++)
+                    y += mul16(p[q][i], g[1u + q]);
+                dst[i] = y;
+            }
+            return;
+        }
+#endif
+        if (ns == 1u && ga == ENG_ONE) {
+            sig_add(dst, a, o, n);
+            return;
+        }
         UNROLL4
         for (i = 0; i < n; i++)
             dst[i] = mul16(a[i], ga) + o;
-        for (q = 1; q < (sm->n & ~SUM_SCL); q++) {
+        for (q = 1; q < ns; q++) {
             const esig_t *src = p[q];
             const int32_t gq = g[1u + q];
             UNROLL4
@@ -17485,7 +17507,7 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
     for (s = it->sum0; s < (uint32_t)it->sum0 + it->nsum; s++) {   /* (every sum has two sources or more, or is scaled: eng_load) */
         const sum_t *sm = &E.sum[s];
 #if ENG_SPARSE
-        if (sm->n & SUM_SP) {                       /* read at the sparse points only */
+        if ((sm->n & (SUM_SP | SUM_SCL)) == SUM_SP) {   /* read at the sparse points only */
             sparse_sum(sm->dst, &E.sum_src[sm->first], sm->n & ~SUM_SP, n);
             continue;
         }
