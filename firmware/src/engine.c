@@ -9677,12 +9677,28 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
     it->s.osc.xb = xb;
 }
 
+static int ring_quiet(const esig_t *in, uint32_t n);
+/* is a gate, trigger, clock or reset low (under half) for the whole block: nothing starts in it */
+static __attribute__((noinline)) int sig_low(const esig_t *x, uint32_t n)
+{
+    uint32_t i;
+    if (x == zero_buf)
+        return 1;
+    for (i = 0; i + 4u <= n; i += 4u)
+        if ((x[i] >= 32768) | (x[i + 1u] >= 32768) | (x[i + 2u] >= 32768) | (x[i + 3u] >= 32768))
+            return 0;
+    for (; i < n; i++)
+        if (x[i] >= 32768)
+            return 0;
+    return 1;
+}
 /* One plain saw (2), reversed saw (5) or square (3) at an increment that holds for the block, in runs: between the edges'
  * poly-BLEPs a square is one level and a saw a straight line, so only the samples beside an edge ask where they are. The
- * same value at every sample as OSC_PLAIN's. 0: the pitch moves, or an increment past OSC_RUN_DT (32 samples a cycle at
- * least; shorter runs gain nothing), nothing done; else *phase is the block's end's. */
-#define OSC_RUN_DT (1u << 27)
-static __attribute__((noinline)) int osc_runs(const esig_t *pitch, int32_t off, esig_t *out, uint32_t n, uint32_t *phase, int32_t kind, uint32_t pw, int32_t lvl, uint32_t *rc)
+ * same value at every sample as OSC_PLAIN's; add: added to what out holds (a unison's copies, one after the other). 0: the
+ * pitch moves, or an increment past OSC_RUN_DT (16 samples a cycle at least; shorter runs gain nothing), nothing done; else
+ * *phase is the block's end's. */
+#define OSC_RUN_DT (1u << 28)
+static __attribute__((noinline)) int osc_runs(const esig_t *pitch, int32_t off, esig_t *out, uint32_t n, uint32_t *phase, int32_t kind, uint32_t pw, int32_t lvl, uint32_t *rc, int add)
 {
     const int saw = kind == 2 || kind == 5;
     const int32_t sg = kind == 5 ? -lvl : lvl;
@@ -9702,22 +9718,38 @@ static __attribute__((noinline)) int osc_runs(const esig_t *pitch, int32_t off, 
         const uint32_t q = saw ? ph : ph - pw, hi = ph > q ? ph : q;
         uint32_t e;
         if (ph < dt || q < dt || hi > top) {
-            out[i++] = mul16(wave(kind, ph, dt, pw, rc), lvl);
+            out[i] = (add ? out[i] : 0) + mul16(wave(kind, ph, dt, pw, rc), lvl);
+            i++;
             ph += dt;
             continue;
         }
         e = (top - hi) / dt + 1u;                /* the samples before the next edge's */
         e = e < n - i ? i + e : n;
         if (saw) {
-            UNROLL4
-            for (; i < e; i++) {                 /* (-y x lvl is y x -lvl: the same product, the same rounding) */
-                out[i] = mul16((int32_t)(ph >> 15) - ENG_ONE, sg);
-                ph += dt;
+            if (add) {
+                UNROLL4
+                for (; i < e; i++) {
+                    out[i] += mul16((int32_t)(ph >> 15) - ENG_ONE, sg);
+                    ph += dt;
+                }
+            } else {
+                UNROLL4
+                for (; i < e; i++) {             /* (-y x lvl is y x -lvl: the same product, the same rounding) */
+                    out[i] = mul16((int32_t)(ph >> 15) - ENG_ONE, sg);
+                    ph += dt;
+                }
             }
         } else {
-            fill(out + i, mul16(ph < pw ? ENG_ONE : -ENG_ONE, lvl), e - i);
+            const int32_t y = mul16(ph < pw ? ENG_ONE : -ENG_ONE, lvl);
             ph += (e - i) * dt;
-            i = e;
+            if (add) {
+                UNROLL4
+                for (; i < e; i++)
+                    out[i] += y;
+            } else {
+                fill(out + i, y, e - i);
+                i = e;
+            }
         }
     }
     *phase = ph - dt;
@@ -9759,6 +9791,7 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
                 wq[j] = (int32_t)(((int64_t)w[j] << 16) / sum);
         }
         uint32_t dts[5], (*rc)[2] = it->s.osc.rc;
+        const int synced = (nd->conn & (1u << OSC_I_SYNC)) && !sig_low(sync, n);   /* (a sync that stays low restarts nothing) */
         if (nu == 1) {                                                      /* one phase: the wave picked once a block */
             uint32_t *r = rc[0];
             int32_t d0 = base + doct[0];
@@ -9779,8 +9812,8 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
                 phase += dt;                                                            \
                 out[i] = mul16((Y), lvl);                                               \
             }
-            if (!(nd->conn & (1u << OSC_I_SYNC))) {
-                if (kind == 0 || kind == 1 || kind == 4 || !osc_runs(pitch, d0, out, n, &phase, kind, pw, lvl, r)) switch (kind) {
+            if (!synced) {
+                if (kind == 0 || kind == 1 || kind == 4 || !osc_runs(pitch, d0, out, n, &phase, kind, pw, lvl, r, 0)) switch (kind) {
                 case 0: OSC_PLAIN(sin_turn(phase)) break;
                 case 1: OSC_PLAIN(wave_tri(phase)) break;
                 case 2: OSC_PLAIN(wave_saw(phase, dt, r)) break;
@@ -9802,6 +9835,24 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 #undef OSC_PLAIN
 #undef OSC_SYNC
             n = 0;                                                          /* skips the general loop below */
+        } else if (n && !synced && kind != 0 && kind != 1 && kind != 4) {   /* unison / stack of saws or squares: a copy at a time in runs */
+            uint32_t tp[5];
+            tp[0] = phase;
+            for (j = 1; j < nu; j++)
+                tp[j] = ph[j - 1];
+            fill(out, 0, n);
+            for (j = 0; j < nu && osc_runs(pitch, base + doct[j], out, n, tp + j, kind, pw, wq[j], rc[j], 1); j++)
+                ;
+            if (j == nu) {                                                  /* (else the loop below, from the phases as they were) */
+                UNROLL4
+                for (i = 0; i < n; i++)
+                    out[i] = mul16(out[i], lvl);
+                phase = tp[0];
+                for (j = 1; j < nu; j++)
+                    ph[j - 1] = tp[j];
+                s1 = sync[n - 1];
+                n = 0;
+            }
         }
         if (n) {                                                            /* unison / stack: the wave picked once a block, phases in locals */
             uint32_t lph[4];
@@ -9960,8 +10011,8 @@ static __attribute__((noinline)) int osc_quiet(const node_t *nd, inst_t *it, uin
     int32_t base = EF(it, OSC_P_COARSE) / 12 + EF(it, OSC_P_FINE) / 1200;
     uint32_t phase = it->s.osc.phase, i;
     inc_ramp_t r;
-    if ((nd->conn & (1u << OSC_I_PM | 1u << OSC_I_PM2 | 1u << OSC_I_PM3 | 1u << OSC_I_SYNC)) || EF(it, OSC_P_FB) > 0 ||
-        round_q16(EF(it, OSC_P_UNISON)) > 1 || round_q16(EF(it, OSC_P_STACK)) > 0)
+    if ((nd->conn & (1u << OSC_I_PM | 1u << OSC_I_PM2 | 1u << OSC_I_PM3)) || EF(it, OSC_P_FB) > 0 ||
+        round_q16(EF(it, OSC_P_UNISON)) > 1 || round_q16(EF(it, OSC_P_STACK)) > 0 || !n || !sig_low(it->in[OSC_I_SYNC], n))
         return 0;
     for (i = 0, inc_start(&r, pitch, base); i < n;) {
         const uint32_t e = INC_END(i), c = e - i, dt = inc_span(&r, pitch, base, INC_TO(e));
@@ -9969,7 +10020,8 @@ static __attribute__((noinline)) int osc_quiet(const node_t *nd, inst_t *it, uin
         i = e;
     }
     it->s.osc.phase = phase;
-    it->s.osc.s1 = it->s.osc.y1 = it->s.osc.y2 = it->s.osc.pm1 = it->s.osc.xb = 0;
+    it->s.osc.s1 = it->in[OSC_I_SYNC][n - 1u];
+    it->s.osc.y1 = it->s.osc.y2 = it->s.osc.pm1 = it->s.osc.xb = 0;
     for (i = 0; i < 8; i++)
         it->s.osc.ap[i] = 0;
     if (!EF(it, OSC_P_LEVEL))
@@ -10105,7 +10157,7 @@ static void m_lfo(const node_t *nd, inst_t *it, uint32_t n)
         bpm = 65536;
     if (sync)                                    /* (a 64-bit division: only when it is used) */
         dtbpm = (uint32_t)(((uint64_t)(uint32_t)bpm * den << 16) / ((uint64_t)60u * num * ENG_SR));
-    if (!sync && duty == 32768u && IS_DUMMY(pulse) && !(nd->conn & ((1u << LFO_I_CLK) | (1u << LFO_I_RESET)))) {
+    if (!sync && duty == 32768u && IS_DUMMY(pulse) && sig_low(clk, n) && sig_low(rst, n)) {   /* (free, or nothing on its clock and reset) */
         lfo_free(it, out, dtfree, kind, depth, off, n);
         return;
     }
@@ -10625,7 +10677,7 @@ static void m_vca(const node_t *nd, inst_t *it, uint32_t n)
     int32_t g = EF(it, VCA_P_GAIN);
     uint32_t i;
     (void)nd; /* an unplugged cv reads the zero buffer: a VCA with no control is closed */
-    if (!g || in == zero_buf || cv == zero_buf) {
+    if (!g || ring_quiet(cv, n) || ring_quiet(in, n)) {
         fill(out, 0, n);
     } else if (g == ENG_ONE) {
         UNROLL4
@@ -10904,6 +10956,13 @@ HOT void filter_run(const node_t *nd, inst_t *it, uint32_t n, int osc, int drv)
 static __attribute__((noinline)) void m_filter(const node_t *nd, inst_t *it, uint32_t n)
 {
     int drv = EF(it, FILTER_P_DRIVE) > 0 && EF(it, FILTER_P_RES) > 0;   /* without resonance the drive has nothing to clip */
+    if (it->s.flt.ic1 == 0.0f && it->s.flt.ic2 == 0.0f && it->s.flt.jc1 == 0.0f && it->s.flt.jc2 == 0.0f &&
+        !filter_over(it) && ring_quiet(it->in[FILTER_I_IN], n)) {   /* at rest with nothing coming in: silence (D-1109) */
+        uint32_t k;
+        for (k = 0; k < FILTER_NOUT; k++)
+            fill(it->out[k], 0, n);
+        return;
+    }
     if (filter_over(it))                         /* (drive 0 adds exactly 0 to the damping there: one loop for both) */
         filter_run(nd, it, n, 1, 1);
     else if (drv)
@@ -12599,6 +12658,11 @@ static void m_env(const node_t *nd, inst_t *it, uint32_t n)
     static const uint8_t LP[6] = {ENV_P_L4, ENV_P_L1, ENV_P_L2, ENV_P_L3, ENV_P_L3, ENV_P_L4};
     static const uint8_t RP[6] = {0, ENV_P_R1, ENV_P_R2, ENV_P_R3, 0, ENV_P_R4};
     static const uint8_t SL[6] = {0, 0, 1, 2, 0, 3};   /* the segment's cache slot */
+    if (stage == 0 && !prev && sig_low(gate, n)) {     /* at rest, and nothing starts it */
+        it->s.env.v = EF(it, ENV_P_L4) << 14;
+        fill(out, it->s.env.v >> 14, n);
+        return;
+    }
     for (st = 0; st < 6u; st++) {
         uint32_t sl = SL[st];
         int32_t r;
@@ -15599,6 +15663,11 @@ static void m_pulse(const node_t *nd, inst_t *it, uint32_t n)
     esig_t *out = it->out[0];
     int32_t len = (int32_t)((((uint64_t)(uint32_t)EF(it, PULSE_P_TIME) * ENG_SR) + 32768u) >> 16), rem = it->s.pls.rem, t1 = it->s.pls.t1;
     uint32_t i;
+    if (n && rem <= 0 && sig_low(trig, n)) {     /* closed, and nothing opens it */
+        fill(out, 0, n);
+        it->s.pls.t1 = trig[n - 1u];
+        return;
+    }
     if (len < 1)
         len = 1;
     if (EF(it, PULSE_P_INF) >= 32768) {          /* inf: the window does not count down */
@@ -15628,6 +15697,11 @@ static void m_pan(const node_t *nd, inst_t *it, uint32_t n)
     esig_t *l = it->out[PAN_O_L], *r = it->out[PAN_O_R];
     int32_t base = EF(it, PAN_P_PAN);
     uint32_t i;
+    if (ring_quiet(in, n)) {
+        fill(l, 0, n);
+        fill(r, 0, n);
+        return;
+    }
     /* With no position cable, the effective knob value is fixed for this block. */
     if (pos == zero_buf) {
         uint32_t turn = (uint32_t)(clampi(base, -ENG_ONE, ENG_ONE) + ENG_ONE) << 13;
