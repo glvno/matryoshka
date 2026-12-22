@@ -22,11 +22,34 @@ static int tr_on(uint32_t k)
     return eng_steps_note((uint32_t)seq_module(), k, seq_grid_note(seq_map(), seq_row)) != 0u;
 }
 
+/* A press first seen by knobs_poll, not yet taken by buttons_poll. */
+static void tr_pending_tap(uint32_t id)
+{
+    later(HL_VIEW_MS + 100u);
+    panel_held |= 1u << id;
+    panel_scan_status(1u << id);
+    ct_down(id);
+    later(80u);
+    ct_up(id);
+}
+
 static void tap_rule_suite(void)
 {
     uint32_t n0, s0, W, W2;
     int run, oct0, ok;
     cfg.layout = 1;
+
+    if (ct_enter(HS_DEVICE, 2)) {
+        tr_pending_tap(BTN_SEQ);
+        check("MODERN: SEQ first seen between polls still opens STEPS after idle", page == PAGE_SEQ);
+        tap(BTN_ENV);
+        seq_arm_set(mset_none());
+        tr_pending_tap(BTN_REC);
+        check("MODERN: REC first seen between polls starts on TRACKS and reports no armed track",
+              page == PAGE_ENV && seq_rec && eng_transport_running() && !E.trk_rec && !strcmp(msg_text, MSG_REC_NO_TRACK_M));
+        ct_reset();
+    } else
+        check("MODERN: idle tap fixture loads", 0);
 
     /* a knob turned while a button is held: the button's release does nothing of its own */
     if (ct_enter(HS_DRUM, 0)) {
@@ -80,6 +103,22 @@ static void tap_rule_suite(void)
         ct_reset();
     } else
         check("MODERN tap rule: the drum grid opens", 0);
+
+    if (ct_enter(HS_DRUM, 0)) {
+        W = ct_white(CT_STEP);
+        W2 = ct_white(CT_STEP + 1);
+        ct_down(BTN_LFO);
+        ct_key(W2, 1);
+        ct_up(BTN_LFO);
+        ct_key(W, 1);
+        enc(2, 1);
+        ct_key(W2, 0);
+        check("MODERN: releasing the destination key keeps the moved hit under the original finger",
+              seq_held == CT_STEP + 1 && tr_on(CT_STEP + 1) && !tr_on(CT_STEP));
+        ct_key(W, 0);
+        check("  releasing the original key ends the hold without toggling the hit", seq_held < 0 && tr_on(CT_STEP + 1));
+        ct_reset();
+    }
 
     /* held its layer's moment and let go: nothing, where no layer shows too (finding 8) */
     if (ct_enter(HS_ROLL, 0)) {

@@ -527,6 +527,13 @@ static void page_hold_poll(void)
 
 #include "performance_ui.c"
 
+/* A card can take over before ARP comes up. Keys and buttons already taken stay masked until release. */
+static void perf_end(void)
+{
+    dev_gate_up(27u);
+    perf_close();
+}
+
 /* Another patch became current: proto.c m1_set_current counts every load (PRESET, a program change, a palette switch,
  * the editor's upload, a SLOT_GET borrow and its end, the fallback). A button or key held through the load lets go of
  * what it did in the patch before, and its release does nothing (#1339): a Page button's hold (its jack, its peek of the
@@ -1195,6 +1202,8 @@ static void help_edges(uint32_t p, uint32_t rel, int pair)
     if (help_on == HELP_ASK && (p & (1u << BTN_SAVE | 1u << BTN_REC))) {
         ask_answer((p >> BTN_SAVE & 1u) != 0);
     } else if (help_on == HELP_QUICK && (p & (1u << BTN_SAVE)) && (panel_held >> BTN_HOME & 1u)) {
+        if (ctl_modern)
+            oct_used |= OU_SAVE;                    /* SAVE dismissed the card; its release must not save the patch */
         cfg.quick = 0;
         settings_store();
         help_msg = MSG_QUICK_START_OFF;             /* (in the header as the card goes) */
@@ -2424,10 +2433,6 @@ static void panel_edges(uint32_t p, uint32_t rel)
         rel = out_combo(p, rel);                    /* (MODERN: 3.5MM OUT only in GLO > SOUND > OUTPUT) */
     }
     if (help_on || pair) {                          /* a card shows, or the pair opens the sheet */
-        if (ctl_modern && (rel >> BTN_ARP & 1u) && perf_stage) {
-            dev_gate_up(27u);
-            perf_close();
-        }
         if (ctl_modern) {
             erase_key = -1;
             lfo_mode = 0;
@@ -2455,10 +2460,8 @@ static void panel_edges(uint32_t p, uint32_t rel)
         rel &= own;
     }
     bind_edges(p & ~accent, (rel & ~(uint32_t)OCT_BTNS) | oct_rel);   /* the layout's (OCT's release only when not used) */
-    if (ctl_modern && (rel >> BTN_ARP & 1u) && perf_stage) {
-        dev_gate_up(27u);
-        perf_close();
-    }
+    if (ctl_modern && (rel >> BTN_ARP & 1u) && perf_stage)
+        perf_end();
     if (p & (1u << BTN_REC)) {                      /* REC's and PLAY's hints (#582, panel_status): timed from the press */
         rec_hinted = 0;
         rec_down_ms = fm1_ms;
@@ -2530,6 +2533,8 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
         }
     }
     if (ctl_modern) {                               /* a button held alone a moment: its held layer (held_ui.c, D-1900) */
+        if (perf_stage && help_on)                  /* pal_poll can open SAVE CHANGES? during an ARP hold */
+            perf_end();
         (void)hl_poll();
         if (perf_stage == 1u && fm1_ms - tap_t0 >= HL_VIEW_MS)
             perf_stage = 2;
@@ -2674,6 +2679,15 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
             pages_ticks();
         }
     }
+}
+
+/* knobs_poll or keys_yield can see a new press after buttons_poll. Don't time that hold against the previous
+ * press's clock. keys_poll reads the live buttons again, so a simultaneous key still uses its modifier (#179). */
+static void panel_scan_status(uint32_t pending)
+{
+    if (ctl_modern)
+        panel_held &= ~pending;
+    panel_status();
 }
 
 /* the whole screen again, every pixel (fm1live.c: Big Screen's new viewer, or rows it could not send): cleared now, and

@@ -26,12 +26,10 @@ export function steps(a: Alphabet): Slice {
   const blacks = a.keys.filter((k) => k.keyClass === 'black').map((k) => k.id);
   // (hand.off: a step in hand under neither W1 nor W2 on the steps shown: K1 moved it past W2's, or SEL took one with the
   // keys turned to steps 17.. The chart does not follow which: SEL with a key there again changes nothing in it)
-  // (held.W1.moved: W1 holds its step, which K1 moved onto W2's; only W1 releases it.)
+  // A drum hit moved with K1 stays held by its original key, regardless of its new column.
   const k1 = a.knobs.includes('K1');
-  const next = (w: string) => whites[whites.indexOf(w) + 1];
-  const movers = k1 ? whites.filter((w) => next(w)) : [];
-  const usedOf = (w: string) => [`held.${w}.used`, ...(movers.includes(w) ? [`held.${w}.moved`] : [])];
-  const held = whites.flatMap((w) => [`held.${w}`, ...usedOf(w)]), keyHands = whites.map((w) => `hand.${w}`);
+  const usedOf = (w: string) => `held.${w}.used`;
+  const held = whites.flatMap((w) => [`held.${w}`, usedOf(w)]), keyHands = whites.map((w) => `hand.${w}`);
   const hands = [...keyHands, 'hand.off'];
   const hand: Guard = `step:${hands.join('|')}`;
   const taken = (e: string): Guard => `#taken@${e}`;
@@ -84,17 +82,17 @@ export function steps(a: Alphabet): Slice {
     const accent = and(key, FX), plain = and(key, not(FX));
     const others = whites.filter((x) => x !== w);
     return [
-      { on: `down ${w}`, from: ['none', ...others.flatMap(usedOf)], if: plain, to: `held.${w}` },
+      { on: `down ${w}`, from: ['none', ...others.map(usedOf)], if: plain, to: `held.${w}` },
       { on: `down ${w}`, from: others.map((o) => `held.${o}`), if: plain, to: `held.${w}`, do: ['step_toggle'] },   // the other's tap first
       { on: `down ${w}`, from: hands, if: plain, to: `held.${w}`, do: ['hand_drop'] },                           // a key takes over
       // FX was already held for the first accent, or pressing it cancelled the first key's pending tap.
-      { on: `down ${w}`, from: ['none', ...others.flatMap(usedOf)], if: accent, to: `held.${w}.used`, do: ['step_accent'] },
+      { on: `down ${w}`, from: ['none', ...others.map(usedOf)], if: accent, to: usedOf(w), do: ['step_accent'] },
       { on: `down ${w}`, from: hands, if: accent, to: `held.${w}.used`, do: ['hand_drop', 'step_accent'] },
       // (OCT under SEL turned its white keys to steps 17..: past a 16-step pattern the key takes nothing, D-1919)
       { on: `down ${w}`, from: ['none', ...others.map((o) => `hand.${o}`), 'hand.off'], if: and(fires('keys.hand', `down ${w}`), 'verb:p0'), to: `hand.${w}` },
       { on: `down ${w}`, from: ['none', ...keyHands], if: and(fires('keys.hand', `down ${w}`), '!verb:p0', '@past16'), to: 'hand.off' },
       { on: `up ${w}`, from: [`held.${w}`], to: 'none', do: ['step_toggle'] },                                  // a tap switches it
-      { on: `up ${w}`, from: usedOf(w), to: 'none' },
+      { on: `up ${w}`, from: [usedOf(w)], to: 'none' },
     ];
   };
   /** the events that let go of the step held, by the rules below: the pattern cleared (REC), a take begun or ended on the
@@ -113,7 +111,7 @@ export function steps(a: Alphabet): Slice {
       // switches it at once instead: the rules above, the owner's 1.9.0 device check.) But what lets go of it, below
       ...whites.flatMap((w): Transition[] => [
         ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: [`held.${w}`],
-          if: and(not(flips(`turn ${n}`)), not(drops(n)), n === 'K1' && movers.includes(w) ? not(and(ON, knobOpen, k1Moves, '@move1')) : TRUE), to: `held.${w}.used` })),
+          if: and(not(flips(`turn ${n}`)), not(drops(n))), to: usedOf(w) })),
         ...a.buttons.map((b): Transition => ({ on: `press ${b}`, from: [`held.${w}`],
           if: and(not(flips(`press ${b}`)), b === 'REC' ? not(and('clear:asking', fires('edges.clear', 'press REC'))) : TRUE), to: `held.${w}.used` })),
         ...blacks.map((k): Transition => ({ on: `down ${k}`, from: [`held.${w}`], to: `held.${w}.used` })),
@@ -125,11 +123,6 @@ export function steps(a: Alphabet): Slice {
       ...(k1 ? [
         { on: 'turn K1', from: ['hand.W1'], if: and(k1Moves, moveNote('@move1')), to: 'hand.W2' },
         { on: 'turn K1', from: ['hand.W2'], if: and(k1Moves, moveNote('@move2')), to: 'hand.off' },
-        // K1 on a held step: W1's note onto W2's step, the step held with it; a second move takes it past W2's
-        ...movers.flatMap((w): Transition[] => [
-          { on: 'turn K1', from: [`held.${w}`, `held.${w}.used`], if: and(ON, knobOpen, k1Moves, '@move1'), to: `held.${w}.moved` },
-          { on: 'turn K1', from: [`held.${w}.moved`], if: and(ON, knobOpen, k1Moves, '@move1'), to: `held.${w}.used` },
-        ]),
       ] : []),
       ...(a.buttons.includes('HOME') ? [{ on: 'release HOME', from: hands, if: fires('edges.hand_drop', 'release HOME'), to: 'none' }] : []),
       // a take begun or ended on the roll (S6): its keyboard comes or goes, the step held or in hand let go (seq_poll)

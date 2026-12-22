@@ -15,6 +15,7 @@
  * only the LEDs did, where on the LCD the event's own moment differs, whether the settings changed, the notes sent and
  * whether a parameter's value changed. AGREE_SNAP=dir writes both copies' LCD and LEDs for the nodes looked at. */
 #define HOST_LED_HOOKS                                  /* (the LEDs as main.c lights them: leds_play .. below) */
+#define FB_NO_PIXEL_COUNTS                             /* Replay and feedback read the pixels, never panel_test's send/change counts. */
 #define main panel_test_main
 #include "panel_test.c"
 #undef main
@@ -150,14 +151,39 @@ static uint32_t pattern_hash(uint32_t pattern)
     return count > 0 ? fnv32(0x811C9DC5u, notes, (uint32_t)count * 4u) : 0;
 }
 
+/* SEQ + REC twice removes just the selected step's locks, or just the displayed rows of it.
+ * Count the records independently of the erase handler. The fixtures have no crossing curves. */
+static int target_lock_count(uint32_t mod, uint32_t pat)
+{
+    if (!seq_lpg)
+        return eng_locks_step(mod, pat, (uint32_t)seq_held);
+    const ppage_t *p = seq_lock_page();
+    if (!p)
+        return 0;
+    uint8_t locks[7 * ENG_PAT_LOCKS];
+    int n = eng_locks_list(mod, pat, locks, sizeof locks), count = 0;
+    for (int i = 0; i < n; i++) {
+        const uint8_t *l = locks + 7 * i;
+        if ((l[0] & 63) != seq_held)
+            continue;
+        for (uint32_t j = 0; j < p->nrows && j < 4; j++)
+            if (p->mod[j] == l[1] && p->par[j] == (l[2] & 31)) {
+                count++;
+                break;
+            }
+    }
+    return count;
+}
+
 static void observe(int id)
 {
-    char line[800];
     uint32_t sh = 0x811C9DC5u, sk1, sk2, wipe;
     int sj;
     const uint32_t *ws = 0;
     uint32_t rows[4] = {0}, k, notes = 0, nh = 0x811C9DC5u, mh, ah, ons = 0, track_mutes = 0;
-    int step = 0, lock, pg, n;
+    uint32_t other = 0x811C9DC5u;
+    int step = 0, lock, pg, track_pattern = -1, selected_notes = 0, selected_locks = 0;
+    int target_locks = 0;
     eng_mset_t am = eng_arm_mask_get();
     pg = page == 0u ? 0 : page == PAGE_SEQ ? 1 : page == PAGE_ENV ? 2 : page == PAGE_SONG ? 3 : page == PAGE_MENU ? 4 : 9;
     if (seq_held < 0)
@@ -174,20 +200,35 @@ static void observe(int id)
         step = 7;
     lock = !lay_lock_bit ? 0 : lay_lock_bit == 1u << BTN_SEQ ? 1 : lay_lock_bit == 1u << BTN_ENV ? 2 : lay_lock_bit == 1u << BTN_REC ? 3
         : lay_lock_bit == 1u << BTN_SEL ? 4 : 9;
-    if (mod0 >= 0 && (n = eng_steps_notes((uint32_t)mod0, &ws)) > 0) {
-        notes = (uint32_t)n;
-        nh = fnv32(nh, ws, notes * 4u);
-        for (k = 0; k < 16u; k++) {
-            uint32_t t = eng_steps_time((uint32_t)mod0, k, seq_grid_note(seq_map(), seq_row));
-            nh = fnv32(nh, &t, 4);
+    /* Hash each track in order, independent of selection. The note words include timing and conditions. */
+    for (k = 0; k < (uint32_t)eng_steps_count(); k++) {
+        uint32_t mod = (uint32_t)eng_steps_module(k);
+        int n = eng_steps_notes(mod, &ws);
+        uint32_t h = fnv32(0x811C9DC5u, ws, (uint32_t)n * sizeof *ws);
+        notes += (uint32_t)n;
+        nh = fnv32(nh, &h, sizeof h);
+        if (k == seq_trk) {
+            track_pattern = eng_pattern_playing(mod);
+            selected_notes = n;
+            /* Count this pattern's own locks: clearing an inherited pattern leaves its source intact. */
+            selected_locks = eng_locks_list(mod, (uint32_t)track_pattern, 0, 0);
+            if (selected_locks && hand_on())
+                target_locks = target_lock_count(mod, (uint32_t)track_pattern);
+        } else {
+            uint8_t locks[7 * ENG_PAT_LOCKS];
+            uint32_t p = (uint32_t)eng_pattern_slice(mod);
+            int count = eng_locks_list(mod, p, locks, sizeof locks);
+            other = fnv32(other, &mod, sizeof mod);
+            other = fnv32(other, &p, sizeof p);
+            other = fnv32(other, &h, sizeof h);
+            other = fnv32(other, locks, 7u * (uint32_t)count);
         }
+        if (eng_steps_muted(mod))
+            track_mutes |= 1u << k;
     }
     if (mod0 >= 0)
         (void)eng_steps_row_mutes_get((uint32_t)mod0, rows);
     mh = fnv32(0x811C9DC5u, rows, sizeof rows);
-    for (k = 0; k < (uint32_t)eng_steps_count(); k++)
-        if (eng_steps_muted((uint32_t)eng_steps_module(k)))
-            track_mutes |= 1u << k;
     mh = fnv32(mh, &track_mutes, sizeof track_mutes);
     ah = fnv32(0x811C9DC5u, &am, sizeof am);
     for (k = 0; k < (uint32_t)mlen; k++)
@@ -207,22 +248,9 @@ static void observe(int id)
     /* A motion point and a manual lock both count towards the total. Observe the manual lock separately. */
     const ppage_t *dev = pg == 0 && seq_rec && mod0 >= 0 ? pages_now() : 0;
     int k1_lock = dev && dev->nrows && eng_lock_get(mod0, seq_lock_pat(mod0), eng_steps_pos(mod0), dev->mod[0], dev->par[0], 0);
-    /* Postconditions for clear: manual locks on the displayed stop, and notes on the focused track. */
-    unsigned clear_locks = 0;
-    int focused_mod = seq_module();
-    if (hand_on() && focused_mod >= 0) {
-        uint16_t stops[PG_PAGES];
-        uint32_t count = seq_lock_pages(stops, PG_PAGES);
-        for (uint32_t i = 0; i < count; i++) {
-            if (seq_lpg && i + 1 != seq_lpg) continue;
-            const ppage_t *pg = &pg_page[stops[i]];
-            for (uint32_t k = 0; k < pg->nrows && k < 4; k++)
-                if (!(pg->par[k] & POLY_ROW))
-                    clear_locks += !!eng_lock_get(focused_mod, seq_lock_pat(focused_mod), seq_held, pg->mod[k], pg->par[k], 0);
-        }
-    }
-    snprintf(line, sizeof line, "O %d %d %u %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %d %u %u %d %u %d %d %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d %u %u %u %u %u %u %u %d %d %d %d %d %u %d"
-             " %d %d %d %d %d %d %u %u %d\n", id, pg,
+    /* Widen once so negative sentinels and unsigned hashes share the same decimal writer. */
+    const int64_t fields[] = {
+             id, pg,
              help_on == HELP_SHEET ? 1u : help_on == HELP_ASK ? 2u : help_on == HELP_QUICK ? 3u : help_on ? 4u : 0u, (unsigned)sr_on,
              (unsigned)seq_rec, step, (unsigned)(seq_clear_at != 0), (int)sr_k, lock, (unsigned)g1s.verb_pg,
              (unsigned)seq_held_used, (unsigned)rec_held_used, (unsigned)home_turned, (unsigned)env_held_used, (unsigned)(oct_used & 3u),
@@ -243,9 +271,27 @@ static void observe(int id)
              replacing && msg_until && strstr(msg_text, "REPLACE?"), dest == original ? 0 : dest == source ? 1 : 2,
              sr_on ? seq_len(seq_module()) : 0, target, entry, (unsigned)(song_pen | (uint8_t)song_pen_sh << 8), k1_lock,
              !!perf_stage, !!(oct_used & OU_ARP), perf_stage >= 2u, !!(perf_keys & key_sounding),
-             perf_stage && perf_target[PF_ARP] != 255u && pal_next == PAL_NONE, eng_steps_count(), track_mutes, clear_locks, focused_mod < 0 ? 0 : eng_steps_notes(focused_mod, &ws));
-    size_t len = strlen(line);
-    if (write(1, line, len) != (ssize_t)len)
+             perf_stage && perf_target[PF_ARP] != 255u && pal_next == PAL_NONE, eng_steps_count(), track_mutes,
+             track_pattern, selected_notes, selected_locks, other, eng_undo_state(), target_locks
+    };
+    /* Build backwards: at most a space, a sign and ten digits per 32-bit field. Keep one write per observation,
+     * including in forked children, without parsing a long printf format on every transition. */
+    char line[2 + 12 * (sizeof fields / sizeof fields[0])];
+    char *end = line + sizeof line, *p = end;
+    *--p = '\n';
+    for (size_t i = sizeof fields / sizeof fields[0]; i; i--) {
+        int64_t value = fields[i - 1];
+        uint32_t n = (uint32_t)(value < 0 ? -value : value);
+        do {
+            *--p = (char)('0' + n % 10u);
+            n /= 10u;
+        } while (n);
+        if (value < 0)
+            *--p = '-';
+        *--p = ' ';
+    }
+    *--p = 'O';
+    if (write(1, p, (size_t)(end - p)) != end - p)
         exit(2);
 }
 

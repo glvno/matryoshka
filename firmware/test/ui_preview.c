@@ -27,9 +27,13 @@
 #include "host_ui.h"
 
 /* The host tests' region image (factory_region.h) has no LOGO section, so that help text for both layouts fits (export-defs).
- * The loading screen reads the MODERN image as it ships instead, from the checkout's root: the logo the FM-1 gets
+ * Read the selected image as it ships (default MODERN) from the checkout's root: the logo the FM-1 gets
  * (D-1465). 0: in the region and scanned; -1: the file is missing or too long for the region */
+#if defined(FM1_LAYOUT) && !FM1_LAYOUT
+#define PREVIEW_LOGO_IMG "web/public/firmware/matryoshka-factory-legacy.bin"
+#else
 #define PREVIEW_LOGO_IMG "web/public/firmware/matryoshka-factory.bin"
+#endif
 static int preview_logo_region(void)
 {
     FILE *f = fopen(PREVIEW_LOGO_IMG, "rb");

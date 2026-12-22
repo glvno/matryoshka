@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// (in web/) vite-node scripts/controls-chart/quick.ts -- [--chart NAME] [--fixture NAME]
+// No filters: replay the failures from PR #2132. Explicit targets without a failure: try every first input.
+// This is local feedback, not a substitute for the agreement walk.
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { compare, GAP, observation, parseFacts, startOf, type Node, type Obs } from '../../src/controls-chart/agree.ts';
+import { compile, possible, step } from '../../src/controls-chart/format.ts';
+import { RUNS } from '../../src/controls-chart/modern/modern.ts';
+import { chartNamed } from './charts.ts';
+import { buildHarness } from './harness.ts';
+
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const args = process.argv.slice(2);
+if (args[0] === '--') args.shift();
+const { values, tokens } = parseArgs({ args, options: { chart: { type: 'string' }, fixture: { type: 'string' } }, tokens: true });
+if (tokens.length !== Object.keys(values).length) throw new Error('Specify --chart and --fixture at most once each');
+
+// One witness per distinct (chart, fixture, path). Keep the entire prefix, even when only the last input differed.
+const witnesses = new Map<string, string[][]>();
+function record(charts: string[], fixture: string, ...paths: string[]) {
+  if (new Set(paths).size !== paths.length) throw new Error(`Duplicate witness for ${fixture}`);
+  const inputs = paths.map((path) => path.split(', '));
+  for (const chart of charts) {
+    const key = `${chart} ${fixture}`;
+    if (!RUNS[chart]?.includes(fixture)) throw new Error(`Unknown witness target: ${key}`);
+    if (witnesses.has(key)) throw new Error(`Duplicate witness target: ${key}`);
+    witnesses.set(key, inputs);
+  }
+}
+const clear = 'press REC, release REC, press REC';
+record(['mini'], 'steps-drum', `press SEQ, ${clear}, release REC, ${clear}`,
+  `press SEQ, ${clear}, release REC, press ENV, release ENV, ${clear}`);
+record(['S2/tempo'], 'tracks-multi', `press SEQ, turn ALGO, turn K4, turn SELECT, ${clear}`);
+record(['S1/keys', 'S1/layers'], 'steps-drum', 'press LFO, down W2, release LFO, down W1, turn K1, turn K1, up W2');
+record(['S2+S6/keys', 'S2+S6/layers'], 'take-tracks', 'press REC, down B1, release REC, press LFO, up B1, turn SELECT, down B1');
+record(['S1+S6/history', 'S1+S6/layers'], 'take-roll',
+  `press EDIT, press OCT-, release OCT-, press SEL, turn ALGO, release EDIT, down W1, up W1, press SEQ, release SEL, ${clear}`);
+record(['S1+S2/history', 'S1+S2/layers'], 'tracks', ...['W1', 'W2'].map((key) =>
+  `press SEL, press ENV, release ENV, down ${key}, release SEL, press EDIT, up ${key}, turn K2, press OCT-`));
+const card = 'press ENV, down B1, release ENV, press ARP, up B1, ';
+const answers = [card + 'release ARP', card + 'press REC'];
+record(['S8/play', 'S8/tempo'], 'cards', ...answers);
+record(['S8/keys', 'S8/layers'], 'cards', ...answers, card + 'press SAVE');
+
+const targets = Object.entries(RUNS).flatMap(([name, fixtures]) => fixtures.flatMap((fixture) => {
+  if (values.chart !== undefined && values.chart !== name || values.fixture !== undefined && values.fixture !== fixture) return [];
+  const key = `${name} ${fixture}`, paths = witnesses.get(key);
+  return paths || tokens.length ? [{ name, fixture, key, paths }] : [];
+}));
+if (!targets.length) throw new Error(`No controls runs for chart ${values.chart ?? '*'}, fixture ${values.fixture ?? '*'}`);
+
+function replay(bin: string, { name, fixture, key, paths }: typeof targets[number]) {
+  const { chart, spec } = chartNamed(name, fixture);
+  const k = compile({ ...chart, maxHeld: 2 }, spec.settings);
+  if (k.errors.length) throw new Error(`${key}: ${k.errors.join('; ')}`);
+  Object.assign(k.env, spec.env);
+  const start = startOf(k, spec), cfgs = [start], nodes: Node[] = [];
+  const cases = paths ?? k.events.flatMap((e, i) => !k.timerOfEvent.has(i) && possible(k, start, i) ? [[e]] : []);
+  if (!cases.length) throw new Error(`${key}: no inputs`);
+
+  // Depth zero restores the fixture. The harness can play the whole batch in one process without sharing edits.
+  let input = '';
+  const left = new Float64Array(k.timers.length);
+  for (const path of cases) {
+    if (!path.length) throw new Error(`${key}: empty path`);
+    let parent = -1;
+    for (const [depth, e] of path.entries()) {
+      const from = parent + 1, c = cfgs[from], event = k.eventIx.get(e);
+      const invalid = (why: string) => new Error(`${key}: ${why} at ${path.slice(0, depth + 1).join(', ')}`);
+      if (event === undefined || k.timerOfEvent.has(event) || !possible(k, c, event)) throw invalid('invalid input');
+      const { next, effects, exit, conflicts, livelock } = step(k, c, event);
+      if (conflicts.length || livelock) throw invalid('conflict or livelock');
+      if (exit && depth + 1 < path.length) throw invalid('premature exit');
+      // Like agree.ts, leave one quiet pass after each input and 5 ms before another timer is due.
+      for (const [i, t] of k.timers.entries()) {
+        if (!depth || !t.states.has(c[t.region])) left[i] = t.t.ms;
+        else if (!t.paused(c) && (left[i] -= GAP + 1) < 5) throw invalid(`timer ${t.t.id} due`);
+      }
+      const id = nodes.length;
+      nodes.push({ id, parent, event, dt: GAP, from, to: exit ? -1 : id + 1, effects, exit });
+      cfgs.push(next);
+      input += `${depth} ${id} ${e.replace(' ', '_')} ${GAP}\n`;
+      parent = id;
+    }
+  }
+  const out = execFileSync(bin, ['-', fixture], { cwd: ROOT, input, encoding: 'utf8' });
+  const facts = parseFacts(out), obs = new Map<number, Obs>();
+  for (const [f, allowed] of Object.entries(spec.facts ?? {}))
+    if (!allowed.includes(facts[f])) throw new Error(`${key}: ${f} is ${facts[f]}, expected ${allowed.join(' or ')}`);
+  const lines = out.split('\n');
+  if (lines.pop() !== '') throw new Error(`${key}: truncated harness output`);
+  let factCount = 0;
+  for (const line of lines) {
+    if (!obs.size && /^F \w+ -?\d+$/.test(line)) { factCount++; continue; }
+    const [id, got] = observation(line);
+    if (id !== obs.size - 1) throw new Error(`${key}: expected observation ${obs.size - 1}, got ${id}`);
+    obs.set(id, got);
+  }
+  if (factCount !== Object.keys(facts).length || obs.size !== nodes.length + 1) throw new Error(`${key}: invalid harness record count`);
+  const { tested, mismatches } = compare(k, { cfgs, nodes, enumerated: nodes.length, untimed: 0 }, obs, spec);
+  if (tested !== nodes.length) throw new Error(`${key}: checked only ${tested} of ${nodes.length} edges`);
+  if (mismatches.length) {
+    const m = mismatches[0];
+    throw new Error(`${key}: ${m.path.join(', ')}: ${m.field}: want ${m.want}, got ${m.got} [${m.from}] -> [${m.to}] ${m.effects.join(', ')}`);
+  }
+  console.log(`${key}: ${paths ? 'witnesses' : 'first inputs'}: ${cases.length}, ${tested} edges checked`);
+  return { count: cases.length, tested };
+}
+
+execFileSync(join(ROOT, 'web/node_modules/.bin/vite-node'), ['scripts/golden.ts', '--panel-fixtures'], { cwd: join(ROOT, 'web'), stdio: 'inherit' });
+const bin = buildHarness();
+let paths = 0, edges = 0;
+for (const target of targets) {
+  const { count, tested } = replay(bin, target);
+  paths += count;
+  edges += tested;
+}
+console.log(`Quick controls: ${paths} paths, ${edges} edges checked across ${targets.length} chart/fixture pairs`);

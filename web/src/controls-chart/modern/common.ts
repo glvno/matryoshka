@@ -181,6 +181,7 @@ export function machine(a: Alphabet, learn = false): Machine {
       { on: 'press ARP', if: fires('edges.perf_start', 'press ARP'), to: 'held' },
       { on: 'after tapARP', from: ['held'], do: ['perf_show'] },
       { on: 'release ARP', from: ['held'], to: 'off' },
+      { on: 'always', from: ['held'], if: helpUp, to: 'off' },
     ],
   };
   const key = (k: { id: string; keyClass: 'white' | 'black' }): Region => ({
@@ -214,11 +215,11 @@ export function machine(a: Alphabet, learn = false): Machine {
         { on: 'release HOME', from: ['sheet', 'quick'], if: 'HOME:down', to: 'closed', do: ['help_close'] },
         { on: 'release HOME', from: ['ask'], if: 'HOME:down', to: 'closed', do: ['ask_cancel'] },
       ] : []),
-      ...(has('REC') ? [{ on: 'press REC', from: ['ask'], if: and('!lock:REC', not(performance)), exit: 'new patch', do: ['patch_discard'] }] : []),
+      ...(has('REC') ? [{ on: 'press REC', from: ['ask'], if: '!lock:REC', exit: 'new patch', do: ['patch_discard'] }] : []),
       // (a palette key tapped, the patch edited: SAVE CHANGES? first, S8's `slice.asks`)
       ...a.keys.filter((k) => k.keyClass === 'black').map((k): Transition => ({ on: `up ${k.id}`, from: ['closed'], if: `#slice.asks@up ${k.id}`, to: 'ask', do: ['ask_save'] })),
       ...(has('SAVE') ? [
-        { on: 'press SAVE', from: ['ask'], if: and('!lock:SAVE', not(performance)), exit: 'new patch', do: ['patch_save'] },
+        { on: 'press SAVE', from: ['ask'], if: '!lock:SAVE', exit: 'new patch', do: ['patch_save'] },
         ...(has('HOME') ? [{ on: 'press SAVE', from: ['quick'], if: and('!lock:SAVE', downS('HOME')), to: 'closed', do: ['quick_off'] }] : []),
       ] : []),
       ...B.filter((b) => !quickKeeps(b)).map((b): Transition => ({ on: `press ${b}`, from: ['quick'], if: lockable.includes(b) ? `!lock:${b}` : undefined, to: 'closed', do: ['quick_close'] })),
@@ -434,9 +435,9 @@ export function machine(a: Alphabet, learn = false): Machine {
     page, cond, buttons: B, keys: a.keys, knobs: a.knobs, held, fresh, runs: runs as Context['runs'], there: there as Context['there'],
     fires: MODERN_FIRES(), exits,
   });
-  // SAVE CHANGES? answered: the button that answered is used (ask_answer: rec_held_used, SAVE's mark), so its release does
-  // nothing (D-2041). (HOME held + PRESET there, HOME + SAVE on the quick start: HOME used by the tap rule)
-  const defs: Record<string, Guard> = { 'marks:REC@press REC': 'help:ask', 'marks:SAVE@press SAVE': and('help:ask', '!lock:SAVE'),
+  // A press answering SAVE CHANGES? or dismissing the quick start cannot act again on release.
+  const defs: Record<string, Guard> = { 'marks:REC@press REC': 'help:ask',
+    'marks:SAVE@press SAVE': and('!lock:SAVE', or('help:ask', has('HOME') ? and('help:quick', downS('HOME')) : FALSE)),
     'sem.homeAlone': and(noHelp, alone('HOME')),
     ...Object.fromEntries(STOPS.map(([e, g]) => [`sem.stops@${e}`, and('transport:running', g)])) };
   if (has('ARP')) {

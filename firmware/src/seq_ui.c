@@ -2334,6 +2334,9 @@ static void seq_cin_poll(void)
                                                   * first entry, song_take_poll) */
             seq_cin = 0;
             seq_rec_sync();
+            /* MODERN shows an armed take in the footer instead of replacing the last beat's message. */
+            if (ctl_modern && msg_until && !memcmp(msg_text, MSG_COUNT_IN, sizeof MSG_COUNT_IN - 1u))
+                msg_until = fm1_ms;
             if (seq_rec)
                 seq_rec_msg();
             ui_rows();  /* (the footer: REC and the track) */
@@ -4196,7 +4199,6 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     const uint32_t *ws;
     int nn = eng_steps_notes((uint32_t)mod, &ws), j, pos = eng_steps_pos((uint32_t)mod), tick;
     int32_t len = seq_len(mod), k0 = seq_pg * 16;
-    char line[64], num[8], *p;
     int remark, moved = 0, hush;
     uint32_t tx = seq_grid_tick >= 0 ? seq_grid_x((uint32_t)seq_grid_tick) : 240u;   /* (the ticks' columns before a move) */
     uint32_t cx = seq_grid_cur >= 0 ? seq_grid_x((uint32_t)seq_grid_cur) : 240u;
@@ -4349,30 +4351,29 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
     }
     grid_cur_tick((sr_on || ctl_modern) && sr_k >= k0 && sr_k < k0 + 16 ? sr_k - k0 : -1);
     seq_shown_pos = (int8_t)pos;
-    if (ctl_modern)
+    if (ctl_modern) {
         seq_band(mod);
-    fmt_int(num, (int32_t)seq_trk + 1);
-    p = put(line, "TRACK ");
-    p = put(p, num);
-    *p++ = '/';
-    fmt_int(num, eng_steps_count());
-    p = put(p, num);
-    if (seq_armed_trk() == (int)seq_trk)        /* the track line's marks: ARMED (#179), MUTED */
-        p = put(p, "  ARMED");
-    if (eng_steps_muted((uint32_t)mod))
-        p = put(p, "  MUTED");
-    {                                            /* the hints where they fit (#231; the track shown is armed: #395; step
-                                                  * record's, #532) */
-        char *q = put(put(p, "  "), sr_on ? HINT(ROW_SR_ACCENT) : HINT(ROW_TRACK));   /* (controls.h, #553) */
-        *put(put(q, "  "), !sr_on ? HINT(ROW_CLEAR) : seq_map() >= 0 && drum_key_row(seq_rl_n, 9) >= 0 ? HINT(ROW_SR_BACK_SEL)
-            : HINT(ROW_SR_BACK)) = 0;                /* (black key 10 a drum row: SEL + black key 10 the step back) */
+        if (sr_on)
+            (void)seq_map();                     /* keep the row list refreshed as in the step record hint below */
+    } else {
+        char line[64], *p, *q;
+        p = put_int(put(line, "TRACK "), (int32_t)seq_trk + 1);
+        *p++ = '/';
+        p = put_int(p, eng_steps_count());
+        if (seq_armed_trk() == (int)seq_trk)    /* the track line's marks: ARMED (#179), MUTED */
+            p = put(p, "  ARMED");
+        if (eng_steps_muted((uint32_t)mod))
+            p = put(p, "  MUTED");
+        /* the hints where they fit (#231; the track shown is armed: #395; step record's, #532) */
+        q = put_ab(p, "  ", sr_on ? HINT(ROW_SR_ACCENT) : HINT(ROW_TRACK));
+        put_ab0(q, "  ", !sr_on ? HINT(ROW_CLEAR) : seq_map() >= 0 && drum_key_row(seq_rl_n, 9) >= 0 ? HINT(ROW_SR_BACK_SEL)
+            : HINT(ROW_SR_BACK));                /* (black key 10 a drum row: SEL + black key 10 the step back) */
         if (text_w(&FONT_S, line, -1) > 224u)
             *q = 0;
         if (text_w(&FONT_S, line, -1) > 224u)
             *p = 0;
-    }
-    if (!ctl_modern)                             /* (MODERN: the header's dashes, the footer's ARM, the name's MUTED) */
         seq_grid_line(1, 202, line, C_DIM, 224);
+    }
     /* CLASSIC's hint line (FONT_S, at most 228 px: export-defs checks it), in the controls table's words (controls.ts
      * HINTS, #553): a step held, its knobs; a patch with no notes in any pattern while the store holds an entry, how to
      * fill it (#1202 G8: before the roll's, not before step record's, a live take's or a held step's); a track of more
@@ -4403,7 +4404,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
  * record on the roll the cursor's step's notes, sr_info), then the grid (seq_grid_draw, above) */
 static __attribute__((noinline)) void seq_draw(int full)
 {
-    char line[64], num[8], *p;                   /* (sr_info: 57 characters at most) */
+    char line[64], *p;                           /* (sr_info: 57 characters at most) */
     int mod = seq_module(), map = seq_map();
     int32_t len;
     seq_clamp();
@@ -4425,14 +4426,17 @@ static __attribute__((noinline)) void seq_draw(int full)
     }
     if (map < 0)
         seq_roll_aim(mod);
+    if (ctl_modern) {                            /* the header and knob row replace the info line, even in step record */
+        seq_grid_draw(full, mod, map, 0);
+        return;
+    }
     if (sr_on && map < 0) {                      /* step record on the roll: the cursor's step's notes (D-1577) */
         sr_info(mod, line);
         seq_grid_draw(full, mod, map, line);
         return;
     }
     len = seq_len(mod);
-    fmt_int(num, seq_pg * 16 + 1);              /* 1-16 OF 32  RATE 1/16  SW 66% */
-    p = put(line, num);
+    p = put_int(line, seq_pg * 16 + 1);          /* 1-16 OF 32  RATE 1/16  SW 66% */
     *p++ = '-';
     p = put_int(p, seq_pg * 16 + 16 < len ? seq_pg * 16 + 16 : len);
     p = put(p, " OF ");

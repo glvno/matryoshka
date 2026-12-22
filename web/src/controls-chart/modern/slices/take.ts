@@ -49,8 +49,8 @@ export function take(a: Alphabet): Slice {
     on: [
       { on: 'down B1', from: ['on'], if: armHere, to: 'off' },
       { on: 'down B1', from: ['off'], if: armHere, to: 'on' },
-      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['off'],
-        if: fires('knobs.track_pick', `turn ${n}`), to: 'on' })),
+      // SELECT on TRACKS arms the track it lands on, even when the only track was disarmed (seq_select).
+      ...(a.knobs.includes('SELECT') ? [{ on: 'turn SELECT', from: ['off'], if: fires('knobs.track_pick', 'turn SELECT'), to: 'on' }] : []),
     ],
   };
   /** Only the first key pressed under LFO can start erasing. It must name a pitch on the focused track. */

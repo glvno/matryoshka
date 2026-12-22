@@ -17,6 +17,7 @@
     "flash": "node scripts/flash.mjs",
     "export-defs": "vite-node scripts/export-defs.ts",
     "chart-check": "vite-node scripts/controls-chart/check.ts --",
+    "chart-quick": "vite-node scripts/controls-chart/quick.ts --",
     "chart-agree": "vite-node scripts/controls-chart/agree.ts --",
     "chart-join": "vite-node scripts/controls-chart/join.ts --",
     "chart-feedback": "vite-node scripts/controls-chart/feedback.ts --",

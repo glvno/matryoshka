@@ -79,6 +79,10 @@ static void fb_mute_suite(void)
           ok);
     later(1500u);
     check("  1.2 s on, the header is the page's again", !msg_until && !on_screen(" MUTED") && !fb_stale());
+    ui_note("SNARE SOLO OFF", 0);
+    check("MODERN: the full solo status fits even beside a long pattern range", on_screen("SNARE SOLO OFF"));
+    later(1500u);
+    check("  the pattern range returns intact", on_screen("PATTERN 1: 1-16") && !fb_stale());
     fb_done();
 }
 

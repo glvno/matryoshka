@@ -1,9 +1,9 @@
 name: controls
-# MODERN (D-1964, D-1966). One chart per job, including the joined and special-purpose charts.
+# MODERN (D-1964, D-1966). Split the largest charts by starting point.
 # A join follows every hand-over for one button group and setting, then reach combines all of them.
 on:
   push:
-    branches: [main, controls-redesign]
+    branches: [main]
   pull_request:
   schedule:
     - cron: '41 8 * * *'    # 08:41 UTC, before the nightly smoke
@@ -33,6 +33,7 @@ jobs:
       groups: ${{ steps.plan.outputs.groups }}
       charts: ${{ steps.plan.outputs.charts }}
       held: ${{ steps.plan.outputs.held }}
+      inputs: ${{ steps.panel.outputs.inputs }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,6 +53,22 @@ jobs:
           MODE: ${{ github.event_name == 'schedule' && 'nightly' || inputs.mode || 'targeted' }}
           RC_SHA: ${{ inputs.rc_sha }}
         run: npx vite-node scripts/controls-chart/list-runs.ts -- --ci >> "$GITHUB_OUTPUT"
+      - name: Replay previous failures and prepare the panel once
+        id: panel
+        if: steps.plan.outputs.charts != '[]'
+        run: |
+          npm --prefix web run chart-quick
+          # Ship this run's binary and fixtures together. Never execute a binary from a prior run.
+          tar --sort=name --mtime=@0 --owner=0 --group=0 -cf panel.tar build/controls-chart/statechart_agree-* build/panel-fixtures
+          digest=$({ git ls-tree HEAD -- web firmware tools .github/workflows/controls.yml; node --version; sha256sum panel.tar; } | sha256sum)
+          echo "inputs=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.charts != '[]'
+        with:
+          name: controls-panel
+          path: panel.tar
+          retention-days: 1
+          if-no-files-found: error
 
   join:
     needs: plan
@@ -119,10 +136,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chart: ${{ fromJSON(needs.plan.outputs.charts) }}
+        include: ${{ fromJSON(needs.plan.outputs.charts) }}
     env:
       NODE_OPTIONS: --max-old-space-size=11000
       CHART: ${{ matrix.chart }}
+      FIXTURES: ${{ matrix.fixtures }}
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -132,13 +151,33 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      - name: Identify this comparison, including any symbolic check
+        id: key
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          INPUTS: ${{ needs.plan.outputs.inputs }}
+          SYMBOLIC: ${{ needs.plan.outputs.check == 'true' && matrix.check }}
+        run: |
+          test -n "$INPUTS"
+          digest=$(printf '%s\0' "$INPUTS" "$CHART" "$FIXTURES" "$PART" "$SYMBOLIC" '${{ needs.plan.outputs.held }}' "$ImageVersion" "$(node --version)" | sha256sum)
+          echo "value=agree-${{ github.event.number }}-${digest%% *}" >> "$GITHUB_OUTPUT"
+      # Only a successful job saves its reports. No prefix matches, restored code or reuse on nightly/RC runs.
+      - uses: actions/cache/restore@v5
+        if: steps.key.outputs.value != ''
+        id: previous
+        with:
+          key: ${{ steps.key.outputs.value }}
+          path: build/agreement
+          lookup-only: true
+      - if: steps.previous.outputs.cache-hit != 'true'
+        run: npm ci
         working-directory: web
-      - name: The panel fixtures
-        working-directory: web
-        run: npx vite-node scripts/golden.ts --panel-fixtures
+      - uses: actions/download-artifact@v4
+        if: steps.previous.outputs.cache-hit != 'true'
+        with:
+          name: controls-panel
       - name: Check the chart at three held
-        if: needs.plan.outputs.check == 'true'
+        if: steps.previous.outputs.cache-hit != 'true' && needs.plan.outputs.check == 'true' && matrix.check
         working-directory: web
         run: |
           # Check STEPS + TRACKS together in the base job. The full join enforces reach across pages.
@@ -149,14 +188,21 @@ jobs:
           esac
           npm run chart-check -- --chart "$chart" --held 3 --symbolic
       - name: Compare each fixture with the panel
-        working-directory: web
+        if: steps.previous.outputs.cache-hit != 'true'
         run: |
-          fixtures=$(npx vite-node scripts/controls-chart/list-runs.ts -- "$CHART")
-          harness=()
-          for fixture in $fixtures; do
-            npm run chart-agree -- --chart "$CHART" --fixture "$fixture" --held ${{ needs.plan.outputs.held }} --shards 4 "${harness[@]}"
-            harness=(--harness ../build/controls-chart/statechart_agree)
+          tar -xf panel.tar
+          harness=("$PWD"/build/controls-chart/statechart_agree-*)
+          test "${#harness[@]}" = 1
+          test -x "${harness[0]}"
+          mkdir -p build/agreement
+          for fixture in $FIXTURES; do
+            npm --prefix web run chart-agree -- --chart "$CHART" --fixture "$fixture" --held ${{ needs.plan.outputs.held }} --part "$PART" --shards 4 --harness "${harness[0]}" --json "$PWD/build/agreement/$fixture.json"
           done
+      - uses: actions/cache/save@v5
+        if: success() && steps.key.outputs.value != '' && steps.previous.outputs.cache-hit != 'true'
+        with:
+          key: ${{ steps.key.outputs.value }}
+          path: build/agreement
 
   nightly-issue:
     needs: [plan, join, join-reach, agree]

@@ -4,16 +4,18 @@
 // processes, prints each kind of difference once (with the first path that shows it). Exit 1 on any difference.
 //   (in web/) npm run chart-agree -- [--chart NAME] [--fixture F] [--held N] [--json OUT] [--shards N]
 //   (NAME: a slice of MODERN, e.g. S1, or `spike`; N held: 2 per push, 3 nightly)
+//   --part K/N replays part K of N on this machine, split between its SHARDS processes.
 //   --harness PATH reuses a host binary built from this checkout (compile once for a CI matrix of fixtures).
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { comparison, observation, parseFacts, replayPlan, startOf, type Obs } from '../../src/controls-chart/agree.ts';
 import { compile } from '../../src/controls-chart/format.ts';
 import { chartNamed } from './charts.ts';
+import { buildHarness } from './harness.ts';
 
 const ROOT = new URL('../../../', import.meta.url).pathname;
 const arg = (name: string, d: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : d);
@@ -21,6 +23,10 @@ const name = arg('--chart', 'spike');
 const held = Number(arg('--held', '2'));
 const shards = Number(arg('--shards', String(Math.max(1, availableParallelism() - 1))));
 if (!Number.isSafeInteger(shards) || shards < 1) throw new Error('controls-chart: --shards needs a positive integer');
+const part = arg('--part', '1/1');
+const [index, parts] = part.split('/').map(Number);
+if (!/^\d+\/\d+$/.test(part) || !Number.isSafeInteger(parts) || index < 1 || index > parts)
+  throw new Error(`--part ${part}: K/N, a whole K from 1 to N`);
 const t0 = performance.now();
 const { chart, spec } = chartNamed(name, process.argv.includes('--fixture') ? arg('--fixture', '') : undefined);
 const k = compile({ ...chart, maxHeld: held }, spec.settings);
@@ -28,17 +34,7 @@ if (k.errors.length) throw new Error(`controls-chart: ${name}: ${k.errors.slice(
 Object.assign(k.env, spec.env);
 const p = replayPlan(k, startOf(k, spec), spec.test ? (c) => spec.test!(c, k) : undefined);
 const run = comparison(k, p.cfgs, spec);
-const dir = `${ROOT}build/controls-chart`;
-const bin = resolve(arg('--harness', `${dir}/statechart_agree`));
-if (!process.argv.includes('--harness')) {
-  mkdirSync(dir, { recursive: true });
-  // Discard unrelated panel_test suites and their large static display buffers from the saved state.
-  const strip = process.platform === 'darwin' ? ['-Wl,-dead_strip'] : ['-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections'];
-  const tmp = `${bin}.${process.pid}`;
-  const cc = spawnSync('gcc', ['-O1', '-w', '-Wno-macro-redefined', ...strip, '-o', tmp, `${ROOT}firmware/test/statechart_agree.c`], { cwd: ROOT, encoding: 'utf8' });
-  if (cc.status !== 0) throw cc.error ?? new Error(cc.stderr);
-  renameSync(tmp, bin);
-}
+const bin = process.argv.includes('--harness') ? resolve(arg('--harness', '')) : buildHarness();
 
 const events = k.events.map((e) => e.replace(' ', '_'));
 function* input(lo: number, hi: number) {
@@ -50,10 +46,13 @@ function* input(lo: number, hi: number) {
   if (chunk) yield chunk;
 }
 
-const workers = Math.min(shards, Math.max(1, p.count));
+const start = Math.floor(p.count * (index - 1) / parts), end = Math.floor(p.count * index / parts);
+if (start === end) throw new Error(`controls-chart: empty part ${part} of ${p.count} nodes`);
+const workers = Math.min(shards, end - start);
 const cancel = new AbortController();
 async function drive(shard: number) {
-  const lo = Math.floor(p.count * shard / workers), hi = Math.floor(p.count * (shard + 1) / workers);
+  const lo = start + Math.floor((end - start) * shard / workers);
+  const hi = start + Math.floor((end - start) * (shard + 1) / workers);
   const proc = spawn(bin, ['-', spec.fixture], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'], signal: cancel.signal });
   const closed = once(proc, 'close').then(([code, signal]) => {
     if (code !== 0) throw new Error(`controls-chart: shard ${shard} exited with ${signal ?? code}`);
@@ -104,11 +103,11 @@ try {
 }
 const r = run.result(), firsts = r.firsts;
 const secs = (performance.now() - t0) / 1000;
-console.log(`${name}, ${held} held, fixture ${spec.fixture}: ${p.cfgs.length} configurations; ${p.enumerated} transitions enumerated, ` +
+console.log(`${name}, ${held} held, fixture ${spec.fixture}${parts > 1 ? ` part ${part}` : ''}: ${p.cfgs.length} configurations; ${p.enumerated} transitions enumerated, ` +
   `${p.untimed} not playable in time, ${r.tested} driven through the firmware; ${firsts} differences where the path agreed until then ` +
   `(${r.fields} fields in all), in ${r.groups.length} kinds (${secs.toFixed(1)} s)`);
 for (const [key, g] of r.groups) console.log(`  ${String(g.n).padStart(6)}  ${key}\n          e.g. ${g.first.path.join(', ')}  [${g.first.from}] -> [${g.first.to}] ${g.first.effects.join(',')}`);
 const j = process.argv.indexOf('--json');
 if (j > 0) writeFileSync(process.argv[j + 1], JSON.stringify({ chart: name, held, fixture: spec.fixture, configs: p.cfgs.length, enumerated: p.enumerated,
-  untimed: p.untimed, tested: r.tested, seconds: secs, groups: r.groups.map(([key, g]) => ({ key, n: g.n, example: g.first })) }, null, 1));
+  untimed: p.untimed, part, start, end, tested: r.tested, seconds: secs, groups: r.groups.map(([key, g]) => ({ key, n: g.n, example: g.first })) }, null, 1));
 process.exitCode = firsts || r.tested === 0 ? 1 : 0;

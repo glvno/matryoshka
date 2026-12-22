@@ -3,6 +3,7 @@
 //   (in web/) npx vite-node scripts/controls-chart/list-runs.ts S3/keys
 import { execFileSync } from 'node:child_process';
 import { GROUPS, RUNS } from '../../src/controls-chart/modern/modern.ts';
+import { agreementJobs } from './matrix.ts';
 
 if (process.argv.includes('--ci')) {
   const { MODE, BASE, RC_SHA } = process.env;
@@ -19,7 +20,7 @@ if (process.argv.includes('--ci')) {
     const ids = name === 'mini' ? ['S1', 'S2'] : name.split('/')[0].split('+');
     return shared || panel || ids.some((s) => hits.includes(s));
   });
-  console.log(`charts=${JSON.stringify(charts)}`);
+  console.log(`charts=${JSON.stringify(agreementJobs(charts, full))}`);
   console.log(`groups=${JSON.stringify(shared || hits.length || changed.includes('web/src/controls-chart/proof.json') ? Object.keys(GROUPS).map((g) => g || 'core') : [])}`);
   console.log(`check=${shared || hits.length > 0}`);
   console.log(`held=${full ? 3 : 2}`);

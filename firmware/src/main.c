@@ -2230,7 +2230,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         diag_alive = fm1_ms;
         usb_retry(fm1_ms);
         bg_alive(&bootguard, fm1_ms);                   /* a crash or hang in the first 30 s counts (bootguard.h) */
-        panel_status();
+        panel_scan_status(fm1_in.pressed);
         pal_switch_poll();                              /* (a palette switch whose bar line came: the load, #1196) */
         drw_poll();                                     /* (a drawer rebuild whose bar line came: its switch, #1544) */
         midi_drain();

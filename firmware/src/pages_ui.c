@@ -1958,6 +1958,11 @@ static int msg_slot(const char *s)
     if (msg_head) {                                     /* (a note, ui_note: the first section names it, the rest stays) */
         put(h.a, s)[0] = 0;
         h.off = (uint8_t)(msg_head - 1u);
+        /* Keep the whole action (especially SOLO OFF). If the two labels cannot fit,
+         * leave just the page dashes rather than cutting either the action or the range. */
+        h.bmin = 0;
+        if (text_w(&FONT_H, h.a, -1) + text_w(&FONT_H, h.b, -1) > 240u - 2u * LK_AD - 40u)
+            h.b[0] = 0;
         head_widths(&h);
         head_out(&h, 0, 240);
         hd_drawn = h;
@@ -5395,6 +5400,8 @@ static __attribute__((unused, noinline)) uint32_t pal_scene_load(const uint8_t *
     }
     pr_at = pr_vals;
     dp_quiet = 0;
+    if (w)
+        ui_rows();                                     /* redraw the values and preset name even when stopped */
     return w;
 }
 /* a scene updated (palette.c pal_save): entry e (n bytes, its marker at mk) into out (PAL_ENTRY_MAX bytes), each device

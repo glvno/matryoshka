@@ -92,6 +92,13 @@ The machine's state crosses every exit unchanged: the held set, marks, lock, car
 
 ## Running the checks (in `web/`)
 
+Start with `npm run chart-quick`. It prepares the panel fixtures and replays the input sequences that
+previously disagreed with the firmware. To check one starting point, run
+`npm run chart-quick -- --chart S1/keys --fixture steps-drum`. If there is no saved sequence for your
+choice, it tries each possible first input instead. A pass covers just those inputs, not the whole chart.
+
+For a broader check, choose how many controls can be held at once with `--held`:
+
 ```sh
 npm run chart-check -- --chart S1 --held 3          # the proofs; --chart S1/play, S2/tempo, S1+S2 ..; --broken: the checker's own test
 npm run chart-check -- --independence --chart S1+S2 # which button groups' proofs compose (below)
@@ -100,8 +107,17 @@ npm run chart-agree -- --chart S1 --fixture steps-roll --held 2
 npx vitest run src/controls-chart                    # the rows' bytes, the checker on mini and the spike chart, the broken copies
 ```
 
-The agreement run needs the panel fixtures once: `npx vite-node scripts/golden.ts --panel-fixtures`.
+If you skipped `chart-quick`, prepare the panel fixtures before `chart-agree`:
+`npx vite-node scripts/golden.ts --panel-fixtures`. Prepare them again if their data changes.
 To see all starting points for a chart, run `npx vite-node scripts/controls-chart/list-runs.ts -- S1`.
+For a large run, `--part 2/6` replays the second of six parts. Run all six on the same revision and fixture
+to cover the whole tree. Each part reports the whole tree's size but counts only the transitions it tests.
+Use `--shards 4` to divide a part among four processes on one machine.
+
+On pull requests, continuous integration splits the longest runs across machines. It can reuse a
+successful part from the same pull request only when the inputs match, including the compiled panel,
+fixtures, chart code, workflow, tools and part number. Nightly checks and checks on the frozen release
+candidate run every part from scratch with up to three controls held.
 
 Before exporting changed controls, run `npm run chart-join -- --stamp`. It checks every button group with
 ASK TO SAVE both on and off. Commit `proof.json` with the chart. To divide the work, run one command per

@@ -103,7 +103,7 @@ static void performance_suite(void)
         check(first ? "ARP up ends Canvas PULSER" : "Black 5 up ends Sallen SWITCH",
               ok && eng_buttons_get() == before && !key_sounding);
     }
-    /* Performance owns other buttons until ARP is released, even if a palette key opens a card. */
+    /* A card takes over even if ARP comes up before the next display pass. */
     for (uint32_t card = HELP_SHEET; card <= HELP_ASK; card++) {
         ct_performance(HS_DRUM);
         ct_down(BTN_ARP);

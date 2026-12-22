@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **MODERN:** After a pause, the first tap of SEQ or REC no longer gets mistaken for a hold. The REC help now explains when recording starts.
+
+- **MODERN:** HOME + SAVE turns off Quick Start without also saving the patch. If SAVE CHANGES? opens while you hold ARP, you can answer it immediately.
+- **MODERN:** When you move a drum hit with K1, the original white key keeps control of it until you let go.
+- **MODERN:** The full `SOLO OFF` message stays readable even when the pattern range has to disappear briefly. The last count-in beat clears when recording starts.
+- **Palette:** Recalling a scene while stopped updates the displayed preset name and knob values right away.
+
 - **A second set of controls for the FM-1: MODERN** (#552, [D-1962](docs/ledger/device-ui.md#D-1962)). Each layout has its own firmware. For the controls you know, tick **Use legacy controls layout** in the installer. For MODERN, untick it. The box starts ticked for Matryoshka and update mode, unticked for the official firmware, Felucca, Sloop and Official Open. To switch later, install again or choose the other layout in FM-1 & MIDI › Controls to open the installer. Your patches, palette and settings stay. From the command line use `tools/fm1_install.py --controls legacy|new`.
 - **MODERN: tap or hold.** A tap acts when you let go. Holding for 0.6 seconds, pressing another control or turning a knob cancels the tap, even with a card open. Combinations work immediately. You can still hold notes and play chords in step record ([D-2041](docs/ledger/device-ui.md#D-2041)).
 - **MODERN: find your way around.** Tap SEQ to open STEPS. Tap it again to switch between STEPS and SONG. From either grid, tap ENV for TRACKS and again to return. Hold ENV and turn PRESET for patches, or press a black key for a palette patch. On device pages, PRESET alone browses device presets. Patch button assignments remain available in LEGACY.

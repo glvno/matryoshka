@@ -23,6 +23,14 @@ function play(name: string, fixture: string, data?: Record<string, boolean>) {
   };
 }
 
+it('HOME + SAVE on the quick start changes only the setting, not the patch', () => {
+  const send = play('S3/verbs', 'device-quick');
+  send('press HOME');
+  expect(send('press SAVE').effects).toContain('quick_off');
+  expect(send('release SAVE').effects).not.toContain('edges.save');
+  expect(send('release HOME').effects).not.toContain('edges.home');
+});
+
 describe('MODERN ARP performance controls', () => {
   it.each([
     ['S1/play', 'steps-drum'], ['S2/play', 'tracks'], ['S3/play', 'device'],
@@ -75,6 +83,35 @@ describe('MODERN ARP performance controls', () => {
     expect(send('release ARP').effects).toEqual([]);
   });
 
+  it.each(['pending', 'shown'])('the palette question takes over while ARP is %s', (stage) => {
+    for (const answer of ['HOME', 'SAVE', 'REC']) {
+      const send = play('S8/layers', 'cards');
+      send('press ENV');
+      send('down B1');
+      send('release ENV');
+      expect(send('press ARP').obs.perf).toBe(1);
+      if (stage === 'shown') expect(send('after tapARP').effects).toEqual(['perf_show']);
+      expect(send('up B1').obs).toMatchObject({ help: 2, perf: 0 });
+      if (answer === 'HOME') {
+        expect(send('release ARP')).toMatchObject({ effects: [], obs: { help: 2, perf: 0 } });
+        send('press HOME');
+        expect(send('release HOME')).toMatchObject({ effects: ['ask_cancel'], obs: { help: 0 } });
+      } else {
+        expect(send(`press ${answer}`)).toMatchObject({
+          effects: [answer === 'SAVE' ? 'patch_save' : 'patch_discard'], exit: 'new patch',
+        });
+      }
+    }
+  });
+
+  it('keeps a HOME press taken by ARP from dismissing the palette question on release', () => {
+    const send = play('S8/layers', 'cards');
+    for (const e of ['press ENV', 'down B1', 'release ENV', 'press ARP', 'press HOME', 'up B1', 'release ARP']) send(e);
+    expect(send('release HOME')).toMatchObject({ effects: [], obs: { help: 2, perf: 0 } });
+    send('press HOME');
+    expect(send('release HOME').effects).toEqual(['ask_cancel']);
+  });
+
   it.each([['S7/play', 'menu'], ['S8/play', 'sandbox']])('%s: leaves ARP out of the performance panel', (name, fixture) => {
     const send = play(name, fixture);
     expect(send('press ARP').obs.perf).toBe(0);
@@ -83,6 +120,17 @@ describe('MODERN ARP performance controls', () => {
     send('up B1');
     expect(send('release ARP').effects).not.toContain('edges.perf_tap');
   });
+});
+
+it('moving a drum hit under another held key keeps the original key in charge', () => {
+  const send = play('S1/layers', 'steps-drum');
+  send('press LFO');
+  send('down W2');
+  send('release LFO');
+  send('down W1');
+  send('turn K1');
+  expect(send('up W2').step).toBe(2);
+  expect(send('up W1').step).toBe(0);
 });
 
 describe('MODERN FX order', () => {
@@ -285,6 +333,19 @@ describe('MODERN selected piano roll step', () => {
 });
 
 describe('MODERN live instrument controls', () => {
+  it('SELECT on TRACKS re-arms a disarmed track for live erase, even with only one track', () => {
+    const send = play('S2+S6/keys', 'take-tracks');
+    send('press REC');
+    send('down B1');
+    send('release REC');
+    send('press LFO');
+    send('up B1');
+    expect(send('down B1').obs.erase).toBe(0);
+    send('up B1');
+    expect(send('turn SELECT').effects).toContain('knobs.track_pick');
+    expect(send('down B1').obs.erase).toBe(3);
+  });
+
   it('opens the instrument on a tap but keeps the grid after a turn or a hold', () => {
     const send = play('S1', 'steps-roll');
     send('press HOME');
