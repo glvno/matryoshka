@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { expect, it } from 'vitest';
-import { compare, comparison, FIELDS, observation, plan, replayPlan, type AgreeSpec, type Node } from './agree.ts';
+import { compare, comparison, FIELDS, observation, plan, replayPlan, startOf, type AgreeSpec, type Node } from './agree.ts';
 import { compile, type Chart } from './format.ts';
-import { RUNS } from './modern/modern.ts';
+import { KEYS3, RUNS, specOf } from './modern/modern.ts';
+import { compose } from './modern/compose.ts';
+import { steps } from './modern/slices/steps.ts';
+import { song } from './modern/slices/song.ts';
+import { tracks } from './modern/slices/tracks.ts';
+import type { Alphabet } from './modern/common.ts';
 import { agreementJobs } from '../../scripts/controls-chart/matrix.ts';
 
 it.each([false, true])('covers every fixture exactly once across the job parts (full: %s)', (full) => {
@@ -93,3 +98,43 @@ it('replays the materialized tree in disjoint shards, counting a repeated path o
   expect(run.result()).toEqual({ tested: expected.tested, groups: expected.groups,
     fields: expected.mismatches.length, firsts: expected.mismatches.filter((m) => m.first).length });
 });
+
+for (const fixture of ['steps-drum', 'song']) {
+  it(`settles simultaneous holds once in ${fixture}, including release without a tap`, () => {
+    const alphabet: Alphabet = { buttons: ['SEQ'], keys: KEYS3, knobs: [] };
+    const ch = compose({ id: 'hold-regression', doc: 'Ordinary holds', alphabet,
+      slices: [steps(alphabet), tracks(alphabet), song(alphabet)], maxHeld: 1, homeExit: 'S3:home', partial: true });
+    const spec = specOf(fixture, fixture === 'song' ? 'S4' : 'mini');
+    const k = compile(ch, spec.settings);
+    expect(k.errors).toEqual([]);
+    Object.assign(k.env, spec.env);
+    const start = startOf(k, spec), p = plan(k, start), replay = replayPlan(k, start);
+    expect([replay.count, replay.untimed, replay.enumerated]).toEqual([p.nodes.length, p.untimed, p.enumerated]);
+    const replayNodes = [...replay.walk(0, replay.count)].map(({ node }) => node).sort((a, b) => a.id - b.id);
+    expect(replayNodes).toEqual(p.nodes);
+    const state = (c: Uint8Array, region: string) => {
+      const i = k.regions.findIndex((r) => r.id === region);
+      return k.regions[i].states[c[i]];
+    };
+    for (const [press, release] of [['press SEQ', 'release SEQ'], ['down W1', 'up W1'], ['down W2', 'up W2']]) {
+      const down = p.nodes.find((n) => n.parent === -1 && k.events[n.event] === press)!;
+      expect(down).toBeDefined();
+      const waits = p.nodes.filter((n) => n.parent === down.id && k.events[n.event].startsWith('after '));
+      expect(waits).toHaveLength(1);
+      const wait = waits[0], held = p.cfgs[wait.to];
+      expect(wait.dt).toBe(601);
+      if (press === 'press SEQ') {
+        expect(state(held, 'SEQ')).toBe('down.used');
+        expect(state(held, 'layer')).toBe('none');
+        expect(wait.effects.map((f) => k.effects[f].id)).toContain('layer_shown');
+      } else {
+        const key = press.slice(5);
+        expect(state(held, 'hkeys')).toBe('used');
+        expect(state(held, fixture === 'song' ? 'sheld' : 'step')).toBe(fixture === 'song' ? `${key}.used` : `held.${key}.used`);
+      }
+      const up = p.nodes.find((n) => n.parent === wait.id && k.events[n.event] === release)!;
+      expect(up).toBeDefined();
+      expect(up.effects.map((f) => k.effects[f].id)).not.toEqual(expect.arrayContaining([fixture === 'song' ? 'song_switch' : 'step_toggle']));
+    }
+  });
+}

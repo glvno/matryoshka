@@ -69,21 +69,35 @@ function enumerate(k: Compiled, start: Cfg, test: ((c: Cfg) => boolean) | undefi
     }
     for (let e = 0; e < k.events.length; e++) {
       if (!possible(k, c, e, held)) continue;
-      if (tested) enumerated++;
       const tIx = k.timerOfEvent.get(e);
       const dt = tIx !== undefined ? remaining[tIx] + 1 : GAP;
+      const due = tIx === undefined ? [] : running.filter((x) => remaining[x] === remaining[tIx]);
+      if (due.length && due[0] !== tIx) continue;
+      if (tested) enumerated++;
       const adv = dt + 1;
       let ok = true;
       for (const x of running)
-        if (x !== tIx && remaining[x] - adv < 5) { ok = false; break; }
+        if (!due.includes(x) && remaining[x] - adv < 5) { ok = false; break; }
       if (!ok) { if (tested) untimed++; continue; }
       const s = step(k, c, e);
+      for (const x of due.slice(1)) {
+        if (s.exit) break;
+        const event = k.eventIx.get(`after ${k.timers[x].t.id}`)!;
+        if (!possible(k, s.next, event)) continue;
+        const next = step(k, s.next, event);
+        s.next = next.next;
+        s.effects.push(...next.effects);
+        s.fired.push(...next.fired);
+        s.conflicts.push(...next.conflicts);
+        s.livelock ||= next.livelock;
+        s.exit = next.exit;
+      }
       const next = space.size, to = s.exit ? -1 : space.find(s.next), fresh = to === next;
       if (fresh) {
         for (let x = 0; x < k.timers.length; x++) {
           const t = k.timers[x];
           if (!t.states.has(s.next[t.region])) continue;
-          queue.push(!t.states.has(c[t.region]) || x === tIx ? t.t.ms : t.paused(c) ? remaining[x] : remaining[x] - adv);
+          queue.push(!t.states.has(c[t.region]) || due.includes(x) ? t.t.ms : t.paused(c) ? remaining[x] : remaining[x] - adv);
         }
       }
       if (tested || fresh) add(i, to, e, dt, s, fresh);
