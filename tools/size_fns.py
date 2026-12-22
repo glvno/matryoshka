@@ -95,6 +95,13 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         "sc_below", "qg_deg",
         # (D-1139)
         "m_filter", "m_ladder", "m_osc_ana")
+# A subset of the size-built functions uses -Oz rather than -Os (D-1140). Keep the same call boundaries:
+# the COLD entry points stay out of line, their private helpers may still inline.
+MIN_SIZE = frozenset((
+    "m_string", "str_run", "eq_design", "eq_expm1", "m_shift", "smp_value", "smp_dec", "m_eq", "m_stutil",
+    "m_shreg", "smp_xip_piece", "steps_fire", "steps_feel", "quant_find", "pal_fade_half", "mono_part", "key_sets",
+    "steps_keys", "co_transport", "harm_intervals", "steps_hit", "steps_turn", "steps_hold", "m_steps",
+))
 # main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
 # (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
 LOAD_SPEED = ("wt_build",)
@@ -244,6 +251,9 @@ def main(src, dst, *keep_out):
     external = set(ASM_ENTRIES) | set(keep_out) | set(LIBCALLS)
     sized, ram, small, local = [], [], [], []
     closure = cold_closure(ir, speed, timing, external)   # (with all FAST_TEXT reaches: the audio path as before #1904)
+    unexpected = MIN_SIZE.difference(COLD, closure)
+    if unexpected:
+        raise SystemExit(f"size_fns: not in COLD or its private helpers: {', '.join(sorted(unexpected))}")
     body = {m.group(1): m.group(2) for m in IR_BODY.finditer(ir)}
     if [f for f in OS_KEEP if f not in body]:
         raise SystemExit(f"size_fns: OS_KEEP names a function the IR does not define: {', '.join(OS_KEEP)}")
@@ -254,14 +264,17 @@ def main(src, dst, *keep_out):
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
         if name in LOAD_SPEED:
             return m.group(1) + " noinline" + m.group(3)
-        if name in speed and not ramcode and name not in COLD:
-            if name in closure:
-                sized.append(name)
-                return m.group(1) + " optsize" + m.group(3)
-            return m.group(0)
-        if name in COLD:
+        if name in COLD or name in closure:
             sized.append(name)
-            return m.group(1) + " optsize noinline" + m.group(3)
+            mode = " optsize"
+            if name in MIN_SIZE:
+                small.append(name)
+                mode += " minsize"
+            if name in COLD:
+                mode += " noinline"
+            return m.group(1) + mode + m.group(3)
+        if name in speed and not ramcode:
+            return m.group(0)
         (ram if name in speed else sized).append(name)
         if name in timing or ramcode:
             return m.group(1) + " optsize" + m.group(3)

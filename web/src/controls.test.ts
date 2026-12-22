@@ -38,11 +38,11 @@ describe('the controls table (#553)', () => {
   it('MODERN (#552): CLASSIC\'s rows as they were, its own gestures, each gesture once per state', () => {
     const modern = rowsOf('modern'), ids = new Set(modern.map((r) => r.id));
     expect(rowsOf('classic')).toBe(CONTROLS);
-    for (const gone of ['out-35mm', 'seq', 'sr-lock-pages', 'pattern-browse', 'held-chance-select', 'sr-back', 'seq-back', 'arm-several', 'tempo', 'learn-mode',
-      'song-page', 'song-back', 'song-play', 'song-delete', 'song-pattern', 'song-add']) expect(ids.has(gone), gone).toBe(false);
+    for (const gone of ['clear', 'list-home', 'list-pages', 'out-35mm', 'seq', 'sr-lock-pages', 'pattern-browse', 'held-chance-select', 'sr-back', 'seq-back', 'arm-several', 'tempo', 'learn-mode',
+      'song-page', 'song-back', 'song-play', 'song-delete', 'song-pattern', 'song-add', 'held-micro']) expect(ids.has(gone), gone).toBe(false);
     for (const own of ['lock', 'redo', 'erase-key', 'held-move', 'held-copy', 'sr-micro', 'track-defaults', 'play-page', 'hand', 'lock-devices', 'track-page',
       'tracks-page', 'tracks-back', 'song-pages', 'song-cursor-key', 'song-pattern-key', 'song-pen']) expect(ids.has(own), own).toBe(true);
-    for (const kept of ['held-velocity', 'held-micro', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step and the row's feel offset as CLASSIC's, owner and DiveAudit 2026-12-14)
+    for (const kept of ['held-velocity', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step and the row's feel offset as CLASSIC's, owner and DiveAudit 2026-12-14)
     const g = (id: string): string => gestureText(modern.find((r) => r.id === id)!.gesture);
     // G1, "thing, verb" (D-1914..D-1921, D-1930..D-1934): SEQ jumps to STEPS (on STEPS to SONG), ENV to TRACKS (D-1981); SELECT
     // down, ALGO sideways; a verb held + key n is thing n; SEL + white key n takes step n in hand; ENV held + PRESET the patches;
@@ -51,10 +51,22 @@ describe('the controls table (#553)', () => {
       'ENV tapped', 'SELECT', 'ALGO', 'ALGO', 'SEL held + a white key', 'a held step + SELECT', 'ENV held + PRESET']);
     expect([g('song-pages'), g('song-cursor-key'), g('song-pattern-key'), g('song-cue'), g('song-sel'), g('song-pen'), g('song-shift')]).toEqual([
       'ALGO', 'a white key', 'a black key', 'PLAY held + a white key', 'PLAY held + a black key', 'K1..K3', 'a held step + K2']);
-    expect([g('env'), g('palette'), g('mute'), g('arm'), g('clear'), g('fx-switch'), g('pattern-copy')]).toEqual([
-      'SEQ', 'ENV held + a black key tapped', 'SEQ held + a black key', 'REC held + a black key', 'REC held + a black key held 2 s',
-      'PLAY held + a black key', 'SAVE held + a white key']);
-    expect(g('undo')).toBe('HOME held + OCT-');
+    expect([g('env'), g('palette'), g('mute'), g('arm'), g('song-mute'), g('fx-switch'), g('pattern-copy'), g('pattern-pick')]).toEqual([
+      'SEQ', 'ENV held + a black key tapped', 'PLAY held + a black key', 'REC held + a black key', 'SEQ held + a black key',
+      'FX held + a black key', 'SAVE held + a black key', 'SEQ held + a black key']);
+    expect([g('undo'), g('redo'), g('sr-note'), g('erase-key')]).toEqual(['EDIT held + OCT-', 'EDIT held + OCT+', 'LFO held + any key', 'LFO held + any key']);
+    expect([g('held-ratchet'), g('accent'), g('sr-accent'), g('fill')]).toEqual([
+      'a held step + FX tapped', 'FX held + a white key', 'FX held + the keys', 'PLAY held + FX held']);
+    expect([g('arp-toggle'), g('arp-panel'), g('arp-instrument'), g('arp-switch'), g('arp-knobs')]).toEqual([
+      'ARP tapped', 'ARP held', 'ARP held + SELECT', 'ARP held + a black key', 'ARP held + K1..K4']);
+    for (const s of HELP_STATES) {
+      const everywhere = sheetRows(s, 'everywhere', false, 'modern').map((r) => r.id);
+      for (const id of ['arp-toggle', 'arp-panel', 'fill']) expect(everywhere.includes(id), `${s}: ${id}`).toBe(s !== 'menu' && s !== 'sandbox');
+    }
+    const ratchet = sheetRows('step', 'state', false, 'modern').find((r) => r.id === 'sr-ratchet');
+    expect(ratchet && 'gesture' in ratchet && gestureText(ratchet.gesture)).toBe('FX tapped');
+    expect(sheetRows('device', 'state', false, 'modern').some((r) => r.id === 'patch-buttons')).toBe(false);
+    expect(fm1HelpGroups('modern').flatMap((g) => g.rows.map((r) => r.text)).join(' ')).not.toMatch(/patch buttons|Page button/);
     expect(g('clear-all')).toBe('K4');
     expect(LAYOUT_NAME).toEqual({ classic: 'CLASSIC', modern: 'MODERN' });
   });
@@ -99,8 +111,11 @@ describe('the layouts (#552)', () => {
   it('refuses a layout that dispatches a row nowhere', () => {
     expect(() => checkLayout(edit((l) => { l.keys = l.keys.filter((b) => b.fire !== 'solo'); }))).toThrow(/dispatches no row solo/);
   });
-  it('MODERN: a knob turn needs at most one held control (owner, 2026-12-14); CLASSIC is exempt', () => {
+  it('MODERN: every knob action needs a route with at most one held control', () => {
     expect(() => checkOneHeld(MODERN)).not.toThrow();
+    const shortcutOnly = structuredClone(MODERN);
+    shortcutOnly.knobs = shortcutOnly.knobs.filter((b) => !b.rows?.includes('erase-locks'));
+    expect(() => checkOneHeld(shortcutOnly)).toThrow(/home-erase/);
     const two = structuredClone(MODERN);   // (a held step's knobs needing HOME held too)
     two.knobs.find((b) => b.fire === 'held_knobs' && !b.held)!.held = 'HOME';
     two.knobs.find((b) => b.fire === 'held_knobs' && b.held === 'HOME')!.if = 'held_step';

@@ -17,8 +17,8 @@
 //    from one at rest counts as at rest) fires only where that button is at rest, and there as in every chart without
 //    it. The button only stops it, so the rule's firing sees none of the button's state. A turn or a key's press is no
 //    step of an escape (letting go of everything, HOME), so a stopped rule takes no way back away either (GLO held:
-//    ALGO turns GLO's layer page, not a Page button's list).
-//  - An extra button owns its region and every region whose every writer depends on it (transport: PLAY's; fill: ARP's;
+//    ALGO turns GLO's layer page, not a device's).
+//  - An extra button owns its region and every region whose every writer depends on it (transport: PLAY's; perf: ARP's;
 //    glo: GLO's), a timer's or an eventless rule of the region aside. The rest are shared.
 //  - A rule depends on an extra button when the button is its trigger, its guard names the button and is not symmetric
 //    in it, it reads a region the button owns, or it reads a shared region that carries the button.

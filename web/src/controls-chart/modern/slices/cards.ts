@@ -11,7 +11,7 @@
 //   SAVE is on (pal_tap: ask_first). Saved, its release does nothing. Its region acts on every page the chart has: the
 //   exit other slices name for it (`keys.palette` to S8's `palette`) is an overlay entry, the page stays.
 // S8 alone hosts the palette on HOST, a device page standing for the page it is played over (S3's fixture `device`: no
-// list, no drawer, no learn mode), so its exits are a device page's.
+// drawer or learn mode), so its exits are a device page's.
 import { and, or } from '../../bindings.ts';
 import type { Guard, Region, Transition } from '../../format.ts';
 import type { Alphabet } from '../common.ts';
@@ -61,8 +61,9 @@ export function cards(a: Alphabet): Slice {
       ...Object.fromEntries(blacks.map((k) => [`slice.asks@up ${k}`, and(`pal:timing.${k}|tap.${k}`, '@edited', '$askToSave')])),
       // HOST: a device page (S3's conditions and held layers there)
       'cond.oct_banks': and(HOST, '@octBanks'), 'cond.undo': and(HOST, '@steps'),
-      ...Object.fromEntries(['ENV', 'SEL', 'SAVE', 'PLAY', 'GLO'].map((b) => [`hasLayer:${b}`, HOST])),
-      'hasLayer:SEQ': and(HOST, '@steps'), 'hasLayer:HOME': and(HOST, '@steps'),
+      'sem.fxPager': HOST,
+      ...Object.fromEntries(['ENV', 'SEL', 'SAVE', 'FX', 'GLO'].map((b) => [`hasLayer:${b}`, HOST])),
+      'hasLayer:PLAY': and(HOST, '@steps'), 'hasLayer:EDIT': and(HOST, '@steps'),
     },
     effects: [
       { id: 'pal_save', kind: 'job', doc: 'a palette key held 1 s with ENV: the running sound saved at its place' },
@@ -79,7 +80,7 @@ export function cards(a: Alphabet): Slice {
     leave: { pal: 'idle' },
     quiet: 'pal:idle',
     conds: ['steps', 'octBanks'],
-    // (HOST: the device page with no list; sandbox mode: nothing to go back to)
+    // (HOST: the device page; sandbox mode: nothing to go back to)
     home: or(HOST, SB),
     // (sandbox mode begins by the editor's LIVE: a start)
     starts: [{ page: 'SANDBOX' }],

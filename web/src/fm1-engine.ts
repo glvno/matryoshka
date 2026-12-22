@@ -55,6 +55,7 @@ interface Exports {
   /** (absent from a wasm built before #1510) a drum track's rows muted, the four words of row-mutes.ts */
   fm1e_row_mutes?(mod: number, w0: number, w1: number, w2: number, w3: number): void;
   fm1e_track(mod: number, pat: number, n: number): number;
+  fm1e_locks?(mod: number, pat: number, target: number, par: number, n: number, v: number, on: number): void;
   fm1e_thru(mod: number, note: number, vel: number): void;
   fm1e_arm(...w: number[]): void;   // 8 words (ENG_MSET_WORDS, patch.ts ARM_WORDS)
   fm1e_mpe(members: number): void;
@@ -78,6 +79,7 @@ export type Fm1Op =
   | { op: 'rmute'; mod: number; rows: number[] }
   /** pat -1: the pattern the track plays */
   | { op: 'track'; mod: number; pat: number; words: number[] }
+  | { op: 'locks'; mod: number; pat: number; target: number; par: number; words: number[]; also: number[]; v: number | null }
   | { op: 'thru'; mod: number; note: number; vel: number }
   | { op: 'arm'; words: number[] };
 
@@ -161,6 +163,13 @@ export class Fm1Engine {
         const n = Math.min(o.words.length, x.fm1e_words_max());
         new Uint32Array(x.memory.buffer, x.fm1e_words(), n).set(o.words.slice(0, n));
         x.fm1e_track(o.mod, o.pat, n);
+        break;
+      }
+      case 'locks': {
+        const at = x.fm1e_words();
+        new Int32Array(x.memory.buffer, at, o.words.length).set(o.words);
+        new Uint8Array(x.memory.buffer, at + 4 * o.words.length, o.also.length).set(o.also);
+        x.fm1e_locks?.(o.mod, o.pat, o.target, o.par, o.words.length / 2, o.v ?? 0, o.v === null ? 0 : 1);
         break;
       }
       case 'thru': x.fm1e_thru(o.mod, o.note, o.vel); break;

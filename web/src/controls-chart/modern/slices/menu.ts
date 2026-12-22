@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // S7 MENU (menu.c, panel.c): the settings, in five areas of pages (TIME, MIDI, SOUND, LINK, SYSTEM; ui.c MP_*). GLO tapped
-// opens it on TIME > TEMPO (the machine's GLO region); there GLO tapped goes back (`sem.gloTaps`: GLO's moment marks no
-// use here, D-2016). Its rows do most of its work (menu_knobs: SELECT the next area on its first page, ALGO the area's
+// opens it on TIME > TEMPO (the machine's GLO region); there GLO tapped goes back (`sem.gloTaps`; held 0.6 s it does
+// nothing, D-2016, D-2041). Its rows do most of its work (menu_knobs: SELECT the next area on its first page, ALGO the area's
 // next page, wrapping; a page of settings' K1..K4 its rows, page_rows; SAVE saves and goes back). What the rows do not
 // say is the slice's:
 // - the page on show (menu_pg): HOME on a later page of an area goes to its first page (menu_home), on the first it goes
@@ -93,12 +93,12 @@ export function menu(a: Alphabet): Slice {
     defs: {
       // a page of settings (BI_MENU_PAGE: not INFO, not GUIDE)
       'cond.menu_page': and(ON, '!mpg:INFO|GUIDE'),
-      // (HOME + OCT undo and redo: a patch with a Steps track, BI_UNDO)
+      // (EDIT + OCT undo and redo: a patch with a Steps track, BI_UNDO)
       'cond.undo': and(ON, '@steps'),
       // GLO tapped here goes back, and its moment marks no use (D-2016)
       'sem.gloTaps': ON,
-      // the held layers on the menu (controls.h HL_START for MENU: SEQ's mute and HOME's undo with a Steps track)
-      'hasLayer:GLO': ON, 'hasLayer:SEQ': and(ON, '@steps'), 'hasLayer:HOME': and(ON, '@steps'),
+      // the held layers on the menu (controls.h HL_START for MENU: PLAY mutes, EDIT undoes)
+      'hasLayer:GLO': ON, 'hasLayer:PLAY': and(ON, '@steps'), 'hasLayer:EDIT': and(ON, '@steps'),
     },
     effects: [
       { id: 'menu_arm', kind: 'side', doc: 'a row that takes a hold turned right: armed for 5 s, HOLD GLO' },

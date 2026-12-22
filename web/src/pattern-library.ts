@@ -100,8 +100,8 @@ export function buildPatternsSection(root: HTMLElement, device: DeviceLink, ev: 
   const saveSelected = (fresh: boolean): void => {
     const patch = ev.patch(), p = ev.pattern();
     const payload = encodePayload(patch, p);
-    if (decodePayload(payload).tracks.every((t) => !t)) return void (status.textContent = `${patternName(p)} is on no track: there is nothing to save`);
     if (payload.length > PAYLOAD_MAX) return void (status.textContent = `${patternName(p)} takes ${payload.length} bytes: a stored pattern takes ${PAYLOAD_MAX} at most`);
+    if (decodePayload(payload).tracks.every((t) => !t)) return void (status.textContent = `${patternName(p)} is on no track: there is nothing to save`);
     const link = p > 0 ? patch.modules.find((m) => m.type === 'fm1')?.seq?.links?.[p] : undefined;
     const over = !fresh && link ? user().find((e) => e.id === link.id) : undefined;
     const name = over ? over.name : storedName(window.prompt(`Name the stored pattern (${PATTERN_NAME_BYTES} characters at most):`, autoName(patch.name, p)) ?? '');
@@ -119,8 +119,8 @@ export function buildPatternsSection(root: HTMLElement, device: DeviceLink, ev: 
   const keepSelected = (): void => {
     const patch = ev.patch(), p = ev.pattern();
     const payload = encodePayload(patch, p);
-    if (decodePayload(payload).tracks.every((t) => !t)) return void (status.textContent = `${patternName(p)} is on no track: there is nothing to keep`);
     if (payload.length > PAYLOAD_MAX) return void (status.textContent = `${patternName(p)} takes ${payload.length} bytes: a stored pattern takes ${PAYLOAD_MAX} at most`);
+    if (decodePayload(payload).tracks.every((t) => !t)) return void (status.textContent = `${patternName(p)} is on no track: there is nothing to keep`);
     const name = storedName(window.prompt(`Name the copy (${PATTERN_NAME_BYTES} characters at most):`, entryName(patch.name, p)) ?? '');
     if (!name) return;
     void run('Keeping a copy', async () => {

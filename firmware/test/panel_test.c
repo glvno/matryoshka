@@ -49,8 +49,10 @@ static void m1_keys_now(uint32_t n, int down)
 #include "../src/panel.c"
 /* the hooks */
 static int presets_stepped, saved, midi_out;
+#ifndef HOST_LED_HOOKS                              /* (statechart_agree.c lights them as main.c does) */
 static void leds_play(void) {}
 static void leds_panel(void) {}
+#endif
 /* MIDI out: the messages in order (status, d1, d2; a real-time byte with d1 = d2 = 0xFF) */
 static uint8_t mlog[256][3];
 static int mlen;
@@ -615,13 +617,16 @@ static uint32_t panel_buttons_at(void)
 #include "sim_order_test.h"                         /* MODERN: the page-order study's remedies (#2048) */
 #include "roll_undo_test.h"                         /* MODERN: EDIT's SHIFT and ROW undone (roll-guide audit) */
 #include "roll_clear_test.h"                        /* MODERN: the clear's P-locks, the cursor on a load (roll-guide audit) */
-#include "page_peek_test.h"                         /* MODERN: HOME while a Page button peeks (the statechart's S3) */
+#include "candidate_factory_test.h"
+#include "candidate_rec_test.h"
 #include "plock_test.h"                             /* #1213: P-lock paging shows the device's real pages until release */
 #include "undo_test.h"                              /* #333: one level of undo, SEQ held + GLO */
 #include "report_test.h"                            /* #549: KEYS_NOW, GUIDE_NOW, panel_align */
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
 #include "ask_test.h"                               /* #1931: Save changes? before a panel patch change, the edited dot */
+#include "tap_rule_test.h"                          /* MODERN: the tap rule, uniform (D-2041, the consistency matrix) */
+#include "feedback_test.h"                          /* MODERN: the feedback audit's fixes (the owner 2026-12-20) */
 #include "row_offset_test.h"                        /* #552: a drum row's feel offset under MODERN (the owner's early snare) */
 
 /* the notes the groups a Harmonizer plays sound now, low to high (#598) */
@@ -1748,11 +1753,16 @@ int main(void)
     check("Cassia loads for voice edit", load("CASSIA 1") == 0);
     for (mod = 0; mod < (uint32_t)eng_nmodules() && !eng_module_group(mod); mod++)
         ;
+    cfg.layout = 1;
+    eng_arm_mask(mset_one(mod));
     poly_row_set(mod, 0, 4);
     check("Cassia accepts four voices in memory", eng_poly_get(0, 0) == 4);
+    check("MODERN: changing voices keeps the instrument armed", mset_eq(eng_arm_mask_get(), mset_one(mod)));
     arena_size = ENG_ARENA - arena_free();   /* (#649: the arena holds Cassia's eight voices; made as small as four take) */
     poly_row_set(mod, 0, 5);
     check("a rejected fifth voice restores the engine and patch", eng_poly_get(0, 0) == 4 && pv_bin[8] == 4);
+    check("MODERN: a rejected voice change keeps the instrument armed", mset_eq(eng_arm_mask_get(), mset_one(mod)));
+    cfg.layout = 0;
     poly_row_set(mod, 0, 2);
     check("voices can be reduced after a rejected edit", eng_poly_get(0, 0) == 2 && pv_bin[8] == 2);
     check("no-steal row changes the engine and saved flag", poly_row_set(mod, ENG_POLY_STEAL, 0) == 0 && eng_poly_get(0, ENG_POLY_STEAL) == 0 && (pv_bin[11] & 0x80u));
@@ -8088,6 +8098,7 @@ int main(void)
     roll_sel_suite();                                   /* (SEL over the white keys on the roll and in step record, SELECT with a
                                                          * step in hand: seq_cursor_test.h) */
     roll_hold_suite();                                  /* (OCT and GLO held long: roll_hold_test.h) */
+    tap_rule_suite();                                   /* (the tap rule for every button and key: tap_rule_test.h) */
     roll_text_suite();                                  /* (the roll's words, REC on the roll: roll_text_test.h) */
     roll_step_suite();                                  /* (the roll's selected step: its own four first: roll_fix_test.h) */
     roll_mark_suite();                                  /* (a roll note's micro timing marked: roll_fix_test.h) */
@@ -8095,15 +8106,21 @@ int main(void)
     roll_cur_suite();                                   /* (a selected step is the cursor's: roll_fix_test.h) */
     roll_jump_suite();                                  /* (SEL + a black key on the roll: roll_fix_test.h) */
     roll_micro_suite();                                 /* (OCT- + K1 on a selected step: roll_fix_test.h) */
-    roll_arp_suite();                                   /* (ARP on the roll: the step's notes, none added: roll_fix_test.h) */
+    oct_tap_suite();                                    /* (OCT tapped on a selected or held step: the octave alone) */
+    roll_ratchet_suite();                               /* (FX on the roll: the step's notes, none added: roll_fix_test.h) */
     key_used_suite();                                   /* (a key held and used in step record writes nothing: sim_order_test.h) */
     save_key_suite();                                   /* (SAVE + a key with no job: SAVE used, where to go: sim_order_test.h) */
-    roll_key_suite();                                   /* (a key held on the roll + K1..K4 or ARP: nothing, D-2036: sim_order_test.h) */
-    preset_play_suite();                                /* (PLAY held + PRESET where it picks no pattern: the black keys: sim_order_test.h) */
+    save_copy_suite();                                  /* (SAVE + black: the pattern; + white: the selected step or entry: sim_order_test.h) */
+    roll_key_suite();                                   /* (a key held on the roll + K1..K4 or FX: nothing, D-2036: sim_order_test.h) */
+    preset_seq_suite();
+    preset_tracks_suite();                              /* (PRESET on TRACKS: the track, as on STEPS, D-1997: sim_order_test.h) */
+    feedback_suite();                                   /* (what a control changes or refuses shows: feedback_test.h) */
     hand_hold_suite();                                  /* (a selected roll step's key held and used: nothing on release: sim_order_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
-    page_peek_suite();                                  /* (HOME while a Page button peeks: page_peek_test.h) */
+    tracks_clear_suite();                               /* (SEQ + REC twice on TRACKS: the track in view, D-1948: roll_clear_test.h) */
+    candidate_factory_suite();
+    candidate_rec_suite();
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     undo_suite();                                       /* (#333: one level of undo) */

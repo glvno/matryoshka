@@ -6,7 +6,7 @@
 import { LAYOUT_KEYS, type LayoutKey } from './controls';
 import { DX7_VOICE } from './dx7';
 import { wordsNotes, type SongEntry, type StepNote } from './track';
-import { GUIDE_BYTES, parseGuideNow, type PanelState, type RawLock } from './protocol';
+import { GUIDE_BYTES, parseGuideNow, readRawLocks, type PanelState, type RawLock } from './protocol';
 
 /** what the emulated FM-1 tells the page */
 export interface Fm1Events {
@@ -132,10 +132,7 @@ export class Fm1Ui {
       cin: (bars: number) => ev.cin?.(bars),
       origin: (m: number, pat: number, identity: number) => ev.origin?.(m, pat, identity >>> 0),
       track: (m: number, at: number, n: number, pat: number) => ev.track?.(m, memory ? wordsNotes([...new Uint32Array(memory.buffer, at, n)]) : [], pat ?? 0),
-      locks: (m: number, pat: number, at: number, n: number) => ev.locks?.(m, pat, memory ? Array.from({ length: n }, (_, j) => {
-        const b = new Uint8Array(memory!.buffer, at + 7 * j, 7);
-        return { at: b[0], module: b[1], param: b[2], value: (b[3] | (b[4] << 8) | (b[5] << 16) | (b[6] << 24)) / 65536 };
-      }) : []),
+      locks: (m: number, pat: number, at: number, n: number) => ev.locks?.(m, pat, memory ? readRawLocks(new Uint8Array(memory.buffer, at, 7 * n), 0, n) : []),
       pattern: (p: number, song: number) => ev.pattern?.(p, song),
       song: (k: number, at: number, n: number) => ev.song?.(k, memory ? Array.from({ length: n }, (_, j) => {
         const b = new Uint8Array(memory!.buffer, at + 2 * j, 2);

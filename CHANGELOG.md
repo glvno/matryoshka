@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **MODERN:** Changing the number of voices or the unison mode, including by turning PRESET, keeps the same instruments armed.
+
+- **MODERN: tap ARP** to switch the arpeggiator on or off. Hold ARP to see what’s available. SELECT chooses the instrument. Black keys 1–4 switch Arp, Harmony, Sidechain Out and ducking. Hold black key 5 for SWITCH or PULSER where available.
+- **MODERN: tap FX** on a held or selected step to add a ratchet. Hold FX first to accent a note. Hold PLAY and tap FX for a fill to the end of the pass, or hold FX for a momentary fill.
+- **MODERN: edit chords in step record.** K1 moves the chord at the cursor. Hold a lit pitch to move or edit just that note. While holding EDIT, SHIFT now shows the total steps you’ve moved the pattern.
+- **MODERN: follow a live erase.** Keep holding LFO to watch the playhead cover the loop. Release to see how far it got and whether it removed motion, manual locks, both or neither.
+
+- **MODERN: edit a chord or one note.** On the piano roll, hold SEL and tap a white key, then release SEL. K1 moves the chord, K2 sets velocity, K3 length and K4 chance. Hold a lit pitch to edit or copy just that note. Release it to return to ALL NOTES. SAVE and a white key copy to that step. Manual P-locks follow whole steps only. Recorded sweeps stay put.
+- **MODERN: see what you’ll erase.** Hold SEQ to see what pressing REC twice will clear. While recording on STEPS, hold HOME then LFO to see which knobs erase automation before you turn one.
+
+- **MODERN: reach your instruments from STEPS.** Tap HOME to open the current track’s last instrument page. Tap SEQ to return. Or hold HOME to keep the grid visible: SELECT cycles through armed instruments, ALGO turns their pages and K1–K4 adjust the four values shown.
+- **Erase automation while recording.** On a device page or while holding HOME on STEPS, hold LFO and turn a knob once. The playhead erases that row’s motion and manual P-locks as it passes. Release LFO to stop. If you’re holding HOME, you can let go of that instead to stop and return to the grid.
+- **Record knob sweeps** on the FM-1 and in the editor. Stop turning and the value holds until the next change or the loop ends. Recording over a sweep replaces it from the first turn until recording stops or the loop ends. A manual P-lock still overrides playback for one step. Straight sweeps need only their endpoints. Choices such as waveforms change in steps. Patches with motion need updated firmware (#2131).
+
+- **MODERN: hold PLAY to mute, SEQ to choose patterns and REC to arm tracks** on STEPS and TRACKS. Holding REC and a black key no longer clears music. Hold LFO before a note to edit it in step record or erase it during a take. Press the notes first to tie them. On device pages, FX and a black key switch a device. Patch button assignments remain available in LEGACY.
+- **MODERN: copy a single part or the whole pattern without switching playback.** Hold SAVE and press a black key on STEPS for one part, or on TRACKS for all parts. For a step, pitch or song entry, select with SEL and a white key, then copy with SAVE and a white key. SONG knobs now edit the entry under the cursor. Use EDIT with OCT- to undo or OCT+ to redo.
+
 - **Fixed (MODERN): a locked layer's message and the screen behind it update at once** ([D-2042](docs/ledger/device-ui.md#D-2042)). The message that locking a layer shows (SEL LOCKED: HOME AGAIN CLOSES) now goes when HOME closes the layer, and when any knob, key or button is used. Before, it stayed for 2 seconds and hid header changes such as the song PRESET picks on SONG. On the piano roll, SEL and a black key now show the chosen pitch at once. A held layer that closes while the page changes no longer leaves part of the page out of date.
 - **Fixed (MODERN): PRESET turned while PLAY is held says PATTERNS: BLACK KEYS** ([D-2004](docs/ledger/device-ui.md#D-2004)). On TRACKS, and on STEPS with one track, PRESET picks no pattern. With PLAY already held it now says to press a black key, instead of PATTERNS: HOLD PLAY.
 - **Fixed (MODERN): a key held on a selected roll step no longer deletes its note** ([D-2008](docs/ledger/device-ui.md#D-2008)). With a step selected on the piano roll, a key now adds or deletes its note when it is let go after a tap. A key held while ARP is pressed or a knob is turned does neither, so holding the step's lit key and pressing ARP ratchets the note. Before, the note was deleted as soon as its key went down.

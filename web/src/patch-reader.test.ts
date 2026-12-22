@@ -77,6 +77,10 @@ describe('the FM-1 reader (D-1354)', () => {
       add(p, 'steps', {}, { notes: [{ at: 15, len: 3, note: 60, vel: 100, wrap: true }] });
     })],
     ['51: counted records', () => voice('counted'), COUNTED],
+    ['81: a manual lock and multiple motion points on the same row and step', () => voice('motion', (p, ids) => {
+      const row = { at: 3, module: ids.osc, param: 'level', value: 0.5 };
+      add(p, 'steps', {}, { locks: [row, { ...row, motion: 8, value: 0.25 }, { ...row, motion: 7, value: 0.75 }] });
+    })],
     ['55: a Harmonizer Toggle', () => voice('lfo toggle', (p, ids) => {
       const h = add(p, 'harm');
       wire(p, ids.main, 'keys', h, 'keys');
@@ -163,7 +167,7 @@ describe('the FM-1 reader (D-1354)', () => {
     expect(same(again, bin)).toBe(true);
   });
   it('covers the formats', () => {
-    expect([...formats].sort((a, b) => a - b).join(' ')).toBe('46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 70 71 72 73 74 75 78');
+    expect([...formats].sort((a, b) => a - b).join(' ')).toBe('46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 70 71 72 73 74 75 78 81');
   });
 
   it('takes a linked pattern from the store, keeps its link, and lists the ids to fetch', () => {

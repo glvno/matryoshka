@@ -102,7 +102,7 @@ import { DeckControls } from './deck';
 import { releaseFocusAfterPointer } from './focus';
 import { CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_OFF, DEFS, METERS } from './modules';
 import { voiceBytes, voiceHex } from './dx7-voice';
-import { addModule, clampLine, clampPatch, loadClamps, newPatch, NOTE_NAMES, safeValue, trackLabel, validatePatch, type Patch, type SideKey } from './patch';
+import { addModule, clampLine, clampPatch, loadClamps, lockAllowed, newPatch, NOTE_NAMES, safeValue, trackLabel, validatePatch, type Patch, type SideKey } from './patch';
 import { diffCount, diffLines, diffPatches } from './diff';
 import { loadLibrary, summary } from './assemblies';
 import { assembliesOf, assemblyById, drawerOf, parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
@@ -658,15 +658,16 @@ device.onEvent = (e) => {
   if (e.kind === 'paletteEntry') return;
   if (e.kind === 'link') {   // the FM-1's SEQ page loaded, saved or linked a stored pattern, or its SAVE wrote one (#901)
     patternsPane?.deviceChanged(currentView === 'library' && librarySection === 'patterns');
-    if (live() && !linkBusy() && e.pattern >= 0 && e.pattern < PATTERNS_MAX) void linkFromDevice(e.pattern, e.id ? { id: e.id, hash: e.hash } : null);
+    if (live() && !linkBusy() && e.pattern >= 0 && e.pattern < PATTERNS_MAX) void linkFromDevice(e.pattern, e.id ? { id: e.id, hash: e.hash } : null, !!e.referenceOnly);
     return;
   }
   if (!live()) return;
   fm1Event(e, 'device');
 };
 /** pattern p's link as the FM-1 has it now (PAT_LINK_NOW): followed; a pattern it loaded from its store comes over with it */
-async function linkFromDevice(p: number, link: PatternLink | null): Promise<void> {
-  const payload = link && !payloadIs(editor.patch, p, link.hash) ? await device.getPattern(link.id).catch(() => null) : null;
+async function linkFromDevice(p: number, link: PatternLink | null, referenceOnly: boolean): Promise<void> {
+  // History sends the restored parts separately. Fetching the store here would lose any edits to a linked pattern.
+  const payload = !referenceOnly && link && !payloadIs(editor.patch, p, link.hash) ? await device.getPattern(link.id).catch(() => null) : null;
   fromDevice = true;
   try {
     if (payload) editor.loadStoredPattern(p, payload, link);
@@ -734,7 +735,7 @@ function fm1Event(e: DeviceEvent, from: 'device' | 'emu'): void {
     const locks = e.locks.flatMap((l) => {
       const m = dev.modules[l.module];
       const pd = m ? DEFS[m.type]?.params[l.param] : undefined;
-      return m && pd ? [{ at: l.at, module: m.id, param: pd.name, value: l.value }] : [];
+      return m && pd && lockAllowed(pd, l.motion) ? [{ ...l, module: m.id, param: pd.name }] : [];
     });
     mark(true);
     try { editor.locksFromDevice(id, locks, e.pat); } finally { mark(false); }
@@ -1382,6 +1383,20 @@ const editor = new Editor($('canvas'), firstPatch, {
     if (live() && !device.hasVoice) { queueUpload(); return; }   // (firmware without VOICE: the whole patch again)
     if (live() && indexedLiveReady()) { device.voice(editor.patch, id, voiceBytes(voice)); liveEdited(); }
     else if (live()) dirty = true;
+  },
+  onLiveLocks(id, pat, module, param, value, playback) {
+    // Do not reload the synth under the player's fingers. Invalidate the upload gate now: a note sent during
+    // this sweep must not mark its still-unsent motion as already present on the FM-1.
+    host.liveLocks(playback ?? editor.patch, id, pat, module, param, value);
+    queueSave(editor.patch);
+    if (value !== null) {
+      uploadGate.changedThere();
+      return;
+    }
+    showBudget();
+    patternsPane?.refresh();
+    if (live() && !fromDevice) structureChanged();
+    if (!fromEmu) queueEmu();
   },
   onTrack(id, notes, pat) {
     if (fromDevice) uploadGate.changedThere();

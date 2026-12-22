@@ -2,15 +2,13 @@
 // S6 LIVE TAKE (seq_ui.c seq_rec_press, seq_take, erase_key_*; D-803, D-1564): REC records the armed Steps tracks while
 // the transport runs, on whatever page the FM-1 shows. A mode with no page of its own: its regions cross every page, and
 // the page's slice goes on answering for the page (the drum grid's keys still hold steps; the roll's play the notes the
-// take records; a device page's K1..K4 lock the step playing, S3's `live_rec`).
+// take records; an armed instrument's K1..K4 record motion on its own page or under HOME on STEPS).
 // - REC tapped (STEPS: step_record with the transport running; SONG: its own take, unless this one runs; elsewhere:
 //   record, which starts a stopped transport first) begins the take or ends it. A stop ends it (seq_take): PLAY, or GLO's
 //   ONCE (the machine's `sem.stops`); on STEPS the page then goes back to step record, its cursor home (seq_rec_off).
 //   COUNT-IN is off: the take begins at once.
-// - On TRACKS, REC held shows no layer in a take: its one row, a black key arms, gives way to the erase (tracks.ts).
-// - REC held + a key during the take erases that key's notes on the recording track as the playhead passes them, while
-//   the key is held (erase_key_down; its release is taken: no step, no note); a stop ends it, under a card once the card
-//   closes (erase_poll runs with the layout's edges).
+// - LFO held + a key erases that pitch or row on the focused recording track as the playhead passes its starts.
+//   Either release, disarming that track, a card or the end of the take stops the erase.
 // - PLAY in step record starts the transport: the take begins on STEPS (S5's exit, the entry `steps`).
 import { and, or } from '../../bindings.ts';
 import type { Guard, Region, Transition } from '../../format.ts';
@@ -40,31 +38,39 @@ export function take(a: Alphabet): Slice {
         { on: e, from: ['on'], if: and(stops(e), '#sem.takeBack'), to: 'off', exit: { slice: 'S5', entry: 'record' } },
         { on: e, from: ['on'], if: and(stops(e), '!#sem.takeBack'), to: 'off' },
       ]),
-      // (HOME + OCT-: undo ends the take first, seq_undo_press; HOME + OCT+ finds nothing to redo while it runs)
+      // (EDIT + OCT-: undo ends the take first, seq_undo_press; EDIT + OCT+ finds nothing to redo while it runs)
       ...(has('OCT-') ? [{ on: 'press OCT-', from: ['on'], if: undo, to: 'off' }] : []),
     ] satisfies Transition[],
   };
-  /** the key REC + a key erases with (erase_key): its pitch on the recording track (a drum grid's black key's row; the
-   *  roll's any key) */
+  // B1 arms the first track on the first bank, which need not be the focused one (<7PH's roll is track 2).
+  const armHere = and(fires('keys.arm', 'down B1'), 'verb:p0', '@firstTrack');
+  const ARM: Region = {
+    id: 'focusArm', owner: 'S6', states: ['on', 'off'], initial: 'on',
+    on: [
+      { on: 'down B1', from: ['on'], if: armHere, to: 'off' },
+      { on: 'down B1', from: ['off'], if: armHere, to: 'on' },
+    ],
+  };
+  /** Only the first key pressed under LFO can start erasing. It must name a pitch on the focused track. */
   const ERASE: Region = {
     id: 'erase', owner: 'S6', states: ['none', ...a.keys.map((k) => k.id)], initial: 'none',
     on: [
       ...a.keys.flatMap((k): Transition[] => [
-        // (a drum grid's black key under REC's OCT: the rows of the banks after, @rows9 the second's: the 808 Kit's 12)
-        { on: `down ${k.id}`, if: and(fires('keys.erase_key', `down ${k.id}`), k.keyClass === 'black' ? or('!@drum', 'verb:p0', and('verb:p1', '@rows9')) : or('!@drum', '@repeat')), to: k.id },
+        { on: `down ${k.id}`, from: ['none'], if: and(fires('keys.erase_key', `down ${k.id}`), 'focusArm:on',
+          k.keyClass === 'black' ? and() : or('!@drum', '@repeat')), to: k.id },
         { on: `up ${k.id}`, from: [k.id], to: 'none' },
       ]),
-      // (stopped, the erase ends at the next pass of the layout's edges, erase_poll: under a card, once it closes)
-      { on: 'always', from: a.keys.map((k) => k.id), if: and('transport:stopped', 'help:closed'), to: 'none' },
+      ...(has('LFO') ? [{ on: 'always', from: a.keys.map((k) => k.id), if: or('take:off', 'lfo:idle', 'focusArm:off'), to: 'none' }] : []),
     ],
   };
   return {
     id: 'S6',
-    doc: 'LIVE TAKE: REC records while the transport runs, on any page; REC + a key erases',
+    doc: 'LIVE TAKE: REC records while the transport runs; LFO + a key erases notes, LFO + a device knob erases that row',
     pages: [],
-    regions: [TAKE, ERASE],
+    regions: [TAKE, ARM, ERASE],
     defs: {
       'cond.take': 'take:on',
+      'hasLayer:LFO': 'take:on',
       // (the take begins or ends: on the roll its keyboard comes or goes, and the step held or in hand is let go, seq_poll)
       'sem.takeFlips@release REC': or(and('take:off', starts), and('take:on', ends)),
       ...Object.fromEntries(stopEvents.map((e) => [`sem.takeFlips@${e}`, and('take:on', stops(e))])), 'sem.takeFlips@press OCT-': and('take:on', undo),
@@ -82,7 +88,7 @@ export function take(a: Alphabet): Slice {
     entries: { take: {}, steps: { page: 'STEPS', take: 'on' } },
     leave: {},
     quiet: 'erase:none',
-    conds: ['drum', 'repeat', 'rows9'],
+    conds: ['drum', 'repeat', 'firstTrack'],
     // (a take under way: the transport running, whatever page)
     starts: [{ take: 'on', transport: 'running' }],
   };

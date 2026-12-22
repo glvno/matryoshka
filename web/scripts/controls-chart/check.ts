@@ -11,7 +11,7 @@ import { runVariants } from '../../src/controls-chart/broken.ts';
 import { chartSize, checkAll, checkGroups, type Report } from '../../src/controls-chart/check.ts';
 import { independence, ruleName, whyName } from '../../src/controls-chart/independence.ts';
 import { allButtons, CORE, GROUPS } from '../../src/controls-chart/modern/modern.ts';
-import { chartNamed } from './charts.ts';
+import { chartNamed, chartNames } from './charts.ts';
 
 const arg = (name: string, d: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : d);
 const limit = process.argv.includes('--limit') ? Number(arg('--limit', '0')) : undefined;   // (configurations per check: check.ts explore, 50 million by default)
@@ -43,7 +43,8 @@ if (process.argv.includes('--broken')) {
 } else if (arg('--chart', '').endsWith('/*')) {
   const base = arg('--chart', '').slice(0, -2);
   const held = Number(arg('--held', '3'));
-  const charts = Object.keys(GROUPS).map((g) => ({ ...chartNamed(g ? `${base}/${g}` : base).chart, maxHeld: held }));
+  const charts = [base, ...chartNames().filter((name) => name.startsWith(`${base}/`))]
+    .map((name) => ({ ...chartNamed(name).chart, maxHeld: held }));
   const { checks, unreached } = checkGroups(charts, limit);
   const fails = [...checks.flatMap((c) => c.problems.map((p) => ({ ...p, msg: `${c.chart.id}: ${p.msg}` }))), ...(charts[0].partial ? [] : unreached)];
   for (const c of checks) for (const r of c.reports) console.log(`  ${c.chart.id} ${reportLine(r)}`);

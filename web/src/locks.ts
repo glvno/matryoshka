@@ -3,7 +3,7 @@
 // form's module indices. patchbin.ts lockRecord writes this plan into the binary (engine.c reads it back the same way);
 // engine.ts plays it. One plan for both, so the browser and the FM-1 lock the same parameters.
 import { DEFS } from './modules';
-import type { ParamDef, Patch } from './patch';
+import { lockAllowed, type ParamDef, type Patch } from './patch';
 import { devicesOf, findRow, type Device } from './pages';
 import { LOCK_ROWS_MAX, LOCKS_MAX, patternLocks, PATTERNS_MAX } from './track';
 
@@ -23,7 +23,7 @@ export interface LockTrack {
   /** per locked row the parameters it sets (module index, parameter index), its own first */
   rows: [number, number][][];
   /** per pattern with locks (0-based) its locks: step, row (index into rows), value (the row's parameter's units, clamped) */
-  pats: { p: number; locks: { at: number; row: number; value: number }[] }[];
+  pats: { p: number; locks: { at: number; row: number; value: number; motion?: number }[] }[];
 }
 
 /**
@@ -54,6 +54,8 @@ export function lockPlan(source: Patch, dev: Patch): LockTrack[] {
       for (const l of (patternLocks(m, p) ?? []).slice(0, LOCKS_MAX)) {
         const own = pairOf(l.module, l.param);
         if (!own || total >= PATCH_LOCKS_MAX) continue;
+        const pd = DEFS[dev.modules[own[0]].type].params[own[1]];
+        if (!lockAllowed(pd, l.motion)) continue;
         const key = `${l.module}/${l.param}`;
         let r = keys.indexOf(key);
         if (r < 0) {
@@ -70,7 +72,7 @@ export function lockPlan(source: Patch, dev: Patch): LockTrack[] {
           r = t.rows.push(pairs) - 1;
           targets++;
         }
-        list.push({ at: l.at, row: r, value: lockValue(DEFS[dev.modules[own[0]].type].params[own[1]], l.value) });
+        list.push({ at: l.at, row: r, value: lockValue(pd, l.value), motion: l.motion });
         total++;
       }
       if (list.length) t.pats.push({ p, locks: list });

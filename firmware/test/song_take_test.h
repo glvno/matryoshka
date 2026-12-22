@@ -3,7 +3,7 @@
 /* MODERN's SONG records a take of the patterns played (the owner, 2026-12-18: D-1995, issue #2044): REC stopped starts it
  * after COUNT-IN's bars, running from the end of the pass playing; black keys play the next pattern; each pass that begins
  * is an entry after the last, repeats folded into TIMES; REC again or PLAY ends it; one undo; SONG FULL; the header, the
- * red tick, REC's light. Included by panel_test.c after song_test.h (song_key_tap, song_dotted, tap_home_oct) */
+ * red tick, REC's light. Included by panel_test.c after song_test.h (song_key_tap, song_dotted, song_history) */
 
 /* the engine run, the panel polled as it goes, until n more passes of the longest track have begun (the take's count,
  * eng_song_passes); 0 when they did not within ~40 s */
@@ -171,9 +171,9 @@ static void song_take_suite(void)
           "dotted frame, REC dark", !eng_transport_running() && !song_rec && eng_song() == 1 && !strncmp(h.b, "SONG 1:", 7)
           && px(seq_grid_x(0) - 1u, GRID_Y + 1u) == P_SKY && take_tick(0) != C_RED && !take_rec_lit() && take_is(F, 5));
     held_snap("song-take-play-end");
-    tap_home_oct(0);
+    song_history(0);
     check("  one undo takes the whole take back (an empty song)", eng_song_len(0) == 0);
-    tap_home_oct(1);
+    song_history(1);
     check("  .. redo brings all of it", take_is(F, 5));
 
     /* running: REC waits for the end of the pass playing (REC blinks), the song left there with its pattern looping on;

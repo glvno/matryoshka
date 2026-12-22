@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFS } from './modules';
 import { addModule, emptyPatch, type Patch } from './patch';
-import { clearAllPatterns, copyPattern, nextEmptyPattern, patternFree, patternHasNotes, patternsEmpty } from './pattern-ops';
+import { clearAllPatterns, copyPattern, doublePattern, nextEmptyPattern, patternFree, patternHasNotes, patternsEmpty, rotatePattern } from './pattern-ops';
 import { PATTERNS_MAX, type StepNote } from './track';
 
 const n = (at: number, note: number): StepNote => ({ at, len: 1, note, vel: 100 });
@@ -36,6 +36,60 @@ describe('copy a pattern (#1177)', () => {
     expect(nextEmptyPattern(p, 40)).toBe(-1);
   });
 
+  it('copies motion with a manual exception, then rotates and doubles the copy across the loop point', () => {
+    const p = rig(), a = steps(p)[0];
+    a.params.len = 8;
+    const row = { module: a.id, param: 'gate' };
+    const start = { ...row, at: 6, value: 0.25, motion: 15 };
+    const end = { ...row, at: 7, value: 0.75, motion: 0 };
+    const manual = { ...row, at: 6, value: 1 };
+    a.locks = [manual, start, end];
+    copyPattern(p, 0, 4);
+    expect(rotatePattern(p, 4, a.id, 1)).toEqual({ len: 8 });
+    expect(doublePattern(p, 4, a.id)).toEqual({ len: 16 });
+    const locks = a.patterns![3]!.locks!;
+    expect(locks).toHaveLength(6);
+    for (const offset of [0, 8]) expect(locks).toEqual(expect.arrayContaining([
+      { ...end, at: offset }, { ...start, at: offset + 7 }, { ...manual, at: offset + 7 },
+    ]));
+    expect(a.locks).toEqual([manual, start, end]);
+  });
+
+  it('replaces P01 on every track, including a track without the source, and drops only the destination link', () => {
+    const p = rig();
+    const [a, b] = steps(p);
+    const locks = [{ at: 2, module: a.id, param: 'gate', value: 0.5 }];
+    a.patterns![0]!.locks = locks;
+    b.notes = [n(1, 39)];
+    b.locks = [{ at: 1, module: b.id, param: 'gate', value: 0.25 }];
+    main(p).seq = { links: { 0: { id: 2, hash: 1 }, 1: { id: 8, hash: 7 } } };
+    copyPattern(p, 1, 0);
+    expect(a.notes).toEqual([n(2, 40)]);
+    expect(a.locks).toEqual(locks);
+    expect(a.locks).not.toBe(locks);
+    expect([b.notes, b.locks]).toEqual([undefined, undefined]);
+    expect(main(p).seq?.links).toEqual({ 1: { id: 8, hash: 7 } });
+  });
+  it('copies a single part into P01 with its timing, preserving other tracks and the timing they hear', () => {
+    const p = rig();
+    const [a, b] = steps(p);
+    a.params.len = 16;
+    a.params.rate = 4;
+    a.params.swing = 50;
+    a.patterns![0] = { ...a.patterns![0], rate: 3, swing: 60, swingNote: 8,
+      locks: [{ at: 2, module: a.id, param: 'gate', value: 0.5 }] };
+    b.notes = [n(0, 65)];
+    const other = structuredClone(b);
+    copyPattern(p, 1, 0, a.id);
+    expect([a.params.len, a.params.rate, a.params.swing, a.swingNote]).toEqual([5, 3, 60, 8]);
+    expect(a.patterns![1]).toMatchObject({ len: 16, rate: 2, swing: 50 });
+    expect(a.notes).toEqual([n(2, 40)]);
+    expect(a.locks).toEqual(a.patterns![0]!.locks);
+    expect(a.locks).not.toBe(a.patterns![0]!.locks);
+    expect(b).toEqual(other);
+    copyPattern(p, 1, 0, 'all');
+    expect(b.notes).toBeUndefined();
+  });
   it('carries notes, P-locks and its own length and rate, track by track, and no link or origin', () => {
     const p = rig();
     const [a, b] = steps(p);

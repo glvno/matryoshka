@@ -87,6 +87,63 @@ describe('the stored pattern payload', () => {
     expect(decodePayload(bytes).locks).toEqual([{ track: 0, locks: [{ at: 2, module: ki, param: pi, value: -0.5 }] }]);
   });
 
+  it.each([16, 8] as const)('stores motion, including phase zero and an overriding lock, at a swing note of %i', (swingNote) => {
+    const { p, a, k } = rig();
+    const row = { module: k.id, param: 'value' };
+    const locks = [
+      { ...row, at: 1, value: -0.5, motion: 0 },
+      { ...row, at: 63, value: 0.25 },
+      { ...row, at: 63, value: 0.5, motion: 10 },
+      { ...row, at: 63, value: 1, motion: 15 },
+    ];
+    a.patterns = [{ len: 64, locks, swing: 66, ...(swingNote === 8 ? { swingNote } : {}) }];
+    const bytes = encodePayload(p, 1);
+    expect(bytes[0]).toBe(5);
+    expect(Array.from(bytes.slice(6, 8))).toEqual([swingNote === 8 ? 1 : 0, 0]);
+    const ki = deviceView(p, true).patch.modules.findIndex((m) => m.id === k.id);
+    const pi = DEFS.const.params.findIndex((q) => q.name === 'value');
+    expect(holds(bytes, [0xff, ki, pi | 0xe0, 0, 0, 1, 0])).toBe(true);
+    expect(encodePayload(p, 1, undefined, true)).toEqual(bytes);
+    const fresh = rig();
+    expect(applyPayload(fresh.p, 1, readPatternFile(patternFile('Curve', bytes)).payload)).toBe('applied');
+    expect(fresh.a.patterns![0]!.locks).toEqual(expect.arrayContaining(locks));
+    expect(encodePayload(fresh.p, 1)).toEqual(bytes);
+    expect(decodePayload(bytes).tracks[0]?.swingNote).toBe(swingNote);
+    bytes[0] = 4;   // same mask, but packed points are not legal in v4
+    expect(() => decodePayload(bytes)).toThrow();
+  });
+
+  it('stores a held waveform in version 5 and rejects a joined choice on write and read', () => {
+    const { p, a } = rig();
+    const osc = addModule(p, DEFS.osc, 0, 0);
+    connect(p, DEFS, { module: osc.id, port: 'out' }, { module: p.modules.find((m) => m.type === 'output')!.id, port: 'l' });
+    const manual = { at: 1, module: osc.id, param: 'wave', value: 2 };
+    const held = { ...manual, at: 3, value: 3, motion: 6 };
+    a.patterns = [{ locks: [manual, { ...manual, motion: 8 }, held] }];
+    const bytes = encodePayload(p, 1);
+    expect(bytes[0]).toBe(5);
+    applyPayload(p, 1, bytes);
+    expect(a.patterns[0]?.locks).toEqual([manual, held]);
+    expect(encodePayload(p, 1)).toEqual(bytes); // no illegal join was written
+    bytes[bytes.length - 7] |= 0x40; // corrupt the last point's outgoing join in the stored copy
+    applyPayload(p, 1, bytes);
+    expect(a.patterns[0]?.locks).toEqual([manual]);
+  });
+
+  it('reuses a stored curve only while its timing and connections match', () => {
+    const { p, a, k } = rig();
+    const point = { at: 2, module: k.id, param: 'value', value: 0.5, motion: 0 };
+    a.patterns = [{ locks: [point] }];
+    const { payload, hash } = storePlan(p, []).put[0];
+    const entries = [{ id: 4, hash, len: payload.length, name: 'Motion', layout: decodePayload(payload).layout, tracks: 1, kept: false, readOnly: false }];
+    expect(storePlan(p, entries).links[1]).toEqual({ id: 4, hash });
+    for (const motion of [1, 8]) {
+      point.motion = motion;
+      expect(payloadIs(p, 1, hash)).toBe(false);
+      expect(storePlan(p, entries).put[0].ps).toEqual([1]);
+    }
+  });
+
   it('loads back into the same pattern byte for byte (notes, length, rate, locks)', () => {
     for (const c of patternCases()) {
       const payload = encodePayload(c.patch, c.pattern);

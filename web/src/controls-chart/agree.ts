@@ -64,11 +64,12 @@ export function plan(k: Compiled, start: Cfg = k.init, test?: (c: Cfg) => boolea
 }
 
 /** the harness's fields, in the order statechart_agree.c observe prints them */
-export const FIELDS = ['page', 'help', 'sr', 'take', 'step', 'clear', 'ring', 'lock', 'verb', 'seqUsed', 'recUsed', 'homeTurned', 'envUsed',
+export const FIELDS = ['page', 'help', 'sr', 'take', 'step', 'clear', 'cursor', 'lock', 'verb', 'seqUsed', 'recUsed', 'homeTurned', 'envUsed',
   'octUsed', 'notes', 'notesHash', 'locks', 'mutes', 'octave', 'bank', 'arms', 'params', 'notesOut', 'preset', 'pattern', 'palette', 'ms',
-  'run', 'playUsed', 'saveUsed', 'gloUsed', 'fill', 'lockBtn', 'glo', 'layPg', 'list', 'track', 'peek', 'learn', 'focus', 'trail',
-  'sheld', 'sused', 'shand', 'sdel', 'srec', 'slen', 'srow', 'slast', 'song', 'spg', 'ssel', 'se1', 'se2', 'once',
-  'mpg', 'armed', 'wipe', 'sb', 'palSaved', 'palReq', 'erase'] as const;
+  'run', 'playUsed', 'saveUsed', 'gloUsed', 'fill', 'lockBtn', 'glo', 'layPg', 'fxUsed', 'track', 'lfoUsed', 'learn', 'focus', 'trail',
+  'sheld', 'sused', 'shand', 'sdel', 'srec', 'slen', 'srow', 'song', 'spg', 'ssel', 'se1', 'se2', 'once',
+  'mpg', 'armed', 'wipe', 'sb', 'palSaved', 'palReq', 'erase', 'replace', 'destination', 'steps', 'target', 'entry', 'pen', 'k1Lock',
+  'perf', 'arpUsed', 'perfShown', 'perfSounding', 'arpAvailable', 'trackCount', 'trackMutes'] as const;
 export type Obs = Record<(typeof FIELDS)[number], number>;
 
 /** what a chart says the firmware shows: the fixture to start from, the data conditions there, the fields a
@@ -80,7 +81,7 @@ export interface AgreeSpec {
   settings: Record<string, boolean>;
   facts?: Record<string, number[]>;                       // the fixture's data the chart assumes (the harness's 'F' lines)
   expect: (k: Compiled, c: Cfg) => Partial<Obs>;
-  also?: (k: Compiled, c: Cfg, got: Obs) => string | null;  // more checks: what differs, in words
+  also?: (k: Compiled, c: Cfg, got: Obs, before: Obs, event: string, effects: string[]) => string | null;
   cats: { name: string; changed: (a: Obs, b: Obs) => boolean; must: string[]; may: string[]; mayIf?: (k: Compiled, c: Cfg) => boolean }[];
   exits: Record<string, (a: Obs, b: Obs) => boolean>;
   loose?: (k: Compiled, c: Cfg) => string[];               // effects that may change nothing from c (the data's: a thing
@@ -137,7 +138,7 @@ export function compare(k: Compiled, p: Plan, obs: Map<number, Obs>, spec: Agree
     }
     const want = spec.expect(k, cfgs[n.to]);
     for (const [f, v] of Object.entries(want)) if (got[f as keyof Obs] !== v) miss(f, String(v), String(got[f as keyof Obs]));
-    const more = spec.also?.(k, cfgs[n.to], got);
+    const more = spec.also?.(k, cfgs[n.to], got, before, k.events[n.event], fx);
     if (more) miss('also', more, '');
     for (const cat of spec.cats) {
       const ch = cat.changed(before, got);

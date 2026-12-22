@@ -200,6 +200,7 @@ static volatile uint8_t ui_dirty;               /* 1: the knob rows need a redra
 static __attribute__((noinline)) void ui_rows(void) { ui_dirty = ui_dirty ? ui_dirty : 1; }
 static uint8_t ui_full;                         /* a patch was loaded: the whole screen (header too) at the next panel_draw */
 static uint32_t panel_held;                     /* the buttons held now, matrix ids as bits (main.c sets it from the HAL, panel.c) */
+static uint8_t perf_stage;                      /* ARP owns the black key lights while its panel shows */
 static int32_t octave;                          /* the keys' octave shift, -3..3 (OCT- / OCT+) */
 static uint32_t msg_until;                      /* a message in the top bar (SAVED ...) until this fm1_ms */
 /* the device test mode (#291): the last fm1_ms a key or knob came over the editor link (main.c m1_test_key / m1_test_turn),
@@ -672,14 +673,24 @@ static void oct_text(char *o)
 static uint8_t msg_x0;                          /* MODERN: the message has the header's columns from here on, the first
                                                  * section staying (pages_ui.c msg_slot, D-1976); 0: the whole bar */
 static uint8_t msg_part;                        /* the header's draw after such a message: only what it took (head_draw) */
+static uint8_t msg_head;                        /* MODERN: the message is a note in the header's first section (ui_note) */
+static uint8_t msg_sig_due;                     /* MODERN: the header under the message is taken at the next draw (D-2042) */
 static int msg_slot(const char *s);
-static void ui_msg_ms(const char *s, uint32_t ms)   /* a short message in the bar instead of the name, for ms */
+/* A new message needs the header underneath it sampled even when the draw is deferred until the card closes. */
+static void msg_prepare(const char *s, uint32_t ms)
 {
     uint32_t i;
+    if (s != msg_text)                          /* (msg_text: the one on show put back after a full redraw, as it was) */
+        msg_head = 0;
+    msg_sig_due = 1;
     for (i = 0; s[i] && i < sizeof msg_text - 1u; i++)
         msg_text[i] = s[i];
     msg_text[i] = 0;
     msg_until = fm1_ms + ms;
+}
+static void ui_msg_ms(const char *s, uint32_t ms)   /* a short message in the bar instead of the name, for ms */
+{
+    msg_prepare(s, ms);
     if (ctl_modern && msg_slot(msg_text))
         return;
     msg_x0 = 0;
@@ -694,6 +705,14 @@ static __attribute__((noinline)) void ui_msg10(const char *s) { ui_msg_ms(s, 100
                        : __builtin_constant_p(ms) && (ms) == 1000u ? ui_msg10(s) \
                        : __builtin_constant_p(ms) && (ms) % 100u == 0u && (ms) / 100u < 128u ? ui_msg_ds((s), (ms) / 100u) \
                        : ui_msg_ms((s), (ms)))
+/* MODERN: a mute or a solo said where the track or row is named, the header's first section (BASS MUTED, KICK ON,
+ * D-1976; dim: muted): in the settings, the whole bar */
+static void ui_note(const char *s, int dim)
+{
+    msg_head = (uint8_t)(1 + dim);
+    put(msg_text, s)[0] = 0;
+    ui_msg(msg_text, 1200);
+}
 
 /* a palette switch waits for the bar line (#1196): the bar line loads another patch over the running one, so nothing edits
  * it meanwhile (the owner 2026-12-20). 1: the edit is refused, and the bar says so once a gesture (a refused edit more than
@@ -729,6 +748,8 @@ static int fx_rack(void) { return eng_rack_count() || eng_fx_count(); }
 static uint32_t panel_used(void)
 {
     uint32_t i, from, fp, to, tp, used = fx_rack() ? 1u : 0u;
+    if (ctl_modern)
+        return (1u << ENG_PANEL_BUTTONS) - 1u;
     int main = eng_find(T_FM1);
     for (i = 0; i < ENG_PANEL_BUTTONS; i++)
         if (eng_button_kind(i) != ENG_BTN_NOTHING)
@@ -761,11 +782,14 @@ static int panel_btn_job(uint32_t b)
 }
 
 static int fx_focus_effect(void);                   /* pages_ui.c: the device in focus is an effect in an FX drawer */
+static uint8_t seq_fill;                            /* (seq_ui.c: the fill, 1 held, 2 latched) */
 /* Format 55's verified Harmony Toggle shows enabled state even without an added FX rack. In a patch with an FX rack FX
  * is lit while an effect of an FX drawer is in focus. Older formats keep their bypass light; FX's sequencer contexts keep
  * their existing meaning. */
 static uint32_t panel_lights(void)
 {
+    if (ctl_modern)
+        return (seq_fill || (!page && fx_focus_effect())) | (perf_stage >= 2u ? 8u : 0u);
     uint32_t mask = eng_buttons_lit();
     if (eng_format() >= 55u && !sb_on && page != 8u && page != 11u) {
         const uint8_t *targets;
