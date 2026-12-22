@@ -594,7 +594,7 @@ const MODERN_EDIT: Record<string, Partial<ControlRow> | false> = {
   'arm-device': { gesture: { hold: 'SEL', do: [BLACK] }, does: 'alone', plain: 'device n alone takes the keys', when: undefined, side: 'BLACK alone',
     help: 'on a device page: black key n is device n; it alone takes the keys (an effect: nothing)' },
   'fx-switch': { gesture: { hold: 'FX', do: [BLACK] }, does: 'on / off', plain: 'switch device n on or off', when: undefined, side: 'BLACK on/off',
-    help: 'on DEVICE, even under a card: switch processor n on or off, or add an instrument to the keys or remove it. The page stays put. OCT turns to the next eight devices. SWITCH and PULSER work only while both buttons are down' },
+    help: 'on DEVICE: switch processor n on or off, or add an instrument to the keys or remove it. The page stays put. OCT turns to the next eight devices. SWITCH and PULSER work only while both buttons are down' },
   'arm-several': false,
   'list-home': false,
   'list-pages': false,
