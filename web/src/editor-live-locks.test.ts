@@ -449,3 +449,36 @@ it('keeps recording on same-pattern selection and through a queued switch until 
   at(0, 0, 1);
   expect(track().locks).not.toContainEqual({ ...old, at: 6 });
 });
+
+for (const device of [false, true]) for (const wrap of [false, true]) {
+  it(`keeps overdubbing through ${device ? 'device' : 'browser'} song departure until ${wrap ? 'wrap' : 'stop'}`, () => {
+    const { editor, id, track, row, at, turn, far, playing } = recording();
+    const old = { at: 0, module: row.module, param: row.param, value: row.value, motion: 0 };
+    track().locks = [old, { ...old, at: 3 }, { ...old, at: 6 }];
+    editor.selectPattern(1);
+    editor.setSong(0, [{ pat: 0, times: 1, shift: 0 }]);
+    editor.selectSong(1);
+    at(1);
+    turn(far);
+    const held = track().locks!.find((l) => l.at === 1)!.value;
+    vi.advanceTimersByTime(LIVE_LOCK_MS);
+    if (device) editor.patternFromDevice(1, 0);
+    else editor.selectSong(0);
+    editor.showSteps([{ id, pos: 4, phase: 0, mute: false }], {
+      pattern: 1, song: 0, tracks: [{ id, pat: 0, queued: 1, entry: -1 }],
+    });
+    expect(track().locks).not.toContainEqual({ ...old, at: 3 });
+    expect(motionValue(playing()!, 16, 4)).toBe(held);
+    if (wrap) at(0, 0, 1);
+    else editor.playing = false;
+    editor.setRec(false);
+    expect(motionValue(track().locks!, 16, 4)).toBe(held);
+    if (wrap) {
+      expect(track().locks).not.toContainEqual({ ...old, at: 6 });
+      expect(motionValue(track().locks!, 16, 6)).toBe(held);
+    } else {
+      expect(track().locks).toContainEqual({ ...old, at: 6 });
+      expect(motionValue(track().locks!, 16, 4, 1)).toBe(old.value);
+    }
+  });
+}

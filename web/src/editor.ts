@@ -2244,16 +2244,17 @@ export class Editor {
     p = Math.max(0, Math.min(PATTERNS_MAX - 1, Math.round(p)));
     if (p === this.pattern) return;
     this.putSeq((s) => (s.pattern = p));
-    this.patternShown();
+    this.patternShown(this.song);
   }
   selectSong(n: number): void {
     n = Math.max(0, Math.min(SONGS_MAX, Math.round(n)));
     if (n === this.song) return;
+    const previousSong = this.song;
     this.putSeq((s) => (s.song = n));
-    this.patternShown();
+    this.patternShown(previousSong);
   }
-  private patternShown(): void {
-    if (!this.song) for (const [key, s] of this.sweeps) {
+  private patternShown(previousSong: number): void {
+    if (!previousSong && !this.song) for (const [key, s] of this.sweeps) {
       const t = this.patch.modules.find((m) => m.id === s.id)!;
       const effective = (p: number): number => p && t.patterns?.[p - 1] ? p : 0;
       if (s.pat !== this.pattern && effective(s.pat) === effective(this.pattern)) this.endSweep(key);
@@ -2267,8 +2268,9 @@ export class Editor {
   }
   /** the FM-1 chose a pattern or a song (PATTERN_NOW): followed, not sent back (main.ts marks it) */
   patternFromDevice(pattern: number, song: number): void {
+    const previousSong = this.song;
     this.putSeq((s) => { s.pattern = pattern; s.song = song; });
-    this.patternShown();
+    this.patternShown(previousSong);
   }
   /** the patch's links to stored patterns (#901), by pattern index */
   get links(): Record<number, PatternLink> {
