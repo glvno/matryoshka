@@ -140,7 +140,7 @@ int main(int argc, char **argv)
             uint32_t s, b = 12u * E.nscab;
             for (s = 0; s < E.nsum; s++)
                 if (E.sum[s].n & SUM_SCL)
-                    b += 4u * (1u + (E.sum[s].n & ~SUM_SCL));
+                    b += 4u * (1u + (E.sum[s].n & 0xFFFu));   /* (its flags are in the top four bits) */
             if (b != scaled) {
                 printf("scaled cables: eng_load took %u B from the arena, the editor's budget counts %u\n", (unsigned)b, scaled);
                 return 1;

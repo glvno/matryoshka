@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Silent drums and mono instruments use less CPU** (issue #2066, [D-1143](docs/ledger/engine.md#D-1143)). When a note has faded out completely, the oscillators and filters behind it stop until the next one, as the voices of a poly instrument already did.
+
 ## 1.45.0 — 2026-12-22
 
 - **Firmware 1.45.0: choose your FM-1 controls and record knob sweeps** ([D-1783](docs/ledger/releases.md#D-1783)). LEGACY keeps the familiar controls. MODERN shows what each key does as you hold a button. Both layouts and the editor can record smooth knob movements. Install firmware 1.45 to send patches with recorded sweeps, and update the factory sounds for the matching controls sheet.

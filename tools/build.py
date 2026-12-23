@@ -76,10 +76,10 @@ APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
 # in NOINIT, copied there at boot by main.c). Only functions the compiler keeps out of line everywhere: a section attribute in
 # the source would instead stop this compiler inlining across the two sections and change the code. Code from the flash
 # runs through a 32 KB instruction cache that a block's code overflows, so most of it is fetched again every block (about
-# 2 us a 64-byte line); the list is the code with the most of those fetches per byte, in the emulator's timing model over
-# the poly benchmark (web/scripts/poly-bench.ts, `m1emu cpu --modtime` with M1EMU_PROF on a build with ENG_RAMCODE=0;
-# docs/measurements/2026-11-18-poly-headroom.md), whole functions, greedy up to 12.64 KB. Profiled on the 1.20 headroom
-# build (float filters, Reverb, Delay and Low pass gate; #979), whose hot code differs from the fixed-point build's.
+# 2 us a 64-byte line); the list is the code with the most of those fetches per byte, in the emulator's timing model:
+# tools/pick_fast_text.py, over the 21 factory patches held and four playing groovebox patches, half each (#2140,
+# 2026-12-22). Audio code first: main-loop code counts for less, as it has no deadline. The Reverb's kernel (2.7 KB) is
+# not in it: with a Reverb on, its room is worth as much to the rest, and with it off it was wasted.
 # It must fit in NOINIT after .noinit (build.py checks), and nothing in it may run before fm1_cstart copies it there (the
 # P33 helpers that read the reset reason do). Only this file's functions: the compiler-rt helpers are not renamed.
 # Calls and tail calls between the flash and NOINIT are the 4-byte forms, within their +-4 MiB reach
@@ -88,12 +88,13 @@ APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
 # back to the flash when format 73's wavetables (#1473) grew eng_section_at past NOINIT's last 0 B.
 RAMCODE = os.environ.get("ENG_RAMCODE", "0" if os.environ.get("M1_BENCH") == "1" else "1")
 FAST_TEXT = (
-    "toast_wanted", "bt_c1_job", "usb_retry", "eng_find", "eng_transport_running", "eng_steps_module",
-    "pages_select", "panel_key_queue", "exp2_scale", "fm1_led_key", "env_rate_q8", "pages_at",
-    "unit_of", "fm1_adc_read", "uac_tap", "host_poll", "keys_report", "uac_render_start", "ctl_rate", "div64_lu",
-    "fm1_timer2_irq", "ctl_ramp16", "value_of", "fm1_alnk0_irq", "eng_lane_run", "eng_section_at", "reverb_kernel",
-    "group_cables", "fm1__sr_bits", "eng_records_end", "sch_lane", "eng_steps_rec", "eng_click_mix", "eng_rec_size",
-    "ana_init", "eng_udivmod64", "batt_mark_sync", "ctl_ramp30",
+    "eng_once_state", "steps_sounding", "mset_none", "steps_len", "bt_c1_job", "m_const", "head_free",
+    "steps_countdown", "m_vca", "eng_tempo_moved", "steps_swing_of", "ear_guard", "ctl_keeps", "steps_ht", "pg_mem",
+    "lk_linked", "test_input_recent", "m_fm1", "eng_click_mix", "dev_like", "m_mixer", "eng_steps_count", "sig_held",
+    "sum_plain", "process", "fm1_alnk0_irq", "sparse_scale", "sin_turn", "input_unused", "fill",
+    "eng_transport_running", "uac_tap", "signal_mean", "sparse_sum", "value_of", "pal_fade_due", "blep_edge",
+    "m_noise", "render_item", "eng_lane_run", "sig_low", "m_sh", "m_scale", "osc_quiet", "sch_lane",
+    "eng_steps_module",
 ) if RAMCODE == "1" else ()
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 

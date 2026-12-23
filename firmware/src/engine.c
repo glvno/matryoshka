@@ -162,8 +162,9 @@ static void wt_build(int16_t *t)
 #define ENG_MAX_CABLES 255           /* (the HELLO reply carries it in a byte) */
 #define MAX_SUM 160                 /* summed inputs (an input of an instance with two or more sources) */
 #define MAX_SRC 320                 /* their sources: a shared input reading a per-note output has one per note */
-#define ENG_MAX_INST 254u           /* module instances (copies): a shared module has one, a per-note module one per note
-                                     * (node_t inst0 is a byte, and copy 0 of the arena is the spare: inst_pool) */
+#define ENG_MAX_INST 383u           /* module instances (copies): a shared module has one, a per-note module one per note
+                                     * (copy 0 of the arena is the spare: inst_pool). The memory is the real limit (264 B
+                                     * each); past it node_t inst0 (9 bits), and the schedule's tables in NOINIT */
 #define ENG_NBUF 1023u              /* signal buffers of ENG_BLOCK samples (a connected output, a summed input) */
 #define ENG_MAX_LINES 128u          /* lines (eng_load's lists of them are on the main loop's stack, load_scratch_t) */
 #define SCH_KMAX 4u                 /* Reverb kernels with an item of their own (D-1103; a further one runs in m_reverb) */
@@ -303,10 +304,11 @@ CTL_FN int32_t ctl_rate(int32_t k)
 CTL_FN int ctl_keeps(const esig_t *gate, uint32_t g)
 {
     uint32_t j;
+    uint32_t off = 0;                            /* (all of them, no branch a sample: they nearly always hold) */
+    UNROLL4
     for (j = 1; j < ENG_CTL; j++)
-        if ((uint32_t)(gate[j] > 32768) != g)
-            return 0;
-    return 1;
+        off |= (uint32_t)(gate[j] > 32768) ^ g;
+    return !off;
 }
 /* out[0 .. ENG_CTL - 1]: a Q30 level from v to v1 in even steps, >> 14 (the envelopes' output), the last exactly v1 */
 CTL_FN void ctl_ramp30(esig_t *out, int32_t v, int32_t v1)
@@ -483,8 +485,10 @@ HOT uint32_t blep_pos(uint32_t t, uint32_t dt, uint32_t *rc)
     return q;
 }
 
-/* poly-BLEP residual, phase t and increment dt in u32 turns -> Q16 (rc: blep_pos's cache, one per phase) */
-HOT int32_t poly_blep(uint32_t t, uint32_t dt, uint32_t *rc)
+/* poly-BLEP residual, phase t and increment dt in u32 turns -> Q16 (rc: blep_pos's cache, one per phase). Only the two
+ * samples beside an edge have one, so its sums are out of line, one copy for every waveform's loop: inlined, they made
+ * each loop several times longer to fetch from the flash. (dt 0: every t but 0 gets here, and has none.) */
+static __attribute__((noinline)) int32_t blep_edge(uint32_t t, uint32_t dt, uint32_t *rc)
 {
     if (dt == 0u)
         return 0;
@@ -497,6 +501,10 @@ HOT int32_t poly_blep(uint32_t t, uint32_t dt, uint32_t *rc)
         return (int32_t)(((int64_t)u * u) >> 16) - 2 * u + ENG_ONE;
     }
     return 0;
+}
+HOT int32_t poly_blep(uint32_t t, uint32_t dt, uint32_t *rc)
+{
+    return t < dt || t > 0u - dt ? blep_edge(t, dt, rc) : 0;
 }
 
 /* the waveforms of modules.ts wave(): 0 sine, 1 triangle, 2 saw, 3 square. phase and pw in u32 turns */
@@ -589,36 +597,42 @@ static void ana_init(ana_t *a, int32_t amt, const int16_t *tol, uint32_t dw, int
 
 static inline uint32_t mulhu(uint32_t a, uint32_t b) { return (uint32_t)(((uint64_t)a * b) >> 32); }
 
+/* what the curved saw's reset, dip and dip's end add near them (ana_saw); out of line as blep_edge */
+static __attribute__((noinline)) int32_t ana_edge(uint32_t ph, uint32_t dt, const ana_t *a, uint32_t *rc)
+{
+    int32_t v = 0;
+    uint32_t w = dt * a->dwi + mulhu(dt, a->dwf);
+    if (w > 0x40000000u)
+        w = 0x40000000u;
+    if (ph < dt || ph > 0u - dt) {                        /* the reset */
+        int32_t u, b, y;
+        if (ph < dt) {
+            u = (int32_t)blep_pos(ph, dt, rc);
+            b = 2 * u - (int32_t)(((int64_t)u * u) >> 16) - ENG_ONE;
+        } else {
+            u = (int32_t)blep_pos(0u - ph, dt, rc);
+            b = (int32_t)(((int64_t)u * u) >> 16) - 2 * u + ENG_ONE;
+        }
+        y = ENG_ONE - u;
+        y = mul16(mul16(y, y), y);                        /* x^3; the corner: 2 c dt x^3 / 6 */
+        v += mul16((int32_t)(((int64_t)a->c * dt) >> 31), mul16(y, 10923)) - mul16(a->hb, b);
+    }
+    if (ph < w)                                           /* the dip, and its end */
+        v -= a->h;
+    return v + mul16(a->h >> 1, poly_blep(ph - w, dt, rc));
+}
+
 /* the curved saw: band-limited reset (polyBLEP, the dip's first half with it), corner (polyBLAMP) and dip's end (polyBLEP).
  * `a` by value: an inlined copy the compiler keeps in registers (a pointer's fields would be loaded again after each store
  * to the output, which may alias them) */
-HOT int32_t ana_saw(uint32_t ph, uint32_t dt, const ana_t a, uint32_t *rc)
+HOT int32_t ana_saw(uint32_t ph, uint32_t dt, const ana_t a, const ana_t *pa, uint32_t *rc)   /* pa: where a is, for ana_edge (&a would copy it every sample) */
 {
     uint32_t x = mulhu(ph, a.cs), i = x >> 25;
     int32_t t = ANALOG_SAWC_T[i] + (((ANALOG_SAWC_T[i + 1u] - ANALOG_SAWC_T[i]) * (int32_t)((x >> 16) & 511u)) >> 9);
     int32_t v = (int32_t)(mulhu(ph, mulhu((uint32_t)t << 1, a.inv2)) >> 13) - a.off;
-    if (ph + dt < dt * a.ek || dt > 0x30000000u) {        /* -dt <= ph < (ek - 1) dt, more than the dip and its end:
+    if (ph + dt < dt * a.ek || dt > 0x30000000u)          /* -dt <= ph < (ek - 1) dt, more than the dip and its end:
                                                            * (ek dt wraps above a quarter of a turn a sample) */
-        uint32_t w = dt * a.dwi + mulhu(dt, a.dwf);
-        if (w > 0x40000000u)
-            w = 0x40000000u;
-        if (ph < dt || ph > 0u - dt) {                    /* the reset */
-            int32_t u, b, y;
-            if (ph < dt) {
-                u = (int32_t)blep_pos(ph, dt, rc);
-                b = 2 * u - (int32_t)(((int64_t)u * u) >> 16) - ENG_ONE;
-            } else {
-                u = (int32_t)blep_pos(0u - ph, dt, rc);
-                b = (int32_t)(((int64_t)u * u) >> 16) - 2 * u + ENG_ONE;
-            }
-            y = ENG_ONE - u;
-            y = mul16(mul16(y, y), y);                    /* x^3; the corner: 2 c dt x^3 / 6 */
-            v += mul16((int32_t)(((int64_t)a.c * dt) >> 31), mul16(y, 10923)) - mul16(a.hb, b);
-        }
-        if (ph < w)                                       /* the dip, and its end */
-            v -= a.h;
-        v += mul16(a.h >> 1, poly_blep(ph - w, dt, rc));
-    }
+        v += ana_edge(ph, dt, pa, rc);
     return v;
 }
 
@@ -628,7 +642,7 @@ HOT int32_t ana_tri(uint32_t ph, const ana_t a)
 }
 
 /* modules.ts waveAnalog: the kinds of wave() */
-HOT int32_t ana_wave(int32_t kind, uint32_t ph, uint32_t dt, const ana_t a, uint32_t *rc)
+HOT int32_t ana_wave(int32_t kind, uint32_t ph, uint32_t dt, const ana_t a, const ana_t *pa, uint32_t *rc)
 {
     switch (kind) {
     case 0:
@@ -636,11 +650,11 @@ HOT int32_t ana_wave(int32_t kind, uint32_t ph, uint32_t dt, const ana_t a, uint
     case 1:
         return ana_tri(ph, a);
     case 2:
-        return ana_saw(ph, dt, a, rc);
+        return ana_saw(ph, dt, a, pa, rc);
     case 4:
-        return (ana_tri(ph, a) + ana_saw(ph, dt, a, rc)) >> 1;
+        return (ana_tri(ph, a) + ana_saw(ph, dt, a, pa, rc)) >> 1;
     case 5:
-        return -ana_saw(ph, dt, a, rc);
+        return -ana_saw(ph, dt, a, pa, rc);
     default:
         return wave_square(ph, dt, a.pw, rc);
     }
@@ -733,7 +747,11 @@ ENG_RARE void speak_init(speak_t *s, const uint8_t *data);
 /* one running copy of a module: its buffers, effective parameters and DSP state. A shared module has one, a per-voice
  * module one per voice (engine.ts: Inst) */
 typedef struct {
-    uint8_t sum0, nsum;              /* its summed inputs in E.sum[] */
+    uint8_t sum0, nsum : 7, effok : 1;   /* its summed inputs in E.sum[]; effok: eff holds its module's base values as they stand
+                                      * (apply_cv), until something sets one (par_moved) */
+    uint8_t sp;                      /* its module's `out` is read only at the sparse points (sparse_build; in what was padding);
+                                      * an oscillator: the input of `rd` its out goes to */
+    uint8_t rd;                      /* an oscillator: the one module that reads it, a Selector or Mixer (NO_READER: osc_unheard) */
     int32_t *eff;                    /* its type's npar effective values, in par_pool (par_spare until it loads) */
     const esig_t *in[MAX_IN];
     esig_t *out[MAX_OUT];
@@ -742,7 +760,7 @@ typedef struct {
         struct { uint32_t seed; walk_t w; uint32_t held_seed; int32_t held, clock; } rnd;   /* seed: engine.ts instSeed */
         struct { uint32_t phase, seed; int32_t held; uint32_t since; int32_t interval; uint16_t ticks; uint8_t clk_hi, rst_hi, wraps, wok; int32_t from, last, wl; } lfo;   /* interval: clock edge distance in samples, Q8; wraps: cycles ended since the last snap; from, last: the random wave's start and its last value; wl: the output at the last stretch's end (#806), set (wok) at the first block from the wave where it starts */
         struct { int32_t y; } gld;         /* Q24 */
-        struct { uint32_t seed; int32_t y; } noise;   /* y: the colour one-pole, Q24 */
+        struct { uint32_t seed; int32_t y; uint8_t rd[2], in[2]; } noise;   /* y: the colour one-pole, Q24; rd, in: as ch's */
         struct { float ic1[3], ic2[3]; } vow;         /* three band passes (float in steps of Q16, D-1112) */
         struct { uint32_t phase; int32_t ap[4], fbv; } phs;   /* the sweep LFO, the four allpasses' states and the feedback sample (Q20) */
         struct { int32_t held, cnt, xb, ap[16]; } crush;   /* xb, ap: the 2x oversampling (os_up / os_down) */
@@ -773,7 +791,7 @@ typedef struct {
         struct { uint32_t ph[2]; int32_t s1; const uint8_t *tab; } wt;   /* ph: the phases of the table's even and odd frames (equal unless a custom table's pair is shifted apart, m_wavetable); tab: the patch's wavetables (wt_load, 0 none) */
         struct { const int32_t *tab; int32_t lo, hi, q, k; int16_t sh; uint16_t f; int8_t si, root, rb; uint8_t ok; int16_t adq[12]; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (k, its output q) holds while 12 x in stays in (lo, hi]; si, root, rb, sh, f: the scale and the grid that window is for, f (Q16) of the way from root's to rb's, their degrees paired by sh (GLIDE, format 78; STEP: f 0, rb root); ok: a block has run, so q is the last output; adq: an adapt scale's table (#1834), octaves Q16 per pitch class, gliding to the chord's */
         struct { uint32_t phase, r; int32_t s1; uint8_t odd; } pd;   /* r: the resonance sine's phase, restarted every cycle; odd: the second waveform's cycle */
-        struct { int16_t *buf; uint32_t w, phase; } ch;
+        struct { int16_t *buf; uint32_t w, phase; uint8_t rd[2], in[2]; uint16_t still; } ch;   /* still: how many samples in a row its input was 0, up to CH_LEN (the whole line is 0 then); rd, in: the modules its outs go to and their inputs (NO_READER: two_readers) */
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
         /* Steps (modules.ts StepsState): half ticks since the step (-1: the step came half a tick after a tick), the step
          * (-1: the next is the first), times round the pattern, visit: ordinal within the traversal, half: samples to a step half a tick after a tick (1/64),
@@ -815,7 +833,8 @@ typedef struct {
     uint16_t conn;                   /* bit i: input i has a cable (the Selector has 11 inputs) */
     uint8_t morph;                   /* this module has a B side; legacy binaries morph every module */
     uint8_t bypass;                  /* 1: process() is skipped, the outputs copy the through input (DEFS[].thru) or are silent */
-    uint8_t inst0, ninst;            /* its instances in inst_pool[]: one per part of its poly group, else one */
+    uint16_t inst0 : 9, ninst : 4;   /* its instances in inst_pool[]: one per part of its poly group, else one */
+    uint16_t rest : 1;               /* it rests while its VCA (ksrc) is closed (rest_build, unheard) */
     uint8_t grp;                     /* its poly group (E.grp[]): 0 = it runs once and plays the shared keyboard */
     uint8_t cvp;                     /* bit s: parameter input s (p1, p2) has a cable and parameters in the matrix (eng_load,
                                       * for apply_cv; in what was padding, so a node is no larger) */
@@ -827,12 +846,13 @@ typedef struct {
                                       * positions (0..65535 of the range, octaves for a log parameter); par_spare until it loads */
     uint32_t over;                   /* bit j: parameter j's B side is past its max (a stretch, DEF_TOP): PARB(nd)[j] is B - its min in 1/2048 */
     uint32_t ranged[2];              /* bit j: input p1 / p2 has a macro range on parameter j (the entry is in E.ranges) */
-    uint8_t trk;                     /* a Steps module: its track (E.trk_first / trk_n / trk_snd) */
+    uint8_t trk;                     /* a Steps module: its track (E.trk_first / trk_n / trk_snd); a VCA others rest with: what
+                                      * shuts it (rest_root) */
     uint8_t locked;                  /* a P-lock (#524) can set one of its parameters (apply_cv: lock_base) */
     uint8_t ksrc;                    /* a Drum map: where its keys come from (0 none, 1 the keys, 2 + a Steps module's or an
                                       * Arpeggiator's index); a Steps module: 1 = a cable from Main's keys into its keys in
                                       * (engine.ts fed); an Arpeggiator: 0 Main's keys, 2 + the Steps module cabled into its
-                                      * keys in (engine.ts ArpRun.feed: it plays that track's notes) */
+                                      * keys in (engine.ts ArpRun.feed: it plays that track's notes); a module that rests: its VCA */
     uint8_t fxrun;                   /* an effect's target (fx_effect): 1 + its run (fx.run), 0 an ordinary module (in what
                                       * was the node's last padding byte, so a node is no larger) */
 } node_t;
@@ -873,6 +893,8 @@ typedef struct {
 /* a sum a scaled cable feeds (#1475, ENG_SCALED): its sources' gains and its offset are in E.sclw from E.sum_w[first]
  * (eng_load), not their weights */
 #define SUM_SCL 0x8000u
+#define SUM_SP 0x4000u               /* a sum read only at the sparse points (sparse_build) */
+#define SUM_PL 0x2000u               /* a sum with no weighted source (sum_plain) */
 
 /* a part: the note it plays (what the Part module, or the Main module for the shared keyboard, outputs) plus what the
  * allocator needs (engine.ts VoiceState). (A "voice" in the panel's words is a whole patch, eng_t.) */
@@ -1057,7 +1079,8 @@ typedef struct {
 } harm_t;
 
 typedef struct {
-    uint8_t loaded, nmod, nsum, norder, nout, ngrp, ninst, format;   /* ngrp: the poly groups, E.grp[1..ngrp] */
+    uint8_t loaded, nmod, nsum, norder, nout, ngrp, format;   /* ngrp: the poly groups, E.grp[1..ngrp] */
+    uint16_t ninst;                  /* the module copies in use, without the spare */
     uint16_t nsrc;
     uint8_t from_m[ENG_MAX_CABLES], from_p[ENG_MAX_CABLES], to_m[ENG_MAX_CABLES], to_p[ENG_MAX_CABLES];
     uint16_t ncab, nbuf, nphys;      /* nbuf: logical values (sanity cap), nphys: allocated buffers (#824) */
@@ -1381,6 +1404,7 @@ typedef struct {
 } sched_t;
 #define SCH_PUB 0x8000u
 typedef char sch_part_bits_check[ENG_MAX_PARTS <= 8 && ENG_MAX_MODULES <= 255u ? 1 : -1];   /* (it[]'s fields) */
+typedef char inst0_bits_check[ENG_MAX_INST <= 511u ? 1 : -1];                               /* (node_t) */
 static sched_t sch ENG_NOINIT;
 /* a granular line: the recording (Q13 like the delay) and the grains reading it (start, read phase from it Q16, rate Q16,
  * window phase and increment (u32 turns, half a turn over the grain), samples left) */
@@ -1627,6 +1651,7 @@ static void cab_index(void)
  * A walk from module id, depth first, in a loop rather than recursion (a chain of every module would take 36 bytes of the
  * main stack per module, #1452): node[d] is the module at depth d, next[d] where its search goes on in its cables in
  * cab_in (cables and modules fit a byte: ENG_MAX_CABLES, ENG_MAX_MODULES) */
+static uint32_t rest_cv(uint32_t v);
 static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint8_t *next)
 {
     uint32_t k, d = 0;
@@ -1643,6 +1668,13 @@ static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint8_t *next)
             node[d] = E.from_m[cab_in[k]];
             next[d] = cab_in0[node[d]];
             st[node[d]] = 1;
+            continue;
+        }
+        if (E.node[m].rest && st[k = rest_cv(E.node[m].ksrc)] == 0) {   /* (it rests: what opens its VCA first, rest.ts) */
+            next[d++] = (uint8_t)end;
+            node[d] = (uint8_t)k;
+            next[d] = cab_in0[k];
+            st[k] = 1;
             continue;
         }
         st[m] = 2;
@@ -2953,6 +2985,8 @@ typedef union {
     struct {                                     /* the two-core schedule (sched_build, sch_build_t) */
         uint32_t fin[SCH_KIX + SCH_KMAX];
         uint8_t at[SCH_KIX + SCH_KMAX], pos[ENG_MAX_MODULES];
+        uint8_t keep[(ENG_MAX_INST + 8u) / 8u + SCH_KMAX];   /* the table's plan while the rig's is made (#1073): its
+                                                              * lanes and its kernels' */
     } sch;
     struct {                                     /* the lines: their bytes, places and areas; bufs_place's pos and seg_end */
         uint32_t sz[ENG_MAX_LINES], off[ENG_MAX_LINES];
@@ -3475,6 +3509,309 @@ static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
         return t == T_OUTPUT ? def_pdef(d, j) : hi;
     return v < lo ? lo : v;
 }
+/* Modules that rest while nobody can hear them (rest.ts, the same rule): a VCA whose cv is 0 for a whole block puts out
+ * silence whatever its input is, so what only feeds that input keeps the state it has and does not run until the VCA opens
+ * (unheard). The types: they make or shape a signal and hold no time a listener could miss (REST_TYPES). A sound source and
+ * the filter after it stop together and go on together, as an idle part's do (part_quiet), so nothing jumps */
+static int rest_type(uint32_t t)
+{
+    switch (t) {
+    case T_OSC: case T_NOISE: case T_WAVETABLE: case T_PD: case T_FILTER: case T_LADDER: case T_VOWEL: case T_SHAPE:
+    case T_CRUSH: case T_EQ: case T_MIXER: case T_XFADE: case T_SELECT: case T_SCALE: case T_MATH: case T_LOGIC: case T_COMP:
+    case T_RANGE: case T_RATIO: case T_PAN: case T_VCA: return 1;
+    default: return 0;
+    }
+}
+#define NO_REST 0xFFu
+/* the module that input j of v hears, when one plain cable brings it: one of v's own group, or one that runs once */
+static uint32_t rest_from(uint32_t v, uint32_t j)
+{
+    const node_t *nd = &E.node[v], *f;
+    uint32_t k, c = 0, n = 0;
+    int32_t g, o;
+    if ((!nd->grp && nd->ninst > 1u) || (nd->disabled_inputs >> j & 1u))
+        return NO_REST;
+    for (k = cab_in0[v]; k < cab_in0[v + 1u]; k++)
+        if (CAB_TP(cab_in[k]) == j) {
+            c = cab_in[k];
+            n++;
+        }
+    if (n != 1u || CAB_SIDE(c) || (E.nscab && cab_scale(c, &g, &o)))
+        return NO_REST;
+    f = &E.node[E.from_m[c]];
+    return (f->grp ? f->grp == nd->grp : f->ninst == 1u) ? E.from_m[c] : NO_REST;
+}
+/* the envelope or gate source that shuts VCA v: behind its cv, itself or through VCAs and Scales (an envelope times a
+ * velocity). An envelope counts while it is finished: both engines finish it on the same sample */
+static uint32_t rest_root(uint32_t v)
+{
+    uint32_t f = rest_from(v, VCA_I_CV), d;
+    for (d = 0; d < 8u && f != NO_REST; d++)
+        switch (E.node[f].type) {
+        case T_ADSR: case T_ENV: case T_ENV8: case T_RATEENV:
+        case T_FM1: case T_PART: case T_STEPS: case T_DRUMMAP: case T_PULSE: return f;
+        case T_VCA: f = rest_from(f, VCA_I_IN); break;
+        case T_SCALE: f = rest_from(f, SCALE_I_IN); break;
+        default: return NO_REST;
+        }
+    return NO_REST;
+}
+/* the module whose signal is VCA v's cv, when that shuts it */
+static uint32_t rest_cv(uint32_t v)
+{
+    return E.node[v].type == T_VCA && rest_root(v) != NO_REST ? rest_from(v, VCA_I_CV) : NO_REST;
+}
+/* E.order is each module after its sources. Finds what rests, then orders again with what opens its VCA before it. When a
+ * cable would then read another block than it did, nothing rests in this patch. st, node, next: scratch (visit's) */
+static void order_walk(uint8_t *st, uint8_t *node, uint8_t *next)
+{
+    uint32_t i;
+    for (i = 0; i < E.nmod; i++)
+        st[i] = 0;
+    E.norder = 0;
+    for (i = 0; i < E.nmod; i++)
+        if (st[i] == 0)
+            visit(i, st, node, next);
+}
+static void rest_build(uint8_t *st, uint8_t *node, uint8_t *next)
+{
+#if !ENG_AOT
+    uint32_t fwd[(ENG_MAX_CABLES + 31u) / 32u] = {0}, k, q, c, any = 0;
+    for (k = 0; k < E.norder; k++)
+        st[E.order[k]] = (uint8_t)k;             /* each module's place */
+    for (c = 0; c < E.ncab; c++)
+        fwd[c >> 5] |= (uint32_t)(st[E.from_m[c]] < st[E.to_m[c]]) << (c & 31u);
+    for (k = E.norder; k-- > 0;) {               /* from the last module back: every reader is settled before its source */
+        const uint32_t m = E.order[k];
+        node_t *nd = &E.node[m];
+        uint32_t by = NO_REST;
+        if (!rest_type(nd->type) || cab_out0[m] == cab_out0[m + 1u])
+            continue;
+        for (q = cab_out0[m]; q < cab_out0[m + 1u]; q++) {
+            const uint32_t t = E.to_m[c = cab_out[q]];
+            const node_t *r = &E.node[t];
+            uint32_t v = st[t] <= k || r->grp != nd->grp ? NO_REST
+                       : r->type == T_VCA && CAB_TP(c) == VCA_I_IN && rest_cv(t) != NO_REST ? t : r->rest ? r->ksrc : NO_REST;
+            if (v == NO_REST || (by != NO_REST && v != by))
+                break;
+            by = v;
+        }
+        if (q == cab_out0[m + 1u]) {
+            nd->rest = 1;
+            nd->ksrc = (uint8_t)by;
+            E.node[by].trk = (uint8_t)rest_root(by);
+            any = 1;
+        }
+    }
+    if (!any)
+        return;
+    order_walk(st, node, next);
+    for (k = 0; k < E.norder; k++)
+        st[E.order[k]] = (uint8_t)k;
+    for (c = 0; c < E.ncab && (st[E.from_m[c]] < st[E.to_m[c]]) == (fwd[c >> 5] >> (c & 31u) & 1u); c++)
+        ;
+    for (k = 0; k < E.nmod; k++)
+        if (E.node[k].rest && (c < E.ncab || st[rest_cv(E.node[k].ksrc)] >= st[k])) {   /* (or it makes its own cv) */
+            next[k] = 1;                         /* (marked first: rest_cv and the walk read rest and ksrc of the others) */
+        } else
+            next[k] = 0;
+    for (k = 0; k < E.nmod; k++)
+        if (next[k])
+            E.node[k].rest = E.node[k].ksrc = 0;
+    if (c < E.ncab)
+        order_walk(st, node, next);
+#else
+    (void)st;
+    (void)node;
+    (void)next;
+#endif
+}
+/* is an envelope finished: at rest since its last release ended (part_quiet the same) */
+static int env_done(const node_t *nd, const inst_t *it)
+{
+    return nd->type == T_ADSR ? !it->s.adsr.stage : nd->type == T_ENV ? !it->s.env.stage
+         : nd->type == T_ENV8 ? !it->s.env8.stage : nd->type != T_RATEENV || !it->s.rateenv.stage;
+}
+/* is copy v of a module that rests heard by nobody this block: what shuts its VCA is finished, and that VCA's cv is 0 for the
+ * whole block and it is not bypassed (only its own VCA: the cv of one further on need not be worked out yet) */
+static int ring_quiet(const esig_t *in, uint32_t n);
+#ifndef ENG_REST                     /* (-DENG_REST=0: nothing rests, for tests that compare sample for sample: tools/golden.sh) */
+#define ENG_REST 1
+#endif
+static __attribute__((noinline)) int unheard(const node_t *nd, uint32_t v, uint32_t n)
+{
+#if !ENG_REST
+    return 0;
+#endif
+    const node_t *c = &E.node[nd->ksrc], *e = &E.node[c->trk];
+    return !c->bypass && env_done(e, &inst_pool[e->inst0 + (e->grp ? v : 0u)]) &&
+           ring_quiet(inst_pool[c->inst0 + (c->grp ? v : 0u)].in[VCA_I_CV], n);
+}
+
+/* Sparse signals: an oscillator reads its pitch at every INC_SPAN-th sample and the block's last (inc_start, inc_span), the
+ * Multimode filter its cv at every 4th (filter_run). A Scale, a Selector or a sum that only such inputs read, directly or
+ * through more of them, is worked out at those samples alone (SPARSE: every 4th and the last, 33 of 128); the rest of its
+ * buffer holds old values nobody reads. The cables, the matrix and the side routes are fixed by the load, so which signals
+ * these are is too. Never sparse: a signal a parameter input averages (cvp, side), one read in the next block, one that
+ * leaves its poly group (part_quiet reads all of it), an effect's (m_fx), and a pair's right side. */
+#ifndef ENG_SPARSE
+#define ENG_SPARSE (!ENG_AOT)        /* (compiled assemblies read their members' signals themselves) */
+#endif
+#if ENG_SPARSE
+/* out = in x g + o at the sparse points: a Scale's, and a Selector's with g 1. Small and out of line on purpose, one copy
+ * for both: on the FM-1 each 64 bytes of code a block touches cost about 2 us to fetch, more than these loops' branches */
+static __attribute__((noinline)) void sparse_scale(esig_t *out, const esig_t *in, int32_t g, int32_t o, uint32_t n)
+{
+    uint32_t i;
+/* POINT(j) at every sparse point, four a turn (a taken branch costs about 7.5 cycles, more than a point's work) */
+#define SPARSE_EACH(POINT) do {                                                         \
+        for (i = 0; i + 16u <= n; i += 16u) {                                           \
+            POINT(i); POINT(i + 4u); POINT(i + 8u); POINT(i + 12u);                     \
+        }                                                                               \
+        for (; i < n; i += 4u)                                                          \
+            POINT(i);                                                                   \
+        if (n)                                                                          \
+            POINT(n - 1u);                                                              \
+    } while (0)
+    if (g == ENG_ONE && !o) {
+#define SPARSE_COPY(j) out[j] = in[j]
+        SPARSE_EACH(SPARSE_COPY);
+        return;
+    }
+#define SPARSE_SCALE(j) out[j] = mul16(in[j], g) + o
+    SPARSE_EACH(SPARSE_SCALE);
+}
+/* the unweighted sum of the ns sources at p (two or more), at the sparse points: each worked out from all its sources at
+ * once, since SPARSE_EACH visits the block's last sample twice when it is also a fourth one */
+static __attribute__((noinline)) void sparse_sum(esig_t *dst, const esig_t *const *p, uint32_t ns, uint32_t n)
+{
+    const esig_t *a = p[0], *b = p[1], *c, *d;
+    uint32_t i, q;
+    if (ns > 4u) {
+        for (i = 0; i < n; i = i + 4u < n || i == n - 1u ? i + 4u : n - 1u) {
+            int32_t y = a[i] + b[i];
+            for (q = 2; q < ns; q++)
+                y += p[q][i];
+            dst[i] = y;
+        }
+        return;
+    }
+    if (ns == 2u) {
+#define SPARSE_SUM2(j) dst[j] = a[j] + b[j]
+        SPARSE_EACH(SPARSE_SUM2);
+        return;
+    }
+    c = p[2];
+    d = ns == 4u ? p[3] : zero_buf;
+#define SPARSE_SUM4(j) dst[j] = a[j] + b[j] + c[j] + d[j]
+    SPARSE_EACH(SPARSE_SUM4);
+#undef SPARSE_EACH
+#undef SPARSE_COPY
+#undef SPARSE_SCALE
+#undef SPARSE_SUM2
+#undef SPARSE_SUM4
+}
+/* does module m read its input j at the sparse points only */
+static int sparse_in(uint32_t m, uint32_t j)
+{
+    const node_t *nd = &E.node[m];
+    if (nd->fxrun || (nd->side >> j & 1u))
+        return 0;
+    switch (nd->type) {
+    case T_OSC: return j == OSC_I_PITCH;
+    case T_FILTER: return j == FILTER_I_CV;
+    case T_SCALE: return j == SCALE_I_IN && inst_pool[nd->inst0].sp;
+    case T_SELECT: return j == SELECT_I_POS || (j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u && inst_pool[nd->inst0].sp);
+    default: return 0;
+    }
+}
+#define NO_READER 0u                 /* (a reader is kept as its module index + 1: a copy no load has set up has none) */
+/* a Chorus or a Noise that runs once, with one or two cables, each into an own input of a Selector, Mixer or Crossfade that
+ * runs once: those modules (rd) and inputs (in), for input_unused; else rd[0] is NO_READER. Every reader must run later in
+ * the block (pos: each module's place in E.order): one that comes first (a feedback cable) reads this block's signal in the
+ * next block, when its values may have changed. */
+static void two_readers(uint32_t m, uint8_t rd[2], uint8_t in[2], const uint8_t *pos)
+{
+    const node_t *nd = &E.node[m];
+    uint32_t c, n = 0;
+    rd[0] = rd[1] = NO_READER;
+    for (c = 0; c < E.ncab; c++) {
+        const uint32_t t = E.to_m[c], j = CAB_TP(c), ty = E.node[t].type;
+        if (E.from_m[c] != m)
+            continue;
+        if (n == 2u || pos[t] <= pos[m] || nd->fxrun || nd->ninst != 1u || E.node[t].ninst != 1u || E.node[t].fxrun || (E.node[t].side >> j & 1u) || cab_rport(c) >= 0 ||
+            !(ty == T_SELECT ? j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u : ty == T_MIXER ? j >= MIXER_I_IN1 && j < MIXER_I_IN1 + 4u
+                                                                                       : ty == T_XFADE && (j == XFADE_I_A || j == XFADE_I_B))) {
+            rd[0] = NO_READER;
+            return;
+        }
+        rd[n] = (uint8_t)(t + 1u);
+        in[n++] = (uint8_t)j;
+    }
+}
+/* an oscillator with one cable, into a Selector's or a Mixer's own input in the same group: that reader (as two_readers) */
+static void reader_build(const uint8_t *pos)
+{
+    uint32_t m, c, v;
+    for (m = 0; m < E.nmod; m++) {
+        const node_t *nd = &E.node[m];
+        uint32_t n = 0, rd = 0, j = 0;
+        int one;
+        if (nd->type == T_CHORUS)
+            two_readers(m, inst_pool[nd->inst0].s.ch.rd, inst_pool[nd->inst0].s.ch.in, pos);
+        if (nd->type == T_NOISE)
+            for (v = 0; v < nd->ninst; v++)
+                two_readers(m, inst_pool[nd->inst0 + v].s.noise.rd, inst_pool[nd->inst0 + v].s.noise.in, pos);
+        if (nd->type != T_OSC)
+            continue;
+        for (c = 0; c < E.ncab; c++)
+            if (E.from_m[c] == m) {
+                rd = E.to_m[c];
+                j = CAB_TP(c);
+                n++;
+            }
+        one = n == 1u && pos[rd] > pos[m] && !nd->fxrun && E.node[rd].grp == nd->grp && E.node[rd].ninst == nd->ninst && !E.node[rd].fxrun &&
+              !(E.node[rd].side >> j & 1u) &&
+              (E.node[rd].type == T_SELECT ? j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u
+                                           : E.node[rd].type == T_MIXER && j >= MIXER_I_IN1 && j < MIXER_I_IN1 + 4u);
+        for (v = 0; v < nd->ninst; v++) {
+            inst_pool[nd->inst0 + v].rd = one ? (uint8_t)(rd + 1u) : NO_READER;
+            inst_pool[nd->inst0 + v].sp = (uint8_t)j;
+        }
+    }
+}
+/* pos: scratch, each module's place in E.order. From the last module back, so every reader is settled before its source */
+static void sparse_build(uint8_t *pos)
+{
+    uint8_t full[(ENG_MAX_MODULES + 7u) / 8u] = {0}, some[(ENG_MAX_MODULES + 7u) / 8u] = {0};
+    uint32_t k, v, c;
+    for (k = 0; k < E.norder; k++)
+        pos[E.order[k]] = (uint8_t)k;
+    for (c = 0; c < E.ncab; c++) {
+        const uint32_t f = E.from_m[c], t = E.to_m[c];
+        if (pos[f] >= pos[t] || (E.node[f].grp && E.node[f].grp != E.node[t].grp) || cab_rport(c) >= 0)
+            full[f >> 3] |= (uint8_t)(1u << (f & 7u));
+    }
+    for (k = E.norder; k-- > 0;) {
+        const uint32_t m = E.order[k];
+        const node_t *nd = &E.node[m];
+        const int sp = (nd->type == T_SCALE || nd->type == T_SELECT) && !nd->fxrun && (some[m >> 3] >> (m & 7u) & 1u) &&
+                       !(full[m >> 3] >> (m & 7u) & 1u);
+        for (v = 0; v < nd->ninst; v++)
+            inst_pool[nd->inst0 + v].sp = (uint8_t)sp;
+        for (v = cab_in0[m]; v < cab_in0[m + 1u]; v++) {
+            c = cab_in[v];
+            const uint32_t f = E.from_m[c];
+            if (E.node[f].type == T_SELECT && E.from_p[c] != SELECT_O_OUT)
+                continue;                        /* (a Selector's gates are always filled whole) */
+            if (sparse_in(m, CAB_TP(c)))
+                some[f >> 3] |= (uint8_t)(1u << (f & 7u));
+            else
+                full[f >> 3] |= (uint8_t)(1u << (f & 7u));
+        }
+    }
+}
+#endif
 int eng_load(const uint8_t *p, uint32_t len)
 {
     uint32_t i, j, c, k, v, at, ncab, n0, nl, devices = 0;
@@ -3715,9 +4052,9 @@ int eng_load(const uint8_t *p, uint32_t len)
             }
             for (k = 0; k < nc; k++)
                 inst_pool[i0 + (int)k].eff = par_spare;
-            nd->inst0 = (uint8_t)i0;
-            nd->ninst = (uint8_t)nc;
-            E.ninst = (uint8_t)(E.ninst + nd->ninst);
+            nd->inst0 = (uint32_t)i0 & 511u;
+            nd->ninst = nc & 15u;
+            E.ninst = (uint16_t)(E.ninst + nd->ninst);
         }
         if (nd->type == T_FM1 && E.main == NO_MAIN)
             E.main = (uint8_t)i;
@@ -4223,6 +4560,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 it->eff = par_spare;
                 return -8;
             }
+            it->effok = 0;
             init_state(nd, it, i, k);
         }
     }
@@ -4238,12 +4576,12 @@ int eng_load(const uint8_t *p, uint32_t len)
         E.outputs = E.order + E.nmod;
     }
     /* the order the modules run in: each after its sources (a feedback cable reads the block before) */
-    for (i = 0; i < E.nmod; i++)
-        st[i] = 0;
-    E.norder = 0;
-    for (i = 0; i < E.nmod; i++)
-        if (st[i] == 0)
-            visit(i, st, member, held);          /* (member and held: its walk's, not needed past the morph set) */
+    order_walk(st, member, held);                /* (member and held: its walk's, not needed past the morph set) */
+    rest_build(st, member, held);
+#if ENG_SPARSE
+    sparse_build(st);                            /* (st: not needed past the order) */
+    reader_build(st);
+#endif
     /* the lines (placed last: line_place): counted here, their bytes listed once the schedule no longer needs the scratch */
     nl = 0;
     for (i = 0; i < E.nmod; i++)
@@ -4342,6 +4680,16 @@ int eng_load(const uint8_t *p, uint32_t len)
                     E.sum[E.nsum].dst = b;
                     E.sum[E.nsum].first = (uint16_t)first;
                     E.sum[E.nsum].n = (uint16_t)(n | (w ? SUM_SCL : 0u));
+#if ENG_SPARSE
+                    if (w)
+                        E.sum[E.nsum].n |= sparse_in(i, j) ? SUM_SP : 0u;
+                    else {                           /* (a sum with a weighted source is worked out whole) */
+                        for (v = 0; v < n && !E.sum_w[first + v]; v++)
+                            ;
+                        if (v == n)
+                            E.sum[E.nsum].n |= sparse_in(i, j) ? SUM_SP : SUM_PL;
+                    }
+#endif
                     if (w) {
                         E.sum_w[first] = (uint16_t)sw;   /* (a scaled sum's words, not its first source's weight) */
                         E.sclw[sw] = off;
@@ -4350,7 +4698,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                     E.nsum++;
                 }
             }
-            it->nsum = (uint8_t)(E.nsum - it->sum0);
+            it->nsum = (uint8_t)(E.nsum - it->sum0) & 0x7Fu;
         }
     }
     ENG_LMARK(LM_SUMS);
@@ -4427,6 +4775,15 @@ int eng_load(const uint8_t *p, uint32_t len)
     return 0;
 }
 
+/* a base value of module m was set: its copies take the values again (apply_cv) */
+static void par_moved(uint32_t m)
+{
+    const node_t *nd = &E.node[m];
+    uint32_t k;
+    for (k = 0; k < nd->ninst; k++)
+        inst_pool[nd->inst0 + k].effok = 0;
+}
+
 /* the global tempo onto the running patch: Main's tempo shows it; ENG_TEMPO_ADOPT takes the patch's own first */
 static void tempo_apply(void)
 {
@@ -4434,8 +4791,10 @@ static void tempo_apply(void)
         tempo_glo = (uint16_t)clampi((tempo_own + 32768) >> 16, 20, 300);
         tempo_moved = 1;
     }
-    if (tempo_glo && E.main != NO_MAIN)
+    if (tempo_glo && E.main != NO_MAIN) {
         E.node[E.main].par[FM1_P_TEMPO] = (int32_t)((uint32_t)tempo_glo << 16);
+        par_moved(E.main);
+    }
 }
 
 void eng_tempo_global(uint32_t bpm)
@@ -4448,8 +4807,10 @@ void eng_tempo_global(uint32_t bpm)
         tempo_own = E.node[E.main].par[FM1_P_TEMPO];
     if (tempo_glo)
         tempo_apply();
-    else if (was && E.main != NO_MAIN)           /* back to the patch's own */
+    else if (was && E.main != NO_MAIN) {         /* back to the patch's own */
         E.node[E.main].par[FM1_P_TEMPO] = tempo_own;
+        par_moved(E.main);
+    }
 }
 uint32_t eng_tempo_global_get(void) { return tempo_glo == ENG_TEMPO_ADOPT ? 0u : tempo_glo; }
 int eng_tempo_moved(void)
@@ -4631,6 +4992,7 @@ void eng_set_param(uint32_t module, uint32_t param, int32_t q16)
     if (module < E.nmod && param < DEFS[E.node[module].type].npar && !DEF_FIXED(E.node[module].type, param)) {   /* (a row set
                                                      * when the patch loads, a Delay's length: only a load changes it) */
         E.node[module].par[param] = q16 = par_fit(E.node[module].type, param, q16);   /* (D-1129) */
+        par_moved(module);
         tempo_follow(module, param, q16);
     }
 }
@@ -4895,6 +5257,7 @@ void eng_knob_param(uint32_t knob, uint32_t module, uint32_t param, int32_t q16)
     d = &DEFS[E.node[module].type];
     was = E.node[module].par[param];
     E.node[module].par[param] = q16 = par_fit(E.node[module].type, param, q16);   /* (as eng_set_param: at once, D-1129) */
+    par_moved(module);
     tempo_follow(module, param, q16);
     if (knob < ENG_RAMPS && was != q16 && !(d->pchoice && d->pchoice[param]))
         ramp_start(knob, (int32_t)module, (int32_t)param, was, q16);
@@ -9670,17 +10033,12 @@ void eng_all_notes_off(void)
 /* a constant block into an output; nothing for an unconnected one (they all share dummy_out, which nobody reads) */
 static void fill(esig_t *o, int32_t v, uint32_t n)
 {
-    uint32_t i = 0;
     if (IS_DUMMY(o))
         return;
-    for (; i + 4u <= n; i += 4u) {
-        o[i] = v;
-        o[i + 1u] = v;
-        o[i + 2u] = v;
-        o[i + 3u] = v;
-    }
-    for (; i < n; i++)
-        o[i] = v;
+    for (; n >= 8u; n -= 8u, o += 8)
+        o[0] = o[1] = o[2] = o[3] = o[4] = o[5] = o[6] = o[7] = v;
+    while (n--)
+        *o++ = v;
 }
 
 /* the Main module: the shared keyboard's note (pitch with the bend, gate, velocity), the knobs, the clock and the controls.
@@ -9876,9 +10234,9 @@ static __attribute__((noinline)) void osc_ana(const node_t *nd, inst_t *it, uint
     for (j = 1; j < nu; j++)
         ph[j] = it->s.osc.ph[j - 1];
     const ana_t A = *a;
-#define ANA_SAW(p, d, r) ana_saw(p, d, A, r)
+#define ANA_SAW(p, d, r) ana_saw(p, d, A, a, r)
 #define ANA_TRI(p, d, r) ((void)(r), ana_tri(p, A))
-#define ANA_SHARK(p, d, r) ((ana_tri(p, A) + ana_saw(p, d, A, r)) >> 1)
+#define ANA_SHARK(p, d, r) ((ana_tri(p, A) + ana_saw(p, d, A, a, r)) >> 1)
 #define ANA_SQR(p, d, r) wave_square(p, d, A.pw, r)
 #define ANA_SYNC                                                                        \
             if (synced) {                       /* a rising edge on sync restarts the phases */ \
@@ -10007,6 +10365,7 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
         return;
     }
     ana_init(&a, amt, it->s.osc.tol, 2u * ANALOG_DIP_SAMPLES_Q16, pw_q);   /* at the doubled rate: the dip twice the samples */
+    const ana_t A = a;                                                     /* (the loops' own copy, in registers) */
     phase = it->s.osc.phase;
     s1 = it->s.osc.s1;
     y1 = it->s.osc.y1;
@@ -10032,11 +10391,11 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
             out[i] = mul16((p0 + p1) >> 1, lvl);                                        \
         }
         switch (kind) {
-        case 1: ANA_FM(ana_tri(ph, a)) break;
-        case 2: ANA_FM(ana_saw(ph, dt, a, frc)) break;
-        case 4: ANA_FM((ana_tri(ph, a) + ana_saw(ph, dt, a, frc)) >> 1) break;
-        case 5: ANA_FM(-ana_saw(ph, dt, a, frc)) break;
-        default: ANA_FM(wave_square(ph, dt, a.pw, frc)) break;
+        case 1: ANA_FM(ana_tri(ph, A)) break;
+        case 2: ANA_FM(ana_saw(ph, dt, A, &a, frc)) break;
+        case 4: ANA_FM((ana_tri(ph, A) + ana_saw(ph, dt, A, &a, frc)) >> 1) break;
+        case 5: ANA_FM(-ana_saw(ph, dt, A, &a, frc)) break;
+        default: ANA_FM(wave_square(ph, dt, A.pw, frc)) break;
         }
 #undef ANA_FM
         s1 = n ? sync[n - 1] : s1;
@@ -10055,7 +10414,7 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
             phase += dt;
             ph = phase + (uint32_t)(((int64_t)mul16(idx, sub ? pm_now : pm_mid) * TURN_PER_RAD) >> 16)
                        + (uint32_t)((int64_t)mul16(fb, (y1 + y2) >> 1) << 15);
-            y = ana_wave(kind, ph, dt, a, frc);
+            y = ana_wave(kind, ph, dt, A, &a, frc);
             y2 = y1;
             y1 = y;
             if (sub) {
@@ -10075,6 +10434,99 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
     it->s.osc.xb = xb;
 }
 
+static int ring_quiet(const esig_t *in, uint32_t n);
+/* is a gate, trigger, clock or reset low (under half) for the whole block: nothing starts in it */
+static __attribute__((noinline)) int sig_low(const esig_t *x, uint32_t n)
+{
+    uint32_t i;
+    if (x == zero_buf)
+        return 1;
+    for (i = 0; i + 4u <= n; i += 4u)
+        if ((x[i] >= 32768) | (x[i + 1u] >= 32768) | (x[i + 2u] >= 32768) | (x[i + 3u] >= 32768))
+            return 0;
+    for (; i < n; i++)
+        if (x[i] >= 32768)
+            return 0;
+    return 1;
+}
+/* does a signal hold one value for the whole block */
+static __attribute__((noinline)) int sig_held(const esig_t *x, uint32_t n)
+{
+    const esig_t a = x[0];
+    uint32_t i;
+    if (x == zero_buf)
+        return 1;
+    for (i = 0; i + 4u <= n; i += 4u)
+        if ((x[i] ^ a) | (x[i + 1u] ^ a) | (x[i + 2u] ^ a) | (x[i + 3u] ^ a))
+            return 0;
+    for (; i < n; i++)
+        if (x[i] != a)
+            return 0;
+    return 1;
+}
+/* One plain saw (2), reversed saw (5) or square (3) at an increment that holds for the block, in runs: between the edges'
+ * poly-BLEPs a square is one level and a saw a straight line, so only the samples beside an edge ask where they are. The
+ * same value at every sample as OSC_PLAIN's; add: added to what out holds (a unison's copies, one after the other). 0: the
+ * pitch moves, or an increment past OSC_RUN_DT (16 samples a cycle at least; shorter runs gain nothing), nothing done; else
+ * *phase is the block's end's. */
+#define OSC_RUN_DT (1u << 28)
+static __attribute__((noinline)) int osc_runs(const esig_t *pitch, int32_t off, esig_t *out, uint32_t n, uint32_t *phase, int32_t kind, uint32_t pw, int32_t lvl, uint32_t *rc, int add)
+{
+    const int saw = kind == 2 || kind == 5;
+    const int32_t sg = kind == 5 ? -lvl : lvl;
+    uint32_t i, ph, dt, top;
+    for (i = INC_SPAN; i < n; i += INC_SPAN)     /* (every sample INC_LOOP reads) */
+        if (pitch[i] != pitch[0])
+            return 0;
+    if (!n || pitch[n - 1u] != pitch[0])
+        return 0;
+    dt = inc_at(pitch[0] + off);
+    if (!dt || dt > OSC_RUN_DT)
+        return 0;
+    top = 0u - dt;
+    ph = *phase + dt;
+    i = 0;
+    while (i < n) {
+        const uint32_t q = saw ? ph : ph - pw, hi = ph > q ? ph : q;
+        uint32_t e;
+        if (ph < dt || q < dt || hi > top) {
+            out[i] = (add ? out[i] : 0) + mul16(wave(kind, ph, dt, pw, rc), lvl);
+            i++;
+            ph += dt;
+            continue;
+        }
+        e = (top - hi) / dt + 1u;                /* the samples before the next edge's */
+        e = e < n - i ? i + e : n;
+        if (saw) {
+            if (add) {
+                UNROLL4
+                for (; i < e; i++) {
+                    out[i] += mul16((int32_t)(ph >> 15) - ENG_ONE, sg);
+                    ph += dt;
+                }
+            } else {
+                UNROLL4
+                for (; i < e; i++) {             /* (-y x lvl is y x -lvl: the same product, the same rounding) */
+                    out[i] = mul16((int32_t)(ph >> 15) - ENG_ONE, sg);
+                    ph += dt;
+                }
+            }
+        } else {
+            const int32_t y = mul16(ph < pw ? ENG_ONE : -ENG_ONE, lvl);
+            ph += (e - i) * dt;
+            if (add) {
+                UNROLL4
+                for (; i < e; i++)
+                    out[i] += y;
+            } else {
+                fill(out + i, y, e - i);
+                i = e;
+            }
+        }
+    }
+    *phase = ph - dt;
+    return 1;
+}
 static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *pitch = it->in[OSC_I_PITCH], *pm, *sync = it->in[OSC_I_SYNC];
@@ -10112,6 +10564,7 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
         }
         uint32_t dts[5], (*rc)[2] = it->s.osc.rc;
         osc_saw_gain(&kind, &lvl, nu, wq);
+        const int synced = (nd->conn & (1u << OSC_I_SYNC)) && !sig_low(sync, n);   /* (a sync that stays low restarts nothing) */
         if (nu == 1) {                                                      /* one phase: the wave picked once a block */
             uint32_t *r = rc[0];
             int32_t d0 = base + doct[0];
@@ -10132,8 +10585,8 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
                 phase += dt;                                                            \
                 out[i] = mul16((Y), lvl);                                               \
             }
-            if (!(nd->conn & (1u << OSC_I_SYNC))) {
-                switch (kind) {
+            if (!synced) {
+                if (kind == 0 || kind == 1 || kind == 4 || !osc_runs(pitch, d0, out, n, &phase, kind, pw, lvl, r, 0)) switch (kind) {
                 case 0: OSC_PLAIN(sin_turn(phase)) break;
                 case 1: OSC_PLAIN(wave_tri(phase)) break;
                 case 2: OSC_PLAIN(wave_saw(phase, dt, r)) break;
@@ -10153,6 +10606,24 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 #undef OSC_PLAIN
 #undef OSC_SYNC
             n = 0;                                                          /* skips the general loop below */
+        } else if (n && !synced && kind != 0 && kind != 1 && kind != 4) {   /* unison / stack of saws or squares: a copy at a time in runs */
+            uint32_t tp[5];
+            tp[0] = phase;
+            for (j = 1; j < nu; j++)
+                tp[j] = ph[j - 1];
+            fill(out, 0, n);
+            for (j = 0; j < nu && osc_runs(pitch, base + doct[j], out, n, tp + j, kind, pw, wq[j], rc[j], 1); j++)
+                ;
+            if (j == nu) {                                                  /* (else the loop below, from the phases as they were) */
+                UNROLL4
+                for (i = 0; i < n; i++)
+                    out[i] = mul16(out[i], lvl);
+                phase = tp[0];
+                for (j = 1; j < nu; j++)
+                    ph[j - 1] = tp[j];
+                s1 = sync[n - 1];
+                n = 0;
+            }
         }
         if (n) {                                                            /* unison / stack: the wave picked once a block, phases in locals */
             uint32_t lph[4];
@@ -10278,6 +10749,59 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
     it->s.osc.xb = xb;
 }
 
+#if ENG_SPARSE
+/* Does copy v of reader m (its index + 1) leave its input j unused this block: a Selector at rest on another input, a
+ * Mixer whose level for it is 0, or a Crossfade all the way to its other side. Only while nothing but the module's own
+ * values decides that: no parameter input, morph, P-lock or ramp on it. It runs later in this block (two_readers), after
+ * the caller on either core, and its values cannot change before it does: a lock is excluded, everything else changes
+ * between blocks. */
+static int input_unused(uint32_t m, uint32_t j, uint32_t v)
+{
+    const node_t *rd;
+    const inst_t *ri;
+    int32_t k;
+    if (m == NO_READER)
+        return 0;
+    rd = &E.node[m - 1u];
+    if (rd->bypass || rd->cvp || rd->side || rd->locked || ramp_any || (rd->morph && E.morph > 0))
+        return 0;
+    if (rd->type == T_MIXER)
+        return rd->par[MIXER_P_L1 + j - MIXER_I_IN1] == 0;
+    if (rd->type == T_XFADE)
+        return !(rd->conn & (1u << XFADE_I_POS)) && (j == XFADE_I_B ? rd->par[XFADE_P_MIX] <= 0 : rd->par[XFADE_P_MIX] >= ENG_ONE);
+    if (rd->conn & (1u << SELECT_I_POS))
+        return 0;
+    ri = &inst_pool[rd->inst0 + v];
+    k = clampi((rd->par[SELECT_P_POS] + 32768) >> 16, 1, clampi(round_q16(rd->par[SELECT_P_COUNT]), 2, SELECT_NOUT - 1)) - 1;
+    return !ri->s.sel.fading && ri->s.sel.k == k && k != (int32_t)j - SELECT_I_IN1;
+}
+/* A plain oscillator of one copy with no sync, whose out is silent (level 0) or unheard: its phase moves exactly as m_osc
+ * moves it, a span at a time, so it goes on in phase when it is heard again. 0: not such an oscillator, run it. */
+static __attribute__((noinline)) int osc_quiet(const node_t *nd, inst_t *it, uint32_t n)
+{
+    const esig_t *pitch = it->in[OSC_I_PITCH];
+    int32_t base = EF(it, OSC_P_COARSE) / 12 + EF(it, OSC_P_FINE) / 1200;
+    uint32_t phase = it->s.osc.phase, i;
+    inc_ramp_t r;
+    if ((nd->conn & (1u << OSC_I_PM | 1u << OSC_I_PM2 | 1u << OSC_I_PM3)) || EF(it, OSC_P_FB) > 0 ||
+        round_q16(EF(it, OSC_P_UNISON)) > 1 || round_q16(EF(it, OSC_P_STACK)) > 0 || !n || !sig_low(it->in[OSC_I_SYNC], n))
+        return 0;
+    for (i = 0, inc_start(&r, pitch, base); i < n;) {
+        const uint32_t e = INC_END(i), c = e - i, dt = inc_span(&r, pitch, base, INC_TO(e));
+        phase += c * dt + (uint32_t)r.d * (c * (c - 1u) / 2u);
+        i = e;
+    }
+    it->s.osc.phase = phase;
+    it->s.osc.s1 = it->in[OSC_I_SYNC][n - 1u];
+    it->s.osc.y1 = it->s.osc.y2 = it->s.osc.pm1 = it->s.osc.xb = 0;
+    for (i = 0; i < 8; i++)
+        it->s.osc.ap[i] = 0;
+    if (!EF(it, OSC_P_LEVEL))
+        fill(it->out[OSC_O_OUT], 0, n);
+    return 1;
+}
+#endif
+
 static void lfo_cycle(inst_t *it)
 {
     it->s.lfo.from = it->s.lfo.last;             /* the random wave glides on from where it is */
@@ -10377,11 +10901,9 @@ static void m_lfo(const node_t *nd, inst_t *it, uint32_t n)
     int32_t div = clampi((EF(it, LFO_P_DIV) + 32768) >> 16, 0, DELAY_NDIV - 1), bpm = EF(it, LFO_P_BPM);
     int tempo = sync && round_q16(bpm) <= LFO_TEMPO;   /* TEMPO (#956): the engine's clock is the clk input, at its tick length */
     int32_t mi = clampi((EF(it, LFO_P_MULT) + 32768) >> 16, 0, LFO_NMULT - 1), range = clampi((EF(it, LFO_P_RANGE) + 32768) >> 16, 0, LFO_NRANGE - 1);
-    uint32_t num = (uint32_t)DELAY_DIV_NUM[div] * LFO_MULT_NUM[mi], den = (uint32_t)DELAY_DIV_DEN[div] * LFO_MULT_DEN[mi];
-    uint32_t per8 = 192u * num / den, g = per8 & 7u ? (per8 & 3u ? (per8 & 1u ? 1u : 2u) : 4u) : 8u;   /* g = gcd(per8, 8) */
-    uint32_t snap = per8 / g, cycles = 8u / g, dtbpm = 0, lrc[4] = {0}, off = 0, dtlive = 0;
+    uint32_t num, den, per8, g, snap, cycles, dtbpm = 0, lrc[4] = {0}, off = 0, dtlive = 0;
     int32_t ilive = 0;                           /* the clock interval dtlive is for (0: none yet; live needs one above 0) */
-    uint32_t duty = 32768u;
+    uint32_t duty = 32768u, rise, fall;
     if (nd->conn & (1u << LFO_I_SHAPE)) {
         int64_t sum = 0;
         for (i = 0; i < n; i++) sum += it->in[LFO_I_SHAPE][i];
@@ -10395,20 +10917,27 @@ static void m_lfo(const node_t *nd, inst_t *it, uint32_t n)
         if (kind != 1)
             depth = -depth;
     }
-    /* Reciprocal slopes once per block, within two Q16 steps of the exact per-sample division. */
-    uint32_t rise = duty && duty != 32768u ? 0xFFFFFFFFu / duty : 0;
-    uint32_t fall = duty != 65536u && duty != 32768u ? 0xFFFFFFFFu / (65536u - duty) : 0;
     if (range == 3)
         rate = (uint32_t)EF(it, LFO_P_WIDE);
     dtfree = range == 1 ? (uint32_t)(((uint64_t)rate << 16) / (25u * ENG_SR)) : range == 2 ? hz_turns(rate) << 1 : hz_turns(rate);
+    if (!sync && duty == 32768u && IS_DUMMY(pulse) && sig_low(clk, n) && sig_low(rst, n)) {   /* (free, or nothing on its clock and reset) */
+        lfo_free(it, out, dtfree, kind, depth, off, n);
+        return;
+    }
+    /* (the rest is for a synced or clocked LFO: worked out after the free one has left, whose block then fetches less code) */
+    num = (uint32_t)DELAY_DIV_NUM[div] * LFO_MULT_NUM[mi];
+    den = (uint32_t)DELAY_DIV_DEN[div] * LFO_MULT_DEN[mi];
+    per8 = 192u * num / den;
+    g = per8 & 7u ? (per8 & 3u ? (per8 & 1u ? 1u : 2u) : 4u) : 8u;   /* gcd(per8, 8) */
+    snap = per8 / g;
+    cycles = 8u / g;
+    /* Reciprocal slopes once per block, within two Q16 steps of the exact per-sample division. */
+    rise = duty && duty != 32768u ? 0xFFFFFFFFu / duty : 0;
+    fall = duty != 65536u && duty != 32768u ? 0xFFFFFFFFu / (65536u - duty) : 0;
     if (bpm < 65536)
         bpm = 65536;
     if (sync)                                    /* (a 64-bit division: only when it is used) */
         dtbpm = (uint32_t)(((uint64_t)(uint32_t)bpm * den << 16) / ((uint64_t)60u * num * ENG_SR));
-    if (!sync && duty == 32768u && IS_DUMMY(pulse) && !(nd->conn & ((1u << LFO_I_CLK) | (1u << LFO_I_RESET)))) {
-        lfo_free(it, out, dtfree, kind, depth, off, n);
-        return;
-    }
     if (!it->s.lfo.wok) {                        /* the first block: the ramp starts where the wave does (as lfo_free) */
         it->s.lfo.wok = 1;
         it->s.lfo.wl = mul16(kind == LFO_RANDOM ? it->s.lfo.last : lfo_wave(kind, phase + off, 0, duty, rise, fall, lrc), depth);
@@ -10485,6 +11014,24 @@ static void m_noise(const node_t *nd, inst_t *it, uint32_t n)
     esig_t *out = it->out[0];
     uint32_t seed = it->s.noise.seed, i;
     int32_t lvl = EF(it, NOISE_P_LEVEL), y = it->s.noise.y;
+#if ENG_SPARSE
+    if (EF(it, NOISE_P_COLOR) == 0 && n &&       /* silent or unheard, and plain: the seed n steps on, the state its last sample */
+        (!lvl || (input_unused(it->s.noise.rd[0], it->s.noise.in[0], 0) &&
+                  (it->s.noise.rd[1] == NO_READER || input_unused(it->s.noise.rd[1], it->s.noise.in[1], 0))))) {
+        uint32_t a = 1664525u, c = 1013904223u;
+        for (i = n; i; i >>= 1) {                /* (one step taken 1, 2, 4 .. times: a x + c with itself) */
+            if (i & 1u)
+                seed = seed * a + c;
+            c *= a + 1u;
+            a *= a;
+        }
+        it->s.noise.seed = seed;
+        it->s.noise.y = ((int32_t)(seed >> 15) - ENG_ONE) << 8;
+        if (!lvl)
+            fill(out, 0, n);
+        return;
+    }
+#endif
     int32_t k = (int32_t)exp2_q16((16 << 16) - 5 * EF(it, NOISE_P_COLOR));
     for (i = 0; i < n; i++) {
         seed = seed * 1664525u + 1013904223u;
@@ -10505,7 +11052,18 @@ static void m_ratio(const node_t *nd, inst_t *it, uint32_t n)
 
 static void m_const(const node_t *nd, inst_t *it, uint32_t n) { fill(it->out[0], EF(it, 0), n); }
 
-static void m_scale(const node_t *nd, inst_t *it, uint32_t n)
+/* out = in + v, eight samples a turn (a Selector's and a Scale's copy) */
+static __attribute__((noinline)) void sig_add(esig_t *out, const esig_t *in, int32_t v, uint32_t n)
+{
+    for (; n >= 8u; n -= 8u, out += 8, in += 8) {
+        out[0] = in[0] + v; out[1] = in[1] + v; out[2] = in[2] + v; out[3] = in[3] + v;
+        out[4] = in[4] + v; out[5] = in[5] + v; out[6] = in[6] + v; out[7] = in[7] + v;
+    }
+    while (n--)
+        *out++ = *in++ + v;
+}
+
+static __attribute__((noinline)) void m_scale(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[SCALE_I_IN];
     esig_t *out = it->out[0];
@@ -10513,11 +11071,13 @@ static void m_scale(const node_t *nd, inst_t *it, uint32_t n)
     uint32_t i;
     if (!g || in == zero_buf) {
         fill(out, o, n);
-    } else if (g == ENG_ONE) {
-        UNROLL4
-        for (i = 0; i < n; i++)
-            out[i] = in[i] + o;
-    } else {
+#if ENG_SPARSE
+    } else if (it->sp) {
+        sparse_scale(out, in, g, o, n);
+#endif
+    } else if (g == ENG_ONE)
+        sig_add(out, in, o, n);
+    else {
         UNROLL4
         for (i = 0; i < n; i++)
             out[i] = mul16(in[i], g) + o;
@@ -10558,14 +11118,22 @@ static void m_glide(const node_t *nd, inst_t *it, uint32_t n)
      * glide (no step would move it) fills its level, as it would per sample; a moving one ramps to where ENG_CTL steps
      * take it. A moving input runs per sample. */
     int32_t kd = fall > 0 ? env_rate(fall) : k, kq = -1, kdq = -1;
+    if (n && sig_held(in, n)) {                  /* settled on an input that holds: its level for the whole block */
+        const int32_t d = (clampi(in[0], -(1 << 23), (1 << 23) - 1) << 8) - y;
+        if (!mulq(d >= 0 ? k : kd, d, 30)) {
+            fill(out, (y + 128) >> 8, n);
+            return;
+        }
+    }
     for (i = 0; i < n;) {
         int32_t d;
         if (!(i & (ENG_CTL - 1u)) && i + ENG_CTL <= n) {
             const esig_t x0 = in[i];
-            uint32_t j = 1;
-            while (j < ENG_CTL && in[i + j] == x0)
-                j++;
-            if (j == ENG_CTL) {
+            uint32_t j, moves = 0;
+            UNROLL4
+            for (j = 1; j < ENG_CTL; j++)
+                moves |= (uint32_t)(in[i + j] ^ x0);
+            if (!moves) {
                 d = (clampi(x0, -(1 << 23), (1 << 23) - 1) << 8) - y;
                 if (!mulq(d >= 0 ? k : kd, d, 30)) {
                     const int32_t o = (y + 128) >> 8;
@@ -10684,22 +11252,56 @@ static void shape_run(const node_t *nd, inst_t *it, uint32_t n)
     }
 }
 
+/* the input is 0 for the block: does the curve put out one value for all of it? Then that value is in out[0]. Without the
+ * oversampler it holds nothing; with it, while the resampling filters are at 0 and stay there */
+static int shape_still(const node_t *nd, inst_t *it)
+{
+    int32_t *ap = it->s.shp.ap, any = it->s.shp.xb;
+    uint32_t i;
+    if (EF(it, SHAPE_P_OS) >= 32768) {
+        for (i = 0; i < 16u; i++)
+            any |= ap[i];
+        if (any || EF(it, SHAPE_P_SYM))
+            return 0;
+    }
+    shape_run(nd, it, 1);
+    for (any = it->s.shp.xb, i = 0; i < 16u; i++)
+        any |= ap[i];
+    if (EF(it, SHAPE_P_OS) < 32768 || !any)
+        return 1;
+    for (it->s.shp.xb = 0, i = 0; i < 16u; i++)  /* (a curve that moves them from 0: as they were) */
+        ap[i] = 0;
+    return 0;
+}
+
 /* The Waveshaper's DC filter (dc, #1469; modules.ts shape): y = x - x1 + (1 - a) y, a one-pole high pass at 5 Hz. The
  * input (held to +-SHAPE_DC_LIM_Q16) is differenced exactly, so a constant input adds nothing; the output y is kept in
  * Q28 (its magnitude stays within twice the input's: 2^30 at most) and a y is taken off it rounded to nearest, so the
  * state has no bias and decays to within 2^31 / a of zero (0.17 of a Q16 step), where it stands still: the output, y
  * rounded to Q16, is then exactly 0. No limit cycle: with a constant input the state only shrinks or stands. */
 #define SHAPE_DC_SHIFT 12
-static void m_shape(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_shape(const node_t *nd, inst_t *it, uint32_t n)
 {
     esig_t *out = it->out[0];
     int32_t dx, dy;
     uint32_t i;
-    shape_run(nd, it, n);
-    if (EF(it, SHAPE_P_DC) < 32768)
+    const int held = n && ring_quiet(it->in[SHAPE_I_IN], n) && shape_still(nd, it);
+    if (!held)
+        shape_run(nd, it, n);
+    if (EF(it, SHAPE_P_DC) < 32768) {
+        if (held)
+            fill(out, out[0], n);
         return;
+    }
     dx = it->s.shp.dx;
     dy = it->s.shp.dy;
+    if (held) {
+        if (dx == clampi(out[0], -SHAPE_DC_LIM_Q16, SHAPE_DC_LIM_Q16) && !mulr(dy, SHAPE_DC_A_Q32, 32)) {   /* (the filter stands) */
+            fill(out, (dy + (1 << (SHAPE_DC_SHIFT - 1))) >> SHAPE_DC_SHIFT, n);
+            return;
+        }
+        fill(out, out[0], n);
+    }
     for (i = 0; i < n; i++) {
         int32_t x = clampi(out[i], -SHAPE_DC_LIM_Q16, SHAPE_DC_LIM_Q16);
         dy += (int32_t)((uint32_t)(x - dx) << SHAPE_DC_SHIFT) - mulr(dy, SHAPE_DC_A_Q32, 32);
@@ -10735,7 +11337,7 @@ static int32_t env_rate(int32_t t_q16) { return env_rate_q8(((uint64_t)(uint32_t
 /* the same for a segment of n whole samples */
 static int32_t env_rate_n(uint32_t n) { return env_rate_q8((uint64_t)n << 8); }
 
-static void m_adsr(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_adsr(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *gate = it->in[ADSR_I_GATE], *hold = it->in[ADSR_I_HOLD];
     esig_t *out = it->out[0];
@@ -10783,6 +11385,10 @@ static void m_adsr(const node_t *nd, inst_t *it, uint32_t n)
         case 0: {                                 /* resting: until the gate rises */
             const int32_t o = v >> 14;
             out[i] = o;
+            while (i + ENG_CTL < n && ctl_keeps(gate + i, g) && (gate[i + ENG_CTL] > 32768) == g) {
+                fill(out + i + 1u, o, ENG_CTL);
+                i += ENG_CTL;
+            }
             while (i + 1u < n && (gate[i + 1u] > 32768) == g)
                 out[++i] = o;
             break;
@@ -10840,6 +11446,10 @@ static void m_adsr(const node_t *nd, inst_t *it, uint32_t n)
             const int32_t o = sus >> 14;
             v = sus;
             out[i] = o;
+            while (i + ENG_CTL < n && ctl_keeps(gate + i, g) && (g || ctl_keeps(hold + i, 1u)) && ADSR_KEEP(i + ENG_CTL)) {
+                fill(out + i + 1u, o, ENG_CTL);
+                i += ENG_CTL;
+            }
             while (i + 1u < n && ADSR_KEEP(i + 1u))
                 out[++i] = o;
             break;
@@ -10905,19 +11515,24 @@ static void m_rateenv(const node_t *nd, inst_t *it, uint32_t n)
     }
 }
 
-static void m_vca(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_vca(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[VCA_I_IN], *cv = it->in[VCA_I_CV];
     esig_t *out = it->out[0];
     int32_t g = EF(it, VCA_P_GAIN);
     uint32_t i;
     (void)nd; /* an unplugged cv reads the zero buffer: a VCA with no control is closed */
-    if (!g || in == zero_buf || cv == zero_buf) {
+    if (!g || ring_quiet(cv, n) || ring_quiet(in, n)) {
         fill(out, 0, n);
     } else if (g == ENG_ONE) {
-        UNROLL4
-        for (i = 0; i < n; i++)
-            out[i] = mul16(in[i], cv[i]);
+        for (i = n; i >= 4u; i -= 4u, out += 4, in += 4, cv += 4) {
+            out[0] = mul16(in[0], cv[0]);
+            out[1] = mul16(in[1], cv[1]);
+            out[2] = mul16(in[2], cv[2]);
+            out[3] = mul16(in[3], cv[3]);
+        }
+        while (i--)
+            *out++ = mul16(*in++, *cv++);
     } else {
         UNROLL4
         for (i = 0; i < n; i++)
@@ -11015,6 +11630,100 @@ HOT float filter_drive_loss(float a)
     if (a >= (float)FILTER_DRIVE_KNEE_Q20 * (1.0f / 1048576.0f))
         return 1.0f - 1.0f / a;
     return a * a * (1.0f / 6.75f);
+}
+
+/* clampf(x, FLT_LIM) by one test of x's bits (the sign shifted out): a state is over the limit next to never */
+HOT float flt_hold(float x)
+{
+    union { float f; uint32_t u; } b;
+    b.f = x;
+    return ENG_RARELY((b.u << 1) > (0x4C800000u << 1)) ? clampf(x, FLT_LIM) : x;   /* (0x4C800000: FLT_LIM) */
+}
+
+/* The Multimode filter with one output connected (which: lp24, or without drive lp12 or hp) and no self-oscillation:
+ * filter_run's general loop, the same operations on the same values, one stage after the other over the block. Each stage
+ * alone keeps its states and coefficients in the FM-1's 16 registers; both in one loop reloaded them from memory for most
+ * of each sample. For lp24 stage 1 leaves its lp12 in out as float bits, stage 2 takes it from there; g: the warped cutoff
+ * of each stretch of 4 samples. st: ic1, ic2, jc1, jc2. dr above 0: the drive (#670), stage 1 solved per sample. */
+static __attribute__((noinline)) void filter_one(int which, const esig_t *in, const esig_t *cv, esig_t *out, uint32_t n, uint32_t base, int32_t cvamt,
+                                                 float k, float r, float dr, float *st)
+{
+    float g[ENG_BLOCK / 4u], gc = cv ? 0.0f : svf_gf(base), s1 = st[0], s2 = st[1];
+    union { float f; uint32_t u; } b;
+    svf_f_t c;
+    int32_t lcv = 0;
+    uint32_t i, e;
+    for (i = 0; i < n;) {
+        e = i + 4u < n ? i + 4u : n;
+        if (cv && (i == 0 || cv[i] != lcv)) {
+            lcv = cv[i];
+            gc = svf_gf(exp2_scale(base, mul16(lcv, cvamt)));
+        }
+        g[i >> 2] = gc;
+        if (dr > 0.0f)
+            do {
+                float v0 = (float)in[i], v3, v1, v2, a, ke;
+                b.f = s1;
+                b.u &= 0x7FFFFFFFu;
+                a = dr * b.f;
+                if (ENG_RARELY(a > (float)FILTER_DRIVE_TOP_Q20 * (1.0f / 1048576.0f)))
+                    a = (float)FILTER_DRIVE_TOP_Q20 * (1.0f / 1048576.0f);
+                ke = k + r * filter_drive_loss(a);
+                svf_stagef(&c, gc, ke);
+                v3 = v0 - s2;
+                v1 = c.a1 * s1 + c.a2 * v3;
+                v2 = s2 + c.a2 * s1 + c.a3 * v3;
+                s1 = flt_hold(2.0f * v1 - s1);
+                s2 = flt_hold(2.0f * v2 - s2);
+                b.f = v2;
+                out[i] = (esig_t)b.u;
+            } while (++i < e);
+        else {
+            if (i == 0 || g[i >> 2] != g[(i >> 2) - 1u])
+                svf_stagef(&c, gc, k);
+            do {
+                float v0 = (float)in[i], v3, v1, v2;
+                v3 = v0 - s2;
+                v1 = c.a1 * s1 + c.a2 * v3;
+                v2 = s2 + c.a2 * s1 + c.a3 * v3;
+                s1 = flt_hold(2.0f * v1 - s1);
+                s2 = flt_hold(2.0f * v2 - s2);
+                b.f = v2;
+                if (which != FILTER_O_LP24) {
+                    if (which == FILTER_O_HP) {
+                        float kv1 = v1 * k;
+                        v2 = v0 - kv1 - v2;
+                    }
+                    b.u = (uint32_t)(int32_t)v2;
+                }
+                out[i] = (esig_t)b.u;
+            } while (++i < e);
+        }
+    }
+    st[0] = s1;
+    st[1] = s2;
+    if (which != FILTER_O_LP24)
+        return;
+    s1 = st[2];
+    s2 = st[3];
+    for (i = 0; i < n;) {
+        e = i + 4u < n ? i + 4u : n;
+        if (i == 0 || g[i >> 2] != g[(i >> 2) - 1u])
+            svf_stagef(&c, g[i >> 2], FLT_K2);
+        do {
+            float v2, w3, w1, w2;
+            b.u = (uint32_t)out[i];
+            v2 = b.f;
+            w3 = v2 - s2;
+            w1 = c.a1 * s1 + c.a2 * w3;
+            w2 = s2 + c.a2 * s1 + c.a3 * w3;
+            s1 = flt_hold(2.0f * w1 - s1);
+            s2 = flt_hold(2.0f * w2 - s2);
+            out[i] = (int32_t)w2;
+        } while (++i < e);
+    }
+    st[2] = s1;
+    st[3] = s2;
 }
 
 /* osc, drv: constants at each call (m_filter), so the ordinary filter carries none of the self-oscillation's or the
@@ -11152,15 +11861,35 @@ HOT void filter_run(const node_t *nd, inst_t *it, uint32_t n, int osc, int drv)
     nf_check(&it->s.flt.ic1, 4u);                /* (ic1, ic2, jc1, jc2: D-1128) */
 }
 
+static int only_output(const inst_t *it, uint32_t count);
 static __attribute__((noinline)) void m_filter(const node_t *nd, inst_t *it, uint32_t n)
 {
     int drv = EF(it, FILTER_P_DRIVE) > 0 && EF(it, FILTER_P_RES) > 0;   /* without resonance the drive has nothing to clip */
-    if (filter_over(it)) {
-        if (drv)
-            filter_run(nd, it, n, 1, 1);
-        else
-            filter_run(nd, it, n, 1, 0);
-    } else if (drv)
+    const int over = filter_over(it) != 0, only = only_output(it, FILTER_NOUT);
+    if (it->s.flt.ic1 == 0.0f && it->s.flt.ic2 == 0.0f && it->s.flt.jc1 == 0.0f && it->s.flt.jc2 == 0.0f &&
+        !over && ring_quiet(it->in[FILTER_I_IN], n)) {   /* at rest with nothing coming in: silence (D-1109) */
+        uint32_t k;
+        for (k = 0; k < FILTER_NOUT; k++)
+            fill(it->out[k], 0, n);
+        return;
+    }
+    if (!over && (only == FILTER_O_LP24 || (!drv && (only == FILTER_O_LP12 || only == FILTER_O_HP)))) {
+        const int32_t cvamt = EF(it, FILTER_P_CVAMT), tr = EF(it, FILTER_P_TRACK) >= 32768 ? IT_PV(nd, it)->pitch : 0;
+        const float r = (float)EF(it, FILTER_P_RES) * (1.98f / 65536.0f);                    /* as filter_run's */
+        uint32_t base = hz_turns((uint32_t)EF(it, FILTER_P_CUTOFF));
+        float *st = &it->s.flt.ic1;              /* (ic1, ic2, jc1, jc2) */
+        if (tr)
+            base = exp2_scale(base, tr);
+        filter_one(only, it->in[FILTER_I_IN], cvamt && (nd->conn & (1u << FILTER_I_CV)) ? it->in[FILTER_I_CV] : 0, it->out[only], n, base, cvamt,
+                   2.0f - r, r, drv ? (float)EF(it, FILTER_P_DRIVE) * r * (1.0f / 4294967296.0f) : 0.0f, st);
+        if (ring_endf(st, 4) && ring_quiet(it->in[FILTER_I_IN], n))   /* (D-1109) */
+            st[0] = st[1] = st[2] = st[3] = 0.0f;
+        nf_check(st, 4u);                        /* (D-1128) */
+        return;
+    }
+    if (over)                         /* (drive 0 adds exactly 0 to the damping there: one loop for both) */
+        filter_run(nd, it, n, 1, 1);
+    else if (drv)
         filter_run(nd, it, n, 0, 1);
     else
         filter_run(nd, it, n, 0, 0);
@@ -11223,7 +11952,7 @@ HOT void ladder_run(const node_t *nd, inst_t *it, uint32_t n, int audio, int sts
         hG = 1.0f - G;                                         \
         F = 1.0f / (1.0f + k * G4);                            \
     } while (0)
-    LADDER_COEFF(x + (audio && n ? mul16(fm[0], cvamt) : 0));
+    LADDER_COEFF(x + (n ? mul16(fm[0], cvamt) : 0));       /* (no fm cable: the zero buffer) */
     for (i = 0; i < n; i++) {
         float xi = (float)in[i], S, y4, u, v, y2;
         if (audio && i && fm[i] != fm[i - 1])
@@ -11313,7 +12042,15 @@ static __attribute__((noinline)) void m_ladder(const node_t *nd, inst_t *it, uin
 {
     /* Constant arguments remove all audio-rate checks (and the stages' saturators) from the ordinary filter loop. */
     int audio = EF(it, LADDER_P_CVAMT) != 0 && (nd->conn & (1u << LADDER_I_FM)) != 0;
-    if (EF(it, LADDER_P_DIODE) >= 32768)
+    const int diode = EF(it, LADDER_P_DIODE) >= 32768;
+    if (audio && !diode) {                       /* an fm that holds for the block moves the coefficients once */
+        const esig_t *fm = it->in[LADDER_I_FM];
+        uint32_t i = 1;
+        while (i < n && fm[i] == fm[0])
+            i++;
+        audio = i < n;
+    }
+    if (diode)
         diode_run(nd, it, n, audio);
     else if (EF(it, LADDER_P_STSAT) >= 32768) {
         if (audio)
@@ -11388,6 +12125,21 @@ static void m_dyn(const node_t *nd, inst_t *it, uint32_t n)
     int32_t slope = ENG_ONE - (int32_t)((1ull << 32) / (uint32_t)ratio);                 /* 1 - 1 / ratio */
     int32_t thr24 = (int32_t)exp2_q16(thr_log + (24 << 16)), makeup = (int32_t)exp2_q16(makeup_log + (16 << 16));   /* (exp2_q16 gives a plain integer: + 16 octaves for Q16, + 24 for Q24) */
     uint32_t i;
+    if (ring_quiet(in, n)) {                     /* silence at any gain is silence: only the follower moves */
+        fill(out, 0, n);
+        if (det == in && !env) {
+            fill(eo, 0, n);
+            return;
+        }
+        for (i = 0; i < n; i++) {
+            int32_t a = det[i] < 0 ? -det[i] : det[i];
+            a = (a > (1 << 23) - 1 ? (1 << 23) - 1 : a) << 8;
+            env += mulq(a > env ? ka : kr, a - env, 30);
+            eo[i] = (env + 128) >> 8;
+        }
+        it->s.dyn.env = env;
+        return;
+    }
     for (i = 0; i < n; i++) {
         int32_t a = det[i] < 0 ? -det[i] : det[i], g;
         a = (a > (1 << 23) - 1 ? (1 << 23) - 1 : a) << 8;
@@ -11637,6 +12389,13 @@ static void m_logic(const node_t *nd, inst_t *it, uint32_t n)     /* modules.ts 
     int only = only_output(it, LOGIC_NOUT);
     if (only >= 0) {
         esig_t *dst = o[only];
+        if (only != LOGIC_O_XOR && n && sig_held(ia, n)) {   /* a that holds decides the block: high for OR, low for AND */
+            const int a = ia[0] >= t;
+            if (only == LOGIC_O_NOT || a == (only == LOGIC_O_OR)) {
+                fill(dst, (only == LOGIC_O_NOT ? !a : a) ? ENG_ONE : 0, n);
+                return;
+            }
+        }
 #define LOGIC_ONE(Y) UNROLL4 for (i = 0; i < n; i++) { int a = ia[i] >= t, b = ib[i] >= t; (void)b; dst[i] = (Y) ? ENG_ONE : 0; }
         switch (only) {
         case LOGIC_O_AND: LOGIC_ONE(a && b) break;
@@ -12802,7 +13561,7 @@ static __attribute__((noinline)) void reverb_kernel(inst_t *it, uint32_t n)   /*
 }
 /* a right signal (#1141: a cable into `r`, or a stereo cable into `in`): the lines hear (in + r) / 2, `out` and `r` each
  * their own dry and the same (mono) wet; without one `r` is `out` */
-static void m_reverb(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_reverb(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[REVERB_I_IN], *inr = it->in[REVERB_I_R];
     esig_t *out = it->out[0], *outr = it->out[REVERB_O_R];
@@ -12853,6 +13612,11 @@ static void m_env(const node_t *nd, inst_t *it, uint32_t n)
     static const uint8_t LP[6] = {ENV_P_L4, ENV_P_L1, ENV_P_L2, ENV_P_L3, ENV_P_L3, ENV_P_L4};
     static const uint8_t RP[6] = {0, ENV_P_R1, ENV_P_R2, ENV_P_R3, 0, ENV_P_R4};
     static const uint8_t SL[6] = {0, 0, 1, 2, 0, 3};   /* the segment's cache slot */
+    if (stage == 0 && !prev && sig_low(gate, n)) {     /* at rest, and nothing starts it */
+        it->s.env.v = EF(it, ENV_P_L4) << 14;
+        fill(out, it->s.env.v >> 14, n);
+        return;
+    }
     for (st = 0; st < 6u; st++) {
         uint32_t sl = SL[st];
         int32_t r;
@@ -13001,7 +13765,7 @@ static void env8_rates(inst_t *it, uint32_t st)
     it->s.env8.rk = r;
     it->s.env8.cst = (uint8_t)st;
 }
-static void m_env8(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_env8(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *gate = it->in[ENV8_I_GATE];
     esig_t *out = it->out[0];
@@ -13474,7 +14238,7 @@ static const uint8_t *wt_custom(const uint8_t *w, uint32_t t, uint32_t *h)
  * pitch shift; a table the patch has not set plays the first bank. A pair of frames with the same shift reads one phase,
  * as a built-in bank does; a pair shifted apart runs a phase per frame at its own pitch (ph[0] the table's even frames',
  * ph[1] its odd ones', so the frame pos moves onto keeps its phase), the mip level the higher one's. */
-static void m_wavetable(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_wavetable(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *pitch = it->in[WAVETABLE_I_PITCH], *pm = it->in[WAVETABLE_I_PM], *sync = it->in[WAVETABLE_I_SYNC];
     esig_t *out = it->out[0];
@@ -13740,6 +14504,33 @@ static void ch_run(const node_t *nd, inst_t *it, uint32_t n)
 }
 static void m_chorus(const node_t *nd, inst_t *it, uint32_t n)
 {
+#if ENG_SPARSE
+    if (!(nd->conn >> CHORUS_I_R & 1u) && input_unused(it->s.ch.rd[0], it->s.ch.in[0], 0) &&
+        (it->s.ch.rd[1] == NO_READER || input_unused(it->s.ch.rd[1], it->s.ch.in[1], 0))) {
+        const esig_t *in = it->in[CHORUS_I_IN];  /* nobody hears it: its line goes on recording and its sweep moving */
+        uint32_t w = it->s.ch.w, i;
+        for (i = 0; i < n; i++) {
+            it->s.ch.buf[w] = dly_pack(in[i]);
+            if (++w == CH_LEN)
+                w = 0;
+        }
+        it->s.ch.w = w;
+        it->s.ch.still = 0;
+        it->s.ch.phase += n * hz_turns((uint32_t)EF(it, CHORUS_P_RATE));
+        return;
+    }
+#endif
+    if (!ring_quiet(it->in[CHORUS_I_IN], n) || (nd->conn >> CHORUS_I_R & 1u && !ring_quiet(it->in[CHORUS_I_R], n)))
+        it->s.ch.still = 0;
+    else if (it->s.ch.still < CH_LEN)
+        it->s.ch.still = (uint16_t)(it->s.ch.still + n);
+    else {                                       /* silence in, and nothing but silence in the line: silence out, the sweep moves on */
+        fill(it->out[CHORUS_O_L], 0, n);
+        fill(it->out[CHORUS_O_R], 0, n);
+        it->s.ch.w = (it->s.ch.w + n) % CH_LEN;
+        it->s.ch.phase += n * hz_turns((uint32_t)EF(it, CHORUS_P_RATE));
+        return;
+    }
     if (nd->conn >> CHORUS_I_R & 1u)
         fx_lr(nd, it, n, ch_run, EF(it, CHORUS_P_MIX));
     else
@@ -14957,7 +15748,7 @@ ENG_RARE uint32_t steps_once_ticks(void)
 
 /* The step sequencer (modules.ts seq): out is the current step all the time, gate follows the clock unless the step is a
  * rest (fully down, -1). A rising clock edge advances (fwd, back, pendulum, random), a rising reset edge goes to step 1. */
-static void m_seq(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_seq(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *clock = it->in[SEQ_I_CLOCK], *reset = it->in[SEQ_I_RESET];
     esig_t *out = it->out[SEQ_O_OUT], *gate = it->out[SEQ_O_GATE];
@@ -15037,7 +15828,7 @@ static void m_seq(const node_t *nd, inst_t *it, uint32_t n)
     it->s.seq.gleft = gleft;
 }
 
-static void m_clkdiv(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_clkdiv(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *clock = it->in[CLKDIV_I_CLOCK], *reset = it->in[CLKDIV_I_RESET];
     int32_t div = clampi(round_q16(EF(it, CLKDIV_P_DIV)), 1, 16), count = it->s.cdv.count, c1 = it->s.cdv.c1, r1 = it->s.cdv.r1;
@@ -15787,7 +16578,7 @@ ENG_RARE ENG_SMALL int32_t quant_move(inst_t *it, int32_t s, int32_t f, int32_t 
  * input leaves it, or the scale or root changed. The ROOT input (format 78) moves the root (quant_root); GLIDE moves the
  * grid between two roots (quant_move). GLIDE keeps the input within 64 octaves, so the note index stays in 32 bits; STEP
  * within 2048, as before format 78 */
-static void m_quant(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_quant(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[QUANT_I_IN];
     esig_t *out = it->out[0];
@@ -15842,12 +16633,17 @@ static void m_quant(const node_t *nd, inst_t *it, uint32_t n)
     it->s.qn.ok = 1;
 }
 
-static void m_pulse(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_pulse(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *trig = it->in[PULSE_I_TRIG];
     esig_t *out = it->out[0];
     int32_t len = (int32_t)((((uint64_t)(uint32_t)EF(it, PULSE_P_TIME) * ENG_SR) + 32768u) >> 16), rem = it->s.pls.rem, t1 = it->s.pls.t1;
     uint32_t i;
+    if (n && rem <= 0 && sig_low(trig, n)) {     /* closed, and nothing opens it */
+        fill(out, 0, n);
+        it->s.pls.t1 = trig[n - 1u];
+        return;
+    }
     if (len < 1)
         len = 1;
     if (EF(it, PULSE_P_INF) >= 32768) {          /* inf: the window does not count down */
@@ -15877,6 +16673,11 @@ static void m_pan(const node_t *nd, inst_t *it, uint32_t n)
     esig_t *l = it->out[PAN_O_L], *r = it->out[PAN_O_R];
     int32_t base = EF(it, PAN_P_PAN);
     uint32_t i;
+    if (ring_quiet(in, n)) {
+        fill(l, 0, n);
+        fill(r, 0, n);
+        return;
+    }
     /* With no position cable, the effective knob value is fixed for this block. */
     if (pos == zero_buf) {
         uint32_t turn = (uint32_t)(clampi(base, -ENG_ONE, ENG_ONE) + ENG_ONE) << 13;
@@ -15912,7 +16713,7 @@ static void m_xfade(const node_t *nd, inst_t *it, uint32_t n)
  * one of in1..in8; out = that input + its value v1..v8, its gate high, the others low. `fade` (ms) moves every input's
  * weight towards 1 (chosen) or 0 by a fixed Q16 increment per sample (modules.ts selectFadeInc) */
 #define SEL_N (SELECT_NOUT - 1)   /* its positions: the outputs less out */
-static void m_select(inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_select(inst_t *it, uint32_t n)
 {
     esig_t *out = it->out[SELECT_O_OUT];
     int32_t cnt = clampi(round_q16(EF(it, SELECT_P_COUNT)), 2, SEL_N);
@@ -15936,11 +16737,12 @@ static void m_select(inst_t *it, uint32_t n)
         int32_t v = EF(it, SELECT_P_V1 + k);
         if (x == zero_buf)
             fill(out, v, n);
-        else if (!IS_DUMMY(out)) {
-            UNROLL4
-            for (i = 0; i < n; i++)
-                out[i] = x[i] + v;
-        }
+#if ENG_SPARSE
+        else if (it->sp)
+            sparse_scale(out, x, ENG_ONE, v, n);
+#endif
+        else if (!IS_DUMMY(out))
+            sig_add(out, x, v, n);
     } else {
         int32_t *w = it->s.sel.w;
         uint32_t busy = 0;
@@ -16063,7 +16865,7 @@ static void m_phaser(const node_t *nd, inst_t *it, uint32_t n)
 
 /* 2^bits levels over -1..1 (a step of 2^(17 - bits) in Q16), every taken sample held for `rate` samples */
 /* bits / rate reduction; os: 2x oversampled (the rate counts input samples either way: the counter runs at 2 rate) */
-static void m_crush(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_crush(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[CRUSH_I_IN];
     esig_t *out = it->out[0];
@@ -16121,24 +16923,30 @@ static __attribute__((noinline)) int32_t signal_mean(const esig_t *src, uint32_t
     return block_mean(sum, n);
 }
 
-HOT void apply_cv(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, int32_t *means)   /* (inlined: render_mods and aot.c aot_cv call it) */
+static __attribute__((noinline)) void apply_cv_new(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, int32_t *means)
 {
     const def_t *d = &DEFS[nd->type];
     int32_t mean[2] = {0, 0}, extra[MAX_IN];   /* extra[s] is read only where input_map[s] set it (no memset per call) */
     uint32_t j, s, m, have = nd->cvp, side = nd->side, mapped = 0;   /* (#1072: which inputs to read, from eng_load) */
     const int32_t *par = nd->par, *parb = par + d->npar;   /* (the node's and the instance's slots, kept in registers; PARB) */
     int32_t *eff = it->eff;
-    if (ramp_any)                                /* a knob's click or a learned control's move still on its way (#405, #1067) */
+    int base = 1;                                /* par is the module's own values, nothing on top of them */
+    if (ENG_RARELY(ramp_any)) {                  /* a knob's click or a learned control's move still on its way (#405, #1067) */
         par = ramp_base(nd, par, d->npar, IT_LANE(nd, it));
-    if (nd->locked)                              /* P-locks (#524) */
+        base = 0;
+    }
+    if (ENG_RARELY(nd->locked)) {                /* P-locks (#524) */
         par = lock_base(nd, par, d->npar, IT_LANE(nd, it));
-    /* Most modules have no parameter modulation. Copy their base values without visiting each parameter's routes. */
+        base = 0;
+    }
+    /* Most modules have no parameter modulation: their base values, copied only when one was set since (apply_cv). */
     if (!have && !side && !(nd->morph && E.morph > 0 && nd->type != T_FM1)) {
-        UNROLL4
         for (j = 0; j < d->npar; j++)
             eff[j] = par[j];
+        it->effok = base ? 1u : 0u;
         return;
     }
+    it->effok = 0;
     for (s = 0; s < 2u; s++)
         if (have >> s & 1u) {                    /* p1 / p2 has a cable and parameters in the matrix */
             uint32_t pin = d->cvbase + s;
@@ -16195,15 +17003,28 @@ HOT void apply_cv(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, 
                                                  /* (a base past its max: a stretch; the Delay's time: up to the longest length) */
     }
 }
+/* effok (inst_t): the block before left the base values there and nothing set one since; only a module without parameter
+ * modulation has it (its routes change at a load) */
+HOT void apply_cv(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, int32_t *means)   /* (inlined: render_item and aot.c aot_cv call it) */
+{
+    if (!it->effok || ramp_any || nd->locked || (nd->morph && E.morph > 0))
+        apply_cv_new(nd, it, n, prev, means);
+}
 
 /* a part's flaws on its copy's effective parameters (engine.ts applyFlaws): bright x 2^(st / 12) on the filter / ladder
  * cutoff, env x (100 + %) / 100 on the ADSR / envelope times, level x % / 100 on the VCA gain; clamped to the range */
 static void flaw_scale(const def_t *d, inst_t *it, uint32_t j, int64_t k_q16)
 {
-    if (k_q16 != ENG_ONE)
+    if (k_q16 != ENG_ONE) {
         it->eff[j] = clampi((int32_t)(((int64_t)it->eff[j] * k_q16) >> 16), def_pmin(d, j), def_pmax(d, j));
+        it->effok = 0;                           /* (scaled from the base value again next block) */
+    }
 }
-HOT void apply_flaws(const node_t *nd, inst_t *it, uint32_t v)   /* (v: the part, IT_V(nd, it)) */
+HOT int flaws_type(uint32_t t)           /* apply_flaws has something for this type */
+{
+    return t == T_FILTER || t == T_LADDER || t == T_ADSR || t == T_ENV || t == T_ENV8 || t == T_VCA;
+}
+static __attribute__((noinline)) void apply_flaws(const node_t *nd, inst_t *it, uint32_t v)   /* (v: the part, IT_V(nd, it)) */
 {
     const def_t *d = &DEFS[nd->type];
     const grp_t *g = IT_G(nd);
@@ -16614,7 +17435,7 @@ static void m_sampler(inst_t *it, uint32_t n)
     }
 }
 
-static void m_nout(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_nout(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *g = it->in[NOUT_I_GATE];
     uint32_t i, hi = it->s.nto.hi;
@@ -16976,7 +17797,7 @@ uint32_t eng_note_out(uint32_t *off, uint32_t *pkt, uint32_t max)
 /* a bypassed module: every output carries the through input (the definition's `thru`, e.g. the filter's `in`), or silence
  * for a module without one (an oscillator or envelope is muted); with a right signal (#1141) output 1 carries the `r`
  * input; a Stereo utility its two sides (stu_thru). Its state is untouched, so it resumes where it stopped. */
-static void m_bypass(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) void m_bypass(const node_t *nd, inst_t *it, uint32_t n)
 {
     const def_t *d = &DEFS[nd->type];
     const esig_t *src = d->thru >= 0 ? it->in[d->thru] : zero_buf;
@@ -16998,8 +17819,8 @@ static void m_bypass(const node_t *nd, inst_t *it, uint32_t n)
             it->out[1][i] = it->in[rin][i];
 }
 
-/* (noinline: out of line as when it had two callers; inlined into its one caller, render_item, the audio path's code
- * would change shape) */
+/* (Every module it calls is out of line (noinline), so this is a jump and saves nothing: with one compiled in, each module's
+ * run paid for the registers and the stack of the largest. A new module: noinline too.) */
 static __attribute__((noinline)) void process(const node_t *nd, inst_t *it, uint32_t n)
 {
     switch (nd->type) {
@@ -17103,7 +17924,7 @@ static void fx_end(const node_t *nd, const inst_t *it, fx_run_t *run)
     run->clr = (uint8_t)(((nd->type == T_DELAY ? it->s.dly.len : RV_MEM) + FX_CLEAR_STEP - 1u) / FX_CLEAR_STEP);
 }
 
-static void m_fx(const node_t *nd, inst_t *it, uint32_t n, uint32_t target)
+static __attribute__((noinline)) void m_fx(const node_t *nd, inst_t *it, uint32_t n, uint32_t target)
 {
     const uint32_t e = fx.run_eff[target - 1u];
     const int on = (int)(fx.on >> e & 1u);
@@ -17307,14 +18128,136 @@ static void part_silence(uint32_t k, uint32_t v)
 }
 
 
-/* no source of the sum is weighted */
-static int sum_plain(const sum_t *sm)
+/* an unweighted sum of ns sources, two or more: dst read and written once for up to four (#781), eight samples a turn */
+static __attribute__((noinline)) void sum_plain(esig_t *dst, const esig_t *const *p, uint32_t ns, uint32_t n)
 {
-    uint32_t q;
-    for (q = 0; q < sm->n; q++)
-        if (E.sum_w[sm->first + q])
-            return 0;
-    return 1;
+    const esig_t *a = p[0], *b = p[1], *c, *e;
+    esig_t *d = dst;
+    uint32_t k;
+    if (ns == 2u) {
+        for (k = n; k >= 8u; k -= 8u, d += 8, a += 8, b += 8) {
+            d[0] = a[0] + b[0]; d[1] = a[1] + b[1]; d[2] = a[2] + b[2]; d[3] = a[3] + b[3];
+            d[4] = a[4] + b[4]; d[5] = a[5] + b[5]; d[6] = a[6] + b[6]; d[7] = a[7] + b[7];
+        }
+        while (k--)
+            *d++ = *a++ + *b++;
+        return;
+    }
+    c = p[2];
+    if (ns == 3u) {
+        for (k = n; k >= 4u; k -= 4u, d += 4, a += 4, b += 4, c += 4) {
+            d[0] = a[0] + b[0] + c[0]; d[1] = a[1] + b[1] + c[1];
+            d[2] = a[2] + b[2] + c[2]; d[3] = a[3] + b[3] + c[3];
+        }
+        while (k--)
+            *d++ = *a++ + *b++ + *c++;
+        return;
+    }
+    e = p[3];
+    for (k = n; k >= 4u; k -= 4u, d += 4, a += 4, b += 4, c += 4, e += 4) {
+        d[0] = a[0] + b[0] + c[0] + e[0]; d[1] = a[1] + b[1] + c[1] + e[1];
+        d[2] = a[2] + b[2] + c[2] + e[2]; d[3] = a[3] + b[3] + c[3] + e[3];
+    }
+    while (k--)
+        *d++ = *a++ + *b++ + *c++ + *e++;
+    for (p += 4, ns -= 4u; ns; p += ns > 1u ? 2 : 1, ns -= ns > 1u ? 2u : 1u) {   /* then two more a pass */
+        a = p[0];
+        b = ns > 1u ? p[1] : zero_buf;
+        for (d = dst, k = n; k >= 4u; k -= 4u, d += 4, a += 4, b += 4) {
+            d[0] += a[0] + b[0]; d[1] += a[1] + b[1]; d[2] += a[2] + b[2]; d[3] += a[3] + b[3];
+        }
+        while (k--)
+            *d++ += *a++ + *b++;
+    }
+}
+
+/* a sum with a weighted source, or one a scaled cable feeds (#1475). Out of line: few sums need it, and render_item's code is
+ * fetched every block */
+static __attribute__((noinline)) void sum_weighted(const sum_t *sm, uint32_t n)
+{
+    esig_t *dst = sm->dst;
+    uint32_t i, q;
+    if (sm->n & SUM_SCL) {                      /* a scaled cable feeds it (#1475): each source times its gain, plus
+                                                 * the offsets (E.sclw) */
+        const esig_t *const *p = &E.sum_src[sm->first];
+        const int32_t *g = &E.sclw[E.sum_w[sm->first]];
+        const esig_t *a = p[0];
+        const int32_t o = g[0], ga = g[1];
+        const uint32_t ns = sm->n & ~(SUM_SCL | SUM_SP);
+#if ENG_SPARSE
+        if (sm->n & SUM_SP) {                   /* read at the sparse points only: one source is a Scale's work */
+            if (ns == 1u) {
+                sparse_scale(dst, a, ga, o, n);
+                return;
+            }
+            for (i = 0; i < n; i = i + 4u < n || i == n - 1u ? i + 4u : n - 1u) {
+                int32_t y = mul16(a[i], ga) + o;
+                for (q = 1; q < ns; q++)
+                    y += mul16(p[q][i], g[1u + q]);
+                dst[i] = y;
+            }
+            return;
+        }
+#endif
+        if (ns == 1u && ga == ENG_ONE) {
+            sig_add(dst, a, o, n);
+            return;
+        }
+        UNROLL4
+        for (i = 0; i < n; i++)
+            dst[i] = mul16(a[i], ga) + o;
+        for (q = 1; q < ns; q++) {
+            const esig_t *src = p[q];
+            const int32_t gq = g[1u + q];
+            UNROLL4
+            for (i = 0; i < n; i++)
+                dst[i] += mul16(src[i], gq);
+        }
+        return;
+    }
+    {                                           /* the first two sources in one pass, the rest added */
+        const esig_t *a = E.sum_src[sm->first], *b = E.sum_src[sm->first + 1u];
+        const int32_t wa = E.sum_w[sm->first], wb = E.sum_w[sm->first + 1u];
+        if (!wa && !wb) {
+            UNROLL4
+            for (i = 0; i < n; i++)
+                dst[i] = a[i] + b[i];
+        } else if (wa && wb) {
+            UNROLL4
+            for (i = 0; i < n; i++)
+                dst[i] = mul16(a[i], wa) + mul16(b[i], wb);
+        } else
+            for (i = 0; i < n; i++)
+                dst[i] = (wa ? mul16(a[i], wa) : a[i]) + (wb ? mul16(b[i], wb) : b[i]);
+        q = 2;
+    }
+    for (; q < sm->n; q++) {
+        const esig_t *src = E.sum_src[sm->first + q];
+        const int32_t w = E.sum_w[sm->first + q];
+        if (w) {
+            UNROLL4
+            for (i = 0; i < n; i++)
+                dst[i] += mul16(src[i], w);
+        } else {
+            UNROLL4
+            for (i = 0; i < n; i++)
+                dst[i] += src[i];
+        }
+    }
+}
+
+/* a module with a disabled input that has side routes: its source there, but silence for process (eng_load gave the other
+ * disabled inputs zero_buf already) */
+static __attribute__((noinline)) void process_disabled(const node_t *nd, inst_t *it, uint32_t n)
+{
+    const esig_t *raw[MAX_IN];
+    uint32_t input;
+    for (input = 0; input < DEFS[nd->type].nin; input++) {
+        raw[input] = it->in[input];
+        if (nd->disabled_inputs & (1u << input)) it->in[input] = zero_buf;
+    }
+    process(nd, it, n);
+    for (input = 0; input < DEFS[nd->type].nin; input++) it->in[input] = raw[input];
 }
 
 /* part v of module m (its copy; v 0 for a module that runs once) for one block of n frames: its input sums, its parameter
@@ -17325,109 +18268,37 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
 {
     const node_t *nd = &E.node[m];
     inst_t *it = &inst_pool[nd->inst0 + v];
-    uint32_t s, i, t0 = ENG_ITEM_BEGIN();
+    uint32_t s, t0 = ENG_ITEM_BEGIN();
     ENG_PROF(0, m, v);
     for (s = it->sum0; s < (uint32_t)it->sum0 + it->nsum; s++) {   /* (every sum has two sources or more, or is scaled: eng_load) */
         const sum_t *sm = &E.sum[s];
-        esig_t *dst = sm->dst;
-        uint32_t q;
-        if (sm->n & SUM_SCL) {                      /* a scaled cable feeds it (#1475): each source times its gain, plus
-                                                     * the offsets (E.sclw) */
-            const esig_t *const *p = &E.sum_src[sm->first];
-            const int32_t *g = &E.sclw[E.sum_w[sm->first]];
-            const esig_t *a = p[0];
-            const int32_t o = g[0], ga = g[1];
-            UNROLL4
-            for (i = 0; i < n; i++)
-                dst[i] = mul16(a[i], ga) + o;
-            for (q = 1; q < (sm->n & ~SUM_SCL); q++) {
-                const esig_t *src = p[q];
-                const int32_t gq = g[1u + q];
-                UNROLL4
-                for (i = 0; i < n; i++)
-                    dst[i] += mul16(src[i], gq);
-            }
+#if ENG_SPARSE
+        if ((sm->n & (SUM_SP | SUM_SCL)) == SUM_SP) {   /* read at the sparse points only */
+            sparse_sum(sm->dst, &E.sum_src[sm->first], sm->n & ~SUM_SP, n);
             continue;
         }
-        if (sm->n >= 3u && sum_plain(sm)) {         /* unweighted (every sum of the factory patches): three or
-                                                     * four sources a pass, dst read and written once a pass (#781) */
-            const esig_t *const *p = &E.sum_src[sm->first];
-            const esig_t *a = p[0], *b = p[1], *c = p[2];
-            if (sm->n >= 4u) {
-                const esig_t *d = p[3];
-                UNROLL4
-                for (i = 0; i < n; i++)
-                    dst[i] = a[i] + b[i] + c[i] + d[i];
-                q = 4;
-            } else {
-                UNROLL4
-                for (i = 0; i < n; i++)
-                    dst[i] = a[i] + b[i] + c[i];
-                q = 3;
-            }
-            for (; q + 3u <= sm->n; q += 3u) {
-                a = p[q], b = p[q + 1u], c = p[q + 2u];
-                UNROLL4
-                for (i = 0; i < n; i++)
-                    dst[i] += a[i] + b[i] + c[i];
-            }
-            for (; q < sm->n; q++) {
-                a = p[q];
-                UNROLL4
-                for (i = 0; i < n; i++)
-                    dst[i] += a[i];
-            }
+        if (sm->n & SUM_PL) {                       /* (nearly every one) */
+            sum_plain(sm->dst, &E.sum_src[sm->first], sm->n & ~SUM_PL, n);
             continue;
         }
-        {                                           /* the first two sources in one pass, the rest added */
-            const esig_t *a = E.sum_src[sm->first], *b = E.sum_src[sm->first + 1u];
-            const int32_t wa = E.sum_w[sm->first], wb = E.sum_w[sm->first + 1u];
-            if (!wa && !wb) {
-                UNROLL4
-                for (i = 0; i < n; i++)
-                    dst[i] = a[i] + b[i];
-            } else if (wa && wb) {
-                UNROLL4
-                for (i = 0; i < n; i++)
-                    dst[i] = mul16(a[i], wa) + mul16(b[i], wb);
-            } else
-                for (i = 0; i < n; i++)
-                    dst[i] = (wa ? mul16(a[i], wa) : a[i]) + (wb ? mul16(b[i], wb) : b[i]);
-            q = 2;
-        }
-        for (; q < sm->n; q++) {
-            const esig_t *src = E.sum_src[sm->first + q];
-            const int32_t w = E.sum_w[sm->first + q];
-            if (w) {
-                UNROLL4
-                for (i = 0; i < n; i++)
-                    dst[i] += mul16(src[i], w);
-            } else {
-                UNROLL4
-                for (i = 0; i < n; i++)
-                    dst[i] += src[i];
-            }
-        }
+#endif
+        sum_weighted(sm, n);
     }
     ENG_PROF(1, m, v);
     apply_cv(nd, it, n, prev, means);
-    if (nd->grp)
+    if (nd->grp && flaws_type(nd->type))
         apply_flaws(nd, it, v);
     ENG_PROF(2, m, v);
     if (nd->fxrun)
         m_fx(nd, it, n, nd->fxrun);
     else if (nd->bypass)
         m_bypass(nd, it, n);
-    else if (nd->disabled_inputs & nd->side) {   /* a disabled input with side routes: its source, but silence for process
-                                                  * (eng_load gave the other disabled inputs zero_buf already) */
-        const esig_t *raw[MAX_IN];
-        uint32_t input;
-        for (input = 0; input < DEFS[nd->type].nin; input++) {
-            raw[input] = it->in[input];
-            if (nd->disabled_inputs & (1u << input)) it->in[input] = zero_buf;
-        }
-        process(nd, it, n);
-        for (input = 0; input < DEFS[nd->type].nin; input++) it->in[input] = raw[input];
+    else if (nd->disabled_inputs & nd->side) {
+        process_disabled(nd, it, n);
+#if ENG_SPARSE
+    } else if (nd->type == T_OSC && (!EF(it, OSC_P_LEVEL) || input_unused(it->rd, it->sp, v)) && osc_quiet(nd, it, n)) {
+        /* (its phase moved on, nothing to work out) */
+#endif
     } else
         process(nd, it, n);
     ENG_PROF(3, m, v);
@@ -17448,6 +18319,8 @@ static void render_mods(uint32_t k0, uint32_t k1, uint32_t n, uint32_t first, ui
         for (v = nd->grp ? first : 0; v < ninst; v += nd->grp ? step : 1) {   /* every part (of a lane) of a module in a
                                                                              * poly group, once for the rest */
             if (nd->grp && E.pv[E.grp[nd->grp].pv0 + v].skip)
+                continue;
+            if (nd->rest && unheard(nd, v, n))
                 continue;
             render_item(E.order[k], v, n, prev, means);
             item_after(E.order[k], v, n);
@@ -17571,6 +18444,10 @@ static void sch_deps(sch_acc_t *a, uint32_t m, uint32_t v)
     }
     if (v && nd->fxrun)
         sch_dep(a, nd->inst0);
+    if (nd->rest) {                              /* what opens its VCA (unheard reads that cv) */
+        const node_t *f = &E.node[rest_cv(nd->ksrc)];
+        sch_dep(a, f->inst0 + (f->grp ? v : 0u));
+    }
     if (nd->type == T_STEPS) {
         for (o = 0; o < E.nmod; o++)
             if (pos[o] < pos[m])
@@ -17656,8 +18533,6 @@ static uint32_t sch_plan(sch_build_t *b, int rig, int keep, uint32_t *total)
     }
     return end[0] > end[1] ? end[0] : end[1];
 }
-/* the table's plan while the rig's is made (#1073): its lanes and its kernels' */
-static uint8_t sch_keep[(ENG_MAX_INST + 8u) / 8u + SCH_KMAX] ENG_NOINIT;
 #endif
 /* no schedule: the lanes of the poly segments' split (render_split), which the editor's budget counts (rule 1) */
 static void sched_off(void)
@@ -17724,9 +18599,9 @@ static void sched_build(load_scratch_t *s)
     on_t = sch.n[1] && end_t + SCH_FORK < total_t;
     if (on_t) {
         for (k = 0; k < sizeof inst_lane; k++)
-            sch_keep[k] = inst_lane[k];
+            s->sch.keep[k] = inst_lane[k];
         for (k = 0; k < SCH_KMAX; k++)
-            sch_keep[sizeof inst_lane + k] = b.kl[k];
+            s->sch.keep[sizeof inst_lane + k] = b.kl[k];
         t_at_rig = sch_plan(&b, 1, 1, &total_r);
     }
     end_r = sch_plan(&b, 1, 0, &total_r);
@@ -17740,10 +18615,16 @@ static void sched_build(load_scratch_t *s)
             return;
         }
         for (k = 0; k < sizeof inst_lane; k++)
-            inst_lane[k] = sch_keep[k];
+            inst_lane[k] = s->sch.keep[k];
         for (k = 0; k < SCH_KMAX; k++)
-            b.kl[k] = sch_keep[sizeof inst_lane + k];
+            b.kl[k] = s->sch.keep[sizeof inst_lane + k];
         sch_plan(&b, 0, 1, &total_t);
+    }
+    if (sch.n[0] > 255u || sch.n[1] > 255u) {    /* (need and at hold a lane's places in a byte: no plan leaves this many
+                                                  * on one lane but by most modules having to run there) */
+        ar_lo = lo;
+        sched_off();
+        return;
     }
     sch.on = 1;
     n0 = sch.n[0];
@@ -17822,6 +18703,8 @@ static void sch_item(uint32_t slot, uint32_t n, sch_ctx_t *c)
         return;
     }
     if (nd->grp && (v >= cur_g_parts(nd) || E.pv[E.grp[nd->grp].pv0 + v].skip))
+        return;
+    if (nd->rest && unheard(nd, v, n))
         return;
     render_item(m, v, n, c->nd == nd ? c->it : 0, c->means);
     item_after(m, v, n);

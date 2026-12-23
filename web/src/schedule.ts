@@ -3,6 +3,7 @@ import { DEFS, RIGHT_IN, STACKS } from './modules';
 import type { ModuleInst, Patch } from './patch';
 import type { DeviceGroup } from './poly';
 import { cableFeeds, cableReaders, feedModel } from './feeds';
+import { restOrder } from './rest';
 
 /** engine.c SCH_SYNC and SCH_FORK: a wait across the cores, and handing the job over, in schedule cost units (64 cycles) */
 export const SCH_SYNC = 6;
@@ -16,7 +17,7 @@ export const SCH_RV_MIX = 16;
  * rig's costs (#1073) */
 export const SCH_ITEM = 4;
 export const SCH_GAIN = 25;
-const MAX_INST = 254;
+const MAX_INST = 383;
 
 /** one copy's cost in the plan's units (64 cycles) by module type (engine.c DEF_COST or DEF_TCOST), and a module's that is
  * bypassed when the patch loads (DEF_COST_BYPASS or DEF_TCOST_BYPASS, D-1104: a master FX stage's targets as saved) */
@@ -67,14 +68,7 @@ export function scheduleWork(s: Schedule, work: (m: number) => number): (m: numb
 export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table: PlanCosts, helpers: Set<number>, fxTargets: ReadonlySet<number> = new Set()): Schedule {
   const x = feedModel(p, groups);
   const { group, copies, cables } = x;
-  const visited = new Set<number>(), order: number[] = [];
-  function visit(m: number): void {
-    visited.add(m);
-    // (a cable into a Part orders nothing: engine.c visit, patch.ts processingOrder)
-    for (const c of cables) if (c.to === m && !visited.has(c.from) && p.modules[m].type !== 'part') visit(c.from);
-    order.push(m);
-  }
-  p.modules.forEach((_, m) => { if (!visited.has(m)) visit(m); });
+  const { order, closedBy } = restOrder(x);
   const pos: number[] = [];
   order.forEach((m, k) => { pos[m] = k; });
   const steps = (m: number): boolean => p.modules[m].type === 'steps';
@@ -97,6 +91,7 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
         }
       }
       if (v === 1 && group[m] < 0 && fxTargets.has(p.modules[m].id)) d.push([m, 0]);
+      if (closedBy[m] >= 0) d.push([closedBy[m], group[closedBy[m]] >= 0 ? v : 0]);   // (a module that rests: what opens its VCA)
       for (const o of order)
         if (pos[o] < pos[m] && (steps(m) || steps(o))) for (let w = 0; w < copies[o]; w++) d.push([o, w]);
       deps.set(`${m}/${v}`, d);
@@ -156,6 +151,8 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
   if (!lane) return { on: false, order, copies, lane: parity(), items, deps, kernels: [] };
   for (const m of kernels) items[lane[m][1]].push([m, 1]);
   for (const m of order) for (let v = 0; v < copies[m]; v++) items[lane[m][v]].push([m, v]);
+  // (engine.c holds a lane's places in a byte)
+  if (items[0].length > 255 || items[1].length > 255) return { on: false, order, copies, lane: parity(), items: [[], []], deps, kernels: [] };
   return { on: true, order, copies, lane, items, deps, kernels };
 }
 

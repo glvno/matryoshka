@@ -4,6 +4,7 @@ import type { Patch } from './patch';
 import type { DeviceGroup } from './poly';
 import type { Schedule } from './schedule';
 import { cableReaders, feedModel, outputRead, summedInto } from './feeds';
+import { restOrder } from './rest';
 
 /** Unknown rules and disconnected devices always use separate charging. */
 export type BufferAllocation = 0 | 1;
@@ -20,14 +21,7 @@ export function signalBuffers(p: Patch, groups: DeviceGroup[], separate = false,
   const scheduled = sched?.on ? sched : undefined;
   const lane = (m: number, v: number): number => scheduled ? scheduled.lane[m][v] : split(m) ? v & 1 : 0;
   const late = (m: number): boolean => ['output', 'fm1', 'arp', 'part'].includes(p.modules[m].type);
-  const visited = new Set<number>(), order: number[] = [];
-  function visit(m: number): void {
-    visited.add(m);
-    // (a cable into a Part orders nothing: engine.c visit, patch.ts processingOrder)
-    for (const c of cables) if (c.to === m && !visited.has(c.from) && p.modules[m].type !== 'part') visit(c.from);
-    order.push(m);
-  }
-  p.modules.forEach((_, m) => { if (!visited.has(m)) visit(m); });
+  const { order } = restOrder(x);
   const pos: number[] = [], segmentEnd: number[] = [];
   order.forEach((m, k) => { pos[m] = k; });
   for (let k = order.length - 1; k >= 0; k--) {

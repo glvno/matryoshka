@@ -11,7 +11,10 @@ CF=""
 rm -rf build/golden                          # (kits that are gone must not be compared from an old run)
 (cd web && npx vite-node scripts/golden.ts)
 mkdir -p build
-gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/host_test firmware/test/host_test.c -lm -lpthread
+# (nothing rests, engine.c unheard, but in the rest- kits: an envelope can finish a block apart in the two engines, and a sound
+# source then goes on from another place in its wave, which nobody hears and a comparison sample for sample does)
+gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -DENG_REST=0 -o build/host_test firmware/test/host_test.c -lm -lpthread
+gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/rest_test firmware/test/host_test.c -lm -lpthread
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/proto_test firmware/test/proto_test.c -lm
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/idle_test firmware/test/idle_test.c -lm
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/ratchet_swing_test firmware/test/ratchet_swing_test.c -lm -lpthread
@@ -66,7 +69,8 @@ rm -f build/golden-st.a build/golden-st.b
 for p in build/golden/*.m1p; do
   n="${p%.m1p}"
   par=""; [ -f "$n.par" ] && par="$n.par"
-  out="$(build/host_test "$p" "$n.ev" "$n.f32" $par)" || { echo "FAIL $(basename "$n"): $out"; fail=1; continue; }
+  case "$(basename "$n")" in rest-*) t=build/rest_test ;; *) t=build/host_test ;; esac
+  out="$($t "$p" "$n.ev" "$n.f32" $par)" || { echo "FAIL $(basename "$n"): $out"; fail=1; continue; }
   err="$(echo "$out" | sed 's/.*rel_rms \([0-9.]*\).*/\1/')"
   if awk "BEGIN{exit !($err > $TOL)}"; then echo "FAIL $(basename "$n"): $out"; fail=1; else echo "ok   $(basename "$n"): $out"; fi
 done
