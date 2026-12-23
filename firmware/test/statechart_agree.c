@@ -175,7 +175,7 @@ static int target_lock_count(uint32_t mod, uint32_t pat)
     return count;
 }
 
-static void observe(int id)
+static void observe(int64_t id)
 {
     uint32_t sh = 0x811C9DC5u, sk1, sk2, wipe;
     int sj;
@@ -276,12 +276,12 @@ static void observe(int id)
     };
     /* Build backwards: at most a space, a sign and ten digits per 32-bit field. Keep one write per observation,
      * including in forked children, without parsing a long printf format on every transition. */
-    char line[2 + 12 * (sizeof fields / sizeof fields[0])];
+    char line[2 + 21 + 12 * (sizeof fields / sizeof fields[0] - 1)];  /* replay ids can exceed 32 bits */
     char *end = line + sizeof line, *p = end;
     *--p = '\n';
     for (size_t i = sizeof fields / sizeof fields[0]; i; i--) {
         int64_t value = fields[i - 1];
-        uint32_t n = (uint32_t)(value < 0 ? -value : value);
+        uint64_t n = (uint64_t)(value < 0 ? -value : value);
         do {
             *--p = (char)('0' + n % 10u);
             n /= 10u;
@@ -667,9 +667,10 @@ static int replay(const char *fixture)
         return 2;
     observe(-1);
     while (fgets(line, sizeof line, stdin)) {
-        int depth, id;
+        int depth;
+        long long id;
         uint32_t dt;
-        if (sscanf(line, "%d %d %23s %u", &depth, &id, ev, &dt) != 4 || depth < 0 || depth > last + 1)
+        if (sscanf(line, "%d %lld %23s %u", &depth, &id, ev, &dt) != 4 || id < 0 || depth < 0 || depth > last + 1)
             return 2;
         if (depth == n) {
             stack = realloc(stack, (size_t)(n + 1) * sizeof *stack);

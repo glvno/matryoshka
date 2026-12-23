@@ -114,73 +114,94 @@ function enumerate(k: Compiled, start: Cfg, test: ((c: Cfg) => boolean) | undefi
     }
   }
   const cfgs: PackedCfgs = { length: space.size, cfg: space.cfg.bind(space) };
-  return { cfgs, untimed, enumerated };
+  return { cfgs, untimed, enumerated, space };
 }
 
 interface Visit { node: Node; depth: number; prefix: boolean }
 
-/** Same BFS as plan(), packed for the full agreement run. Siblings are consecutive ids. A shard takes a contiguous
- *  range of the depth-first walk, replaying the path to its first node so even a chart with a single huge root can
- *  split evenly. The first edge to a configuration owns its children; complement its destination to mark it. The
- *  root is never new, so -1 remains unambiguous for exits. */
+/** Same BFS as plan(). Store inputs, not a destination and outcome for each of a billion edges. The low bit
+ *  marks first visits: BFS assigns their destinations consecutively, starting at the parent's first child.
+ *  Recompute outcomes only for the part actually compared. Sending input to the firmware needs no chart steps. */
 export function replayPlan(k: Compiled, start: Cfg, test?: (c: Cfg) => boolean) {
-  const edges: { dest: Int32Array; code: Uint16Array | Uint32Array }[] = [];
-  const outcomes: Pick<Node, 'event' | 'coincident' | 'exit' | 'effects' | 'dt'>[] = [];
-  const index = k.events.map(() => new Map<Exit | null, Map<number | string, number>>());
-  const starts: Float64Array[] = [];
-  let count = 0, next = 0;
+  const codes: (Uint8Array | Uint16Array | Uint32Array)[] = [];
+  const inputs: Pick<Node, 'event' | 'dt' | 'coincident'>[] = k.events.map((_, event) => ({ event, dt: GAP }));
+  const waits = new Map<string, number>();
+  const starts: { base: number; offset: Uint32Array; child: Uint32Array }[] = [];
+  let count = 0, next = 0, child = 1;
   function begin(from: number) {
     while (next <= from) {
       const pos = next++ % BLOCK;
-      if (!pos) starts.push(new Float64Array(BLOCK));
-      starts[starts.length - 1][pos] = count;
+      if (!pos) starts.push({ base: count, offset: new Uint32Array(BLOCK), child: new Uint32Array(BLOCK) });
+      const block = starts[starts.length - 1];
+      block.offset[pos] = count - block.base;
+      block.child[pos] = child;
     }
   }
-  const startAt = (i: number) => starts[Math.floor(i / BLOCK)][i % BLOCK];
-  const plan = enumerate(k, start, test, (from, to, event, dt, { exit, effects }, fresh, coincident) => {
+  const startAt = (i: number) => {
+    const block = starts[Math.floor(i / BLOCK)];
+    return block.base + block.offset[i % BLOCK];
+  };
+  const childAt = (i: number) => starts[Math.floor(i / BLOCK)].child[i % BLOCK];
+  const { cfgs, untimed, enumerated, space } = enumerate(k, start, test, (from, _to, event, dt, _s, fresh, coincident) => {
     begin(from);
-    let variants = index[event].get(exit);
-    if (!variants) index[event].set(exit, variants = new Map());
-    const key = coincident ? `${dt}:${effects.join(',')}:${coincident.join(',')}` : effects.length ? `${dt}:${effects.join(',')}` : dt;
-    let code = variants.get(key);
-    if (code === undefined) {
-      code = outcomes.length;
-      variants.set(key, code);
-      outcomes.push({ event, coincident, exit, effects, dt: dt | 0 });
+    let input = event;
+    if (dt !== GAP || coincident) {
+      const key = `${event}:${dt}:${coincident ?? ''}`;
+      input = waits.get(key) ?? inputs.length;
+      if (input === inputs.length) {
+        waits.set(key, input);
+        inputs.push({ event, dt: dt | 0, coincident });
+      }
     }
-    const pos = count++ % BLOCK;
-    if (!pos) edges.push({ dest: new Int32Array(BLOCK), code: new Uint16Array(BLOCK) });
-    const block = edges[edges.length - 1];
-    if (code > 0xffff && block.code instanceof Uint16Array) block.code = new Uint32Array(block.code);
-    block.dest[pos] = fresh ? ~to : to;
-    block.code[pos] = code;
+    const code = input * 2 + Number(fresh), pos = count++ % BLOCK;
+    if (fresh) child++;
+    if (!pos) codes.push(new Uint8Array(BLOCK));
+    const b = codes.length - 1;
+    if (code > 0xffff && !(codes[b] instanceof Uint32Array)) codes[b] = new Uint32Array(codes[b]);
+    else if (code > 0xff && codes[b] instanceof Uint8Array) codes[b] = new Uint16Array(codes[b]);
+    codes[b][pos] = code;
   });
-  begin(plan.cfgs.length);
-  // The BFS numbers every child after its parent. Sum subtrees backwards, without a parent or via table.
-  const size = count <= 0xffffffff ? new Uint32Array(plan.cfgs.length) : new Float64Array(plan.cfgs.length);
+  begin(cfgs.length);
+  // The children of each configuration form a contiguous range, including when it has no outgoing edges.
+  const size = count <= 0xffffffff ? new Uint32Array(cfgs.length) : new Float64Array(cfgs.length);
   for (let i = size.length - 1; i >= 0; i--) {
-    const first = startAt(i), end = startAt(i + 1);
-    let n = end - first;
-    for (let id = first; id < end; id++) {
-      const dest = edges[Math.floor(id / BLOCK)].dest[id % BLOCK];
-      if (dest < -1) n += size[~dest];
-    }
+    let n = startAt(i + 1) - startAt(i);
+    const end = childAt(i + 1);
+    for (let j = childAt(i); j < end; j++) n += size[j];
     size[i] = n;
   }
-  function* walk(lo: number, hi: number, from = 0, pos = 0, depth = 0, parent = -1): Generator<Visit> {
+  // A shard replays the path to its first node, but counts only its own contiguous depth-first interval.
+  interface Edge { id: number; parent: number; from: number; child: number; input: number; depth: number; prefix: boolean }
+  function* edges(lo: number, hi: number, from = 0, pos = 0, depth = 0, parent = -1): Generator<Edge> {
     const end = startAt(from + 1);
+    let nextChild = childAt(from);
     for (let id = startAt(from); id < end && pos < hi; id++) {
-      const block = edges[Math.floor(id / BLOCK)], offset = id % BLOCK, dest = block.dest[offset];
-      const to = dest < -1 ? ~dest : dest, children = dest < -1 ? size[to] : 0;
+      const code = codes[Math.floor(id / BLOCK)][id % BLOCK];
+      const child = code & 1 ? nextChild++ : 0, children = child ? size[child] : 0;
       if (pos + children >= lo) {
-        const { event, coincident, exit, effects, dt } = outcomes[block.code[offset]];
-        yield { node: { id, parent, from, to, dt, event, coincident, exit, effects }, depth, prefix: pos < lo };
-        if (children) yield* walk(lo, hi, to, pos + 1, depth + 1, id);
+        yield { id, parent, from, child, input: code >>> 1, depth, prefix: pos < lo };
+        if (children) yield* edges(lo, hi, child, pos + 1, depth + 1, id);
       }
       pos += children + 1;
     }
   }
-  return { ...plan, count, walk };
+  function* commands(lo: number, hi: number) {
+    for (const { id, depth, input } of edges(lo, hi)) {
+      const { event, dt } = inputs[input];
+      yield { id, depth, event, dt };
+    }
+  }
+  function* walk(lo: number, hi: number): Generator<Visit> {
+    const read = reader(k, cfgs);
+    for (const { id, parent, from, child, input, depth, prefix } of edges(lo, hi)) {
+      const { event, dt, coincident } = inputs[input];
+      const { next, exit, effects } = advance(k, read(from), event, coincident);
+      const to = exit ? -1 : child || space.find(next);
+      if (to >= cfgs.length) throw new Error(`controls-chart: new destination during replay at ${id}`);
+      yield { node: { id, parent, from, to, dt, event, coincident, exit, effects }, depth, prefix };
+    }
+  }
+  return { cfgs, untimed, enumerated, count, commands, walk };
 }
 
 /** the harness's fields, in the order statechart_agree.c observe prints them */

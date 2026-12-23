@@ -13,6 +13,7 @@
 // presses: the chart's chord stays held.
 import { and, not, or } from '../../bindings.ts';
 import type { Guard, Region, Transition } from '../../format.ts';
+import { cancelClear } from '../clear.ts';
 import type { Alphabet } from '../common.ts';
 import type { Slice } from '../compose.ts';
 
@@ -71,8 +72,7 @@ export function steprec(a: Alphabet): Slice {
     ],
   };
 
-  /** SEQ + REC twice clears the pattern, as on STEPS (seq_clear_press: CLEAR name? REC AGAIN, 3 s); another button the
-   *  layout has not eaten, SEQ let go, a key, a knob cancels */
+  /** SEQ + REC twice clears the pattern, as on STEPS (seq_clear_press: CLEAR name? REC AGAIN, 3 s). */
   // (on step record's page only: STEPS has its own question, S1's `clear`)
   const clear = and(ON, fires('edges.clear', 'press REC'));
   const CLEAR: Region = {
@@ -81,10 +81,7 @@ export function steprec(a: Alphabet): Slice {
     on: has('REC') ? [
       { on: 'press REC', from: ['idle'], if: clear, to: 'asking', do: ['sr_ask_clear'] },
       { on: 'press REC', from: ['asking'], if: clear, to: 'idle', do: ['sr_clear_pattern'] },
-      ...a.buttons.filter((b) => b !== 'REC').map((b): Transition => ({ on: `press ${b}`, from: ['asking'], if: `#reaches:edges.clear_cancel@press ${b}`, to: 'idle', do: ['sr_clear_cancel'], group: 'srclear.cancel' })),
-      ...(has('SEQ') ? [{ on: 'release SEQ', from: ['asking'], if: '#reaches:edges.clear_cancel@release SEQ', to: 'idle', do: ['sr_clear_cancel'] }] : []),
-      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['asking'], to: 'idle', do: ['sr_clear_cancel'] })),
-      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['asking'], if: 'help:closed|quick', to: 'idle', do: ['sr_clear_cancel'] })),
+      ...cancelClear(a, 'srclear.cancel', 'sr_clear_cancel'),
       { on: 'after srclear3s', from: ['asking'], to: 'idle' },
     ] : [],
   };

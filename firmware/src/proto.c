@@ -1455,9 +1455,10 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         return 1;
     switch (f[3]) {
     case C_DEVICE_SETTINGS: {
-        uint8_t out[37];                                     /* (37: the read 3's, D-1460, D-1128, D-908) */
-        uint32_t count=(uint32_t)m1_device_settings(d,len,out);
-        m1_reply(R_DEVICE_SETTINGS,out,count);
+        uint8_t out[37];                                     /* ASK TO SAVE: 37 bytes pack to 43, plus 6 for the frame */
+        _Static_assert(6u + (8u * sizeof out + 6u) / 7u <= sizeof m1_tx, "DEVICE_SETTINGS must fit a long reply");
+        uint32_t count = (uint32_t)m1_device_settings(d, len, out);
+        m1_reply_long(R_DEVICE_SETTINGS, out, count);
         break;
     }
     case C_MASTER_EQ: {                                      /* #1107: -> MASTER_EQ (main.c m1_master_eq) */
