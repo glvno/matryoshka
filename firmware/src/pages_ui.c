@@ -82,6 +82,7 @@ static char pg_pname[PG_DEVS][17] UI_POOL;             /* the preset each device
 static uint32_t pg_pstructure[PG_DEVS] UI_POOL;        /* remembered namespace; 0: infer a saved name from its values */
 static ppage_t pg_page[PG_PAGES] UI_POOL;
 static uint32_t pg_ndev, pg_npage, pg_built_gen = 0xFFFFFFFFu, pg_built_at;
+static uint8_t pg_built_ver;                            /* the binary's format then */
 static uint32_t pg_cur_dev, pg_cur_page;                /* the focus: the device and its page K1..K4 turn */
 static uint8_t home_count, home_index, home_mod;        /* HOME held on STEPS: the armed devices, this one's index and driver */
 static int home_view(void) { return ctl_modern && home_count; }
@@ -268,7 +269,7 @@ static uint8_t dp_ph;
  * sets the others itself */
 static void more_set(const uint8_t *x, int32_t v)
 {
-    uint32_t i;
+    uint32_t i, was;
     for (i = 0; x && i < x[0]; i++) {
         uint32_t m = x[1u + 2u * i], j = x[2u + 2u * i];
         const def_t *d;
@@ -277,8 +278,11 @@ static void more_set(const uint8_t *x, int32_t v)
         d = &DEFS[eng_type(m)];
         if (dp_ph != DP_PH_BIN)
             eng_preset_param(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j)));   /* (eng_set_param's, unless a preset loads: #1545) */
-        if (dp_ph != DP_PH_ENG)
+        if (dp_ph != DP_PH_ENG) {
+            was = pg_built_at;
             m1_patch_param(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j)));
+            x += (int32_t)(pg_built_at - was);          /* (the binary moved under x: pages_follow) */
+        }
     }
 }
 
@@ -662,6 +666,7 @@ static void pages_build(void)
     pg_ndev = pg_npage = 0;
     pg_built_gen = pages_gen();
     pg_built_at = at = p ? pages_at(p, len) : 0;
+    pg_built_ver = p ? p[1] : 0u;
     pg_strip_dirty = 1;
     lag_clear();
     if (!at || !eng_devices_end(p, len, at))
@@ -848,6 +853,46 @@ static int32_t eff_now(uint32_t m, uint32_t j, const def_t *d, int32_t v)
 }
 
 /* the model, current with the running patch */
+/* An edit made a module's record in the running binary longer or shorter (proto.c m1_patch_param): what stands after the
+ * records, the device pages and the extras among it, has moved with it. The places kept here follow at once: a preset's
+ * walk (ds_walk) and a row's further parameters read the next module and parameter through them between two edits, and a
+ * stale one sends the values to other modules (Main's tempo went to 20). A raise to another format: all read again */
+static uint32_t pg_at_moved;                            /* pages_follow's: how far */
+static const uint8_t *pg_follow(const uint8_t *q, const uint8_t *p, uint32_t len)
+{
+    return q >= p + pg_built_at && q < p + (uint32_t)(len - pg_at_moved) ? q + (int32_t)pg_at_moved : q;   /* (a name may stand in DEFS instead) */
+}
+static __attribute__((noinline)) void pages_follow(void)
+{
+    uint32_t len, at, d, k;
+    const uint8_t *p = pages_src(&len);
+    if (pg_built_gen != pages_gen() || !pg_built_at || pg_built_at == 0xFFFFFFFFu || !p)
+        return;                                         /* (not read yet, or to be read again: pages_ensure) */
+    if (p[1] != pg_built_ver) {
+        pages_build();
+        return;
+    }
+    at = pages_at(p, len);
+    if (!(pg_at_moved = at - pg_built_at))
+        return;
+    for (d = 0; d < pg_ndev; d++) {
+        pdev_t *x = &pg_dev[d];
+        x->name = (const char *)pg_follow((const uint8_t *)x->name, p, len);
+        x->rows = pg_follow(x->rows, p, len);
+        x->mem = pg_follow(x->mem, p, len);
+    }
+    for (d = 0; d < pg_npage; d++) {
+        ppage_t *g = &pg_page[d];
+        g->name = (const char *)pg_follow((const uint8_t *)g->name, p, len);
+        for (k = 0; k < g->nrows; k++) {
+            g->lab[k] = (const char *)pg_follow((const uint8_t *)g->lab[k], p, len);
+            if (g->xo[k] && g->mod[k] != VOICE_ROW)     /* (a voice row's xo is its module) */
+                g->xo[k] = (uint16_t)(g->xo[k] + pg_at_moved);
+        }
+    }
+    pg_built_at = at;
+}
+
 static void pages_ensure(void)
 {
     uint32_t len;
