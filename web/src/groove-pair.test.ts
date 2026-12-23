@@ -184,16 +184,16 @@ describe('two instruments on one FM-1', () => {
     expect(keyFeed(p, map)?.id).toBe(beat.id);
     expect(new Set(beat.notes!.map(n => n.note))).toEqual(new Set([36, 38, 42]));
     expect(cards(p)[0].params.map(r => r.label)).toEqual(['kick', 'snare', 'clap', 'hats']);
-    const pinned = solvePair(choice('Hera 6', 6, true), kit);
+    const pinned = solveGroup([choice('Hera 6', 6, true), kit, choice('Algo Four', 8)]);
     expect(pinned.patch).toBeNull();
-    expect(pinned.voices).toEqual([6, null]);
+    expect(pinned.voices).toEqual([6, null, 8]);
     expect(pinned.reasons.join(' ')).toContain('CPU');
   });
 
   it('keeps music and every name reserve on a lineup with little room left', () => {
     const result = solveGroup([choice('909 Core'), choice('Monolith D'), choice('Monolith D')]);
     const p = reopen(result, [], 3);
-    expect(result.room).toBe(false);
+    expect(result.free).toBeLessThan(512);
     for (const card of cards(p)) card.preset = 'Long name 12';
     expect(encodePatch(p, false, 0, 1).length).toBeLessThanOrEqual(DEVICE.bytes);
   });
