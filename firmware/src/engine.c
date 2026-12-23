@@ -5760,8 +5760,11 @@ static uint8_t tun_blk;                           /* the table moved in this ren
 /* adaptive just intonation (#1834, below), one object in .lowram on the device (zeroed at boot; the RAM region has no
  * room). mode (eng_tuning_adapt): 0 off, 1 zero-sum, 2 + k anchored on key k; cur: the chord taken + 1 (root x 8 + shape;
  * 0 none yet); cand: the one leading + 1; mask: the last block's pitch classes (bits 0..11), the blocks the chord
- * leading has led (bits 12..14) and AD_WANT (an adapt scale ran in the last block: the analysis runs); out, out_ms: the chord TUNING OUT sent last and when (eng_adapt_out, the main loop's) */
+ * leading has led (bits 12..14); out, out_ms: the chord TUNING OUT sent last and when (eng_adapt_out, the main loop's) */
 static struct { uint16_t mask, out_ms; uint8_t cur, cand, out; volatile uint8_t mode; } ad ENG_LOWRAM;
+static uint8_t ad_want;                           /* an adapt scale ran in the last block: the analysis runs. A byte of its own, which the
+                                                   * Quantizers of either core set (ENG_FLAG_SET, #2134); .lowram is full */
+#define ENG_FLAG_SET(x) __atomic_store_n(&(x), 1u, __ATOMIC_RELAXED)   /* (a plain byte store on the FM-1) */
 void eng_tuning(const int16_t *q16, int now)
 {
     uint32_t i;
@@ -5804,7 +5807,6 @@ ENG_RARE void tun_take(void)
 #define AD_COMMA 1175                             /* the syntonic comma 81/80, octaves Q16 */
 #define AD_HOLD 8u
 #define AD_BONUS 3
-#define AD_WANT 0x8000u                         /* ad.mask: an adapt scale ran in the last block (m_quant) */
 #define AD_STEP ((AD_COMMA * 1280 + (int32_t)ENG_SR / 2) / (int32_t)ENG_SR)   /* per block of 128 frames */
 static const uint16_t AD_SHAPES[8] = {0x091, 0x089, 0x491, 0x489, 0x891, 0x049, 0x0A1, 0x085};   /* maj min 7 m7 maj7 dim sus4 sus2 */
 static const int16_t AD_PURE[12] = {0, 641, 214, 854, -747, -107, 534, 107, 747, -854, 961, -641};   /* (tuning.ts) */
@@ -5904,7 +5906,7 @@ static void ad_block(void)
             tun_blk = 1;
         }
     }
-    if (!ad.mode && !(ad.mask & AD_WANT))         /* (nothing adapts: no analysis, no cost) */
+    if (!ad.mode && !ad_want)                      /* (nothing adapts: no analysis, no cost) */
         return;
     for (i = 0, j = 0; i < E.nmod && !j; i++)     /* (Main's keys into a Drum map play drums: the shared keyboard's */
         j = E.node[i].type == T_DRUMMAP && E.node[i].ksrc == 1u;   /* part does not count) */
@@ -5931,6 +5933,7 @@ static void ad_block(void)
         cnt = 0;
     }
     ad.mask = (uint16_t)(m | cnt << 12);
+    ad_want = 0;
     if (ENG_RARELY(ad.mode)) {
         int16_t t[12], d[12];
         ad_table((int32_t)ad.cur - 1, (int32_t)ad.mode - 2, t);
@@ -16888,7 +16891,7 @@ static __attribute__((noinline)) void m_quant(const node_t *nd, inst_t *it, uint
     lim = f ? 1 << 22 : 1 << 27;
     if (ENG_RARELY(si >= AD_SI)) {               /* an adapt scale (#1834): its table glides to the chord's; a new choice */
         int16_t t[12];                           /* takes it at once */
-        ad.mask |= AD_WANT;                      /* (the analysis runs from the next block) */
+        ENG_FLAG_SET(ad_want);                   /* (the analysis runs from the next block) */
         ad_table((int32_t)ad.cur - 1, si == AD_SI ? -1 : root, t);
         if (si != it->s.qn.si || !it->s.qn.ok)
             for (adm = 1, i = 0; i < 12u; i++)
