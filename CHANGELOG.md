@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
++
++- **Fixed:** Switching to a preset that turns on Chorus could cause a click while you held a note, for example on Silver Box.
 
 ## 1.45.0 — 2026-12-22
 

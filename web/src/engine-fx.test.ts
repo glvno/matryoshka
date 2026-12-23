@@ -67,6 +67,41 @@ describe('FX rack engine behavior (the factory master FX bus as an FX drawer)', 
     expect(JSON.stringify(f.patch)).toBe(saved);
   });
 
+  it.each([false, true])('tapers both Chorus taps through a preset glide and restart (compile=%s)', compile => {
+    const f = stereo(['drive', 'delay', 'reverb']), e = new Engine(SR);
+    e.load(f.patch, compile);
+    for (const restart of [false, true]) {
+      const x = restart ? -0.125 : 0.125;
+      if (restart) {
+        e.setFx(0, false);
+        render(e, 37);
+        render(e, 1024);
+      }
+      e.setParam(f.left, 'value', x);
+      e.setParam(f.right, 'value', x);
+      e.setFx(0, true);
+      let l = x, r = x, peak = 0;
+      for (let block = 0; block < 16; block++) {
+        const k = restart ? 0 : Math.min(1, (block + 1) / 10);
+        for (const id of f.bus.stages[0].targets) {
+          e.setParam(id, 'depth', 0.5 - 0.34 * k);
+          e.setParam(id, 'rate', 0.6 - 0.3 * k);
+          e.setParam(id, 'mix', 0.5 - 0.36 * k);
+        }
+        const out = render(e, 128);
+        for (let i = 0; i < 128; i++) {
+          peak = Math.max(peak, Math.abs(out.l[i] - l), Math.abs(out.r[i] - r));
+          l = out.l[i];
+          r = out.r[i];
+        }
+        if (!block) expect(Math.max(Math.abs(l), Math.abs(r))).toBeLessThan(Math.abs(x));
+      }
+      expect(peak * 65536).toBeLessThanOrEqual(restart ? 16 : 256);
+      expect(l).toBeCloseTo(x, 6);
+      expect(r).toBeCloseTo(x, 6);
+    }
+  });
+
   it.each([false, true])('spills only mono wet over untouched stereo dry and admits no new OFF input (compile=%s)', compile => {
     const f = stereo(['drive', 'chorus', 'delay']), e = new Engine(SR);
     params(f, 0, { size: 0.8, mod: 0 });

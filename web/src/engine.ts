@@ -2319,6 +2319,10 @@ export class Engine {
       ctx.inp[thru] = this.fxZero;
       if (fedR) ctx.inp[rin] = this.fxZero;
     }
+    if (node.type === 'chorus' && (!st.on || gain < FX_RAMP)) {
+      ctx.lineGain = gain / FX_RAMP;
+      ctx.lineStep = (st.on ? 1 : -1) / FX_RAMP;
+    }
     node.impl.process(ctx, inst.state);
     ctx.inp[thru] = input;
     if (fedR) ctx.inp[rin] = inputR;
