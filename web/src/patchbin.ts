@@ -165,7 +165,7 @@ import { devicesOf, isVoiceRow, NAME_MAX, type Device, type Page, type PageRow }
 import { allModules, assembliesOf, assemblyById, chainHelpers, deviceModules, effectsOf, ROW_NAMES_MAX } from './assembly';
 import { structureAndRows } from './structure';
 import { CPU, cpuEstimate, cpuSettings, planCosts, type CpuEstimate } from './cpu';
-import { schedule, type Schedule } from './schedule';
+import { fittingSchedule, schedule, type Schedule } from './schedule';
 import { instIsEngine } from './engines';
 import { engineUnreached } from './arm';
 import { rackPlan, rackTargets } from './rack-plan';
@@ -1876,8 +1876,8 @@ function scheduledLines(p: Patch, groups: DeviceGroup[], s: Schedule): LineBudge
 export function deviceBuffers(source: Patch): number {
   const { patch: p, groups } = deviceView(source, true);
   const { rig, table } = planCosts(CPU);
-  const s = schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source));
-  return signalBuffers(p, groups, false, s.on && scheduledLines(p, groups, s).fits ? s : undefined).physical;
+  const s = fittingSchedule((plain) => schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source), plain), (q) => scheduleFits(p, groups, q));
+  return signalBuffers(p, groups, false, s.on ? s : undefined).physical;
 }
 export const KEY_ROUTING_BYTES = 8040;
 function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBudget {

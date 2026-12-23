@@ -39,8 +39,8 @@ const bin = process.argv.includes('--harness') ? resolve(arg('--harness', '')) :
 const events = k.events.map((e) => e.replace(' ', '_'));
 function* input(lo: number, hi: number) {
   let chunk = '';
-  for (const { node: n, depth } of p.walk(lo, hi)) {
-    chunk += `${depth} ${n.id} ${events[n.event]} ${n.dt}\n`;
+  for (const { id, depth, event, dt } of p.commands(lo, hi)) {
+    chunk += `${depth} ${id} ${events[event]} ${dt}\n`;
     if (chunk.length >= 16384) { yield chunk; chunk = ''; }
   }
   if (chunk) yield chunk;

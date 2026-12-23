@@ -21,7 +21,7 @@ export function signalBuffers(p: Patch, groups: DeviceGroup[], separate = false,
   const scheduled = sched?.on ? sched : undefined;
   const lane = (m: number, v: number): number => scheduled ? scheduled.lane[m][v] : split(m) ? v & 1 : 0;
   const late = (m: number): boolean => ['output', 'fm1', 'arp', 'part'].includes(p.modules[m].type);
-  const { order } = restOrder(x);
+  const order = scheduled?.order ?? restOrder(x).order;
   const pos: number[] = [], segmentEnd: number[] = [];
   order.forEach((m, k) => { pos[m] = k; });
   for (let k = order.length - 1; k >= 0; k--) {

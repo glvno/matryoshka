@@ -77,15 +77,15 @@ APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
 # the source would instead stop this compiler inlining across the two sections and change the code. Code from the flash
 # runs through a 32 KB instruction cache that a block's code overflows, so most of it is fetched again every block (about
 # 2 us a 64-byte line); the list is the code with the most of those fetches per byte, in the emulator's timing model:
-# tools/pick_fast_text.py, over the 21 factory patches held and four playing groovebox patches, half each (#2140,
-# 2026-12-22). Audio code first: main-loop code counts for less, as it has no deadline. The Reverb's kernel (2.7 KB) is
-# not in it: with a Reverb on, its room is worth as much to the rest, and with it off it was wasted.
+# tools/pick_fast_text.py, over the 21 factory patches held and playing groovebox patches, half each (#2140). Main-loop
+# fills count 30 % of audio fills. Keep reverb_kernel despite its size: without it Briefcase 3 and Canvas both lost over
+# 60 us a block on the rig (1.45). Check both layouts: changing this list also changes inlining and placement in flash
+# (size_fns.py).
 # It must fit in NOINIT after .noinit (build.py checks), and nothing in it may run before fm1_cstart copies it there (the
 # P33 helpers that read the reset reason do). Only this file's functions: the compiler-rt helpers are not renamed.
 # Calls and tail calls between the flash and NOINIT are the 4-byte forms, within their +-4 MiB reach
 # (tools/emu/src/isa_tests.rs). ENG_RAMCODE=0 leaves everything in the flash. A benchmark build (M1_BENCH=1) defaults to
-# 0: its buffers in NOINIT (bench.c, about 4.8 KB) leave no room for the list there. The list's last entry, lcd_blit, went
-# back to the flash when format 73's wavetables (#1473) grew eng_section_at past NOINIT's last 0 B.
+# 0: its buffers in NOINIT (bench.c, about 4.8 KB) leave no room for the list there.
 RAMCODE = os.environ.get("ENG_RAMCODE", "0" if os.environ.get("M1_BENCH") == "1" else "1")
 FAST_TEXT = (
     "eng_once_state", "steps_sounding", "mset_none", "steps_len", "bt_c1_job", "m_const", "head_free",

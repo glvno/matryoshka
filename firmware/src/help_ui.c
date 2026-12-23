@@ -579,6 +579,8 @@ static void help_open(uint32_t which)
 {
     if (help_on == which)
         return;
+    if (ctl_modern && (seq_clear_at || song_del_at))
+        seq_clear_cancel();                         /* a palette key's release can open SAVE CHANGES? without a new press */
     help_on = (uint8_t)which;
     help_tab = 0;
     help_top = 0;

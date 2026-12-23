@@ -8,6 +8,7 @@
 // view's pattern, as on STEPS (seq_clear_press; the owner 2026-12-20, D-1948).
 import { and } from '../../bindings.ts';
 import type { Exit, Guard, Region, Transition } from '../../format.ts';
+import { cancelClear } from '../clear.ts';
 import type { Alphabet } from '../common.ts';
 import type { Slice } from '../compose.ts';
 
@@ -68,20 +69,15 @@ export function tracks(a: Alphabet): Slice {
     ],
   };
   /** SEQ + REC twice, as on STEPS (S1's clear): the clear asks (CLEAR P01? REC AGAIN), REC again within SEQ_CLEAR_MS clears
-   *  the track in view's pattern with its P-locks (CLEARED); another button the layout has not eaten, SEQ let go, a key, a
-   *  knob cancels (seq_clear_press / BF_EDGES_CLEAR_CANCEL, D-1948) */
+   *  the track in view's pattern with its P-locks (CLEARED). */
   const clear = fires('edges.clear', 'press REC');
-  const knobOpen: Guard = 'help:closed|quick';
   const TCLEAR: Region = {
     id: 'tclear', owner: 'S2', states: ['idle', 'asking'], initial: 'idle',
     timers: [{ id: 'tclear3s', ms: 3000, states: ['asking'] }],
     on: a.buttons.includes('REC') ? [
       { on: 'press REC', from: ['idle'], if: and(ON, clear), to: 'asking', do: ['tclear_ask'] },
       { on: 'press REC', from: ['asking'], if: and(ON, clear), to: 'idle', do: ['tclear_pattern'] },
-      ...a.buttons.filter((b) => b !== 'REC').map((b): Transition => ({ on: `press ${b}`, from: ['asking'], if: `#reaches:edges.clear_cancel@press ${b}`, to: 'idle', do: ['tclear_cancel'], group: 'tclear.cancel' })),
-      ...(a.buttons.includes('SEQ') ? [{ on: 'release SEQ', from: ['asking'], if: '#reaches:edges.clear_cancel@release SEQ', to: 'idle', do: ['tclear_cancel'] }] : []),
-      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['asking'], to: 'idle', do: ['tclear_cancel'] })),
-      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['asking'], if: knobOpen, to: 'idle', do: ['tclear_cancel'] })),
+      ...cancelClear(a, 'tclear.cancel', 'tclear_cancel'),
       { on: 'after tclear3s', from: ['asking'], to: 'idle' },
     ] : [],
   };

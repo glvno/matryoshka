@@ -16,11 +16,12 @@
 // after a change to its length (`plen`) none at all.
 import { and, FALSE, not, or, TRUE } from '../../bindings.ts';
 import type { Guard, Region, Transition } from '../../format.ts';
+import { cancelClear } from '../clear.ts';
 import type { Alphabet } from '../common.ts';
 import type { Slice } from '../compose.ts';
 
 export function steps(a: Alphabet): Slice {
-  const ON: Guard = 'page:STEPS', noHelp: Guard = 'help:closed', knobOpen: Guard = 'help:closed|quick';
+  const ON: Guard = 'page:STEPS', noHelp: Guard = 'help:closed';
   const DRUM: Guard = and(ON, '@drum');   // (a drum grid: its keys are the steps and rows; the roll's play, D-809)
   const whites = a.keys.filter((k) => k.keyClass === 'white').map((k) => k.id);
   const blacks = a.keys.filter((k) => k.keyClass === 'black').map((k) => k.id);
@@ -160,8 +161,7 @@ export function steps(a: Alphabet): Slice {
     ],
   };
 
-  /** SEQ + REC twice: the clear asks (CLEAR name? REC AGAIN), REC again within SEQ_CLEAR_MS clears; another button the
-   *  layout has not eaten, SEQ let go, a key, a knob cancels (seq_clear_press / BF_EDGES_CLEAR_CANCEL, D-534, D-1948) */
+  /** SEQ + REC asks (CLEAR name? REC AGAIN); REC again within SEQ_CLEAR_MS clears the pattern or the selected locks. */
   const clear = fires('edges.clear', 'press REC');
   const CLEAR: Region = {
     id: 'clear', owner: 'S1', states: ['idle', 'asking'], initial: 'idle',
@@ -170,11 +170,7 @@ export function steps(a: Alphabet): Slice {
       { on: 'press REC', from: ['idle'], if: and(ON, clear), to: 'asking', do: ['ask_clear'] },
       { on: 'press REC', from: ['asking'], if: and(ON, clear, not(hand)), to: 'idle', do: ['clear_pattern'] },
       { on: 'press REC', from: ['asking'], if: and(ON, clear, hand), to: 'idle', do: ['clear_locks'] },
-      // (one rule split by button; the pass row comes before the rows that eat a press, so every button reaches it, F10)
-      ...a.buttons.filter((b) => b !== 'REC').map((b): Transition => ({ on: `press ${b}`, from: ['asking'], if: `#reaches:edges.clear_cancel@press ${b}`, to: 'idle', do: ['clear_cancel'], group: 'clear.cancel' })),
-      ...(a.buttons.includes('SEQ') ? [{ on: 'release SEQ', from: ['asking'], if: '#reaches:edges.clear_cancel@release SEQ', to: 'idle', do: ['clear_cancel'] }] : []),
-      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['asking'], to: 'idle', do: ['clear_cancel'] })),
-      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['asking'], if: knobOpen, to: 'idle', do: ['clear_cancel'] })),
+      ...cancelClear(a, 'clear.cancel', 'clear_cancel'),
       { on: 'after clear3s', from: ['asking'], to: 'idle' },                                        // asked in vain
     ] : [],
   };

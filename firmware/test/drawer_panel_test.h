@@ -90,7 +90,7 @@ static int drt_kept(const uint8_t *src, uint32_t ls, const uint8_t *a, uint32_t 
             if (a[ra] != src[rb] || (a[1] == src[1] && na != nb))
                 return 0;
             for (q = 0; q < na && q < nb; q++)
-                if (rd32(a + ra + eng_rec_head(a[1]) + 4u * q) != rd32(src + rb + eng_rec_head(src[1]) + 4u * q))
+                if (eng_rec_get(a, ra, q) != eng_rec_get(src, rb, q))
                     return 0;
         }
     }
@@ -135,6 +135,27 @@ static int drt_wiring(const uint8_t *p, uint32_t len, uint32_t own, uint64_t *ou
     return (int)n;
 }
 
+/* factory patch i into buf: as the firmware has it, or with drt_packed its packed form (#1450: values at their codes' places) */
+static int drt_packed;
+static uint32_t drt_npacked;
+static int32_t drt_patch(uint32_t i, uint8_t *buf, uint32_t cap)
+{
+    char nm[M1_NAME + 1u], path[96];
+    FILE *f;
+    int32_t n;
+    if (!drt_packed)
+        return fc_patch(i, buf, cap);
+    memset(nm, 0, sizeof nm);
+    if (fc_patch_info(i, nm, 0, 0))
+        return -1;
+    snprintf(path, sizeof path, "build/panel-fixtures/packed/%s.m1p", nm);
+    if (!(f = fopen(path, "rb")))
+        return -1;
+    n = (int32_t)fread(buf, 1, cap, f);
+    fclose(f);
+    drt_npacked += eng_packed(buf) != 0;
+    return n;
+}
 /* the factory set's drawers: every distinct chain, every instrument that owns a non-empty drawer */
 static void drt_gather(void)
 {
@@ -144,7 +165,7 @@ static void drt_gather(void)
     drt_nchains = drt_ntgt = 0;
     for (i = 0; i < fc_npatches(); i++) {
         uint32_t at, e, nd;
-        if ((len = fc_patch(i, drt_src, sizeof drt_src)) <= 0 || !(at = eng_section_at(drt_src, (uint32_t)len, ENG_SEC_FX))
+        if ((len = drt_patch(i, drt_src, sizeof drt_src)) <= 0 || !(at = eng_section_at(drt_src, (uint32_t)len, ENG_SEC_FX))
             || !(drt_src[7] & (ENG_FLAG_FX_BUS >> 8)))
             continue;
         for (k = 0, e = at + 1u; k < drt_src[at]; k++)
@@ -189,11 +210,12 @@ static void drt_splice_all(void)
     check("drawer rebuild: the factory set has drawers to splice (chains, instruments)", drt_nchains >= 4u && drt_ntgt >= 4u);
     for (t = 0; t < drt_ntgt; t++) {
         const uint32_t *home = drt_chain[drt_tgt_chain[t]], nh = drt_chain_n[drt_tgt_chain[t]];
-        if ((ls = fc_patch(drt_tgt_patch[t], drt_src, sizeof drt_src)) <= 0 || fc_patch_info(drt_tgt_patch[t], nm, 0, 0))
+        if ((ls = drt_patch(drt_tgt_patch[t], drt_src, sizeof drt_src)) <= 0 || fc_patch_info(drt_tgt_patch[t], nm, 0, 0))
             continue;
         cassia |= !strcmp(nm, "CASSIA 1");
         na = drt_wiring(drt_src, (uint32_t)ls, drt_tgt_own[t], drt_ca, tya);
-        for (c = 0; c < drt_nchains; c++) {
+        for (c = 0; c < drt_nchains; c += drt_packed ? 3u : 1u) {   /* (packed: every third chain; all 864 splices passed
+                                                         * when the form was new, and take as long as the rest of the suite) */
             const char *why = 0;
             if (c == drt_tgt_chain[t])
                 continue;
@@ -687,6 +709,12 @@ static void drt_older_rebuild(void)
 
 static void drawer_suite(void)
 {
+    drt_packed = 1;                                     /* (first the packed patches, then the rest as the firmware has them) */
+    drt_npacked = 0;
+    printf("      (the factory patches packed:)\n");
+    drt_splice_all();
+    check("drawer rebuild: the patches were packed", drt_npacked > 2u * drt_ntgt - 1u);
+    drt_packed = 0;
     drt_splice_all();
     drt_preset_load();
     drt_older_rebuild();

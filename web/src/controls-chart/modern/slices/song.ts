@@ -19,11 +19,12 @@
 // column those knobs prepare a new entry without writing it. K4 reads bars only. Agreement checks the target's data.
 import { and, not, or } from '../../bindings.ts';
 import type { Guard, Region, Transition } from '../../format.ts';
+import { cancelClear } from '../clear.ts';
 import type { Alphabet } from '../common.ts';
 import type { Slice } from '../compose.ts';
 
 export function song(a: Alphabet): Slice {
-  const ON: Guard = 'page:SONG', knobOpen: Guard = 'help:closed|quick';
+  const ON: Guard = 'page:SONG';
   const fires = (f: string, e: string): Guard => `#fires:${f}@${e}`;
   const has = (b: string) => a.buttons.includes(b);
   const [W1, W2] = a.keys.filter((k) => k.keyClass === 'white').map((k) => k.id);
@@ -113,10 +114,7 @@ export function song(a: Alphabet): Slice {
     on: has('REC') && has('SEQ') ? [
       { on: 'press REC', from: ['idle'], if: and(fires('edges.clear', 'press REC'), noTake), to: 'asking', do: ['song_ask'] },
       { on: 'press REC', from: ['asking'], if: clears, to: 'idle', do: ['song_clear'] },
-      ...a.buttons.filter((b) => b !== 'REC').map((b): Transition => ({ on: `press ${b}`, from: ['asking'], if: `#reaches:edges.clear_cancel@press ${b}`, to: 'idle', do: ['song_cancel'], group: 'sdel.cancel' })),
-      { on: 'release SEQ', from: ['asking'], if: '#reaches:edges.clear_cancel@release SEQ', to: 'idle', do: ['song_cancel'] },
-      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: ['asking'], to: 'idle', do: ['song_cancel'] })),
-      ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: ['asking'], if: knobOpen, to: 'idle', do: ['song_cancel'] })),
+      ...cancelClear(a, 'sdel.cancel', 'song_cancel'),
       { on: 'after sdel3s', from: ['asking'], to: 'idle' },
     ] : [],
   };

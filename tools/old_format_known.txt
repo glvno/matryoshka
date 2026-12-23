@@ -281,3 +281,6 @@ v1.42.2 steps-song-slim
 #   track at once, its pass going on from the step it is on, instead of waiting for the pass end.
 v1.43.0 steps-ratchet-swing
 v1.43.0 steps-ratchet-swing-trig
+
+# v1.44.0, #552 (in #2147): switching Chorus fades the samples written to its delay line too, to prevent a click.
+v1.44.0 fx-drawers

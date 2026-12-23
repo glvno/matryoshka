@@ -1397,6 +1397,7 @@ static void lane_set(uint32_t ix, uint32_t lane)
  * the items it depends on, which come earlier in E.order (need: that many of the other lane's first items). */
 typedef struct {
     uint8_t on;                         /* the patch renders on two lanes (else render_split) */
+    uint8_t moved;                      /* E.order goes by the longest chain (sch_order) */
     uint16_t n[2];                      /* each lane's items: lane 0's first in it[], then lane 1's */
     uint16_t it[ENG_MAX_INST + 1u];     /* an item: its module (an index of E.node) << 3 | its part; SCH_PUB: an item of the
                                          * other lane waits for it (its lane publishes its progress after it) */
@@ -3206,7 +3207,7 @@ typedef union {
         uint8_t reg[ENG_MAX_LINES], pos[ENG_MAX_MODULES], seg_end[ENG_MAX_MODULES];
     } ln;
 } load_scratch_t;
-static void sched_build(load_scratch_t *s);                             /* the patch's two-core schedule (#802) */
+static void sched_build(load_scratch_t *s, int plain);                  /* the patch's two-core schedule (#802) */
 static void sched_off(void);
 uint32_t eng_origins_end(const uint8_t *p, uint32_t len, uint32_t at)
 {
@@ -3817,23 +3818,20 @@ static void rest_build(uint8_t *st, uint8_t *node, uint8_t *next)
             any = 1;
         }
     }
-    if (!any)
-        return;
-    order_walk(st, node, next);
-    for (k = 0; k < E.norder; k++)
-        st[E.order[k]] = (uint8_t)k;
-    for (c = 0; c < E.ncab && (st[E.from_m[c]] < st[E.to_m[c]]) == (fwd[c >> 5] >> (c & 31u) & 1u); c++)
-        ;
-    for (k = 0; k < E.nmod; k++)
-        if (E.node[k].rest && (c < E.ncab || st[rest_cv(E.node[k].ksrc)] >= st[k])) {   /* (or it makes its own cv) */
-            next[k] = 1;                         /* (marked first: rest_cv and the walk read rest and ksrc of the others) */
-        } else
-            next[k] = 0;
-    for (k = 0; k < E.nmod; k++)
-        if (next[k])
-            E.node[k].rest = E.node[k].ksrc = 0;
-    if (c < E.ncab)
+    while (any) {
         order_walk(st, node, next);
+        for (k = 0; k < E.norder; k++)
+            st[E.order[k]] = (uint8_t)k;
+        for (c = 0; c < E.ncab && (st[E.from_m[c]] < st[E.to_m[c]]) == (fwd[c >> 5] >> (c & 31u) & 1u); c++)
+            ;
+        any = 0;                                 /* (marked first: rest_cv and the walk read rest and ksrc of the others) */
+        for (k = 0; k < E.nmod; k++)
+            any |= next[k] = E.node[k].rest && (c < E.ncab || st[rest_cv(E.node[k].ksrc)] >= st[k]);   /* (or it makes its own cv) */
+        for (k = 0; k < E.nmod; k++)
+            if (next[k])
+                E.node[k].rest = E.node[k].ksrc = 0;
+    }                                            /* (one that does not rest after all: ordered again without it, so that a walk
+                                                  * at any later time gives this order, sched_build) */
 #else
     (void)st;
     (void)node;
@@ -4804,18 +4802,19 @@ int eng_load(const uint8_t *p, uint32_t len)
     ENG_LMARK(LM_ORDER);
     /* the lanes (#802) and the buffers: a two-core schedule's while they and the lines fit, else the one-core allocation's
      * (which the editor's budget counts) */
-    sched_build(&s);
+    sched_build(&s, 0);
     ENG_LMARK(LM_SCHED);
-    nl = 0;
-    for (i = 0; i < E.nmod; i++) {
-        uint32_t b = line_bytes(E.node[i].type, E.node[i].par);
-        for (k = 0; b && k < E.node[i].ninst; k++)
-            line_sz[nl++] = b;
-    }
     {
         uint32_t lo = ar_lo;
         for (;; ar_lo = lo) {
-            int rc = bufs_place(p, len, s.ln.pos, s.ln.seg_end);
+            int rc;
+            nl = 0;
+            for (i = 0; i < E.nmod; i++) {
+                uint32_t b = line_bytes(E.node[i].type, E.node[i].par);
+                for (k = 0; b && k < E.node[i].ninst; k++)
+                    line_sz[nl++] = b;
+            }
+            rc = bufs_place(p, len, s.ln.pos, s.ln.seg_end);
             if (!sch.on) {
                 if (rc)
                     return rc;
@@ -4823,7 +4822,11 @@ int eng_load(const uint8_t *p, uint32_t len)
             }
             if (!rc && !line_place(line_sz, nl, line_reg, line_off))
                 break;
-            sched_off();
+            if (sch.moved) {                         /* (values live longer in the order by longest chain: the plain one) */
+                order_walk(st, member, held);
+                sched_build(&s, 1);
+            } else
+                sched_off();
         }
     }
     ENG_LMARK(LM_PLACE);
@@ -18780,6 +18783,7 @@ static int eng_lane_wait(void) { return 0; }                    /* 0: done; else
 #define SCH_RV_MIX 16u                  /* a Reverb's own turn once its kernel has an item: the mix (about 1,000 cycles) */
 #define SCH_ITEM 4u                     /* the rig's plan: rendering an item beyond its module's own time (about 1 us) */
 #define SCH_GAIN 25u                    /* the rig's plan is kept when it ends sooner by 1 / SCH_GAIN (4 %) */
+#define SCH_SOON 100u                   /* the order by longest chain is kept when it ends sooner by 1 / SCH_SOON (sch_order) */
 typedef struct {                        /* (sched_build's, on the main loop's stack; its lists in eng_load's scratch) */
     uint32_t *fin;                      /* [SCH_KIX + SCH_KMAX] when each copy (then each kernel) would end, DEF_COST units */
     uint8_t *at;                        /* [SCH_KIX + SCH_KMAX] its place in its lane */
@@ -18946,6 +18950,81 @@ static uint32_t sch_plan(sch_build_t *b, int rig, int keep, uint32_t *total)
     return end[0] > end[1] ? end[0] : end[1];
 }
 #endif
+#if ENG_SCHED
+/* each module's place in E.order */
+static void sch_places(sch_build_t *b)
+{
+    uint32_t k;
+    for (k = 0; k < E.norder; k++)
+        b->pos[E.order[k]] = (uint8_t)k;
+}
+/* the plan of E.order as it stands: 1 with a schedule (each item's lane, its place, sch.n), *end when it would end at the
+ * rig's costs; 0 when one core would be done as soon */
+static int sch_best(sch_build_t *b, load_scratch_t *s, uint32_t *end)
+{
+    uint32_t k, end_t, total_t, end_r, total_r, t_at_rig = 0;
+    int on_t, on_r;
+    end_t = sch_plan(b, 0, 0, &total_t);
+    on_t = sch.n[1] && end_t + SCH_FORK < total_t;
+    if (on_t) {
+        for (k = 0; k < sizeof inst_lane; k++)
+            s->sch.keep[k] = inst_lane[k];
+        for (k = 0; k < SCH_KMAX; k++)
+            s->sch.keep[sizeof inst_lane + k] = b->kl[k];
+        t_at_rig = sch_plan(b, 1, 1, &total_r);
+    }
+    end_r = sch_plan(b, 1, 0, &total_r);
+    on_r = sch.n[1] && end_r + SCH_FORK < total_r;
+    if (!on_t)
+        t_at_rig = total_r;
+    *end = end_r;
+    if (on_r && end_r * SCH_GAIN < t_at_rig * (SCH_GAIN - 1u))
+        return 1;
+    if (!on_t)
+        return 0;
+    *end = t_at_rig;
+    for (k = 0; k < sizeof inst_lane; k++)
+        inst_lane[k] = s->sch.keep[k];
+    for (k = 0; k < SCH_KMAX; k++)
+        b->kl[k] = s->sch.keep[sizeof inst_lane + k];
+    sch_plan(b, 0, 1, &total_t);
+    return 1;
+}
+/* #2066: E.order again by what each module holds up: the longest chain of work that starts with it, at the rig's costs,
+ * first. A module's chain is longer than the chain of any that waits for it, so each stays after what it waited for: every
+ * cable reads the block it read before, a Steps module keeps its place, and what opens a VCA comes before what rests */
+static void sch_order(sch_build_t *b)
+{
+    uint32_t *chain = b->fin, k, i, m, o, c;
+    for (k = 0; k < E.nmod; k++)
+        chain[k] = 0;
+#define SCH_WAITS(x) do { o = (x); if (b->pos[o] < k && chain[o] < c) chain[o] = c; } while (0)
+    for (k = E.norder; k-- > 0;) {               /* (from the last back: all that waits for m is counted) */
+        const node_t *nd = &E.node[m = E.order[k]];
+        c = chain[m] += sch_cost(b, m, 1);
+        for (i = cab_in0[m]; i < cab_in0[m + 1u]; i++)
+            SCH_WAITS(E.from_m[cab_in[i]]);
+        for (i = cab_out0[m]; i < cab_out0[m + 1u]; i++)
+            SCH_WAITS(E.to_m[cab_out[i]]);       /* (a feedback cable's reader) */
+        if (nd->rest)
+            SCH_WAITS(rest_cv(nd->ksrc));
+        if (nd->type == T_STEPS)
+            for (i = 0; i < k; i++)
+                SCH_WAITS(E.order[i]);
+        else
+            for (i = 0; i < b->nst; i++)
+                SCH_WAITS(b->st[i]);
+    }
+#undef SCH_WAITS
+    for (k = 1; k < E.norder; k++) {             /* (as many in a row stay as they are: an insertion sort) */
+        m = E.order[k];
+        for (i = k; i && chain[E.order[i - 1u]] < chain[m]; i--)
+            E.order[i] = E.order[i - 1u];
+        E.order[i] = (uint8_t)m;
+    }
+    sch_places(b);
+}
+#endif
 /* no schedule: the lanes of the poly segments' split (render_split), which the editor's budget counts (rule 1) */
 static void sched_off(void)
 {
@@ -18955,24 +19034,25 @@ static void sched_off(void)
         for (k = 0; k < E.node[i].ninst; k++)
             lane_set(E.node[i].inst0 + k, buf_split(&E.node[i]) ? k & 1u : 0u);
 }
-static void sched_build(load_scratch_t *s)
+static void sched_build(load_scratch_t *s, int plain)
 {
 #if ENG_SCHED
     sch_build_t b;
-    uint32_t k, v, n0, copies = 0, end_t, total_t, end_r, total_r, t_at_rig = 0, lo = ar_lo;
-    int on_t, on_r;
+    uint32_t k, v, n0, copies = 0, end, soon, lo = ar_lo;
+    int on;
 #else
     (void)s;
+    (void)plain;
 #endif
+    sch.moved = 0;
     sched_off();
 #if ENG_SCHED
     b.fin = s->sch.fin;
     b.at = s->sch.at;
     b.pos = s->sch.pos;
-    for (k = 0; k < E.norder; k++) {
-        b.pos[E.order[k]] = (uint8_t)k;
+    sch_places(&b);
+    for (k = 0; k < E.norder; k++)
         copies += E.node[E.order[k]].ninst;
-    }
     b.nk = 0;
     for (k = 0; k < E.norder && b.nk < SCH_KMAX && copies + b.nk < ENG_MAX_INST + 1u; k++)
         if (E.node[E.order[k]].type == T_REVERB)
@@ -19007,34 +19087,28 @@ static void sched_build(load_scratch_t *s)
             }
         }
     }
-    end_t = sch_plan(&b, 0, 0, &total_t);
-    on_t = sch.n[1] && end_t + SCH_FORK < total_t;
-    if (on_t) {
-        for (k = 0; k < sizeof inst_lane; k++)
-            s->sch.keep[k] = inst_lane[k];
-        for (k = 0; k < SCH_KMAX; k++)
-            s->sch.keep[sizeof inst_lane + k] = b.kl[k];
-        t_at_rig = sch_plan(&b, 1, 1, &total_r);
-    }
-    end_r = sch_plan(&b, 1, 0, &total_r);
-    on_r = sch.n[1] && end_r + SCH_FORK < total_r;
-    if (!on_t)
-        t_at_rig = total_r;
-    if (!(on_r && end_r * SCH_GAIN < t_at_rig * (SCH_GAIN - 1u))) {
-        if (!on_t) {
-            ar_lo = lo;
-            sched_off();
-            return;
+    on = sch_best(&b, s, &end);
+    if (on && !plain) {                          /* (the same waits in either order: the record holds) */
+        sch_order(&b);
+        sch.moved = 1;
+        if (!sch_best(&b, s, &soon) || soon * SCH_SOON >= end * (SCH_SOON - 1u)) {
+            order_walk(s->rd.st, s->rd.member, s->rd.held);   /* (no sooner: the order it had) */
+            sch.moved = 0;
+            sch_places(&b);
+            on = sch_best(&b, s, &end);
         }
-        for (k = 0; k < sizeof inst_lane; k++)
-            inst_lane[k] = s->sch.keep[k];
-        for (k = 0; k < SCH_KMAX; k++)
-            b.kl[k] = s->sch.keep[sizeof inst_lane + k];
-        sch_plan(&b, 0, 1, &total_t);
+    }
+    if (!on) {
+        ar_lo = lo;
+        sched_off();
+        return;
     }
     if (sch.n[0] > 255u || sch.n[1] > 255u) {    /* (need and at hold a lane's places in a byte: no plan leaves this many
                                                   * on one lane but by most modules having to run there) */
         ar_lo = lo;
+        if (sch.moved)
+            order_walk(s->rd.st, s->rd.member, s->rd.held);
+        sch.moved = 0;
         sched_off();
         return;
     }

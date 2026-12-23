@@ -34,7 +34,13 @@ const clear = 'press REC, release REC, press REC';
 record(['mini'], 'steps-drum', `press SEQ, ${clear}, release REC, ${clear}`,
   `press SEQ, ${clear}, release REC, press ENV, release ENV, ${clear}`);
 record(['S2/tempo'], 'tracks-multi', `press SEQ, turn ALGO, turn K4, turn SELECT, ${clear}`);
-record(['S1/keys', 'S1/layers'], 'steps-drum', 'press LFO, down W2, release LFO, down W1, turn K1, turn K1, up W2');
+record(['S1/keys', 'S1/layers'], 'steps-drum',
+  'press LFO, down W2, release LFO, down W1, turn K1, turn K1, up W2',
+  'press SEQ, press OCT+, press REC, release REC, press OCT-, release OCT-, press FX, release FX');
+record(['S1/layers'], 'steps-roll',
+  'press FX, press HOME, release HOME, press HOME, release HOME, release FX',
+  'press SEL, down W1, release SEL, up W1, press FX, press HOME, release HOME, press HOME, release HOME, release FX',
+  'press OCT-, press SEL, down W1, release SEL, press SEQ, up W1, press REC, release REC, press OCT+, release OCT-, press FX, release FX');
 record(['S2+S6/keys', 'S2+S6/layers'], 'take-tracks', 'press REC, down B1, release REC, press LFO, up B1, turn SELECT, down B1');
 record(['S1+S6/history', 'S1+S6/layers'], 'take-roll',
   `press EDIT, press OCT-, release OCT-, press SEL, turn ALGO, release EDIT, down W1, up W1, press SEQ, release SEL, ${clear}`,
@@ -53,6 +59,26 @@ const answers = [card + 'release ARP', card + 'press REC'];
 record(['S8/play', 'S8/tempo'], 'cards', ...answers);
 record(['S8/keys', 'S8/layers'], 'cards', ...answers, card + 'press SAVE');
 
+const sheetClear = 'press SEQ, press OCT+, press REC, release REC, press OCT-, release OCT-';
+const askAgain = sheetClear + ', release OCT+, press HOME, release HOME, press REC';
+const unlockHeld = (b: string) => `press ${b}, press HOME, release HOME, press HOME, release HOME, release ${b}`;
+record(['S1+S5+S6/history'], 'steprec-drum',
+  sheetClear + ', press PLAY, release PLAY',
+  'press EDIT, press OCT-, release EDIT, press SEQ, press REC, release REC, press OCT+, release SEQ, press HOME, release HOME, press REC, release REC',
+  ...['PLAY', 'SEQ', 'REC', 'ENV', 'SAVE', 'FX', 'SEL', 'EDIT'].map(unlockHeld),
+  'press PLAY, press HOME, release HOME, press HOME, release PLAY',
+  'press PLAY, press HOME, release HOME, release PLAY, press HOME, release HOME, press PLAY, release PLAY',
+  'press PLAY, press HOME, release HOME, release PLAY, press PLAY, release PLAY');
+record(['S1+S5+S6/tempo'], 'steprec-drum', unlockHeld('GLO'));
+record(['S1/play'], 'steps-drum-run', unlockHeld('PLAY'));
+record(['S1'], 'steps-drum', askAgain, 'press SEL, down W1, up W1, release SEL, ' + askAgain,
+  sheetClear + ', turn K2, release SEQ, release OCT+, press HOME, release HOME, press SEQ, press REC',
+  'press SEQ, press HOME, release HOME, press REC, release REC, release SEQ, press REC',
+  'press ENV, press HOME, release HOME, release ENV, press SEQ, press REC, release REC, press ENV, press REC');
+record(['S2'], 'tracks', askAgain);
+record(['S4'], 'song', askAgain);
+record(['S5'], 'steprec-drum', askAgain);
+
 const targets = Object.entries(RUNS).flatMap(([name, fixtures]) => fixtures.flatMap((fixture) => {
   if (values.chart !== undefined && values.chart !== name || values.fixture !== undefined && values.fixture !== fixture) return [];
   const key = `${name} ${fixture}`, paths = witnesses.get(key);
@@ -62,7 +88,7 @@ if (!targets.length) throw new Error(`No controls runs for chart ${values.chart 
 
 function replay(bin: string, { name, fixture, key, paths }: typeof targets[number]) {
   const { chart, spec } = chartNamed(name, fixture);
-  const k = compile({ ...chart, maxHeld: 2 }, spec.settings);
+  const k = compile({ ...chart, maxHeld: 3 }, spec.settings);
   if (k.errors.length) throw new Error(`${key}: ${k.errors.join('; ')}`);
   Object.assign(k.env, spec.env);
   const start = startOf(k, spec), cfgs = [start], nodes: Node[] = [];

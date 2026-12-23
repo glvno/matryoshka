@@ -212,7 +212,7 @@ export function patternCasesHeader(cases: PatternCase[] = patternCases()): strin
   // saved it, frozen in src/test-fixtures: the 909 Kit (D-1055) as export-defs wrote it at 138b7d6db, before its flam
   // refit (3,758 bytes, format 64, no drawer, its patterns linked to the legacy factory ones; sha-256 24d3489a…); today's,
   // with the drawer and its inline flams, is past the FM-1's 3,840 bytes. Scrounge as export-defs wrote it at 1d0149445,
-  // before its POKE latches (D-1056 amended; 3,775 bytes, sha-256 bf28c15e…): today's with its grooves is past 3,840 too
+  // before its POKE latches (D-1056 amended; 3,775 bytes, sha-256 bf28c15e…)
   const frozen: Record<string, string> = { '909 Kit': '909-kit-1.25.bin', Scrounge: 'scrounge-1.32.bin' };
   const fixture = (file: string): Uint8Array => new Uint8Array(readFileSync(new URL(`../src/test-fixtures/${file}`, import.meta.url)));
   const patterned = UNSHIPPED_PATTERNS.map((name, i) => {
@@ -224,6 +224,21 @@ export function patternCasesHeader(cases: PatternCase[] = patternCases()): strin
   L.push(`#define N_PATTERNED_CASES ${patterned.length}`);
   L.push('static const struct { const char *name; const uint8_t *patch; uint32_t patch_len; } PATTERNED_CASES[N_PATTERNED_CASES] = {');
   L.push(...patterned, '};', '');
+  // The rig measures today's engines, never a frozen compatibility fixture. Reuse the vectors that are already current.
+  const survey = UNSHIPPED_PATTERNS.map((name, i) => {
+    if (!frozen[name]) return patterned[i];
+    const p = factoryWithPatterns(name);
+    // The 909 Kit's complete song exceeds the slot. The survey plays pattern 1 only (inline notes and locks).
+    if (name === '909 Kit') for (const m of p.modules) {
+      if (m.type === 'steps') delete m.patterns;
+      if (m.type === 'fm1') delete m.seq;
+    }
+    const bin = encodePatch(p, false, 0, 1);
+    L.push(`static const uint8_t PTC_SURVEY_${i}[${bin.length}] = {${bin.join(',')}};`);
+    return `    {"${name}", PTC_SURVEY_${i}, ${bin.length}},`;
+  });
+  L.push('static const struct { const char *name; const uint8_t *patch; uint32_t patch_len; } SURVEY_CASES[N_PATTERNED_CASES] = {');
+  L.push(...survey, '};', '');
   // the 909 Kit as 1.29.0 to 1.32.0 shipped it (presets.h at those tags: its FX drawer, format 67, 3,781 bytes; sha-256
   // f3c258fb…), frozen in src/test-fixtures: pattern 1 has about 51 bytes in it, the owner's case of #1292 (patlink_test.c)
   const shipped = fixture('909-kit-1.32.0.bin');
