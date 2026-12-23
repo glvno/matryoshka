@@ -102,8 +102,8 @@ static void clk_out_block(uint32_t t0, int rendered);   /* MIDI clock out (clock
  * it the ISR comes back at once, the main loop starves (no watchdog feed, no USB host: no OTA) and the watchdog resets.
  * So a part of a poly group is dropped (eng_shed) when the mean ISR time (the render plus the key scan and USB nested in
  * it) stays over 90 % of a half, or when a half comes out late a second time within 2 s; one more while it lasts. When no group
- * has more than one part the engine is muted (eng_overload, OVERLOAD on the LCD) until a patch is loaded again
- * (eng_resume). */
+ * has more than one part the patch plays on; a load that stays too high pauses the engine, OVL_PAUSE_MS and longer (eng_overload,
+ * OVERLOAD on the LCD; ovl_poll plays on), and after OVL_TRIES pauses mutes it until a patch is loaded again (eng_resume). */
 #include "ovl_guard.h"
 #define OVL_HALF_TICKS ((HALF_FRAMES * 1000000u / FS) * FM1_TICKS_PER_US)
 #define OVL_TICKS (OVL_HALF_TICKS / 100u * 85u)   /* "hot": over 85 % of a half (DIAG page 119 only) */
@@ -112,6 +112,7 @@ static volatile uint8_t eng_overload;            /* muted after an overload (1),
 static volatile uint32_t eng_shed_count;         /* parts dropped since the last patch load (the LCD says so) */
 static ovl_guard_t ovl_g;
 static uint8_t shed_req;
+static volatile uint32_t ovl_until;             /* paused by the guard: until this time (ms, never 0); 0 = not, or muted for good */
 /* the guard's view, for DIAG page 119 (main.c m1_diag): halves over 85 %, halves the hardware began playing before their
  * render ended (late), the longest run of halves over 85 %, the longest gap between two ISR entries and the shortest
  * ISR (us) since the last read of that page, and the guard's mean (us) */
@@ -127,8 +128,19 @@ static void eng_overload_clear(void)
     eng_shed_count = 0;
     ovl_guard_reset(&ovl_g);
     shed_req = 0;
+    ovl_until = 0;
 }
 #include "pal_fade.h"                            /* the palette's fade and stop on the bar line (#1196) */
+/* the guard's pause is over: play on. The main loop's (each turn), never the interrupt's: the main loop stops the engine to
+ * load a patch, and an interrupt that started it again would render half of one */
+static void ovl_poll(void)
+{
+    if (eng_overload == 1u && ovl_until && !pal_fade_st && (int32_t)(fm1_ms - ovl_until) >= 0) {
+        ovl_until = 0;
+        eng_overload = 0;
+        eng_resume();
+    }
+}
 
 void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) */
 {
@@ -155,8 +167,11 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             shed_req = 0;
             if (eng_shed()) {
                 eng_shed_count++;
+            } else if (!ovl_g.none) {
+                ovl_g.none = 1;                     /* (from now on only a load that goes on counts) */
             } else {
                 eng_run = 0;
+                ovl_until = ovl_g.tries <= OVL_TRIES ? (fm1_ms + (OVL_PAUSE_MS << (ovl_g.tries - 1u))) | 1u : 0u;
                 eng_overload = 1;
             }
         }

@@ -44,6 +44,45 @@ static uint32_t chord(uint32_t k) { return k >= 50u && k < 54u ? 2850u : 2440u; 
 /* alternating heavy and light halves, the heavy one late: the mean is 85 %, but every other half crackles */
 static uint32_t alt(uint32_t k) { return k & 1u ? 2930u : 2000u; }
 
+static void later(ovl_guard_t *g) { ovl_guard_reset(g); g->grace = 0; }
+/* nothing left to drop, as audio.c plays it: a request pauses for OVL_PAUSE_MS (103 halves of 2.9 ms) and plays on, more than
+ * OVL_TRIES of them for good. Halves paused; *dead: the half it stayed muted at, 0 never */
+static uint32_t alone(uint32_t n, uint32_t (*us)(uint32_t k), int *pauses, uint32_t *dead)
+{
+    ovl_guard_t g;
+    uint32_t k, quiet = 0, off = 0;
+    later(&g);
+    *pauses = 0;
+    *dead = 0;
+    for (k = 0; k < n; k++) {
+        uint32_t t = us(k);
+        if (off) {
+            off--;
+            quiet++;
+            continue;
+        }
+        if (!ovl_guard_step(&g, t * TPU, HALF_US * TPU, t > HALF_US))
+            continue;
+        if (!g.none) {
+            g.none = 1;
+            continue;
+        }
+        ++*pauses;
+        if (g.tries > OVL_TRIES) {
+            *dead = k;
+            return quiet;
+        }
+        off = (OVL_PAUSE_MS << (g.tries - 1u)) * 1000u / HALF_US;
+    }
+    return quiet;
+}
+/* Scrounge on the rig (1.45, MODERN): seven drums hit together every second, one half late at 2,947 us, 13 at 96 %, 68 % else */
+static uint32_t drums(uint32_t k) { uint32_t p = k % 344u; return p == 103u ? 2947u : p >= 100u && p < 114u ? 2790u : 1970u; }
+/* 2 s at 104 %, then 70 %: a scene that passes */
+static uint32_t passes(uint32_t k) { return k < 688u ? 3020u : 2030u; }
+/* a burst of 0.6 s at 104 % every 15 s */
+static uint32_t bursts(uint32_t k) { return k % 5160u < 206u ? 3020u : 2030u; }
+
 int main(void)
 {
     ovl_guard_t g;
@@ -111,6 +150,27 @@ int main(void)
                 at[sheds++] = k;
         }
         CHECK(sheds == 2 && at[1] - at[0] >= 2, "a second drop comes later if the overload goes on (%d drops, at %d and %d)", sheds, at[0], at[1]);
+    }
+
+    /* nothing left to drop */
+    {
+        int p;
+        uint32_t dead, quiet;
+        later(&g);
+        n = run(&g, 344, drums, &first);
+        CHECK(n == 1 && first >= 100 && first < 114, "the drums' burst asks for a part (what muted Scrounge for good; asked %d times, first at %u)", n, first);
+        quiet = alone(34400, drums, &p, &dead);
+        CHECK(!p && !quiet && !dead, "with none to drop the burst plays on, 100 s long (paused %d times, muted at %u)", p, dead);
+        quiet = alone(34400, steady_86, &p, &dead);
+        CHECK(!p && !dead, "a steady 86 %% plays on (paused %d times)", p);
+        quiet = alone(34400, passes, &p, &dead);
+        CHECK(p >= 1 && !dead && quiet < 1100u, "2 s far over: paused, then it plays (paused %d times for %u halves, muted at %u)", p, quiet, dead);
+        quiet = alone(344000, bursts, &p, &dead);
+        CHECK(p >= 60 && !dead, "a short overload every 15 s pauses each time, never for good (paused %d times, muted at %u)", p, dead);
+        quiet = alone(34400, steady_96, &p, &dead);
+        CHECK(p == (int)OVL_TRIES + 1 && dead && dead < 3600u, "a steady 96 %% is muted after %u pauses, in 10 s (paused %d times, muted at %u)", OVL_TRIES, p, dead);
+        quiet = alone(34400, far_over, &p, &dead);
+        CHECK(p == (int)OVL_TRIES + 1 && dead && dead < 1800u, "a render far over its half is muted in 5 s (paused %d times, muted at %u)", p, dead);
     }
 
     printf(fails ? "guard_test: %d failed\n" : "guard_test: ok\n", fails);

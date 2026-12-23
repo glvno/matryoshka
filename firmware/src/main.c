@@ -2233,6 +2233,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         panel_scan_status(fm1_in.pressed);
         pal_switch_poll();                              /* (a palette switch whose bar line came: the load, #1196) */
         drw_poll();                                     /* (a drawer rebuild whose bar line came: its switch, #1544) */
+        ovl_poll();                                         /* (the overload guard's pause over: play on) */
         midi_drain();
         keys_poll();
         keys_report();
