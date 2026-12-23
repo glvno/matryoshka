@@ -15,7 +15,11 @@
  *   on five voices with four notes held ran about 80 % but every 32nd block (the idle fifth voice's check, D-360) up
  *   to 2,921 us, late about once a second (the test rig, issue #458). One late half alone (a note start) is a click,
  *   not a reason to drop a part. A render far over its half is late every time: a part goes every second half, as
- *   before. The first OVL_GRACE halves after a patch load do not count (its first render is the dearest).
+ *   before.
+ * For OVL_GRACE halves after a patch load the late ones do not count, and the mean may reach a whole half: a load's start
+ * is its dearest moment (every part runs until it is found idle, the tracks' first notes come together), and a part dropped
+ * there is gone until the next load. A late half then is one click. A load the FM-1 cannot play at all still drops parts
+ * at once: over a whole half the main loop gets no time, whatever the patch does later.
  * After a drop the mean starts again below the limit and the late halves are forgotten, so the next part goes only if
  * the overload goes on. */
 #pragma once
@@ -24,12 +28,12 @@
 #define OVL_AVG_SHIFT 3u           /* the mean's weight: each half moves it by 1/8 of the difference */
 #define OVL_AVG_PCT 90u            /* the mean's limit, % of a half */
 #define OVL_LATE_SPAN 688u         /* two late halves this close (halves: 2 s) drop a part */
-#define OVL_GRACE 2u               /* halves after a patch load whose lateness does not count */
+#define OVL_GRACE 688u             /* halves after a patch load in which lateness does not count (2 s) */
 
 typedef struct {
     uint32_t avg;                  /* the mean ISR time, ticks << OVL_AVG_SHIFT */
     uint16_t since;                /* halves since the last late one (OVL_LATE_SPAN: none that counts) */
-    uint8_t grace;                 /* halves left whose lateness does not count */
+    uint16_t grace;                /* halves left whose lateness does not count */
 } ovl_guard_t;
 
 static inline void ovl_guard_reset(ovl_guard_t *g)
@@ -51,6 +55,7 @@ static inline int ovl_guard_step(ovl_guard_t *g, uint32_t ticks, uint32_t half, 
     if (g->grace) {
         g->grace--;
         late = 0;
+        lim = half;
     }
     if (late) {
         again = g->since < OVL_LATE_SPAN;
