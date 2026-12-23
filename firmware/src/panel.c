@@ -1285,10 +1285,10 @@ static int lay_held(void)
             return (int)b;
     return -1;
 }
-/* the locked layer closes (HOME again, its button tapped: its own release then does nothing; the layout switched): its
- * button let go, as fresh as before its press */
+/* Closing a layer spends its button's tap, whether tapped shut or still held through HOME again (D-2041).
+ * Only reset the mark if the button was already let go while locked and its release was swallowed. */
 static void bind_fresh(uint32_t b);
-static void lay_unlock(int tapped)
+static void lay_unlock(int down)
 {
     uint32_t b = bind_btn(lay_lock_bit);
     if (!lay_lock_bit)
@@ -1298,7 +1298,7 @@ static void lay_unlock(int tapped)
     panel_held &= ~(1u << b);
     if ((1u << b) & PAGER_BTNS)
         leds_octave();
-    if (tapped)
+    if (down)
         bind_mark(b);
     else
         bind_fresh(b);
@@ -1558,7 +1558,7 @@ static void modern_fill(uint8_t mode)
 
 /* the buttons (panel_edges, after the cards and sandbox mode took theirs): p pressed, rel let go (OCT's only when its
  * release is not used: oct_rel) */
-static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
+static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel, uint32_t scanned, int clear_cancelled)
 {
     const ctl_layout_t *l = ctl_lay();
     panel_held |= lay_lock_bit;                     /* (a layer locked open, MODERN: its button held) */
@@ -1840,19 +1840,16 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel)
         BF_CASE(BF_EDGES_SEQ_SET) set_go(page == PAGE_SEQ ? PAGE_SONG : PAGE_SEQ); break;   /* SEQ: STEPS, on STEPS SONG */
         BF_CASE(BF_EDGES_TRACKS_JUMP) tracks_jump(); break;   /* ENV on STEPS or SONG: TRACKS; again, back */
         BF_CASE(BF_EDGES_HAND_DROP) hand_drop(); break;   /* HOME: the step in hand let go (D-1930) */
-        BF_CASE(BF_EDGES_CLEAR_CANCEL)               /* (MODERN: SEQ + REC's clear asks; another button, or SEQ let go, and
-                                                     * it is not cleared, as CLASSIC's cancel_asks, D-1948) */
-            if ((p & ~(1u << BTN_REC)) || (rel & (1u << BTN_SEQ))) {
-                if (seq_clear_cancel()) {           /* the press answered the question, not a fill or performance gesture */
-                    if (p >> BTN_ACC & 1u)
-                        oct_used |= OU_FX;
-                    if (p >> BTN_ARP & 1u)
-                        oct_used |= OU_ARP;
-                    p &= ~(1u << BTN_ACC | 1u << BTN_ARP);
-                }
+        BF_CASE(BF_EDGES_CLEAR_CANCEL)               /* the press answered the question, not a fill or performance gesture */
+            if (clear_cancelled) {
+                if (p >> BTN_ACC & 1u)
+                    oct_used |= OU_FX;
+                if (p >> BTN_ARP & 1u)
+                    oct_used |= OU_ARP;
+                p &= ~(1u << BTN_ACC | 1u << BTN_ARP);
             }
             break;
-        BF_CASE(BF_EDGES_UNLOCK) lay_unlock(0); break; /* (HOME again: the locked layer closes) */
+        BF_CASE(BF_EDGES_UNLOCK) lay_unlock(scanned & lay_lock_bit); break;
         BF_CASE(BF_EDGES_LOCK) {                       /* a layer held + HOME: locked open, its button held until HOME again */
             int b = lay_held();
             char m[32], nm[5] = {0};
@@ -2319,6 +2316,8 @@ static void panel_edges(uint32_t p, uint32_t rel)
     uint32_t oct_rel, accent = 0;
     int pair = 0;
     panel_patch_follow();
+    /* D-1948: cancel on the physical edge, before a locked layer or the OCT pair can take it. */
+    int clear_cancelled = ctl_modern && ((p & ~(1u << BTN_REC)) || (rel & (1u << BTN_SEQ))) && seq_clear_cancel();
     if (ctl_modern) {
         /* Eat both edges even when ARP comes up before the other button. The scan supplies the raw mask anew. */
         if (perf_stage && p) {
@@ -2367,6 +2366,7 @@ static void panel_edges(uint32_t p, uint32_t rel)
         tap_t0 = fm1_ms;
         tap_use(panel_held & ~p, 0);
     }
+    uint32_t scanned = panel_held;                  /* HOME needs the physical buttons before adding the locked one */
     if (lay_lock_bit) {                             /* MODERN: a layer locked open (#552): its button counts as held; its own
                                                      * release is not one, its tap closes it */
         panel_held |= lay_lock_bit;
@@ -2459,7 +2459,7 @@ static void panel_edges(uint32_t p, uint32_t rel)
         p &= own;
         rel &= own;
     }
-    bind_edges(p & ~accent, (rel & ~(uint32_t)OCT_BTNS) | oct_rel);   /* the layout's (OCT's release only when not used) */
+    bind_edges(p & ~accent, (rel & ~(uint32_t)OCT_BTNS) | oct_rel, scanned, clear_cancelled);
     if (ctl_modern && (rel >> BTN_ARP & 1u) && perf_stage)
         perf_end();
     if (p & (1u << BTN_REC)) {                      /* REC's and PLAY's hints (#582, panel_status): timed from the press */

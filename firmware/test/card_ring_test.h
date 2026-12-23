@@ -243,6 +243,34 @@ static void card_ring_suite(void)
     } else
         check("MODERN: the drum grid opens for the clear's question", 0);
 
+    /* A palette key pressed before the clear can open SAVE CHANGES? without another button going down. */
+    if (ct_enter(HS_DRUM, 0)) {
+        pal_ix_t was = pal_ix[0];
+        uint8_t ask = cfg.ask_off, edited = m1_edited;
+        pal_ix[0] = (pal_ix_t){.state = PAL_OK, .name = "ENTRY 1"};
+        cfg.ask_off = 0;
+        m1_edited = 1;
+        n0 = g1_notes();
+        ct_down(BTN_ENV);
+        ct_key(ct_black(0), 1);
+        ct_up(BTN_ENV);
+        ct_down(BTN_SEQ);
+        tap(BTN_REC);
+        ok = seq_clear_at != 0u;
+        ct_key(ct_black(0), 0);
+        check("MODERN: the palette key's SAVE CHANGES? replaces the pending clear",
+              ok && !seq_clear_at && help_on == HELP_ASK && on_screen(MSG_ASK_TITLE));
+        tap(BTN_HOME);
+        tap(BTN_REC);
+        check("  HOME cancels the switch; REC asks again without erasing the pattern",
+              !help_on && seq_clear_at && n0 > 0 && g1_notes() == n0);
+        ct_up(BTN_SEQ);
+        pal_ix[0] = was;
+        cfg.ask_off = ask;
+        m1_edited = edited;
+    } else
+        check("MODERN: the drum grid opens for a palette tap", 0);
+
     /* F2: the wrong key under SEQ is consumed even if SEQ comes up first. */
     if (ct_enter(HS_DRUM, 0)) {
         W = ct_white(CT_STEP);

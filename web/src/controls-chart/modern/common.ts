@@ -101,11 +101,6 @@ export function machine(a: Alphabet, learn = false): Machine {
     const always = ALWAYS_FRESH.includes(b);
     const usedBy = (from: string[], to: string): Transition[] => events.filter((e) => e !== `press ${b}` && e !== `release ${b}`)
       .map((e) => (/^(press|down|turn) /.test(e) ? { on: e, from, to } : { on: e, from, if: marks(b, e), to }));
-    // Unlock calls bind_fresh with HOME still down. FX stays used, even if its finger has already lifted.
-    const freshOnUnlock = b !== 'FX' && lockable.includes(b) && has('HOME');
-    const unlock: Transition[] = freshOnUnlock
-      ? [{ on: 'press HOME', from: ['down.used'], if: and(`lock:${b}`, fires('edges.unlock', 'press HOME')), to: 'down' }]   // bind_fresh
-      : [];
     const timers = [{ id: `tap${b}`, ms: 600, states: ['down'] }];
     const held600: Transition = { on: `after tap${b}`, from: ['down'], to: 'down.used' };
     const tapUnlock = lockable.includes(b) ? `lock:${b}` : FALSE;   // its locked layer tapped closed: that press is no job
@@ -119,7 +114,7 @@ export function machine(a: Alphabet, learn = false): Machine {
         { on: `press ${b}`, from: ['up'], if: or(tapUnlock, marks(b, `press ${b}`)), to: 'down.used' },
         { on: `press ${b}`, from: ['up'], if: not(or(tapUnlock, marks(b, `press ${b}`))), to: 'down' },
         { on: `release ${b}`, to: 'up' },     // (its release row `fresh`; under a card panel_release_quiet; else panel_status)
-        ...usedBy(['down'], 'down.used'), ...unlock, held600,
+        ...usedBy(['down'], 'down.used'), held600,
       ],
     };
     if (f === 'oct') {
@@ -148,6 +143,9 @@ export function machine(a: Alphabet, learn = false): Machine {
         ...usedBy(['down'], 'down.used'), held600,
       ],
     };
+    // HOME unlocks without reviving a held button's tap. Only an already released button gets bind_fresh;
+    // FX still counts as used because HOME is down.
+    const freshOnUnlock = b !== 'FX' && lockable.includes(b) && has('HOME');
     return {
       id: b, control: 'button', owner: 'machine', states: ['up', 'up.used', 'down', 'down.used'], initial: 'up', timers,
       on: [
@@ -157,7 +155,7 @@ export function machine(a: Alphabet, learn = false): Machine {
         { on: `press ${b}`, from: ['up.used'], if: and(not(used), not(b === 'HOME' ? or(seen, helpUp) : seen)), to: 'down.used' },
         { on: `release ${b}`, from: ['down'], to: 'up' },
         { on: `release ${b}`, from: ['down.used'], to: 'up.used' },
-        ...usedBy(['down'], 'down.used'), ...unlock, held600,
+        ...usedBy(['down'], 'down.used'), held600,
         ...(freshOnUnlock ? [{ on: 'press HOME', from: ['up.used'], if: and(`lock:${b}`, fires('edges.unlock', 'press HOME')), to: 'up' }] : []),
       ],
     };
@@ -449,7 +447,7 @@ export function machine(a: Alphabet, learn = false): Machine {
     defs['marks:ARP@press ARP'] = not(fires('edges.perf_start', 'press ARP'));
   }
   if (has('FX')) {
-    // A card can cover the clear question. Only a press that reaches the question answers it.
+    // An FX press that cancels a clear in the layout must not also start a fill.
     defs['marks:FX@press FX'] = or(and('#sem.clearAsking', '#reaches:edges.clear_cancel@press FX'),
       and(fires('edges.fresh', 'press FX'), not(alone('FX'))));
     // Releasing a pitch before FX must not retarget the ratchet to the entire chord.
