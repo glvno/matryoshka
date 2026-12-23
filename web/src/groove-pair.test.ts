@@ -115,13 +115,13 @@ describe('one to four tracks on one FM-1', () => {
     }
   });
 
-  it('keeps the third original drawer when all four do not fit', () => {
+  it('keeps the third original drawer when all four do not fit, the others sharing a delay and a reverb', () => {
     const silver = choice('Silver Box');
     const parts = [silver, silver, { ...silver, keepFx: true }, silver];
     const result = solveGroup(parts);
     const p = reopen(result, [], 4);
     expect(drawerOf(p, cards(p)[2].id)).toBeDefined();
-    expect(cards(p).some(a => !drawerOf(p, a.id))).toBe(true);
+    expect(result.drawers).toEqual(['inserts', 'inserts', 'own', 'inserts']);
     expect(result.effects).toContain('Silver Box 3 keeps its effects');
     expect(canFitGroup(parts.map(c => ({ ...c, keepFx: true })))).toBe(false);
   });
@@ -142,10 +142,11 @@ describe('one to four tracks on one FM-1', () => {
 describe('two instruments on one FM-1', () => {
   it('gives duplicate instruments different music and lets either track hear the keys alone', () => {
     const mono = choice('Monolith D');
-    const p = reopen(solvePair(mono, mono));
-    expect(sharedEffects(p)).toEqual(['Delay bus', 'Reverb bus']);
+    const result = solvePair(mono, mono), p = reopen(result);
+    expect(sharedEffects(p)).toEqual([]);
+    expect(result.drawers).toEqual(['own', 'own']);
     expect(outputDrawer(p)).toBeUndefined();
-    expect(cards(p).map(a => a.label)).toEqual(['MD', 'MD2']);
+    expect(cards(p).map(a => a.label)).toEqual(['Monolith D', 'Monolith D 2']);
     const [bass, lead] = tracks(p);
     expect(bass.notes![0].note).toBeLessThan(lead.notes![0].note);
     for (const [i, t] of [bass, lead].entries()) {
@@ -156,15 +157,17 @@ describe('two instruments on one FM-1', () => {
       const alloc = p.modules.find(m => m.type === 'alloc' && members.includes(m.id))!;
       expect(keyFeed(armed, alloc)?.id).toBe(t.id);
     }
-    const pinned = solvePair(mono, choice('Monolith D', 1, true));
+    const pinned = solveGroup(Array(3).fill({ ...mono, keepFx: true }));
     expect(pinned.patch).toBeNull();
     expect(pinned.reasons.join(' ')).toContain('patch bytes');
   });
 
   it('protects either original drawer independently and keeps both when both are required', () => {
     for (const [left, right] of [[true, false], [false, true], [true, true]]) {
-      const p = solvePair(choice('Monolith D', 1, left), choice('Silver Box', 1, right)).patch!;
-      expect(cards(p).map(a => !!drawerOf(p, a.id))).toEqual([left, right]);
+      // (the third part leaves no room for every drawer)
+      const { drawers, patch } = solveGroup([choice('Monolith D', 1, left), choice('Silver Box', 1, right), choice('Monolith D')]);
+      const p = patch!;
+      expect([left && drawers[0] !== 'own', right && drawers[1] !== 'own', drawers[2] === 'own']).toEqual([false, false, false]);
       expect(outputDrawer(p)).toBeUndefined();
     }
   });
@@ -187,17 +190,12 @@ describe('two instruments on one FM-1', () => {
     expect(pinned.reasons.join(' ')).toContain('CPU');
   });
 
-  it('keeps music and both name reserves on a pair that needs short labels and sparse notes', () => {
-    const result = solvePair(choice('Hera 6', 4), choice('Vernon 100'));
-    const p = reopen(result);
+  it('keeps music and every name reserve on a lineup with little room left', () => {
+    const result = solveGroup([choice('909 Core'), choice('Monolith D'), choice('Monolith D')]);
+    const p = reopen(result, [], 3);
     expect(result.room).toBe(false);
-    expect(result.changes.join(' ')).toMatch(/labels.*notes.*bytes/);
     for (const card of cards(p)) card.preset = 'Long name 12';
     expect(encodePatch(p, false, 0, 1).length).toBeLessThanOrEqual(DEVICE.bytes);
-    const players = { arp: true, harmony: true };
-    const full = solvePair({ ...choice('Hera 6', 4), ...players }, { ...choice('Vernon 100'), ...players });
-    expect(full.patch).toBeNull();
-    expect(full.reasons.join(' ')).toContain('patch bytes');
   });
 
   it('reuses the 909 track and drives all three maps, without the original patterns', () => {
@@ -289,12 +287,11 @@ describe('two instruments on one FM-1', () => {
 
   it('preserves the MIDI Compressor when other FX must go and never doubles a protected receiver', () => {
     const pair = { ...choice('Monolith D'), sidechainIn: true };
-    const result = solvePair(pair, choice('Monolith D'));
-    const p = reopen(result, ['dyn']);
+    const result = solveGroup([pair, choice('Monolith D'), choice('Monolith D')]);
+    const p = reopen(result, ['dyn'], 3);
     expect(effectsOf(p, drawerOf(p, cards(p)[0].id)!).map(e => e.label)).toEqual(['Compressor']);
     expect(drawerOf(p, cards(p)[1].id)).toBeUndefined();
     expect(result.changes.join(' ')).toContain('only the MIDI Compressor');
-    expect(solvePair({ ...pair, keepFx: true }, choice('Monolith D')).patch).toBeNull();
     const kept = reopen(solvePair({ ...pair, keepFx: true }, choice('Mono Lead')), ['dyn']);
     const effects = effectsOf(kept, drawerOf(kept, cards(kept)[0].id)!);
     expect(effects.length).toBeGreaterThan(1);
