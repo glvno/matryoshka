@@ -176,11 +176,7 @@ static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
     }
     if (eng_b_keep(pv_bin, &pv_len, sizeof pv_bin, mod, par))
         return;
-    at += eng_rec_head(pv_bin[1]) + 4u * par;
-    pv_bin[at] = (uint8_t)v;
-    pv_bin[at + 1u] = (uint8_t)(v >> 8);
-    pv_bin[at + 2u] = (uint8_t)(v >> 16);
-    pv_bin[at + 3u] = (uint8_t)((uint32_t)v >> 24);
+    (void)eng_rec_put(pv_bin, &pv_len, sizeof pv_bin, at, par, v);
 }
 static void m1_patch_bypass(uint32_t mod, int on)
 {

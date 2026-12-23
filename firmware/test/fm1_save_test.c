@@ -74,6 +74,12 @@ static int foot_has(const char *s)
     return strstr(f.a, s) != 0;
 }
 
+/* parameter q of record `at`: its value there, or its default when the record leaves it out */
+static int32_t held(const uint8_t *p, uint32_t at, uint32_t q)
+{
+    return q < eng_rec_npar(p, at) ? eng_rec_get(p, at, q) : def_pdef(&DEFS[p[at] & 0x7Fu], q);
+}
+
 int main(void)
 {
     char msg[40], nm[17], lab[18], want[40];
@@ -214,6 +220,35 @@ int main(void)
         m1_patch_param((uint32_t)mm, FM1_P_TEMPO, t);
         check("the patch tempo alone: NOTHING TO SAVE", !save(1, msg) && !strcmp(msg, MSG_SAVED_NOTHING));
     }
+
+    /* a packed binary (#1450): each value takes the bytes it needs, so TEMPO is found by its codes, and a longer one moves
+     * what follows. SAVE's copy of it changes that value and no other */
+    if (!load_fixture("build/panel-fixtures/packed.m1p")) {
+        int mm = eng_find(T_FM1);
+        const int32_t bpm[3] = {97 << 16, (133 << 16) + 0x1234, 20 << 16};
+        uint32_t i, q, at, bt, same = 1, len;
+        pv_gen++;
+        check("(a packed patch)", mm >= 0 && eng_packed(pv_bin));
+        memcpy(slot, pv_bin, pv_len);
+        slot_len = pv_len;
+        for (i = 0; i < 3u; i++) {
+            m1_patch_param((uint32_t)mm, FM1_P_TEMPO, bpm[i]);
+            memcpy(work, slot, slot_len);
+            len = slot_len;
+            fs_tempo_into(work, &len, M1_PATCH_MAX);
+            same &= eng_rec_get(work, eng_rec_at(work, len, (uint32_t)mm), FM1_P_TEMPO) == bpm[i];
+            for (k = 0; k < slot[2]; k++) {
+                at = eng_rec_at(slot, slot_len, k);
+                bt = eng_rec_at(work, len, k);
+                same &= at && bt && slot[at] == work[bt];
+                for (q = 0; same && q < DEFS[slot[at] & 0x7Fu].npar; q++)
+                    same &= (k == (uint32_t)mm && q == FM1_P_TEMPO) || held(slot, at, q) == held(work, bt, q);
+            }
+            same &= !eng_load(work, len);               /* (still a patch) */
+        }
+        check("  SAVE's tempo goes into its own place, every other value as it was", same);
+    } else
+        check("(the packed fixture)", 0);
 
     /* Q12: the user's own slot */
     d = run("8 LIRE");

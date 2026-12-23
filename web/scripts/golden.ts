@@ -5792,6 +5792,7 @@ if (process.argv.includes('--panel-fixtures')) {
       }
     }
     writeFileSync(new URL('performance.m1p', out), encodePatch(p, false, 0, 1));
+    writeFileSync(new URL('packed.m1p', out), encodePatch(p, true, PACKED));   // (its values packed, #1450: fm1_save_test)
   }
   // Panel regressions exercise the original graph/card shapes, not whichever audition ROM
   // export-defs last selected. Keep the real ROM's assembly presets and pattern tables.
