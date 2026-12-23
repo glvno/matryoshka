@@ -3729,7 +3729,7 @@ static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
 static int rest_type(uint32_t t)
 {
     switch (t) {
-    case T_OSC: case T_NOISE: case T_WAVETABLE: case T_PD: case T_FILTER: case T_LADDER: case T_VOWEL: case T_SHAPE:
+    case T_OSC: case T_NOISE: case T_FILTER: case T_LADDER: case T_VOWEL: case T_SHAPE:
     case T_CRUSH: case T_EQ: case T_MIXER: case T_XFADE: case T_SELECT: case T_SCALE: case T_MATH: case T_LOGIC: case T_COMP:
     case T_RANGE: case T_RATIO: case T_PAN: case T_VCA: return 1;
     default: return 0;
@@ -3803,7 +3803,7 @@ static void rest_build(uint8_t *st, uint8_t *node, uint8_t *next)
         for (q = cab_out0[m]; q < cab_out0[m + 1u]; q++) {
             const uint32_t t = E.to_m[c = cab_out[q]];
             const node_t *r = &E.node[t];
-            uint32_t v = st[t] <= k || r->grp != nd->grp ? NO_REST
+            uint32_t v = st[t] <= k || r->grp != nd->grp || r->type == T_OSC ? NO_REST   /* (it turns on, osc_coast) */
                        : r->type == T_VCA && CAB_TP(c) == VCA_I_IN && rest_cv(t) != NO_REST ? t : r->rest ? r->ksrc : NO_REST;
             if (v == NO_REST || (by != NO_REST && v != by))
                 break;
@@ -3848,9 +3848,8 @@ static int env_done(const node_t *nd, const inst_t *it)
 /* is copy v of a module that rests heard by nobody this block: what shuts its VCA is finished, and that VCA's cv is 0 for the
  * whole block and it is not bypassed (only its own VCA: the cv of one further on need not be worked out yet) */
 static int ring_quiet(const esig_t *in, uint32_t n);
-#ifndef ENG_REST                     /* off (D-1143): after a load the copies of a stacked oscillator that rests stand in phase, so its
-                                      * first hits are too loud (the 909 Kit clips). -DENG_REST=1: tools/golden.sh's rest- kits */
-#define ENG_REST 0
+#ifndef ENG_REST                     /* (-DENG_REST=0: nothing rests, for tests that compare sample for sample: tools/golden.sh) */
+#define ENG_REST 1
 #endif
 static __attribute__((noinline)) int unheard(const node_t *nd, uint32_t v, uint32_t n)
 {
@@ -10731,6 +10730,18 @@ static __attribute__((noinline)) int osc_runs(const esig_t *pitch, int32_t off, 
     *phase = ph - dt;
     return 1;
 }
+/* the copies of oscillator `it` (unison, stack) and each one's place in octaves from its pitch (modules.ts oscCopies) */
+static int32_t osc_copies(const inst_t *it, int32_t *doct)
+{
+    int32_t ks = clampi(round_q16(EF(it, OSC_P_STACK)), 0, 4), nst = STACK_N[ks], det = EF(it, OSC_P_DETUNE), j;
+    int32_t nu = clampi(round_q16(EF(it, OSC_P_UNISON)), 1, 5);
+    if (nu < nst)                                                          /* stack: at least one copy per interval */
+        nu = nst;
+    for (j = 0; j < nu; j++)                                               /* unison voice j: -detune .. +detune cents, in octaves, + its stack interval */
+        doct[j] = (nu > 1 ? (int32_t)(((int64_t)det * (2 * j - (nu - 1))) / ((int64_t)(nu - 1) * 1200)) : 0)
+                  + STACK_OCT[ks][j % nst];
+    return nu;
+}
 static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *pitch = it->in[OSC_I_PITCH], *pm, *sync = it->in[OSC_I_SYNC];
@@ -10746,14 +10757,8 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
     inc_ramp_t rpf;
     pm = osc_pm(nd, it, n, &idx);
     if (idx <= 0 && fb <= 0) {                                             /* the plain oscillator: one wave per frame */
-        int32_t ks = clampi(round_q16(EF(it, OSC_P_STACK)), 0, 4), nst = STACK_N[ks];
-        int32_t nu = clampi(round_q16(EF(it, OSC_P_UNISON)), 1, 5), det = EF(it, OSC_P_DETUNE), doct[5], wq[5], j;
+        int32_t doct[5], wq[5], nu = osc_copies(it, doct), j;
         uint32_t *ph = it->s.osc.ph;
-        if (nu < nst)                                                      /* stack: at least one copy per interval */
-            nu = nst;
-        for (j = 0; j < nu; j++)                                           /* unison voice j: -detune .. +detune cents, in octaves, + its stack interval */
-            doct[j] = (nu > 1 ? (int32_t)(((int64_t)det * (2 * j - (nu - 1))) / ((int64_t)(nu - 1) * 1200)) : 0)
-                      + STACK_OCT[ks][j % nst];
         if (nu <= 2) {                                                     /* blend (modules.ts blendWeights): centre 1 - b, sides b, normalised */
             wq[0] = wq[1] = ENG_ONE / nu;
         } else {
@@ -10979,23 +10984,32 @@ static int input_unused(uint32_t m, uint32_t j, uint32_t v)
     k = clampi((rd->par[SELECT_P_POS] + 32768) >> 16, 1, clampi(round_q16(rd->par[SELECT_P_COUNT]), 2, SELECT_NOUT - 1)) - 1;
     return !ri->s.sel.fading && ri->s.sel.k == k && k != (int32_t)j - SELECT_I_IN1;
 }
-/* A plain oscillator of one copy with no sync, whose out is silent (level 0) or unheard: its phase moves exactly as m_osc
- * moves it, a span at a time, so it goes on in phase when it is heard again. 0: not such an oscillator, run it. */
-static __attribute__((noinline)) int osc_quiet(const node_t *nd, inst_t *it, uint32_t n)
+/* the phases of oscillator `it` one block on, exactly as m_osc moves them with nothing on sync, a span at a time and no
+ * sample made: it goes on in phase, its copies as far apart as they would be, when it is heard again */
+static __attribute__((noinline)) void osc_coast(inst_t *it, uint32_t n)
 {
     const esig_t *pitch = it->in[OSC_I_PITCH];
-    int32_t base = EF(it, OSC_P_COARSE) / 12 + EF(it, OSC_P_FINE) / 1200;
-    uint32_t phase = it->s.osc.phase, i;
-    inc_ramp_t r;
-    if ((nd->conn & (1u << OSC_I_PM | 1u << OSC_I_PM2 | 1u << OSC_I_PM3)) || EF(it, OSC_P_FB) > 0 ||
-        round_q16(EF(it, OSC_P_UNISON)) > 1 || round_q16(EF(it, OSC_P_STACK)) > 0 || !n || !sig_low(it->in[OSC_I_SYNC], n))
-        return 0;
-    for (i = 0, inc_start(&r, pitch, base); i < n;) {
-        const uint32_t e = INC_END(i), c = e - i, dt = inc_span(&r, pitch, base, INC_TO(e));
-        phase += c * dt + (uint32_t)r.d * (c * (c - 1u) / 2u);
-        i = e;
+    int32_t base = EF(it, OSC_P_COARSE) / 12 + EF(it, OSC_P_FINE) / 1200, doct[5], nu = osc_copies(it, doct), j;
+    uint32_t i;
+    for (j = 0; j < nu; j++) {
+        uint32_t *ph = j ? &it->s.osc.ph[j - 1] : &it->s.osc.phase, phase = *ph;
+        inc_ramp_t r;
+        for (i = 0, inc_start(&r, pitch, base + doct[j]); i < n;) {
+            const uint32_t e = INC_END(i), c = e - i, dt = inc_span(&r, pitch, base + doct[j], INC_TO(e));
+            phase += c * dt + (uint32_t)r.d * (c * (c - 1u) / 2u);
+            i = e;
+        }
+        *ph = phase;
     }
-    it->s.osc.phase = phase;
+}
+/* A plain oscillator with no sync, whose out is silent (level 0) or unheard: only its phases move (osc_coast). 0: not such
+ * an oscillator, run it. */
+static __attribute__((noinline)) int osc_quiet(const node_t *nd, inst_t *it, uint32_t n)
+{
+    uint32_t i;
+    if ((nd->conn & (1u << OSC_I_PM | 1u << OSC_I_PM2 | 1u << OSC_I_PM3)) || EF(it, OSC_P_FB) > 0 || !n || !sig_low(it->in[OSC_I_SYNC], n))
+        return 0;
+    osc_coast(it, n);
     it->s.osc.s1 = it->in[OSC_I_SYNC][n - 1u];
     it->s.osc.y1 = it->s.osc.y2 = it->s.osc.pm1 = it->s.osc.xb = 0;
     for (i = 0; i < 8; i++)
@@ -18541,7 +18555,7 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
     else if (nd->disabled_inputs & nd->side) {
         process_disabled(nd, it, n);
 #if ENG_SPARSE
-    } else if (nd->type == T_OSC && (!EF(it, OSC_P_LEVEL) || input_unused(it->rd, it->sp, v)) && osc_quiet(nd, it, n)) {
+    } else if (nd->type == T_OSC && (!EF(it, OSC_P_LEVEL) || input_unused(it->rd, it->sp, v) || (nd->rest && unheard(nd, v, n))) && osc_quiet(nd, it, n)) {
         /* (its phase moved on, nothing to work out) */
 #endif
     } else
@@ -18565,7 +18579,7 @@ static void render_mods(uint32_t k0, uint32_t k1, uint32_t n, uint32_t first, ui
                                                                              * poly group, once for the rest */
             if (nd->grp && E.pv[E.grp[nd->grp].pv0 + v].skip)
                 continue;
-            if (nd->rest && unheard(nd, v, n))
+            if (nd->rest && nd->type != T_OSC && unheard(nd, v, n))
                 continue;
             render_item(E.order[k], v, n, prev, means);
             item_after(E.order[k], v, n);
@@ -18949,7 +18963,7 @@ static void sch_item(uint32_t slot, uint32_t n, sch_ctx_t *c)
     }
     if (nd->grp && (v >= cur_g_parts(nd) || E.pv[E.grp[nd->grp].pv0 + v].skip))
         return;
-    if (nd->rest && unheard(nd, v, n))
+    if (nd->rest && nd->type != T_OSC && unheard(nd, v, n))
         return;
     render_item(m, v, n, c->nd == nd ? c->it : 0, c->means);
     item_after(m, v, n);

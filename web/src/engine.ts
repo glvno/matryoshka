@@ -279,9 +279,9 @@ export class Engine {
   /** the clock: 24 ppqn ticks so far (from the Main module's tempo, or MIDI clock while it comes in), the internal
    * clock's remainder (in 1 / (60 sr) of a tick), MIDI clock ticks not yet counted, and the transport */
   private ticks = 0;
-  /** modules nobody hears rest (rest.ts). Off (D-1143, engine.c ENG_REST): after a load the copies of a stacked oscillator
-   * that rests stand in phase, so its first hits are too loud. On for scripts/golden.ts's rest- kits */
-  resting = false;
+  /** modules nobody hears rest (rest.ts). Off only in tests that compare the engines sample for sample (scripts/golden.ts):
+   * an envelope can finish a block apart in them, and a filter then goes on from another moment */
+  resting = true;
   /** blocks mod IDLE_CHECK (never reset, engine.c idle_blk): which idle parts run their check */
   private idleBlk = 0;
   /** the samples since the patch loaded (engine.c E.frames): each block's start goes to Voice.frames */
@@ -2727,7 +2727,7 @@ export class Engine {
         for (let v = 0; v < node.inst.length; v++) {
           if (parts?.[v].skip) continue;
           const inst = node.inst[v];
-          if (node.closer && this.unheard(node, v, n)) {
+          if (node.closer && node.type !== 'osc' && this.unheard(node, v, n)) {   // (an oscillator's phases turn on: rest.ts)
             for (const port in inst.out) inst.out[port].fill(0); // (a scope on it shows silence)
             continue;
           }

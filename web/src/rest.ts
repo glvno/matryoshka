@@ -4,11 +4,12 @@
 // need not run: they keep the state they have until it opens. Their VCA's cv is worked out before them, in the order here.
 import type { FeedModel } from './feeds';
 
-/** The types that can rest: they make or shape a signal and hold no time a listener could miss. A sound source and the
- * filter after it stop together and go on together, as an idle voice's do (engine.ts partQuiet), so nothing jumps. Not
- * here: an envelope, an LFO, a glide or a random source, which run on unheard, and a type with a line of samples, whose
- * old sound would come back */
-const REST_TYPES: ReadonlySet<string> = new Set(['osc', 'noise', 'wavetable', 'pd', 'filter', 'ladder', 'vowel', 'shape', 'crush',
+/** The types that can rest: they make or shape a signal and hold no time a listener could miss. An oscillator's phases
+ * turn on all the same (engine.c osc_coast; here it just runs): else, after a load, the copies of a stacked one would all
+ * stand at their start and its first hits come out in phase, too loud. So nothing that feeds an oscillator rests. Not here:
+ * the other sound sources with a phase, an envelope, an LFO, a glide or a random source, which run on unheard, and a type
+ * with a line of samples, whose old sound would come back */
+const REST_TYPES: ReadonlySet<string> = new Set(['osc', 'noise', 'filter', 'ladder', 'vowel', 'shape', 'crush',
   'eq', 'mixer', 'xfade', 'select', 'scale', 'math', 'logic', 'comp', 'range', 'ratio', 'pan', 'vca']);
 /** What can hold a VCA shut: an envelope, while it is finished (both engines finish it on the same sample; its last steps
  * fade out a little apart), and what puts out whole gates */
@@ -67,7 +68,7 @@ export function restOrder(x: FeedModel): RestOrder {
     let by = -1;
     const all = out[m].every((q) => {
       const { to, input } = x.cables[q];
-      const v = pos[to] <= k || x.group[to] !== x.group[m] ? -1 : x.type[to] === 'vca' && input === 'in' && cvOf(to) >= 0 ? to : closer[to];
+      const v = pos[to] <= k || x.group[to] !== x.group[m] || x.type[to] === 'osc' ? -1 : x.type[to] === 'vca' && input === 'in' && cvOf(to) >= 0 ? to : closer[to];
       if (v < 0 || (by >= 0 && v !== by)) return false;
       by = v;
       return true;
