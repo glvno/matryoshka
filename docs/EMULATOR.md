@@ -91,10 +91,9 @@ python3 tools/ci_checks.py local --area firmware
 python3 tools/ci_checks.py local --area web
 ```
 
-Record the revision, commands and results. On the owner's pull requests, a passing local check counts when its
-inputs match. There is no need to wait for an optional copy of that check on GitHub. Required checks still apply.
-A development build cannot qualify a release. Run the release checks locally on the exact packages built by
-`release.yml` ([D-100](ledger/releases.md#D-100)).
+Record the revision, commands and results. For the owner's pull requests, see [D-100](ledger/releases.md#D-100)
+and the 1.45 rule in [D-1784](ledger/releases.md#D-1784). A development build cannot qualify a release.
+Run release checks locally on the frozen commit and the exact packages built by `release.yml`.
 
 ## Choosing checks
 
@@ -183,8 +182,14 @@ pull request that changes the workflow runs it once. Neither files an issue.
 
 ## Preparing the coverage display
 
-Use [D-147](ledger/releases.md#D-147) when preparing a release's About figures. A successful RC web workflow uploads
-`coverage-<commit>` with `coverage.json` and `manifest.json`. After downloading that bundle, retain it in the repository:
+Use [D-147](ledger/releases.md#D-147) when preparing a release's About figures. For a local run, wait for both
+the coverage tests and the slow renders to pass. Use the link to the recorded results as `RESULTS_URL`:
+
+```sh
+python3 tools/coverage_record.py produce --stats web/public/coverage.json --output build/coverage-record --run-url "$RESULTS_URL"
+```
+A successful web workflow for a release candidate uploads the same two files, `coverage.json` and `manifest.json`,
+as `coverage-<commit>`. For either source, retain the bundle in the repository:
 
 ```sh
 python3 tools/coverage_record.py prepare --bundle build/coverage-record --release vX.Y.Z --ref CANDIDATE_COMMIT
