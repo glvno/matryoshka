@@ -366,6 +366,8 @@ const fm1: ModuleImpl<null> = {
       param('morph', 0, 1, 0, { step: 0.01, input: 'morph', rest: (p, cv) => (p.morph ?? 0) + cv }),
       // the patch's tempo: the engine's clock (24 ppqn) runs from it unless MIDI clock comes in; arpeggiators and the clock output follow it
       param('tempo', TEMPO_MIN, TEMPO_MAX, 120, { step: 1, unit: 'bpm' }),
+      // the voice limit (D-1144, engine.ts voiceCap): the most voices that sound at once in the whole patch, 0 none
+      param('limit', 0, 32, 0, { step: 1, since: 82 }),
     ],
   },
   init: () => null,

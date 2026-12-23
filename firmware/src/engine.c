@@ -3729,7 +3729,7 @@ static int32_t par_fit(uint32_t t, uint32_t j, int32_t v)
 static int rest_type(uint32_t t)
 {
     switch (t) {
-    case T_OSC: case T_NOISE: case T_WAVETABLE: case T_PD: case T_FILTER: case T_LADDER: case T_VOWEL: case T_SHAPE:
+    case T_OSC: case T_NOISE: case T_FILTER: case T_LADDER: case T_VOWEL: case T_SHAPE:
     case T_CRUSH: case T_EQ: case T_MIXER: case T_XFADE: case T_SELECT: case T_SCALE: case T_MATH: case T_LOGIC: case T_COMP:
     case T_RANGE: case T_RATIO: case T_PAN: case T_VCA: return 1;
     default: return 0;
@@ -3786,6 +3786,7 @@ static void order_walk(uint8_t *st, uint8_t *node, uint8_t *next)
         if (st[i] == 0)
             visit(i, st, node, next);
 }
+static void cap_build(void);
 static void rest_build(uint8_t *st, uint8_t *node, uint8_t *next)
 {
 #if !ENG_AOT
@@ -3803,7 +3804,7 @@ static void rest_build(uint8_t *st, uint8_t *node, uint8_t *next)
         for (q = cab_out0[m]; q < cab_out0[m + 1u]; q++) {
             const uint32_t t = E.to_m[c = cab_out[q]];
             const node_t *r = &E.node[t];
-            uint32_t v = st[t] <= k || r->grp != nd->grp ? NO_REST
+            uint32_t v = st[t] <= k || r->grp != nd->grp || r->type == T_OSC ? NO_REST   /* (it turns on, osc_coast) */
                        : r->type == T_VCA && CAB_TP(c) == VCA_I_IN && rest_cv(t) != NO_REST ? t : r->rest ? r->ksrc : NO_REST;
             if (v == NO_REST || (by != NO_REST && v != by))
                 break;
@@ -3848,9 +3849,8 @@ static int env_done(const node_t *nd, const inst_t *it)
 /* is copy v of a module that rests heard by nobody this block: what shuts its VCA is finished, and that VCA's cv is 0 for the
  * whole block and it is not bypassed (only its own VCA: the cv of one further on need not be worked out yet) */
 static int ring_quiet(const esig_t *in, uint32_t n);
-#ifndef ENG_REST                     /* off (D-1143): after a load the copies of a stacked oscillator that rests stand in phase, so its
-                                      * first hits are too loud (the 909 Kit clips). -DENG_REST=1: tools/golden.sh's rest- kits */
-#define ENG_REST 0
+#ifndef ENG_REST                     /* (-DENG_REST=0: nothing rests, for tests that compare sample for sample: tools/golden.sh) */
+#define ENG_REST 1
 #endif
 static __attribute__((noinline)) int unheard(const node_t *nd, uint32_t v, uint32_t n)
 {
@@ -4780,6 +4780,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     /* the order the modules run in: each after its sources (a feedback cable reads the block before) */
     order_walk(st, member, held);                /* (member and held: its walk's, not needed past the morph set) */
     rest_build(st, member, held);
+    cap_build();
 #if ENG_SPARSE
     sparse_build(st);                            /* (st: not needed past the order) */
     reader_build(st);
@@ -6199,6 +6200,32 @@ static __attribute__((noinline)) void group_off_mpe(grp_t *g, uint32_t note, uin
  * else the one free the longest); with none free one is taken over by priority (last: the oldest note; low / high: the
  * highest / lowest note, only for a lower / higher key; otherwise the key does not sound). A taken-over part restarts its
  * envelopes unless legato is on. */
+static uint32_t cap_limit(void)
+{
+    return E.main == NO_MAIN ? 0u : (uint32_t)clampi(round_q16(E.node[E.main].par[FM1_P_LIMIT]), 0, 32);
+}
+static uint32_t cap_count(void);
+/* with the voice limit reached: the part of g that fades the longest, for a new note to take (else that note would add a
+ * voice and the limit end this one); -1 none, or room left */
+static __attribute__((noinline)) int cap_reuse(const grp_t *g)
+{
+    const pv_t *vs = &E.pv[g->pv0];
+    uint32_t lim = cap_limit(), i;
+    int v = -1;
+    if (!lim || cap_count() < lim)
+        return -1;
+    for (i = 0; i < g->parts; i++)
+        if (!vs[i].on && !vs[i].idle && !vs[i].gate && (v < 0 || vs[i].off_stamp < vs[v].off_stamp))
+            v = (int)i;
+    return v;
+}
+static __attribute__((noinline)) int cap_full(void)   /* do the notes held on the poly groups reach the voice limit? */
+{
+    uint32_t lim = cap_limit(), i, on = 0;
+    for (i = 1; lim && i < ENG_NPV; i++)         /* (0: Main's own keyboard) */
+        on += E.pv[i].on != 0u;
+    return lim && on >= lim;
+}
 ALLOC_T void group_on_t(grp_t *g, uint32_t note, int32_t vel_q16, uint32_t ch, int mpe)
 {
     pv_t *vs = &E.pv[g->pv0], *x;
@@ -6232,6 +6259,10 @@ ALLOC_T void group_on_t(grp_t *g, uint32_t note, int32_t vel_q16, uint32_t ch, i
     for (i = 0; i < n && v < 0; i++)
         if (vs[i].on && vs[i].note == note && (!mpe || vs[i].ch == ch))
             v = (int)i;
+    if (v < 0 && nfree && (uint32_t)nfree < n && cap_full())
+        nfree = 0;                               /* (the voice limit: the group's own oldest gives way) */
+    if (v < 0 && nfree)
+        v = cap_reuse(g);
     if (v < 0 && nfree) {
         if (g->assign == 0 || g->assign == 3) {
             for (i = 0; i < n && v < 0; i++)
@@ -6253,9 +6284,10 @@ ALLOC_T void group_on_t(grp_t *g, uint32_t note, int32_t vel_q16, uint32_t ch, i
         }
     } else if (v < 0) {
         if (g->no_steal) return;
-        v = 0;
-        for (i = 1; i < n; i++)
-            if (g->priority == 1 ? vs[i].note > vs[v].note : g->priority == 2 ? vs[i].note < vs[v].note : vs[i].on_stamp < vs[v].on_stamp)
+        for (v = 0; !vs[v].on; v++)              /* (0 but at the voice limit, with parts free) */
+            ;
+        for (i = (uint32_t)v + 1u; i < n; i++)
+            if (vs[i].on && (g->priority == 1 ? vs[i].note > vs[v].note : g->priority == 2 ? vs[i].note < vs[v].note : vs[i].on_stamp < vs[v].on_stamp))
                 v = (int)i;
         if ((g->priority == 1 && note > vs[v].note) || (g->priority == 2 && note < vs[v].note))
             return;
@@ -10731,6 +10763,18 @@ static __attribute__((noinline)) int osc_runs(const esig_t *pitch, int32_t off, 
     *phase = ph - dt;
     return 1;
 }
+/* the copies of oscillator `it` (unison, stack) and each one's place in octaves from its pitch (modules.ts oscCopies) */
+static int32_t osc_copies(const inst_t *it, int32_t *doct)
+{
+    int32_t ks = clampi(round_q16(EF(it, OSC_P_STACK)), 0, 4), nst = STACK_N[ks], det = EF(it, OSC_P_DETUNE), j;
+    int32_t nu = clampi(round_q16(EF(it, OSC_P_UNISON)), 1, 5);
+    if (nu < nst)                                                          /* stack: at least one copy per interval */
+        nu = nst;
+    for (j = 0; j < nu; j++)                                               /* unison voice j: -detune .. +detune cents, in octaves, + its stack interval */
+        doct[j] = (nu > 1 ? (int32_t)(((int64_t)det * (2 * j - (nu - 1))) / ((int64_t)(nu - 1) * 1200)) : 0)
+                  + STACK_OCT[ks][j % nst];
+    return nu;
+}
 static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *pitch = it->in[OSC_I_PITCH], *pm, *sync = it->in[OSC_I_SYNC];
@@ -10746,14 +10790,8 @@ static void m_osc(const node_t *nd, inst_t *it, uint32_t n)
     inc_ramp_t rpf;
     pm = osc_pm(nd, it, n, &idx);
     if (idx <= 0 && fb <= 0) {                                             /* the plain oscillator: one wave per frame */
-        int32_t ks = clampi(round_q16(EF(it, OSC_P_STACK)), 0, 4), nst = STACK_N[ks];
-        int32_t nu = clampi(round_q16(EF(it, OSC_P_UNISON)), 1, 5), det = EF(it, OSC_P_DETUNE), doct[5], wq[5], j;
+        int32_t doct[5], wq[5], nu = osc_copies(it, doct), j;
         uint32_t *ph = it->s.osc.ph;
-        if (nu < nst)                                                      /* stack: at least one copy per interval */
-            nu = nst;
-        for (j = 0; j < nu; j++)                                           /* unison voice j: -detune .. +detune cents, in octaves, + its stack interval */
-            doct[j] = (nu > 1 ? (int32_t)(((int64_t)det * (2 * j - (nu - 1))) / ((int64_t)(nu - 1) * 1200)) : 0)
-                      + STACK_OCT[ks][j % nst];
         if (nu <= 2) {                                                     /* blend (modules.ts blendWeights): centre 1 - b, sides b, normalised */
             wq[0] = wq[1] = ENG_ONE / nu;
         } else {
@@ -10979,23 +11017,32 @@ static int input_unused(uint32_t m, uint32_t j, uint32_t v)
     k = clampi((rd->par[SELECT_P_POS] + 32768) >> 16, 1, clampi(round_q16(rd->par[SELECT_P_COUNT]), 2, SELECT_NOUT - 1)) - 1;
     return !ri->s.sel.fading && ri->s.sel.k == k && k != (int32_t)j - SELECT_I_IN1;
 }
-/* A plain oscillator of one copy with no sync, whose out is silent (level 0) or unheard: its phase moves exactly as m_osc
- * moves it, a span at a time, so it goes on in phase when it is heard again. 0: not such an oscillator, run it. */
-static __attribute__((noinline)) int osc_quiet(const node_t *nd, inst_t *it, uint32_t n)
+/* the phases of oscillator `it` one block on, exactly as m_osc moves them with nothing on sync, a span at a time and no
+ * sample made: it goes on in phase, its copies as far apart as they would be, when it is heard again */
+static __attribute__((noinline)) void osc_coast(inst_t *it, uint32_t n)
 {
     const esig_t *pitch = it->in[OSC_I_PITCH];
-    int32_t base = EF(it, OSC_P_COARSE) / 12 + EF(it, OSC_P_FINE) / 1200;
-    uint32_t phase = it->s.osc.phase, i;
-    inc_ramp_t r;
-    if ((nd->conn & (1u << OSC_I_PM | 1u << OSC_I_PM2 | 1u << OSC_I_PM3)) || EF(it, OSC_P_FB) > 0 ||
-        round_q16(EF(it, OSC_P_UNISON)) > 1 || round_q16(EF(it, OSC_P_STACK)) > 0 || !n || !sig_low(it->in[OSC_I_SYNC], n))
-        return 0;
-    for (i = 0, inc_start(&r, pitch, base); i < n;) {
-        const uint32_t e = INC_END(i), c = e - i, dt = inc_span(&r, pitch, base, INC_TO(e));
-        phase += c * dt + (uint32_t)r.d * (c * (c - 1u) / 2u);
-        i = e;
+    int32_t base = EF(it, OSC_P_COARSE) / 12 + EF(it, OSC_P_FINE) / 1200, doct[5], nu = osc_copies(it, doct), j;
+    uint32_t i;
+    for (j = 0; j < nu; j++) {
+        uint32_t *ph = j ? &it->s.osc.ph[j - 1] : &it->s.osc.phase, phase = *ph;
+        inc_ramp_t r;
+        for (i = 0, inc_start(&r, pitch, base + doct[j]); i < n;) {
+            const uint32_t e = INC_END(i), c = e - i, dt = inc_span(&r, pitch, base + doct[j], INC_TO(e));
+            phase += c * dt + (uint32_t)r.d * (c * (c - 1u) / 2u);
+            i = e;
+        }
+        *ph = phase;
     }
-    it->s.osc.phase = phase;
+}
+/* A plain oscillator with no sync, whose out is silent (level 0) or unheard: only its phases move (osc_coast). 0: not such
+ * an oscillator, run it. */
+static __attribute__((noinline)) int osc_quiet(const node_t *nd, inst_t *it, uint32_t n)
+{
+    uint32_t i;
+    if ((nd->conn & (1u << OSC_I_PM | 1u << OSC_I_PM2 | 1u << OSC_I_PM3)) || EF(it, OSC_P_FB) > 0 || !n || !sig_low(it->in[OSC_I_SYNC], n))
+        return 0;
+    osc_coast(it, n);
     it->s.osc.s1 = it->in[OSC_I_SYNC][n - 1u];
     it->s.osc.y1 = it->s.osc.y2 = it->s.osc.pm1 = it->s.osc.xb = 0;
     for (i = 0; i < 8; i++)
@@ -18372,6 +18419,126 @@ static void part_silence(uint32_t k, uint32_t v)
     }
 }
 
+/* The voice limit (Main's `limit`, D-1144; engine.ts voiceCap, the same rule): with more than that many voices sounding,
+ * the poly part that fades the longest gives way, whichever group it is in, until they fit. A voice is a part of a poly
+ * group that is not idle, or a drum or mono instrument outside the groups whose envelope is not finished (cap_root: what
+ * shuts the VCAs modules rest with). A held note never gives way to another instrument's: a group takes its own oldest
+ * instead of a free part while the held notes alone reach the limit (cap_full). */
+#define CAP_ROOTS 16u
+static uint8_t cap_root[CAP_ROOTS], cap_nroot, cap_poly;   /* cap_poly: bit k - 1, group k has envelopes in it: its parts are voices (else
+                                                  * its modules run once, a mono instrument's, and its envelope counts) */
+static uint8_t cap_busy;                         /* the limit is reached: an idle part's check waits (voice_cap) */
+static uint32_t cap_cut, cap_n = ENG_BLOCK;      /* the parts cut in the last block (bit (k - 1) * ENG_MAX_PARTS + v), its samples */
+static int cap_env(uint32_t t) { return t == T_ADSR || t == T_ENV || t == T_ENV8 || t == T_RATEENV; }
+/* the drums and mono instruments, once each (after rest_build) */
+static void cap_build(void)
+{
+    uint32_t i, j;
+    for (cap_nroot = cap_poly = 0, cap_cut = 0, i = 0; i < E.nmod; i++) {
+        const node_t *nd = &E.node[i], *c;
+        if (nd->grp && (cap_env(nd->type) || nd->type == T_DX7))
+            cap_poly |= (uint8_t)(1u << (nd->grp - 1u));
+        if (!nd->rest || nd->grp)
+            continue;
+        c = &E.node[E.node[nd->ksrc].trk];
+        if (!cap_env(c->type))
+            continue;
+        for (j = 0; j < cap_nroot && cap_root[j] != E.node[nd->ksrc].trk; j++)
+            ;
+        if (j == cap_nroot && j < CAP_ROOTS)
+            cap_root[cap_nroot++] = E.node[nd->ksrc].trk;
+    }
+}
+/* part v of group k lets go at once: from its next block it is idle. Its envelopes finish, and each output that leaves the
+ * group goes in a line from its last sample to 0 over this block, so nothing clicks. 0: a DX7's, which is left to sound */
+static int part_cut(uint32_t k, uint32_t v, uint32_t n)
+{
+    esig_t *done[8];
+    uint32_t i, c, nd_ = 0;
+    for (i = 0; i < E.nmod; i++) {
+        const node_t *nd = &E.node[i];
+        if (nd->grp == k && nd->type == T_DX7)
+            return 0;
+    }
+    for (i = 0; i < E.nmod; i++) {
+        inst_t *it = &inst_pool[E.node[i].inst0 + v];
+        if (E.node[i].grp != k)
+            continue;
+        switch (E.node[i].type) {
+        case T_ADSR: it->s.adsr.v = 0, it->s.adsr.stage = it->s.adsr.prev = 0; break;
+        case T_ENV: it->s.env.v = 0, it->s.env.stage = it->s.env.prev = 0; break;
+        case T_ENV8: it->s.env8.v = 0, it->s.env8.stage = it->s.env8.prev = 0; break;
+        case T_RATEENV: it->s.rateenv.stage = 0, it->s.rateenv.att = 1023; break;
+        default: break;
+        }
+    }
+    for (c = 0; c < E.ncab; c++) {
+        const node_t *f = &E.node[E.from_m[c]];
+        int32_t p = E.from_p[c], r = cab_rport(c);
+        if (f->grp != k || E.node[E.to_m[c]].grp == k)
+            continue;
+        for (;; p = r, r = -1) {
+            esig_t *o = inst_pool[f->inst0 + v].out[p];
+            int32_t last = o[cap_n - 1u];
+            for (i = 0; i < nd_ && done[i] != o; i++)
+                ;
+            if (i == nd_) {                      /* (once, when several cables leave from it) */
+                for (i = 0; i < n; i++)
+                    o[i] = (esig_t)((int64_t)last * (int32_t)(n - 1u - i) / (int32_t)n);
+                if (nd_ < 8u)
+                    done[nd_++] = o;
+            }
+            if (r < 0)
+                break;
+        }
+    }
+    E.pv[E.grp[k].pv0 + v].idle = 1;
+    cap_cut |= 1u << ((k - 1u) * ENG_MAX_PARTS + v);
+    return 1;
+}
+/* the voices that sound */
+static uint32_t cap_count(void)
+{
+    uint32_t i, k, v, sounding = 0;
+    for (i = 0; i < cap_nroot; i++)
+        sounding += !env_done(&E.node[cap_root[i]], &inst_pool[E.node[cap_root[i]].inst0]);
+    for (k = 1; k <= E.ngrp; k++)
+        for (v = 0; (cap_poly >> (k - 1u) & 1u) && v < E.grp[k].parts; v++) {
+            const pv_t *x = &E.pv[E.grp[k].pv0 + v];
+            sounding += !x->idle || x->gate || x->retrig;
+        }
+    return sounding;
+}
+static __attribute__((noinline)) void voice_cap(uint32_t n)
+{
+    uint32_t lim = cap_limit(), k, v, sounding = 0, fixed = 0;
+    for (k = 1; cap_cut && k <= E.ngrp; k++)     /* the last block's: silent from here on */
+        for (v = 0; v < ENG_MAX_PARTS; v++)
+            if (cap_cut >> ((k - 1u) * ENG_MAX_PARTS + v) & 1u)
+                part_silence(k, v);
+    cap_cut = 0;
+    if (lim) {
+        sounding = cap_count();
+        while (sounding > lim) {
+            uint32_t bk = 0, bv = 0;
+            for (k = 1; k <= E.ngrp; k++)
+                for (v = 0; v < E.grp[k].parts; v++) {
+                    const pv_t *x = &E.pv[E.grp[k].pv0 + v];
+                    if ((cap_poly >> (k - 1u) & 1u) && !x->idle && !x->gate && !x->retrig && !x->on && !(fixed >> ((k - 1u) * ENG_MAX_PARTS + v) & 1u)
+                        && (!bk || x->off_stamp < E.pv[E.grp[bk].pv0 + bv].off_stamp))
+                        bk = k, bv = v;
+                }
+            if (!bk)
+                break;                           /* (only held notes are left) */
+            if (part_cut(bk, bv, n))
+                sounding--;
+            else
+                fixed |= 1u << ((bk - 1u) * ENG_MAX_PARTS + bv);
+        }
+    }
+    cap_busy = lim && sounding >= lim;
+    cap_n = n;
+}
 
 /* an unweighted sum of ns sources, two or more: dst read and written once for up to four (#781), eight samples a turn */
 static __attribute__((noinline)) void sum_plain(esig_t *dst, const esig_t *const *p, uint32_t ns, uint32_t n)
@@ -18541,7 +18708,7 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
     else if (nd->disabled_inputs & nd->side) {
         process_disabled(nd, it, n);
 #if ENG_SPARSE
-    } else if (nd->type == T_OSC && (!EF(it, OSC_P_LEVEL) || input_unused(it->rd, it->sp, v)) && osc_quiet(nd, it, n)) {
+    } else if (nd->type == T_OSC && (!EF(it, OSC_P_LEVEL) || input_unused(it->rd, it->sp, v) || (nd->rest && unheard(nd, v, n))) && osc_quiet(nd, it, n)) {
         /* (its phase moved on, nothing to work out) */
 #endif
     } else
@@ -18565,7 +18732,7 @@ static void render_mods(uint32_t k0, uint32_t k1, uint32_t n, uint32_t first, ui
                                                                              * poly group, once for the rest */
             if (nd->grp && E.pv[E.grp[nd->grp].pv0 + v].skip)
                 continue;
-            if (nd->rest && unheard(nd, v, n))
+            if (nd->rest && nd->type != T_OSC && unheard(nd, v, n))
                 continue;
             render_item(E.order[k], v, n, prev, means);
             item_after(E.order[k], v, n);
@@ -18949,7 +19116,7 @@ static void sch_item(uint32_t slot, uint32_t n, sch_ctx_t *c)
     }
     if (nd->grp && (v >= cur_g_parts(nd) || E.pv[E.grp[nd->grp].pv0 + v].skip))
         return;
-    if (nd->rest && unheard(nd, v, n))
+    if (nd->rest && nd->type != T_OSC && unheard(nd, v, n))
         return;
     render_item(m, v, n, c->nd == nd ? c->it : 0, c->means);
     item_after(m, v, n);
@@ -19612,6 +19779,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                 once_early = 1;
             }
         }
+        voice_cap(n);
         for (k = 1; k <= E.ngrp; k++) {                 /* each part: its pitch flaws, detune + drift (engine.ts render), */
             const grp_t *g = &E.grp[k];                 /* every block, so the wander does not depend on the amount; idle */
             for (v = 0; v < g->parts; v++) {            /* parts woken by a note, else run every IDLE_CHECK-th block, each */
@@ -19620,7 +19788,8 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                 x->flaw = (int32_t)g->detune[v] * 65536 / 1200 + flaw_drift(x->dw.y, g->drift[v]);
                 if (x->idle && (x->gate || x->retrig))
                     x->idle = 0;
-                x->skip = x->idle && (E.idle_blk + (k - 1u) * ENG_MAX_PARTS + v) % IDLE_CHECK != 0u;
+                x->skip = x->idle && (cap_busy || (E.idle_blk + (k - 1u) * ENG_MAX_PARTS + v) % IDLE_CHECK != 0u
+                                      || (cap_cut >> ((k - 1u) * ENG_MAX_PARTS + v) & 1u));   /* (cut: its line plays, part_cut) */
             }
         }
         E.idle_blk = (uint8_t)((E.idle_blk + 1u) % IDLE_CHECK);
