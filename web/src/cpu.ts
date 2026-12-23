@@ -10,6 +10,7 @@ import { DEFS, LFO_RANGE_K, MATRIX_N, matrixPin, STACKS, TRACK_POLY } from './mo
 import { allModules, assembliesOf, chainHelpers, deviceModules, parentOf, rackOf } from './assembly';
 import { flawOf, hasMorph, type ModuleInst, type Patch } from './patch';
 import { deviceView } from './poly';
+import { structureOf } from './structure';
 import { schedule, scheduleTime, scheduleWork, SCH_FORK, SCH_SYNC, type PlanCosts, type Schedule } from './schedule';
 import { feedModel, outputRead, scaledSumInto, sourcesInto, stereoAt } from './feeds';
 import { rackTargets } from './rack-plan';
@@ -145,7 +146,15 @@ export interface CpuTable {
    * whatever the voices), the least that reads at least the rig at every count measured. `fx`: the factor on the modules
    * of the effects in the patch's FX drawers (fx-drawer.ts rackOf), fitted to the rig's poly factory patches as shipped
    * (with the master FX bus those drawers replace) and with every effect on */
-  rig?: { engines: Record<string, number>; voices?: Record<string, number>; blockUs?: Record<string, number>; fx?: number; survey: string };
+  rig?: {
+    engines: Record<string, number>;
+    /** A cheaper measured version of a named engine. Other structures keep the conservative engine factor. */
+    structures?: Record<string, Record<string, number>>;
+    voices?: Record<string, number>;
+    blockUs?: Record<string, number>;
+    fx?: number;
+    survey: string;
+  };
 }
 
 export const CPU: CpuTable = TABLE as CpuTable;
@@ -392,8 +401,10 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
   const factor = new Map<number, number>();
   let engineUs = 0;
   for (const a of assembliesOf(source)) {
-    const k = table.rig?.engines[a.name], kv = table.rig?.voices?.[a.name];
-    if (k === undefined || parentOf(source, a.id)) continue;
+    const base = table.rig?.engines[a.name];
+    if (base === undefined || parentOf(source, a.id)) continue;
+    const versions = table.rig?.structures?.[a.name], kv = table.rig?.voices?.[a.name];
+    const k = versions ? versions[structureOf(source, a)] ?? base : base;
     for (const id of deviceModules(source, a)) factor.set(id, kv !== undefined && groupOf.has(id) ? kv : k);
     engineUs += table.rig?.blockUs?.[a.name] ?? 0;
   }

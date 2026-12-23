@@ -2,11 +2,7 @@
 // The CPU model's calibration on the test rig (scripts/cpu-costs.ts RIG; src/cpu.ts CpuTable.rig), worked out from the rig's
 // surveys of the factory patches (tools/rig_cpu_survey.py): prints the constants to freeze in cpu-costs.ts and a table of
 // each factory patch: the rig, the estimate before (the table's scale of 2026-10-20, no factors) and after.
-//   - a target: a factory patch's steady peak (the median of a phase's samples after the first, the most over its phases at
-//     rest and with 1, 4 and 8 keys, the transport stopped or running), at the voices it played: a phase where the overload
-//     guard dropped parts counts at that many voices fewer, a muted phase not at all;
-//   - a patch that changed since the survey of today's firmware (no target there) takes its target from the survey of the
-//     firmware before, times the median rise of the patches that did not change (the same estimate in both);
+//   - a target: the largest steady peak across both layouts, stopped and running (src/cpu-survey.ts);
 //   - the scale and the fixed time per block: least squares of the targets on the estimate before (est = a x before + b);
 //   - each factory engine's factor: the most any of its patch's targets needs, so the estimate reads at least what the rig
 //     measured at every voice count it played;
@@ -20,127 +16,28 @@
 //     targets of their engines too, so the estimate with every stage on still reads at least the rig.
 // Run from web/: npx vite-node scripts/cpu-rig-fit.ts [--table PATH]   (--table: another table, such as
 // scripts/cpu-costs-emu.ts's, whose own scale stays: the 1.14 bank has no patch without an engine of its own)
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { assembliesOf, assemblyById, bypassAssembly, parentOf } from '../src/assembly';
-import { CPU as SHIPPED, cpuEstimate, type CpuTable } from '../src/cpu';
-import { rackOf } from '../src/fx-drawer';
-import { DEFS } from '../src/modules';
-import { validatePatch, type Patch } from '../src/patch';
-import { deviceView } from '../src/poly';
+import { assembliesOf, parentOf } from '../src/assembly';
+import { CPU as SHIPPED, CPU_MARGIN, CPU_VOICE_TOP, cpuEstimate, type CpuTable } from '../src/cpu';
+import { enableEffects, historical, setVoices, surveyPoints, voicesOf } from '../src/cpu-survey';
+import type { Patch } from '../src/patch';
 import { FM1_PRESETS } from '../src/presets';
+import { structureOf } from '../src/structure';
 
-const ROOT = new URL('../../', import.meta.url).pathname;
 const at = process.argv.indexOf('--table');
 const CPU: CpuTable = at > 0 ? JSON.parse(readFileSync(process.argv[at + 1], 'utf8')) : SHIPPED;
-/** 1.32.0's release firmware (main at 99253c9b, release run 46340749105, docs/measurements/2026-11-30-rig-survey.md):
- * every patch of the 1.14 bank, transport stopped and running, then its poly patches at more voices than they play (Oracle
- * V and Cassia 1 at 5, Algo Four at 8, Expander S at 6, Hera 3 at 5 and 6). `at`: the voices a record played, by the
- * survey's or today's name. */
-const NOW: { file: string; at?: Record<string, number>; only?: string[]; skip?: string[] }[] = [
-  { file: 'docs/measurements/cpu-survey-2026-11-30-rig-bank114.json' },
-  { file: 'docs/measurements/cpu-survey-2026-11-30-rig-bank114-run.json' },
-  ...['', '-run'].map((s) => ({
-    file: `docs/measurements/cpu-survey-2026-11-30-rig-voices114${s}.json`,
-    at: { 'Oracle V': 5, 'Cassia 1': 5, 'Algo Four': 8, 'Expander S': 6, 'Hera 3 5': 5, 'Hera 3 6': 6 },
-  })),
-];
-/** Today's poly factory patches on the same build at several voice counts each, as shipped ("NAME vN") and with every
- * stage of their master FX bus on ("NAME vN fx"), transport stopped and running: the pairs the FX bus's factor is fitted
- * to, and the voice slopes. SPOT: the release qualification's spot check of the same firmware (6 heavy patches, D-1123),
- * whose readings over the model called for this survey, read with both */
-const SPOT = ['', '-run'].map((s) => `docs/measurements/cpu-survey-2026-11-30-rig-spot132${s}.json`);
-const POLY = [...['', '-run'].map((s) => `docs/measurements/cpu-survey-2026-11-30-rig-poly${s}.json`), ...SPOT];
-/** Today's factory bank on the same build, every stage of each master FX bus on ("NAME fx"; a patch without a bus as it
- * is), transport stopped and running: targets too, so no factory patch reads under the rig */
-const FACTORY = [...['', '-run'].map((s) => `docs/measurements/cpu-survey-2026-11-30-rig-factoryfx${s}.json`), ...SPOT];
-/** the survey of the firmware before (release-1.10 with the second core) and the commit its factory patches are from */
-const BEFORE = { file: 'docs/measurements/cpu-survey-2026-11-05-rig-merged-split.json', commit: 'e3235d64' };
-/** factory patches renamed since a survey, or measured under another name (a voice count after it): the survey's name, today's */
-const RENAMED: Record<string, string> = { 'Hera 5': 'Hera 4', 'Oracle V 5': 'Oracle V', 'Cassia 1 5': 'Cassia 1', 'Algo Four 8': 'Algo Four', 'Expander S 6': 'Expander S', 'Hera 3 5': 'Hera 3', 'Hera 3 6': 'Hera 3' };
-/** the scale before (2026-10-20, cpu-costs.ts SURVEY then; the second core's idle cost of 2026-11-05) */
 const BASE = { cyclesPerUs: 233.4, fixedUs: 23, idleUs: 24 };
-
-type Reading = { name: string } & Record<string, number[] | number | string | boolean>;
-const read = (f: string): Reading[] => JSON.parse(readFileSync(ROOT + f, 'utf8'));
-const median = (v: number[]): number => [...v].sort((a, b) => a - b)[(v.length - 1) >> 1];
-const PHASES = ['n0', 'n1', 'n4', 'n8'];
-const voicesOf = (p: Patch): number => Math.max(1, ...deviceView(p, true).groups.map((g) => g.cfg.parts));
-/** a copy of `p` with its largest poly group at `v` voices */
-const withVoices = (p: Patch, v: number): Patch => {
-  const q = structuredClone(p), n = voicesOf(p);
-  for (const m of q.modules) if (m.type === 'alloc' && (m.params.voices ?? 1) === n) m.params.voices = v;
-  return q;
-};
 const base: CpuTable = { ...CPU, cyclesPerUs: BASE.cyclesPerUs, fixedUs: BASE.fixedUs, cores: { ...CPU.cores!, idleUs: BASE.idleUs }, rig: undefined };
-const before = (p: Patch): number => cpuEstimate(p, base).us;
+const ENGINE_NAME: Record<string, string> = { 'Hera 3': 'Hera 4', 'Hera 6': 'Hera 4' };
+const engineOf = (p: Patch) => assembliesOf(p).find((x) => !parentOf(p, x.id) && x.name.toLowerCase() === (ENGINE_NAME[p.name] ?? p.name).toLowerCase());
 
-/** a survey's targets: patch name -> voices -> steady peak (us) */
-function targets(files: { file: string; at?: Record<string, number>; only?: string[]; skip?: string[] }[], voices: (name: string) => number | undefined): Map<string, Map<number, number>> {
-  const out = new Map<string, Map<number, number>>();
-  for (const f of files)
-    for (const r of read(f.file)) {
-      const name = RENAMED[r.name] ?? r.name;
-      if ((f.only && !f.only.includes(name)) || f.skip?.includes(name)) continue;
-      const n = f.at?.[r.name] ?? f.at?.[name] ?? voices(name);
-      if (n === undefined) continue;
-      for (const ph of PHASES) {
-        const s = r[`${ph}_samples`] as number[] | undefined;
-        if (!s || s.length < 2 || r[`${ph}_ovl`]) continue;
-        const v = n - Number(r[`${ph}_shed`] ?? 0);
-        const t = out.get(name) ?? new Map<number, number>();
-        t.set(v, Math.max(t.get(v) ?? 0, median(s.slice(1))));
-        out.set(name, t);
-      }
-    }
-  return out;
-}
-
-// The survey is fitted against the graphs it played (the 1.14 bank), not today's candidates.
-const survey = JSON.parse(readFileSync(new URL('../src/cpu-survey-factory-1.14.json', import.meta.url), 'utf8')) as { patches: Record<string, Patch> };
-const today = new Map(Object.entries(survey.patches).map(([name, patch]) => [name, validatePatch(structuredClone(patch), DEFS)]));
-const now = targets(NOW, (n) => (today.has(n) ? voicesOf(today.get(n)!) : undefined));
-// patches whose structure changed since today's survey and that it could not measure (none since #781's survey)
-const CHANGED = new Set<string>([]);
-for (const n of CHANGED) now.delete(n);
-
-// the survey of the firmware before, its own patches
-const git = (...a: string[]): string => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 << 20 });
-const old = new Map<string, Patch>();
-for (const f of git('ls-tree', '--name-only', BEFORE.commit, 'web/presets/').split('\n').filter((x) => x.endsWith('.json'))) {
-  const p = validatePatch(JSON.parse(git('show', `${BEFORE.commit}:${f}`)), DEFS);
-  old.set(p.name, p);
-}
-const then = targets([{ file: BEFORE.file }], (n) => (old.has(n) ? voicesOf(old.get(n)!) : undefined));
-const rises: number[] = [];
-for (const [n, t] of now) {
-  const p = today.get(n)!, q = old.get(n);
-  const a = t.get(voicesOf(p)), b = then.get(n)?.get(voicesOf(p));
-  if (q && a && b && Math.abs(before(p) / before(q) - 1) < 0.01) rises.push(a / b);
-}
-const rise = median(rises);
-for (const n of CHANGED) {
-  const t = then.get(n);
-  if (t) now.set(n, new Map([...t].map(([v, us]) => [v, us * rise])));
-}
-
-/** a factory patch's engine: its top-level assembly of the patch's name, or of ENGINE_NAME's (<7PH, Init and the like
- * have none) */
-const ENGINE_NAME: Record<string, string> = { 'Hera 3': 'Hera 4', 'Hera 6': 'Hera 4' };   // (the 1.14 bank's Hera 3 and 1.20's Hera 6 play the Hera 4 engine)
-const engineOf = (p: Patch): string | undefined => assembliesOf(p).find((x) => !parentOf(p, x.id) && x.name.toLowerCase() === (ENGINE_NAME[p.name] ?? p.name).toLowerCase())?.name;
-
-// the scale and the fixed time: est = a x before + b, least squares over the targets of the patches without an engine of
-// their own (what the scale is for: modules outside a factory engine; each engine then gets its factor). A survey with
-// fewer than three such patches (the 1.14 bank has none) keeps the frozen scale (cpu-costs.ts SURVEY, CORES)
-/** a target: `variant` names the patch whatever its voices (the rises of the voice factor are taken within one) */
-type Point = { name: string; variant: string; v: number; us: number; was: number; patch: Patch };
-const pts: Point[] = [];
-for (const [n, t] of now)
-  for (const [v, us] of t) {
-    const patch = withVoices(today.get(n)!, v);
-    pts.push({ name: n, variant: `${n} (1.14)`, v, us, was: before(patch), patch });
-  }
-const plain = pts.filter((p) => !engineOf(p.patch));
+const pts = Array.from(surveyPoints(), ({ name, bank, patch, fx, us }) => ({
+  name, bank, patch, fx, us, v: voicesOf(patch), was: cpuEstimate(patch, base).us,
+  variant: `${name} ${bank}${fx ? ' fx' : ''}`,
+}));
+type Point = typeof pts[number];
+const bank = pts.filter((pt) => pt.bank === '1.14');
+const plain = bank.filter((p) => !engineOf(p.patch));
 const N = plain.length, sx = plain.reduce((s, p) => s + p.was, 0), sy = plain.reduce((s, p) => s + p.us, 0);
 const sxx = plain.reduce((s, p) => s + p.was * p.was, 0), sxy = plain.reduce((s, p) => s + p.was * p.us, 0);
 const frozen = new Set(plain.map((p) => p.name)).size < 3;
@@ -150,46 +47,18 @@ const scaled: CpuTable = frozen ? { ...CPU, rig: undefined }
 
 // the FX drawers' factor: least squares of the rig's rise from each POLY patch as shipped to every effect on, on the
 // estimate's rise (at the shipped engine factors: the rise is the effects' own cost), over 0.30..1.00
-const allOn = (src: Patch): Patch => {
-  const p = structuredClone(src);
-  for (const d of rackOf(p).drawers) for (const id of d.effects) bypassAssembly(p, assemblyById(p, id)!, false);
-  return p;
-};
-const steady = (r: Reading): number | undefined => {
-  const v = PHASES.filter((ph) => !r[`${ph}_ovl`] && !Number(r[`${ph}_shed`] ?? 0)).map((ph) => r[`${ph}_samples`] as number[] | undefined)
-    .filter((s): s is number[] => !!s && s.length >= 2).map((s) => median(s.slice(1)));
-  return v.length ? Math.max(...v) : undefined;
-};
-const pairs = new Map<string, { name: string; v: number; shipped: Patch; on: Patch; us: [number, number] }>();
-for (const f of POLY)
-  for (const r of read(f)) {
-    const m = /^(.*) v(\d+)( fx)?$/.exec(r.name), us = steady(r);
-    if (!m || us === undefined) continue;
-    const [n, v, on] = [m[1], Number(m[2]), m[3] ? 1 : 0], key = `${n} ${v}`;
-    const pair = pairs.get(key) ?? { name: n, v, shipped: withVoices(FM1_PRESETS[n](), v), on: allOn(withVoices(FM1_PRESETS[n](), v)), us: [0, 0] };
-    pair.us[on] = Math.max(pair.us[on], us);
-    pairs.set(key, pair);
-  }
+const pairs = pts.filter((p) => p.bank === 'poly' && !p.fx).map((off) => {
+  const on = pts.find((p) => p.bank === 'poly' && p.fx && p.name === off.name && p.v === off.v);
+  if (!on) throw new Error(`Missing effects reading for ${off.name} at ${off.v} voices`);
+  return { off, on };
+});
 const withFx = (t: CpuTable, fx: number): CpuTable => ({ ...t, rig: { ...(t.rig ?? { engines: {}, survey: '' }), fx } });
 let fx = 1, fxErr = Infinity;
 for (let i = 30; i <= 100; i++) {
   const t = withFx({ ...scaled, rig: CPU.rig }, i / 100);
-  const err = [...pairs.values()].reduce((s, q) => s + (cpuEstimate(q.on, t).us - cpuEstimate(q.shipped, t).us - (q.us[1] - q.us[0])) ** 2, 0);
+  const err = pairs.reduce((s, { off, on }) => s + (cpuEstimate(on.patch, t).us - cpuEstimate(off.patch, t).us - (on.us - off.us)) ** 2, 0);
   if (err < fxErr) [fx, fxErr] = [i / 100, err];
 }
-for (const [key, q] of pairs) {
-  pts.push({ name: key, variant: `${q.name} as shipped`, v: q.v, us: q.us[0], was: before(q.shipped), patch: q.shipped });
-  pts.push({ name: `${key} fx`, variant: `${q.name} fx`, v: q.v, us: q.us[1], was: before(q.on), patch: q.on });
-}
-for (const f of FACTORY)
-  for (const r of read(f)) {
-    const n = r.name.replace(/ fx$/, ''), us = steady(r);
-    if (!FM1_PRESETS[n] || us === undefined) continue;
-    const patch = r.name.endsWith(' fx') ? allOn(FM1_PRESETS[n]()) : FM1_PRESETS[n]();
-    const v = voicesOf(patch), had = pts.find((pt) => pt.variant === `${n} today` && pt.name === r.name && pt.v === v);
-    if (had) had.us = Math.max(had.us, us);
-    else pts.push({ name: r.name, variant: `${n} today`, v, us, was: before(patch), patch });
-  }
 
 // each engine's factor: the most any of its patch's targets needs (bisection on the estimate, which grows with it). An
 // engine measured at two or more voice counts gets its voice factor from the rig's rises from one count to the next (the
@@ -211,14 +80,27 @@ const least = (reads: (k: number) => boolean): number => {
 };
 const byEngine = new Map<string, Point[]>();
 for (const pt of pts) {
-  const e = engineOf(pt.patch);
+  const e = engineOf(pt.patch)?.name;
   if (e) byEngine.set(e, [...(byEngine.get(e) ?? []), pt]);
 }
+const structures: Record<string, Record<string, number>> = {};
 const slopes: Record<string, string> = {};
 for (const [e, list] of byEngine) {
   const estimate = (pt: Point, t: CpuTable): number => cpuEstimate(pt.patch, t).us;
   if (new Set(list.map((pt) => pt.v)).size < 2) {
-    engines[e] = Math.max(...list.map((pt) => least((k) => estimate(pt, tableWith(e, k)) >= pt.us)));
+    const versions = new Map<string, number>();
+    const graphs = list.map((pt) => ({ pt, id: structureOf(pt.patch, engineOf(pt.patch)!) }));
+    for (const { pt, id } of graphs) {
+      const k = least((k) => estimate(pt, tableWith(e, k)) >= pt.us);
+      versions.set(id, Math.max(versions.get(id) ?? 0, k));
+    }
+    engines[e] = Math.max(...versions.values());
+    // Keep one conservative factor unless it violates a historical fit bound or the factory headroom check.
+    for (const { pt, id } of graphs) {
+      const limit = pt.bank === '1.14' ? pt.us + 0.06 * CPU.blockUs : (CPU_VOICE_TOP - CPU_MARGIN) * CPU.blockUs;
+      if (versions.get(id)! < engines[e] && estimate(pt, tableWith(e, engines[e])) > limit)
+        (structures[e] ??= {})[id] = versions.get(id)!;
+    }
     continue;
   }
   const steps: [Point, Point][] = [];
@@ -238,21 +120,28 @@ for (const [e, list] of byEngine) {
   voices[e] = kv;
   slopes[e] = `${steps.length} rises, ${Math.sqrt(err / steps.length).toFixed(0)} us rms`;
 }
-const fitted: CpuTable = { ...scaled, rig: { engines, voices, blockUs, fx, survey: '' } };
+const fitted: CpuTable = { ...scaled, rig: { engines, structures, voices, blockUs, fx, survey: '' } };
 
-console.log(`rise of the unchanged patches since ${BEFORE.file}: x ${rise.toFixed(3)} (${rises.length} patches)`);
+console.log(`structures: ${JSON.stringify(structures)}`);
 console.log(`scale: est = ${a.toFixed(3)} x before + ${b.toFixed(0)} us -> cyclesPerUs ${scaled.cyclesPerUs}, fixedUs ${scaled.fixedUs}, idleUs ${scaled.cores!.idleUs}`);
 console.log(`engines: ${JSON.stringify(Object.fromEntries(Object.entries(engines).sort()))}`);
 console.log(`voices: ${JSON.stringify(Object.fromEntries(Object.entries(voices).sort()))} (${JSON.stringify(slopes)})`);
 console.log(`blockUs: ${JSON.stringify(Object.fromEntries(Object.entries(blockUs).sort()))}`);
-console.log(`fx: ${fx} (rise residual ${Math.sqrt(fxErr / pairs.size).toFixed(0)} us rms over ${pairs.size} pairs)`);
+console.log(`fx: ${fx} (rise residual ${Math.sqrt(fxErr / pairs.length).toFixed(0)} us rms over ${pairs.length} pairs)`);
 console.log('\n| patch | voices | rig | before | after |\n|---|---:|---:|---:|---:|');
 const pct = (us: number): string => `${((100 * us) / CPU.blockUs).toFixed(1)} %`;
 for (const pt of pts.sort((x, y) => (x.variant < y.variant ? -1 : x.variant > y.variant ? 1 : x.v - y.v)))
-  console.log(`| ${pt.variant} | ${pt.v} | ${pct(pt.us)}${CHANGED.has(pt.name) ? ' (1.10 x rise)' : ''} | ${pct(pt.was)} | ${pct(cpuEstimate(pt.patch, fitted).us)} |`);
-console.log('\nthe poly factory patches at 1..8 voices (after):');
-for (const [n, p] of today)
-  if (voicesOf(p) > 1) console.log(`${n.padEnd(16)} ${Array.from({ length: 8 }, (_, i) => `${i + 1}: ${((100 * cpuEstimate(withVoices(p, i + 1), fitted).us) / CPU.blockUs).toFixed(1)}`).join('  ')}`);
-console.log("\ntoday's poly factory patches with every stage of the bus on at 1..8 voices (after):");
-for (const n of new Set([...pairs.values()].map((q) => q.name)))
-  console.log(`${n.padEnd(16)} ${Array.from({ length: 8 }, (_, i) => `${i + 1}: ${((100 * cpuEstimate(allOn(withVoices(FM1_PRESETS[n](), i + 1)), fitted).us) / CPU.blockUs).toFixed(1)}`).join('  ')}`);
+  console.log(`| ${pt.variant} | ${pt.v} | ${pct(pt.us)} | ${pct(pt.was)} | ${pct(cpuEstimate(pt.patch, fitted).us)} |`);
+for (const current of [false, true]) {
+  console.log(current ? '\npoly factory patches with all effects at 1..8 voices (after):' : '\n1.14 poly patches at 1..8 voices (after):');
+  const names = current ? pairs.map(({ off }) => off.name) : bank.filter((pt) => pt.v > 1).map((pt) => pt.name);
+  for (const n of new Set(names)) {
+    const p = current ? FM1_PRESETS[n]() : historical(n);
+    if (current) enableEffects(p);
+    console.log(`${n.padEnd(16)} ${Array.from({ length: 8 }, (_, i) => {
+      const q = structuredClone(p);
+      setVoices(q, i + 1);
+      return `${i + 1}: ${((100 * cpuEstimate(q, fitted).us) / CPU.blockUs).toFixed(1)}`;
+    }).join('  ')}`);
+  }
+}

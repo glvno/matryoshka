@@ -6,18 +6,13 @@ import { packSample, setStoredSample } from './adpcm';
 import { allModules, assembliesOf, assemblyById, bypassAssembly, deviceModules, drawers, ownerOf, rackOf, type AssemblyInst } from './assembly';
 import { cpuChecks, looseModel } from './cpu-checks';
 import { DEFS } from './modules';
-import { addModule, connect, emptyPatch, EDITOR_ONLY, validatePatch } from './patch';
+import { addModule, connect, emptyPatch, EDITOR_ONLY } from './patch';
 import { FM1_PRESETS } from './presets';
 import { relocatedPatches } from './community-factory';
 import { withParts } from './test-poly';
-import type { Patch } from './patch';
+import { historical, surveyPoints, voicesOf } from './cpu-survey';
+import { steadyPeakUs } from './cpu-survey-1.45.json';
 import { acid, twoOpFM } from './test-patches';
-import { factoryCompressorName } from './factory-compressor';
-import { removeEffect } from './fx-drawer';
-
-// The rig's recordings are of the graphs it played (the 1.14 bank), not the live factory catalogue.
-const survey = JSON.parse(readFileSync(new URL('./cpu-survey-factory-1.14.json', import.meta.url), 'utf8')) as { patches: Record<string, Patch> };
-const measuredPatches = Object.fromEntries(Object.entries(survey.patches).map(([name, patch]) => [name, () => validatePatch(structuredClone(patch), DEFS)]));
 
 describe('CPU estimate', () => {
   it('charges moving oscillator pitch from the active wide LFO rate', () => {
@@ -146,18 +141,25 @@ describe('CPU estimate', () => {
     expect(reverb).toBeLessThan(0.3);
   });
 });
-// The factory patches on the test rig (docs/measurements/cpu-survey-2026-11-30-rig-*.json: the longest audio
-// interrupt at rest and with 1 / 4 / 8 keys held, the transport stopped and running, on 1.32.0's release firmware,
-// docs/measurements/2026-11-30-rig-survey.md), which the engines' factors were fitted to
-// (scripts/cpu-rig-fit.ts, frozen in cpu-costs.ts RIG). The estimate is
-// each patch's worst case, every voice playing; the rig's figure is its steady peak (the median of a phase's samples after the first, the most
-// over the phases). A patch whose overload guard dropped parts counts at the voices it kept; one the guard muted is left
-// out. The estimate never reads under the rig (D-365). A new survey after large engine or firmware changes replaces the
-// files and the fit; until then the estimate is of the firmware the rig ran (SURVEYED).
-type Reading = { name: string } & Record<string, number[] | number>;
-const readSurvey = (f: string) => JSON.parse(readFileSync(new URL(`../../docs/measurements/${f}`, import.meta.url), 'utf8')) as Reading[];
-const median = (v: number[]): number => [...v].sort((a, b) => a - b)[(v.length - 1) >> 1];
-/** the table as the surveys' firmware (1.32.0) ran, for each change since that moves a surveyed patch: no ear guard
+describe('CPU estimate against both 1.45 layouts, stopped and running', () => {
+  const points = [...surveyPoints()];
+  it('covers the historical bank, all factory sounds and the voice/effect pairs', () => {
+    expect(points).toHaveLength(107);
+    expect(points.filter((p) => p.bank === 'factory' && !p.fx).map((p) => p.name).sort()).toEqual(Object.keys(FM1_PRESETS).sort());
+  });
+  for (const { name, patch, fx, bank, us } of points) {
+    it(`${bank} ${name}, ${voicesOf(patch)} voices${fx ? ', effects on' : ''}: covers the rig plus the safety margin`, () => {
+      const minimum = us / CPU.blockUs + CPU_MARGIN;
+      const estimate = cpuEstimate(patch).use;
+      expect(estimate).toBeGreaterThanOrEqual(minimum);
+      if (bank === '1.14') expect(estimate).toBeLessThanOrEqual(minimum + 0.06);
+      if (bank === 'poly') expect(estimate).toBeLessThanOrEqual(minimum + 0.04);
+      if (bank === 'factory' && !fx) expect(estimate).toBeLessThanOrEqual(1);
+    });
+  }
+});
+
+/** The separate two-core comparison predates the ear guard
  * (1.36.3, D-1128, CpuTable.earGuard), and the Quantizer's kernel before #1792 (its row counted on 1.38.0: every sample
  * searched the scale; Hera 6's quantizers) */
 const SURVEYED: CpuTable = {
@@ -168,67 +170,18 @@ const SURVEYED: CpuTable = {
     quant: { run: 2076, cv: 86, dims: [{ param: 'scale', values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }, { input: 'in' }], grid: [2171, 35783, 2076, 23623, 2076, 23623, 2038, 18759, 2038, 18759, 2076, 23623, 2076, 23623, 2057, 21191, 2057, 21191, 1981, 11463, 1961, 9030] },
   },
 };
-/** the rig's steady peak (us) of each record name over both files, the phases it played without shedding */
-function steadyPeaks(files: Reading[][]): Map<string, number> {
-  const rig = new Map<string, number>();
-  for (const f of files)
-    for (const r of f)
-      for (const ph of ['n0', 'n1', 'n4', 'n8']) {
-        const samples = r[`${ph}_samples`] as number[];
-        if (r[`${ph}_ovl`] || samples.length < 2 || Number(r[`${ph}_shed`])) continue;
-        rig.set(r.name, Math.max(rig.get(r.name) ?? 0, median(samples.slice(1))));
-      }
-  return rig;
-}
-describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-11-30-rig-bank114*.json)', () => {
-  const files = [readSurvey('cpu-survey-2026-11-30-rig-bank114.json'), readSurvey('cpu-survey-2026-11-30-rig-bank114-run.json')];
-  const rig = new Map([...steadyPeaks(files)].filter(([name]) => measuredPatches[name]));
-  it('has a figure for every patch the rig measured', () => expect(rig.size).toBe(Object.keys(measuredPatches).length));
-  for (const name of Object.keys(measuredPatches))
-    it.skipIf(!rig.has(name))(`reads the rig plus the margin to 6 points over that: ${name}`, () => {
-      const device = (100 * rig.get(name)!) / CPU.blockUs;
-      const est = 100 * cpuEstimate(measuredPatches[name](), SURVEYED).use;
-      expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);
-      expect(est).toBeLessThanOrEqual(device + 100 * CPU_MARGIN + 6);
-    });
-});
 
-// Today's poly factory patches at several voice counts, as shipped ("NAME vN") and with every stage of their master FX
-// bus on ("NAME vN fx"), on the same build: the estimate follows the rig as voices are added (it read Expander S at
-// seven voices with every stage on 9.7 points over the rig before its voice factor came from the rig's rises, #782). The
-// release qualification's spot check of the same firmware (cpu-survey-2026-11-30-rig-spot132*.json) counts too: the most
-// of the two sessions.
-describe('CPU estimate of the poly factory patches by voices (docs/measurements/cpu-survey-2026-11-30-rig-poly*.json)', () => {
-  const files = ['poly', 'poly-run', 'spot132', 'spot132-run'].map((f) => readSurvey(`cpu-survey-2026-11-30-rig-${f}.json`));
-  const rig = new Map([...steadyPeaks(files)].filter(([name]) => / v\d+( fx)?$/.test(name)));
-  for (const [name, us] of rig)
-    it(`reads the rig plus the margin to 4 points over that: ${name}`, () => {
-      const [, base, v, fx] = /^(.*) v(\d+)( fx)?$/.exec(name)!;
-      const p = FM1_PRESETS[base]();
-      const top = Math.max(...p.modules.filter((m) => m.type === 'alloc').map((m) => m.params.voices ?? 1));
-      for (const m of p.modules) if (m.type === 'alloc' && (m.params.voices ?? 1) === top) m.params.voices = Number(v);
-      // (the patch as the rig played it: the factory Compressor, D-1241, joined the drawers after the survey)
-      for (const e of rackOf(p).effects) if (assemblyById(p, e.asm)!.label === factoryCompressorName(base)) removeEffect(p, e.asm);
-      if (fx) for (const e of rackOf(p).effects) bypassAssembly(p, assemblyById(p, e.asm)!, false);
-      const device = (100 * us) / CPU.blockUs, est = 100 * cpuEstimate(p, SURVEYED).use;
-      expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);
-      expect(est).toBeLessThanOrEqual(device + 100 * CPU_MARGIN + 4);
-    });
-});
-
-// #802: the second core. The same firmware with the second core's work refused (tools/m1_link.py cores split off: core 0
-// renders every module, the second core idles) against the two-core schedule, 8 keys held: core 0's saving must never be
-// estimated above what the rig saved. A patch that shed voices on one core has no one-core figure to compare.
+// #802: the saving attributed to the second core cannot exceed what the rig saved, allowing idle cost and noise.
 describe('CPU estimate with two cores (docs/measurements/cpu-survey-2026-11-14-rig-reverb-split-off.json)', () => {
   type Reading = { name: string; n8_samples: number[]; n8_shed: number };
   const read = (f: string) => new Map((JSON.parse(readFileSync(new URL(`../../docs/measurements/${f}`, import.meta.url), 'utf8')) as Reading[]).map((r) => [r.name, r]));
   const two = read('cpu-survey-2026-11-14-rig-reverb.json'), one = read('cpu-survey-2026-11-14-rig-reverb-split-off.json');
   const steady = (r: Reading) => [...r.n8_samples.slice(1)].sort((a, b) => a - b)[(r.n8_samples.length - 2) >> 1];
-  for (const name of Object.keys(measuredPatches)) {
+  for (const name of Object.keys(steadyPeakUs.bank114)) {
     const s = two.get(name), o = one.get(name);
     if (!s || !o || o.n8_shed) continue;
     it(`never promises more than the second core saved on the rig: ${name}`, () => {
-      const e = cpuEstimate(measuredPatches[name](), SURVEYED);
+      const e = cpuEstimate(historical(name), SURVEYED);
       expect(e.oneCoreUs - e.us).toBeLessThanOrEqual(steady(o) - steady(s) + 60);   // (60 us: the second core's idle cost and its noise)
     });
   }
