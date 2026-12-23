@@ -11,6 +11,8 @@
 
 ## 1.45.0 — 2026-12-22
 
+- **FM-1:** Scrounge uses less processing power. Playing several keys over its pattern while recording over USB could make the patch go silent.
+
 - **Fixed:** Switching to a preset that turns on Chorus could cause a click while you held a note, for example on Silver Box.
 
 - **Firmware 1.45.0: choose your FM-1 controls and record knob sweeps** ([D-1783](docs/ledger/releases.md#D-1783)). LEGACY keeps the familiar controls. MODERN shows what each key does as you hold a button. Both layouts and the editor can record smooth knob movements. Install firmware 1.45 to send patches with recorded sweeps, and update the factory sounds for the matching controls sheet.

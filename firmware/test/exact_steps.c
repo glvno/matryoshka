@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "lanes_host.h"
 #include "engine.c"
 #include "exact_defaults.h"
 #include "../src/presets.h"                  /* (the working tree's, for both engines, as exact_factory.c) */
@@ -93,6 +94,35 @@ static void alone(uint32_t trial)
     for (i = 0; i < STEPS_NPAR; i++) params[i] = EXACT_DEF(T_STEPS, i);
     for (i = 0; i < STEPS_NOUT; i++)                 /* some trials leave outputs unconnected (dummy_out: not compared) */
         it.out[i] = (trial >> i) & 1u && trial >= 8u ? dummy_out : output[i];
+    /* Reset around a step at sample 64. Include the threshold, two edges, a gate held across
+     * blocks, and an edge while stopped followed by PLAY. Compare the raw last sample too. */
+    if (trial == 40) {
+        it.in[STEPS_I_CLK] = it.in[STEPS_I_TRANSPOSE] = zero_buf;
+        it.in[STEPS_I_RESET] = reset;
+        node.conn = 1u << STEPS_I_RESET;
+        params[STEPS_P_RATE] = 8 << 16;  /* 1/64 */
+        params[STEPS_P_SWING] = 72 << 16;
+        for (b = 0; b < 10; b++) {
+            E.nkev = 0;
+            E.running = b != 8;
+            E.tick_off = E.running ? 64 : -1;
+            E.tick_n = 1;
+            it.s.stp.count = 1;
+            if (b <= 4) {
+                it.s.stp.run = 1;
+                it.s.stp.pos = it.s.stp.visit = 3;
+            }
+            for (i = 0; i < ENG_BLOCK; i++)
+                reset[i] = (b < 3 && i == 63 + b) || (b == 3 && (i == 0 || i == 100)) ||
+                           (b == 4 && i == 127) || b == 5 || b == 6 || (b == 8 && i == 19)
+                           ? 32768 + (int32_t)i : 32767;
+            m_steps(&node, &it, ENG_BLOCK);
+            for (i = 0; i < STEPS_NOUT; i++)
+                if (!IS_DUMMY(it.out[i])) emit(output[i], sizeof output[i]);
+            emit_track(&it, 0);
+        }
+        return;
+    }
     for (b = 0; b < 1200; b++) {
         uint32_t n = lengths[(seed >> 8) % 8u], ev;
         seed = lcg(seed);
@@ -166,6 +196,34 @@ static void render(uint32_t total)
     dump_tracks();
 }
 
+/* Scrounge's LEN GLB resets the other tracks. Drive the song from incoming MIDI ticks;
+ * the comparison includes the locked output level, the ratchets and each track's state. */
+static void reset_song(void)
+{
+    int m = -1, output = eng_find(T_OUTPUT), changed = 0;
+    uint32_t b;
+    for (b = 0; b < E.nmod; b++)
+        if (E.node[b].type == T_STEPS && (E.node[b].conn & (1u << STEPS_I_RESET))) {
+            m = (int)b;
+            break;
+        }
+    if (m < 0 || output < 0) exit(2);
+    eng_clock_external(1);
+    eng_set_param(m, STEPS_P_SWING, 70 << 16);
+    eng_steps_toggle(m, 1, 53, 100);
+    if (eng_steps_time_set(m, 1, 53, 3, 0) || eng_lock_set(m, 0, 1, output, 0, 0, 32768, 1) ||
+        eng_song_put(0, 0, 0, 0) || eng_song_put(0, 1, 1, 0)) exit(2);
+    eng_song_set(1);
+    eng_transport(1);
+    for (b = 0; b < 600; b++) {
+        if (b % 3u == 0) eng_clock_tick();
+        render(ENG_BLOCK);
+        changed |= eng_song_entry(m) == 1;
+    }
+    if (!changed) exit(2);
+    eng_transport(0);
+    eng_clock_external(0);
+}
 static void patches(void)
 {
     static const uint32_t partial[] = {128, 128, 77, 128, 200, 1, 128, 256};
@@ -180,6 +238,10 @@ static void patches(void)
         eng_transport(0);
         eng_clock_external(0);
         eng_tempo_global(0);
+        if (!strcmp(PRESET_LIST[t].name, "SCROUNGE")) {
+            reset_song();
+            if (eng_load(bin, PRESET_LIST[t].len)) exit(2);
+        }
         for (b = 0; b < 420; b++) {
             if (b == 30) eng_note_on(60, 52000, 1);          /* keys through the track while stopped */
             if (b == 34) eng_note_on(64, 40000, 1);
@@ -222,7 +284,7 @@ static void patches(void)
 int main(void)
 {
     uint32_t i;
-    for (i = 0; i < 40; i++) alone(i);
+    for (i = 0; i <= 40; i++) alone(i);
     fprintf(stderr, "exact_steps: %u of %u m_steps blocks could take the stopped pass\n", eligible, blocks);
     patches();
     return ferror(stdout) ? 2 : 0;

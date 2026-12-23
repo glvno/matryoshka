@@ -58,11 +58,11 @@ if [ "${LANES_TSAN:-1}" = 1 ]; then
       k="${p%.m1p}"
       rc=0
       HOST_CORES=2 HOST_TEST_DUMP=/dev/null TSAN_OPTIONS="halt_on_error=1 exitcode=66" "$T/tsan_test" "$p" "$k.ev" "$k.f32" > "$T/out/tsan.log" 2>&1 || rc=$?
-      [ $rc = 66 ] && { echo "RACE $(basename "$k")"; grep -m3 "WARNING\|#0\|#1" "$T/out/tsan.log"; tf=1; fail=1; }
+      [ $rc = 0 ] || { echo "RACE or crash $(basename "$k") (exit $rc)"; grep -m3 "WARNING\|#0\|#1" "$T/out/tsan.log"; tf=1; fail=1; }   # (66, or 134: macOS aborts, #2134)
     done
     rc=0
     HOST_CORES=2 TSAN_OPTIONS="halt_on_error=1 exitcode=66" "$T/tsan_factory" > /dev/null 2> "$T/out/tsan.log" || rc=$?
-    [ $rc = 66 ] && { echo "RACE in a factory patch"; grep -m3 "WARNING\|#0\|#1" "$T/out/tsan.log"; tf=1; fail=1; }
+    [ $rc = 0 ] || { echo "RACE or crash in a factory patch (exit $rc)"; grep -m3 "WARNING\|#0\|#1" "$T/out/tsan.log"; tf=1; fail=1; }
     [ $tf = 0 ] && echo "ThreadSanitizer: no race in any kit or factory patch (HOST_CORES=2)"
   else
     echo "(ThreadSanitizer not available here: skipped)"
