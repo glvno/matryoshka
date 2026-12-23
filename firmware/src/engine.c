@@ -3848,8 +3848,9 @@ static int env_done(const node_t *nd, const inst_t *it)
 /* is copy v of a module that rests heard by nobody this block: what shuts its VCA is finished, and that VCA's cv is 0 for the
  * whole block and it is not bypassed (only its own VCA: the cv of one further on need not be worked out yet) */
 static int ring_quiet(const esig_t *in, uint32_t n);
-#ifndef ENG_REST                     /* (-DENG_REST=0: nothing rests, for tests that compare sample for sample: tools/golden.sh) */
-#define ENG_REST 1
+#ifndef ENG_REST                     /* off (D-1143): after a load the copies of a stacked oscillator that rests stand in phase, so its
+                                      * first hits are too loud (the 909 Kit clips). -DENG_REST=1: tools/golden.sh's rest- kits */
+#define ENG_REST 0
 #endif
 static __attribute__((noinline)) int unheard(const node_t *nd, uint32_t v, uint32_t n)
 {

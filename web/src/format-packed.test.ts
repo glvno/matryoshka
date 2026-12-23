@@ -6,7 +6,7 @@ import { parseBinary, type BinPatch } from './bin-parse';
 import { DEFS } from './modules';
 import { packBytes, PACK_FRAC, packRoom, packValue, unpackValue } from './pack';
 import { addModule, connect, emptyPatch, type Patch } from './patch';
-import { DEVICE, encodePatch, LABEL_RULES, layout, PACKED, PACKED_BIT, toQ16 } from './patchbin';
+import { DEVICE, deviceBudget, encodePatch, LABEL_RULES, layout, PACKED, PACKED_BIT, toQ16 } from './patchbin';
 import { FM1_PRESETS } from './presets';
 
 /** what a binary says, without its form */
@@ -74,6 +74,19 @@ describe('a packed binary (format 82)', () => {
     expect(far).toBeGreaterThan(14);
     connect(p, DEFS, { module: main.id, port: DEFS.fm1.outputs[far].name }, { module: out.id, port: 'l' });
     expect(parseBinary(encodePatch(p, true, PACKED))!.cables[0].fromPort).toBe(far);
+  });
+  it('is the format of a patch with more copies than older firmware holds, plain while it fits', () => {
+    const of = (n: number): Patch => {
+      const p = FM1_PRESETS['Hera 6']();
+      const out = p.modules.find((m) => m.type === 'output')!;
+      for (let i = deviceBudget(p).instances; i < n; i++) connect(p, DEFS, { module: constant(p, 0), port: 'out' }, { module: out.id, port: 'l' });
+      expect(deviceBudget(p).instances).toBe(n);
+      return p;
+    };
+    expect(encodePatch(of(254), true)[1]).toBeLessThan(PACKED);
+    const b = encodePatch(of(255), true);
+    expect(b[1]).toBe(PACKED);
+    expect(b[3] & PACKED_BIT).toBe(0);
   });
   it('is written only when no older form fits', () => {
     for (const [name, make] of Object.entries(FM1_PRESETS)) expect(layout(make()).packed, name).toBe(false);

@@ -15,7 +15,7 @@ import { subtractiveSaw, wobble } from './test-patches';
 import { structureOf } from './structure';
 import { DX7_INIT_VOICE, voiceHex } from './dx7-voice';
 import { readFromFm1 } from './patch-reader';
-import { FORMAT_1_30, FORMAT_1_31, FORMAT_1_41, LABEL_RULES } from './patchbin';
+import { FORMAT_1_30, FORMAT_1_31, FORMAT_1_41, LABEL_RULES, PACKED } from './patchbin';
 
 describe('binary patch format', () => {
   it('marks exactly the modules with a morph B side, including modules after the first mask byte', () => {
@@ -422,7 +422,7 @@ describe('binary patch format', () => {
     const p = subtractiveSaw();
     const b = deviceBudget(p);
     expect(b.items.map((i) => i.key)).toEqual(Object.keys(DEVICE));
-    expect(b.items.find((i) => i.key === 'bytes')!.used).toBe(Math.min(encodePatch(p).length, encodePatch(p, false, COUNTED).length, encodePatch(p, false, SLIM).length, encodePatch(p, false, LABEL_RULES).length));   // (the smallest form, #667, D-1025)
+    expect(b.items.find((i) => i.key === 'bytes')!.used).toBe(Math.min(encodePatch(p).length, encodePatch(p, false, COUNTED).length, encodePatch(p, false, SLIM).length, encodePatch(p, false, LABEL_RULES).length, layout(p).packedBytes));   // (the smallest form, #667, D-1025, #1450)
     expect(b.use).toBeGreaterThan(0);
     expect(b.use).toBeLessThanOrEqual(1);
     const out = p.modules.find((m) => m.type === 'output')!;
@@ -459,8 +459,11 @@ describe('the budget counts what the FM-1 receives', () => {
       const used = deviceBudget(p).items.find((i) => i.key === 'bytes')!.used;
       const engines = devicesOf(p, DEFS).filter((d) => d.asm !== undefined && instIsEngine(p, assemblyById(p, d.asm)!));
       const kept = engines.reduce((n, d) => n + NAME_MAX - deviceText(assemblyById(p, d.asm!)!.preset ?? '').length, 0);
-      // (the smallest of the forms: the lowest older format's, counted records, #667, or format 64's, D-1025)
-      expect(used, name).toBe(Math.min(encodePatch(p).length, encodePatch(p, false, COUNTED).length, encodePatch(p, false, SLIM).length, encodePatch(p, false, LABEL_RULES).length) + kept);
+      // (the smallest of the forms: the lowest older format's, counted records, #667, format 64's, D-1025, or the packed one,
+      // which also keeps room for longer values, #1450)
+      const packed = layout(p).packedBytes;
+      expect(used, name).toBe(Math.min(Math.min(encodePatch(p).length, encodePatch(p, false, COUNTED).length, encodePatch(p, false, SLIM).length, encodePatch(p, false, LABEL_RULES).length) + kept, packed));
+      expect(packed, name).toBeGreaterThanOrEqual(encodePatch(p, false, PACKED).length + kept);
     }
   });
 });

@@ -71,6 +71,7 @@ describe('modules nobody hears rest', () => {
     const without = notes(false);
     notes(true).forEach((v, k) => { expect(without[k]).toBeGreaterThan(0.05); expect(v / without[k]).toBeCloseTo(1, 0); });
     const { p, vca } = voice('adsr'), e = new Engine(44_100);
+    e.resting = true;
     e.load(p);
     expect(Math.max(...play(e, 100).slice(50))).toBe(0);
     vca.bypass = true;

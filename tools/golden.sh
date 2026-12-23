@@ -14,7 +14,7 @@ mkdir -p build
 # (nothing rests, engine.c unheard, but in the rest- kits: an envelope can finish a block apart in the two engines, and a sound
 # source then goes on from another place in its wave, which nobody hears and a comparison sample for sample does)
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -DENG_REST=0 -o build/host_test firmware/test/host_test.c -lm -lpthread
-gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/rest_test firmware/test/host_test.c -lm -lpthread
+gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -DENG_REST=1 -o build/rest_test firmware/test/host_test.c -lm -lpthread
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/proto_test firmware/test/proto_test.c -lm
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/idle_test firmware/test/idle_test.c -lm
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/ratchet_swing_test firmware/test/ratchet_swing_test.c -lm -lpthread
