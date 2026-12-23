@@ -1876,7 +1876,7 @@ function scheduledLines(p: Patch, groups: DeviceGroup[], s: Schedule): LineBudge
 export function deviceBuffers(source: Patch): number {
   const { patch: p, groups } = deviceView(source, true);
   const { rig, table } = planCosts(CPU);
-  const s = fittingSchedule((plain) => schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source), plain), (q) => scheduleFits(p, groups, q));
+  const s = fittingSchedule((plain) => schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source), plain), (q) => scheduledLines(p, groups, q).fits);
   return signalBuffers(p, groups, false, s.on ? s : undefined).physical;
 }
 export const KEY_ROUTING_BYTES = 8040;
