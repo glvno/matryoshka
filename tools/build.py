@@ -88,13 +88,11 @@ APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
 # 0: its buffers in NOINIT (bench.c, about 4.8 KB) leave no room for the list there.
 RAMCODE = os.environ.get("ENG_RAMCODE", "0" if os.environ.get("M1_BENCH") == "1" else "1")
 FAST_TEXT = (
-    "eng_once_state", "steps_sounding", "mset_none", "steps_len", "bt_c1_job", "m_const", "head_free",
-    "steps_countdown", "m_vca", "eng_tempo_moved", "steps_swing_of", "ear_guard", "ctl_keeps", "steps_ht", "pg_mem",
-    "lk_linked", "test_input_recent", "m_fm1", "eng_click_mix", "dev_like", "m_mixer", "eng_steps_count", "sig_held",
-    "sum_plain", "process", "fm1_alnk0_irq", "sparse_scale", "sin_turn", "input_unused", "fill",
-    "eng_transport_running", "uac_tap", "signal_mean", "sparse_sum", "value_of", "pal_fade_due", "blep_edge",
-    "m_noise", "render_item", "eng_lane_run", "sig_low", "m_sh", "m_scale", "osc_quiet", "sch_lane",
-    "eng_steps_module",
+    "reverb_kernel", "m_const", "bt_c1_job", "steps_sounding", "steps_countdown", "sig_low", "svf_g", "m_noise",
+    "sig_add", "uac_tap", "value_of", "m_sh", "steps_len", "m_drummap", "m_vca", "eng_steps_count", "unheard",
+    "sig_held", "div64_lu", "exp2_scale", "learn_keys", "eng_fx_count", "m_fm1", "sum_plain", "sparse_scale",
+    "fm1_alnk0_irq", "ctl_keeps", "unit_of", "ear_guard", "osc_quiet", "pages_at", "m_part", "ana_init", "blep_edge",
+    "signal_mean", "ctl_rate", "head_free",
 ) if RAMCODE == "1" else ()
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 

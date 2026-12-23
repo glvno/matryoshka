@@ -24,6 +24,7 @@ import size_fns  # noqa: E402
 # may run before main.c copies the list to SRAM, or not worth moving: the hardware layer, libc, the updater
 EARLY = re.compile(r"^(fm1_wdt|fm1__p33|fm1__sr|fm1_input|fm1__tick|ota_|batt_|memcpy|memset|__|midi_out_ble|midi_drain$)")
 MAIN_LOOP = 0.3      # what a fetch outside the audio path counts against one on it: only the audio has a deadline
+KEEP = ("reverb_kernel",)   # always in, whatever its fetches a byte: without it Briefcase 3 and Canvas lost over 60 us a block on the rig (1.45)
 MAIN_LOOP_MAX = 60   # and only small main-loop functions, or ones already in the list
 
 
@@ -67,7 +68,7 @@ def main(elf, capacity, *folders):
     worth = {k: v * (1 if k in audio else MAIN_LOOP) for k, v in fills.items()
              if k in size and not EARLY.match(k) and (k in audio or k in now or size[k] <= MAIN_LOOP_MAX)}
     left, picked = int(capacity), []
-    for k in sorted(worth, key=lambda k: -worth[k] / size[k]):
+    for k in sorted(worth, key=lambda k: (k not in KEEP, -worth[k] / size[k])):
         if size[k] <= left and worth[k] > 0.25:
             picked.append(k)
             left -= size[k]
