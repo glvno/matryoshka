@@ -2538,10 +2538,11 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     m.tap(OCT_UP, 120, 1200)?;                // (the OCTAVE message leaves the bar after 1 s)
     let as_made = diagram(&m);
     m.turn(K1, 5, 1200)?;
-    // (the edited dot before the footer's name, D-1497; Sallen 20's engine is named by no preset, so the footer names the
-    // patch, D-1694)
-    let edited = format!("\u{5}{}", presets[target].0);
-    t.screen(&m, "an edit marks the patch (the edited dot, D-1497)", &edited);
+    // The dot precedes the patch name (D-1497, D-1694). MODERN shortens it to fit +1 beside the tempo.
+    let name = presets[target].0.as_str();
+    let visible = if t.modern { name.split_once(' ').map_or(name, |(first, _)| first) } else { name };
+    let edited = format!("\u{5}{visible}");
+    t.view(&m, "an edit marks the patch (the edited dot, D-1497)", in_footer(&m, &edited));
     m.tap(SAVE, 120, 50)?;
     let saved = wait_text(&mut m, "SAVED", 3000)?;
     t.snap(&m, "SAVE");
@@ -2555,7 +2556,7 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     t.screen(&m, "restart: the saved slot opens", &presets[target].0);
-    t.check("restart: no edit mark", !font::on_screen(m.lcd(), &edited), String::new());
+    t.check("restart: no edit mark", !in_footer(&m, "\u{5}"), String::new());
     // (D-1692 / D-1693, firmware 1.34: SAVE on a factory slot keeps the edit of an engine set to no preset as a new preset,
     // INIT 2, and the slot stays factory, so it loads with the factory values again; the rig's H1 checks the same)
     t.check("restart: the factory slot as made (the diagram: the edit went to a preset, D-1693)", diagram(&m) == as_made, String::new());
