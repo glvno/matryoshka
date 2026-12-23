@@ -16,6 +16,7 @@ import snare from './assemblies/snare.json';
 import spokes from './assemblies/spokes-6.json';
 import { factoryCompressorDef, factoryCompressorName } from './factory-compressor';
 import { addDrawer, drawerOutput, insertEffect, removeDrawer, removeEffect } from './fx-drawer';
+import { CORE_KITS, cutKit } from './groove-kits';
 import { foldScales } from './groove-lean';
 import { addSharedEffects } from './groove-sends';
 import { DEFS, SIDE_CC, SIDE_CHANNEL } from './modules';
@@ -85,8 +86,9 @@ const specs = new Map<string, Spec>();
 let catalogue: Instrument[] | undefined;
 
 function factoryPart(name: string, keep: Drawer = 'own'): Part {
-  const patch = validatePatch(FM1_PRESETS[name](), DEFS);
+  const patch = validatePatch(FM1_PRESETS[CORE_KITS[name]?.from ?? name](), DEFS);
   const card = assembliesOf(patch).find(a => !a.drawer && !parentOf(patch, a.id))!;
+  if (CORE_KITS[name]) cutKit(patch, card, name);
   if (keep !== 'own') {
     const drawer = drawerOf(patch, card.id)!;
     for (const effect of effectsOf(patch, drawer)) {
@@ -107,7 +109,7 @@ export function instruments(): readonly Instrument[] {
     const drums = modules.some(m => m.type === 'drummap') && name !== '8 Lire' && name !== 'Elvira 2';
     const fx = !!own.source && !!drawerOf(own.source.patch, own.source.card.id);
     // A Drum map can take arpeggiated keys, but its rows select sounds, not pitches for a chord.
-    const instrument = { name, voices, drums, fx, factory: !!own.source, notes: notes[name] ?? '',
+    const instrument = { name, voices, drums, fx, factory: !!own.source, notes: notes[name] ?? CORE_KITS[name]?.notes ?? '',
       arp: true, harmony: voices !== null, sidechainOut: drums, sidechainIn: true };
     specs.set(name, { ...instrument, own });
     list.push(instrument);
@@ -115,6 +117,7 @@ export function instruments(): readonly Instrument[] {
   for (const name of Object.keys(FM1_PRESETS)) add(name, factoryPart(name));
   add('Basic Poly', { def: definition(basicPoly) });
   add('Mono Lead', { def: definition(monoLead) });
+  for (const name of Object.keys(CORE_KITS)) add(name, factoryPart(name));
   add('Light Kit', { def: lightKit() });
   add('Drum Kit', { def: definition(drumKit) });
   add('Perun 4', { def: definition(perun) });
@@ -146,8 +149,8 @@ function groove(role: Role, s: Spec, voices: Voice, short: boolean): StepNote[] 
   if (role === 'pad') return [57, 60, 64, 67].slice(0, Math.min(short ? 2 : 4, voices!)).map(k => n(0, 15, k, 84));
   const { n1: kick, n2, n3, n4, n5, n6 } = s.own.def.modules.find(m => m.type === 'drummap')!.params;
   if (role === 'touch') return short ? [n(1, 6, kick), n(9, 6, n3)] : [n(0, 6, kick), n(6, 2, n3), n(8, 4, n4), n(12, 4, n2)];
-  const sn = s.name === 'Verona Drum 1' ? n5 : n2;
-  const hat = s.name === 'Verona Drum 1' ? n6 : s.name === 'Meridian 8' || s.name === 'Spokes 6' ? n3 : n4;
+  const sn = s.name.startsWith('Verona') ? n5 : n2;
+  const hat = s.name.startsWith('Verona') ? n6 : s.name === 'Meridian 8' || s.name === 'Spokes 6' ? n3 : n4;
   if (role === 'fills') return short ? [n(4, 1, sn), n(14, 1, hat)]
     : [n(2, 1, hat, 83), n(5, 1, sn), n(7, 1, hat, 91), n(10, 1, hat, 79), n(11, 1, kick, 102), n(13, 1, sn), n(15, 1, hat, 94)];
   return short ? [n(0, 1, kick, 115), n(4, 1, sn, 105), n(8, 1, kick, 115), n(14, 1, hat, 90)] : [
