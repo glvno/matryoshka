@@ -6,6 +6,8 @@
 
 - **FM-1:** Scrounge uses less processing power. Playing several keys over its pattern while recording over USB could make the patch go silent.
 
+- **Editor:** The CPU meter now uses measurements from both FM-1 control layouts. It no longer underestimates the 909 Kit or charges the current 808 Kit for the older kit’s higher processing cost.
+
 - **Fixed:** Switching to a preset that turns on Chorus could cause a click while you held a note, for example on Silver Box.
 
 - **Firmware 1.45.0: choose your FM-1 controls and record knob sweeps** ([D-1783](docs/ledger/releases.md#D-1783)). LEGACY keeps the familiar controls. MODERN shows what each key does as you hold a button. Both layouts and the editor can record smooth knob movements. Install firmware 1.45 to send patches with recorded sweeps, and update the factory sounds for the matching controls sheet.
