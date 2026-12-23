@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+
+- **Voice limit for a whole patch** (issue #2066, [D-1144](docs/ledger/engine.md#D-1144)). Set LIMIT on the Main module to the most voices that may sound at once. Pads, basses and drum hits all count, and the note that has faded the longest makes room, whichever instrument plays it. Held notes are not cut by another instrument. The CPU meter counts the limit, so more instruments fit. Needs firmware with patch format 82.
+- **A heavy patch no longer loses a voice because of its start** ([D-362](docs/ledger/engine.md#D-362)). A patch is most work for the FM-1 in its first moments, and the overload guard could drop a voice there that stayed gone until the next load. For 2 seconds after a load it now lets short peaks pass, at most as a click.
+- **Silent drums and mono instruments use less CPU** (issue #2066, [D-1143](docs/ledger/engine.md#D-1143)). When a note has faded out completely, the filters and mixers behind it stop until the next one.
 - **Fixed:** Switching to a preset that turns on Chorus could cause a click while you held a note, for example on Silver Box.
 
 - **Fixed: a Delay synced to the tempo holds its time steady** (issue #2144, [D-1142](docs/ledger/engine.md#D-1142)). Its time used to wander by up to about 25 samples while the transport ran, even at a steady tempo, so the echoes went slightly out of tune. It now settles, on the FM-1's own clock and on MIDI clock, in the editor and on the FM-1. The FM-1 also needs less CPU for a synced Delay.

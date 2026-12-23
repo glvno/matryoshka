@@ -15,7 +15,7 @@ const GENERIC: Record<string, string> = {
 };
 
 const BY_TYPE: Record<string, Record<string, string>> = {
-  fm1: { breath: 'breath (CC 2)', sustain: 'sustain (CC 64)', foot: 'foot switch (CC 65)' },
+  fm1: { limit: 'voice limit', breath: 'breath (CC 2)', sustain: 'sustain (CC 64)', foot: 'foot switch (CC 65)' },
   adsr: { a: 'attack', d: 'decay', s: 'sustain', r: 'release', long: 'long times' },
   ladder: { fm: 'audio-rate cutoff', stsat: 'stage saturation' },
   osc: { pm2: 'phase modulation 2', pm3: 'phase modulation 3', index: 'pm index' },
