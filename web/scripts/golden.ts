@@ -5803,6 +5803,8 @@ if (process.argv.includes('--panel-fixtures')) {
     if (name === 'Scrounge') clearAllPatterns(p);
     return { name, binary: encodePatch(p, false, 0, 1) };
   });
+  mkdirSync(new URL('packed/', out), { recursive: true });   // (the factory patches with their values packed, #1450: drawer_panel_test.h)
+  for (const [name, build] of Object.entries(FM1_PRESETS)) writeFileSync(new URL(`packed/${name.toUpperCase()}.m1p`, out), encodePatch(build(), true, PACKED));
   const panelHeader = ['/* SPDX-License-Identifier: GPL-3.0-only */',
     '/* Generated panel-only source graph fixtures; never replaces firmware/src/presets.h. */',
     '#pragma once', '#undef N_PRESETS', `#define N_PRESETS ${panelPatches.length}`,
