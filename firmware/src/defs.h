@@ -94,9 +94,10 @@ enum {
 #define FM1_O_FOOT 18
 #define FM1_P_MORPH 0
 #define FM1_P_TEMPO 1
+#define FM1_P_LIMIT 2
 #define FM1_NIN 1
 #define FM1_NOUT 19
-#define FM1_NPAR 2
+#define FM1_NPAR 3
 #define FM1_CVBASE -1
 #define FM1_NDATA 0
 
@@ -1548,388 +1549,389 @@ static const uint16_t CHOICE_CODED_N[CH_STORED - 1] = {128, 256, 64};
 static const uint16_t RATIO_X100[64] = {50, 71, 78, 87, 100, 141, 157, 173, 200, 282, 300, 314, 346, 400, 424, 471, 500, 519, 565, 600, 628, 692, 700, 707, 785, 800, 848, 865, 900, 942, 989, 1000, 1038, 1099, 1100, 1130, 1200, 1211, 1256, 1272, 1300, 1384, 1400, 1410, 1413, 1500, 1555, 1557, 1570, 1696, 1727, 1730, 1837, 1884, 1903, 1978, 2041, 2076, 2120, 2198, 2249, 2355, 2422, 2595};
 
 static const uint8_t FM1_INNAMES[] = {0};
-static const uint8_t FM1_KIND[] = {0, 1};
-static const char FM1_PN[] = "MORPH\0" "TEMPO";
+static const uint8_t FM1_KIND[] = {0, 1, 2};
+static const uint8_t FM1_SINCE[] = {0, 0, 82};
+static const char FM1_PN[] = "MORPH\0" "TEMPO\0" "LIMIT";
 static const uint8_t OSC_INNAMES[] = {1, 2, 3, 4, 5, 6, 7, 8};
-static const uint8_t OSC_KIND[] = {2, 3, 4, 5, 6, 7, 0, 8, 9, 10, 11, 6, 6, 0, 12};
+static const uint8_t OSC_KIND[] = {3, 4, 5, 6, 7, 8, 0, 9, 10, 11, 12, 7, 7, 0, 13};
 static const uint8_t OSC_SINCE[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 49, 51, 58};
 static const char OSC_PN[] = "WAVE\0" "PW\0" "COARSE\0" "FINE\0" "PM\0" "LEVEL\0" "FB\0" "UNISON\0" "DETUNE\0" "BLEND\0" "STACK\0" "PM2\0" "PM3\0" "ANALOG\0" "PHASE";
 static const uint8_t OSC_CH[] = {4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0};
 static const uint8_t LFO_INNAMES[] = {9, 10, 4, 5, 11};
-static const uint8_t LFO_KIND[] = {13, 14, 15, 16, 17, 18, 12, 19, 16, 20, 21};
+static const uint8_t LFO_KIND[] = {14, 15, 16, 17, 18, 19, 13, 20, 17, 21, 22};
 static const uint8_t LFO_SINCE[] = {0, 0, 0, 0, 0, 0, 35, 35, 35, 35, 40};
 static const char LFO_PN[] = "WAVE\0" "RATE\0" "DEPTH\0" "SYNC\0" "DIV\0" "BPM\0" "PHASE\0" "RANGE\0" "DIR\0" "MULT\0" "WIDE";
 static const uint8_t LFO_CH[] = {6, 0, 0, 7, 8, 0, 0, 9, 10, 11, 0};
 static const uint8_t NOISE_INNAMES[] = {4, 5};
-static const uint8_t NOISE_KIND[] = {10, 0};
+static const uint8_t NOISE_KIND[] = {11, 0};
 static const char NOISE_PN[] = "LEVEL\0" "COLOR";
-static const uint8_t CONST_KIND[] = {22};
+static const uint8_t CONST_KIND[] = {23};
 static const char CONST_PN[] = "VALUE";
 static const uint8_t SCALE_INNAMES[] = {12, 4, 5};
-static const uint8_t SCALE_KIND[] = {23, 22};
+static const uint8_t SCALE_KIND[] = {24, 23};
 static const char SCALE_PN[] = "GAIN\0" "OFFSET";
 static const uint8_t ADSR_INNAMES[] = {13, 4, 5, 14};
-static const uint8_t ADSR_KIND[] = {24, 25, 26, 27, 16, 16};
+static const uint8_t ADSR_KIND[] = {25, 26, 27, 28, 17, 17};
 static const uint8_t ADSR_SINCE[] = {0, 0, 0, 0, 35, 57};
 static const char ADSR_PN[] = "A\0" "D\0" "S\0" "R\0" "LONG\0" "ADS";
 static const uint8_t ADSR_CH[] = {0, 0, 0, 0, 12, 12};
 static const uint8_t VCA_INNAMES[] = {12, 15, 4, 5};
-static const uint8_t VCA_KIND[] = {28};
+static const uint8_t VCA_KIND[] = {29};
 static const char VCA_PN[] = "GAIN";
 static const uint8_t FILTER_INNAMES[] = {12, 15, 0, 4, 5};
-static const uint8_t FILTER_KIND[] = {29, 30, 31, 16, 0, 16, 32};
+static const uint8_t FILTER_KIND[] = {30, 31, 32, 17, 0, 17, 33};
 static const uint8_t FILTER_SINCE[] = {0, 0, 0, 0, 0, 47, 51};
 static const char FILTER_PN[] = "CUTOFF\0" "RES\0" "CVAMT\0" "TRACK\0" "MORPH\0" "OSC\0" "DRIVE";
 static const uint8_t FILTER_CH[] = {0, 0, 0, 12, 0, 12, 0};
 static const uint8_t MIXER_INNAMES[] = {16, 17, 18, 19, 4, 5};
-static const uint8_t MIXER_KIND[] = {33, 33, 33, 33};
+static const uint8_t MIXER_KIND[] = {34, 34, 34, 34};
 static const char MIXER_PN[] = "L1\0" "L2\0" "L3\0" "L4";
 static const uint8_t DELAY_INNAMES[] = {12, 9, 4, 5, 20};
-static const uint8_t DELAY_KIND[] = {34, 35, 36, 16, 16, 37, 16, 38, 39, 16, 36, 40};
+static const uint8_t DELAY_KIND[] = {35, 36, 37, 17, 17, 38, 17, 39, 40, 17, 37, 41};
 static const uint8_t DELAY_SINCE[] = {0, 0, 0, 0, 0, 35, 35, 50, 51, 51, 51, 51};
 static const char DELAY_PN[] = "TIME\0" "FB\0" "MIX\0" "SYNC\0" "PINGPONG\0" "NOTE\0" "SWELL\0" "LENGTH\0" "RATE\0" "TAPE\0" "WOW\0" "HEADS";
 static const uint8_t DELAY_CH[] = {0, 0, 0, 13, 12, 14, 12, 0, 15, 12, 0, 16};
 static const uint8_t REVERB_INNAMES[] = {12, 4, 5, 20};
-static const uint8_t REVERB_KIND[] = {10, 41, 36, 42, 36, 16};
+static const uint8_t REVERB_KIND[] = {11, 42, 37, 43, 37, 17};
 static const uint8_t REVERB_SINCE[] = {0, 0, 0, 0, 0, 35};
 static const char REVERB_PN[] = "SIZE\0" "DAMP\0" "MIX\0" "PRE\0" "MOD\0" "FREEZE";
 static const uint8_t REVERB_CH[] = {0, 0, 0, 0, 0, 12};
 static const uint8_t OUTPUT_INNAMES[] = {21, 20};
-static const uint8_t OUTPUT_KIND[] = {43};
+static const uint8_t OUTPUT_KIND[] = {44};
 static const char OUTPUT_PN[] = "LEVEL";
-static const uint8_t GLIDE_KIND[] = {44, 16, 45};
+static const uint8_t GLIDE_KIND[] = {45, 17, 46};
 static const uint8_t GLIDE_SINCE[] = {0, 0, 51};
 static const char GLIDE_PN[] = "TIME\0" "CURVE\0" "FALL";
 static const uint8_t GLIDE_CH[] = {0, 17, 0};
-static const uint8_t SHAPE_KIND[] = {46, 39, 33, 16, 47, 48, 16};
+static const uint8_t SHAPE_KIND[] = {47, 40, 34, 17, 48, 49, 17};
 static const uint8_t SHAPE_SINCE[] = {0, 0, 0, 0, 0, 0, 73};
 static const char SHAPE_PN[] = "DRIVE\0" "MODE\0" "LEVEL\0" "OS\0" "SYM\0" "STAGES\0" "DC";
 static const uint8_t SHAPE_CH[] = {0, 18, 0, 12, 0, 0, 12};
 static const uint8_t ENV_INNAMES[] = {13, 4, 5};
-static const uint8_t ENV_KIND[] = {15, 49, 26, 50, 26, 51, 0, 52, 16, 16};
+static const uint8_t ENV_KIND[] = {16, 50, 27, 51, 27, 52, 0, 53, 17, 17};
 static const uint8_t ENV_SINCE[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 56};
 static const char ENV_PN[] = "L1\0" "R1\0" "L2\0" "R2\0" "L3\0" "R3\0" "L4\0" "R4\0" "SHOT\0" "CURVE";
 static const uint8_t ENV_CH[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 17};
 static const uint8_t STRING_INNAMES[] = {1, 13, 22, 4, 5};
-static const uint8_t STRING_KIND[] = {53, 36, 16, 54, 7};
+static const uint8_t STRING_KIND[] = {54, 37, 17, 55, 8};
 static const char STRING_PN[] = "DECAY\0" "DAMP\0" "BURST\0" "COARSE\0" "LEVEL";
 static const uint8_t STRING_CH[] = {0, 0, 19, 0, 0};
 static const uint8_t WAVETABLE_INNAMES[] = {1, 2, 3, 4, 5};
-static const uint8_t WAVETABLE_KIND[] = {55, 0, 4, 5, 6, 7};
+static const uint8_t WAVETABLE_KIND[] = {56, 0, 5, 6, 7, 8};
 static const char WAVETABLE_PN[] = "BANK\0" "POS\0" "COARSE\0" "FINE\0" "PM\0" "LEVEL";
 static const uint8_t WAVETABLE_CH[] = {20, 0, 0, 0, 0, 0};
-static const uint8_t CHORUS_KIND[] = {56, 10, 10};
+static const uint8_t CHORUS_KIND[] = {57, 11, 11};
 static const char CHORUS_PN[] = "RATE\0" "DEPTH\0" "MIX";
 static const uint8_t SEQ_INNAMES[] = {23, 10, 4, 5};
-static const uint8_t SEQ_KIND[] = {47, 47, 47, 47, 47, 47, 47, 47, 57, 58, 0, 0};
+static const uint8_t SEQ_KIND[] = {48, 48, 48, 48, 48, 48, 48, 48, 58, 59, 0, 0};
 static const char SEQ_PN[] = "S1\0" "S2\0" "S3\0" "S4\0" "S5\0" "S6\0" "S7\0" "S8\0" "LEN\0" "DIR\0" "GLIDE\0" "GATE";
 static const uint8_t SEQ_CH[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 21, 0, 0};
-static const uint8_t CLKDIV_KIND[] = {59};
+static const uint8_t CLKDIV_KIND[] = {60};
 static const char CLKDIV_PN[] = "DIV";
 static const uint8_t SH_INNAMES[] = {12, 23, 4, 5};
-static const uint8_t SH_KIND[] = {16};
+static const uint8_t SH_KIND[] = {17};
 static const char SH_PN[] = "MODE";
 static const uint8_t SH_CH[] = {22};
 static const uint8_t QUANT_INNAMES[] = {12, 4, 5, 24};
-static const uint8_t QUANT_KIND[] = {60, 61, 16, 62};
+static const uint8_t QUANT_KIND[] = {61, 62, 17, 63};
 static const uint8_t QUANT_SINCE[] = {0, 0, 78, 78};
 static const char QUANT_PN[] = "SCALE\0" "ROOT\0" "MOVE\0" "ORDER";
 static const uint8_t QUANT_CH[] = {23, 24, 25, 26};
 static const uint8_t PULSE_INNAMES[] = {25, 4, 5};
-static const uint8_t PULSE_KIND[] = {63, 16};
+static const uint8_t PULSE_KIND[] = {64, 17};
 static const uint8_t PULSE_SINCE[] = {0, 35};
 static const char PULSE_PN[] = "TIME\0" "INF";
 static const uint8_t PULSE_CH[] = {0, 12};
 static const uint8_t PAN_INNAMES[] = {12, 26, 4, 5};
-static const uint8_t PAN_KIND[] = {47};
+static const uint8_t PAN_KIND[] = {48};
 static const char PAN_PN[] = "PAN";
 static const uint8_t XFADE_INNAMES[] = {27, 28, 26, 4, 5};
-static const uint8_t XFADE_KIND[] = {10};
+static const uint8_t XFADE_KIND[] = {11};
 static const char XFADE_PN[] = "MIX";
 static const uint8_t VOWEL_INNAMES[] = {12, 29, 4, 5};
-static const uint8_t VOWEL_KIND[] = {64, 10, 33};
+static const uint8_t VOWEL_KIND[] = {65, 11, 34};
 static const char VOWEL_PN[] = "VOWEL\0" "RES\0" "LEVEL";
-static const uint8_t PHASER_KIND[] = {65, 33, 66, 67, 10};
+static const uint8_t PHASER_KIND[] = {66, 34, 67, 68, 11};
 static const char PHASER_PN[] = "RATE\0" "DEPTH\0" "CENTER\0" "FB\0" "MIX";
-static const uint8_t CRUSH_KIND[] = {68, 69, 16};
+static const uint8_t CRUSH_KIND[] = {69, 70, 17};
 static const char CRUSH_PN[] = "BITS\0" "RATE\0" "OS";
 static const uint8_t CRUSH_CH[] = {0, 0, 12};
 static const uint8_t LADDER_INNAMES[] = {12, 15, 4, 5, 30};
-static const uint8_t LADDER_KIND[] = {29, 30, 70, 31, 16, 16, 16};
+static const uint8_t LADDER_KIND[] = {30, 31, 71, 32, 17, 17, 17};
 static const uint8_t LADDER_SINCE[] = {0, 0, 0, 0, 0, 51, 51};
 static const char LADDER_PN[] = "CUTOFF\0" "RES\0" "DRIVE\0" "CVAMT\0" "TRACK\0" "DIODE\0" "STSAT";
 static const uint8_t LADDER_CH[] = {0, 0, 0, 0, 12, 12, 12};
 static const uint8_t DYN_INNAMES[] = {12, 31, 4, 5};
-static const uint8_t DYN_KIND[] = {71, 72, 73, 74, 75, 16, 76, 77, 74};
+static const uint8_t DYN_KIND[] = {72, 73, 74, 75, 76, 17, 77, 78, 75};
 static const uint8_t DYN_SINCE[] = {0, 0, 0, 0, 0, 73, 73, 73, 73};
 static const char DYN_PN[] = "THRESH\0" "RATIO\0" "ATTACK\0" "RELEASE\0" "GAIN\0" "SIDESRC\0" "SIDECH\0" "SIDEMSG\0" "HOLD";
 static const uint8_t DYN_CH[] = {0, 0, 0, 0, 0, 27, 0, 2, 0};
 static const uint8_t MATH_INNAMES[] = {27, 28, 4, 5};
-static const uint8_t MATH_KIND[] = {23, 23, 22};
+static const uint8_t MATH_KIND[] = {24, 24, 23};
 static const char MATH_PN[] = "KA\0" "KB\0" "OFF";
-static const uint8_t LOGIC_KIND[] = {3};
+static const uint8_t LOGIC_KIND[] = {4};
 static const char LOGIC_PN[] = "THRESH";
 static const uint8_t GRAIN_INNAMES[] = {12, 25, 4, 5, 1};
-static const uint8_t GRAIN_KIND[] = {36, 78, 79, 54, 30, 16, 10};
+static const uint8_t GRAIN_KIND[] = {37, 79, 80, 55, 31, 17, 11};
 static const char GRAIN_PN[] = "POSITION\0" "SIZE\0" "DENSITY\0" "PITCH\0" "SPRAY\0" "FREEZE\0" "MIX";
 static const uint8_t GRAIN_CH[] = {0, 0, 0, 0, 0, 12, 0};
 static const uint8_t COMB_INNAMES[] = {12, 1, 4, 5};
-static const uint8_t COMB_KIND[] = {54, 80, 30, 15};
+static const uint8_t COMB_KIND[] = {55, 81, 31, 16};
 static const char COMB_PN[] = "COARSE\0" "FB\0" "DAMP\0" "MIX";
-static const uint8_t MODAL_KIND[] = {54, 81, 0, 10, 36};
+static const uint8_t MODAL_KIND[] = {55, 82, 0, 11, 37};
 static const char MODAL_PN[] = "COARSE\0" "DECAY\0" "STRUCT\0" "BRIGHT\0" "DAMP";
 static const uint8_t SHIFT_INNAMES[] = {12, 15, 4, 5, 2};
-static const uint8_t SHIFT_KIND[] = {82, 83, 15, 6};
+static const uint8_t SHIFT_KIND[] = {83, 84, 16, 7};
 static const uint8_t SHIFT_SINCE[] = {0, 0, 0, 70};
 static const char SHIFT_PN[] = "SHIFT\0" "CVAMT\0" "MIX\0" "PM";
 static const uint8_t PART_INNAMES[] = {32, 33, 34};
 static const uint8_t RANDOM_INNAMES[] = {4, 5, 23};
-static const uint8_t RANDOM_KIND[] = {16, 84};
+static const uint8_t RANDOM_KIND[] = {17, 85};
 static const char RANDOM_PN[] = "MODE\0" "RATE";
 static const uint8_t RANDOM_CH[] = {28, 0};
 static const uint8_t ALLOC_INNAMES[] = {35, 32, 33, 34};
-static const uint8_t ALLOC_KIND[] = {85, 19, 39, 39, 86, 87, 88, 89, 62, 87};
+static const uint8_t ALLOC_KIND[] = {86, 20, 40, 40, 87, 88, 89, 90, 63, 88};
 static const uint8_t ALLOC_SINCE[] = {0, 0, 0, 0, 0, 0, 0, 0, 37, 38};
 static const char ALLOC_PN[] = "VOICES\0" "ASSIGN\0" "LEGATO\0" "PRIORITY\0" "UNISON\0" "CHANNEL\0" "LOW\0" "HIGH\0" "STEAL\0" "STACK";
 static const uint8_t ALLOC_CH[] = {0, 29, 30, 31, 32, 33, 1, 1, 12, 33};
 static const uint8_t ARP_INNAMES[] = {35, 9, 36};
-static const uint8_t ARP_KIND[] = {11, 90, 48, 91, 16, 92};
+static const uint8_t ARP_KIND[] = {12, 91, 49, 92, 17, 93};
 static const uint8_t ARP_SINCE[] = {0, 0, 0, 0, 0, 63};
 static const char ARP_PN[] = "MODE\0" "RATE\0" "OCTAVES\0" "GATE\0" "LATCH\0" "SWING";
 static const uint8_t ARP_CH[] = {34, 35, 0, 0, 12, 0};
 static const uint8_t STEPS_INNAMES[] = {9, 10, 37, 4, 5, 35};
-static const uint8_t STEPS_KIND[] = {93, 94, 92, 95, 58, 96, 97, 98};
+static const uint8_t STEPS_KIND[] = {94, 95, 93, 96, 59, 97, 98, 99};
 static const uint8_t STEPS_SINCE[] = {0, 0, 0, 0, 44, 73, 73, 73};
 static const char STEPS_PN[] = "LEN\0" "RATE\0" "SWING\0" "GATE\0" "DIR\0" "FEEL\0" "HUMAN\0" "FLAM";
 static const uint8_t STEPS_CH[] = {0, 36, 0, 0, 37, 0, 0, 38};
 static const char MACRO_PN[] = "VALUE";
 static const uint8_t DRUMMAP_INNAMES[] = {35};
-static const uint8_t DRUMMAP_KIND[] = {99, 100, 101, 102, 103, 104, 105, 106, 16, 96, 96, 96, 96, 96, 96, 96, 96};
+static const uint8_t DRUMMAP_KIND[] = {100, 101, 102, 103, 104, 105, 106, 107, 17, 97, 97, 97, 97, 97, 97, 97, 97};
 static const uint8_t DRUMMAP_SINCE[] = {0, 0, 0, 0, 0, 0, 0, 0, 35, 73, 73, 73, 73, 73, 73, 73, 73};
 static const char DRUMMAP_PN[] = "N1\0" "N2\0" "N3\0" "N4\0" "N5\0" "N6\0" "N7\0" "N8\0" "REPEAT\0" "OFF1\0" "OFF2\0" "OFF3\0" "OFF4\0" "OFF5\0" "OFF6\0" "OFF7\0" "OFF8";
 static const uint8_t DRUMMAP_CH[] = {1, 1, 1, 1, 1, 1, 1, 1, 12, 0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t PD_INNAMES[] = {1, 38, 2, 3, 4, 5};
-static const uint8_t PD_KIND[] = {107, 108, 10, 109, 4, 5, 6, 7};
+static const uint8_t PD_KIND[] = {108, 109, 11, 110, 5, 6, 7, 8};
 static const char PD_PN[] = "WAVE\0" "WAVE2\0" "DCW\0" "RANGE\0" "COARSE\0" "FINE\0" "PM\0" "LEVEL";
 static const uint8_t PD_CH[] = {39, 40, 0, 0, 0, 0, 0, 0};
-static const uint8_t ENV8_KIND[] = {15, 49, 26, 50, 0, 52, 0, 110, 0, 110, 0, 110, 0, 110, 0, 110, 111, 112};
+static const uint8_t ENV8_KIND[] = {16, 50, 27, 51, 0, 53, 0, 111, 0, 111, 0, 111, 0, 111, 0, 111, 112, 113};
 static const char ENV8_PN[] = "L1\0" "R1\0" "L2\0" "R2\0" "L3\0" "R3\0" "L4\0" "R4\0" "L5\0" "R5\0" "L6\0" "R6\0" "L7\0" "R7\0" "L8\0" "R8\0" "SUS\0" "END";
 static const uint8_t ENV8_CH[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 41, 0};
 static const uint8_t SELECT_INNAMES[] = {26, 16, 17, 18, 19, 39, 40, 41, 42, 4, 5};
-static const uint8_t SELECT_KIND[] = {113, 114, 115, 116, 116, 116, 116, 116, 116, 116, 116};
+static const uint8_t SELECT_KIND[] = {114, 115, 116, 117, 117, 117, 117, 117, 117, 117, 117};
 static const char SELECT_PN[] = "POS\0" "COUNT\0" "FADE\0" "V1\0" "V2\0" "V3\0" "V4\0" "V5\0" "V6\0" "V7\0" "V8";
 static const uint8_t RATEENV_INNAMES[] = {13, 1, 14, 4, 5};
-static const uint8_t RATEENV_KIND[] = {117, 118, 119, 120, 121, 58};
+static const uint8_t RATEENV_KIND[] = {118, 119, 120, 121, 122, 59};
 static const char RATEENV_PN[] = "AR\0" "D1R\0" "D1L\0" "D2R\0" "RR\0" "KRS";
-static const uint8_t RATIO_KIND[] = {122, 20};
+static const uint8_t RATIO_KIND[] = {123, 21};
 static const char RATIO_PN[] = "RATIO\0" "DETUNE";
 static const uint8_t RATIO_CH[] = {3, 42};
-static const uint8_t ESP_KIND[] = {123, 124, 125, 126, 127};
+static const uint8_t ESP_KIND[] = {124, 125, 126, 127, 128};
 static const char ESP_PN[] = "LEVEL\0" "LOWCUT\0" "HIGHCUT\0" "CVADJ\0" "THRESH";
 static const uint8_t SHREG_INNAMES[] = {23, 12, 10, 4, 5};
-static const uint8_t SHREG_KIND[] = {57, 0, 57};
+static const uint8_t SHREG_KIND[] = {58, 0, 58};
 static const char SHREG_PN[] = "LEN\0" "FLIP\0" "BITS";
-static const uint8_t COMP_KIND[] = {47, 128};
+static const uint8_t COMP_KIND[] = {48, 129};
 static const char COMP_PN[] = "THRESH\0" "HYST";
-static const uint8_t RANGE_KIND[] = {129, 130, 131, 130, 47, 16};
+static const uint8_t RANGE_KIND[] = {130, 131, 132, 131, 48, 17};
 static const char RANGE_PN[] = "INLO\0" "INHI\0" "OUTLO\0" "OUTHI\0" "CURVE\0" "CLAMP";
 static const uint8_t RANGE_CH[] = {0, 0, 0, 0, 0, 12};
-static const uint8_t MATRIX_KIND[] = {47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47};
+static const uint8_t MATRIX_KIND[] = {48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48};
 static const char MATRIX_PN[] = "I1O1\0" "I2O1\0" "I3O1\0" "I4O1\0" "I1O2\0" "I2O2\0" "I3O2\0" "I4O2\0" "I1O3\0" "I2O3\0" "I3O3\0" "I4O3\0" "I1O4\0" "I2O4\0" "I3O4\0" "I4O4";
-static const uint8_t HARM_KIND[] = {58, 58, 58, 132, 16, 133, 16, 39};
+static const uint8_t HARM_KIND[] = {59, 59, 59, 133, 17, 134, 17, 40};
 static const uint8_t HARM_SINCE[] = {0, 0, 0, 0, 0, 0, 68, 69};
 static const char HARM_PN[] = "TYPE\0" "SUS\0" "EXT\0" "VOICING\0" "LOCK\0" "SPLIT\0" "INVKEYS\0" "RETRIG";
 static const uint8_t HARM_CH[] = {43, 44, 45, 0, 12, 1, 12, 46};
 static const uint8_t LPG_INNAMES[] = {12, 15, 43, 4, 5};
-static const uint8_t LPG_KIND[] = {39, 134, 0, 28, 0};
+static const uint8_t LPG_KIND[] = {40, 135, 0, 29, 0};
 static const char LPG_PN[] = "MODE\0" "DECAY\0" "OFFSET\0" "LEVEL\0" "RES";
 static const uint8_t LPG_CH[] = {47, 0, 0, 0, 0};
-static const uint8_t LIMIT_KIND[] = {135, 136, 75, 62};
+static const uint8_t LIMIT_KIND[] = {136, 137, 76, 63};
 static const char LIMIT_PN[] = "CEILING\0" "RELEASE\0" "GAIN\0" "AHEAD";
 static const uint8_t LIMIT_CH[] = {0, 0, 0, 12};
-static const uint8_t EUCLID_KIND[] = {137, 138, 120, 139, 140};
+static const uint8_t EUCLID_KIND[] = {138, 139, 121, 2, 140};
 static const char EUCLID_PN[] = "STEPS\0" "HITS\0" "ROTATE\0" "ACCENT\0" "RATE";
 static const uint8_t EUCLID_CH[] = {0, 0, 0, 0, 48};
 static const uint8_t EQ_KIND[] = {141, 142, 143, 144};
 static const char EQ_PN[] = "FREQ\0" "GAIN\0" "Q\0" "SHAPE";
 static const uint8_t EQ_CH[] = {0, 0, 0, 49};
 static const uint8_t DX7_INNAMES[] = {1, 13, 44, 45, 46, 47, 48, 49, 50, 4, 5};
-static const uint8_t DX7_KIND[] = {15, 5, 0, 145, 40, 146};
+static const uint8_t DX7_KIND[] = {16, 6, 0, 145, 41, 146};
 static const char DX7_PN[] = "LEVEL\0" "TUNE\0" "MOD\0" "RANGE\0" "DEST\0" "OPS";
 static const uint8_t DX7_CH[] = {0, 0, 0, 0, 50, 0};
 static const uint8_t STUTIL_INNAMES[] = {12, 21, 20, 4, 5};
-static const uint8_t STUTIL_KIND[] = {39, 47, 28, 16, 147, 147, 58, 16};
+static const uint8_t STUTIL_KIND[] = {40, 48, 29, 17, 147, 147, 59, 17};
 static const char STUTIL_PN[] = "MODE\0" "BAL\0" "WIDTH\0" "SWAP\0" "DL\0" "DR\0" "INVERT\0" "UNIT";
 static const uint8_t STUTIL_CH[] = {51, 0, 0, 12, 0, 0, 52, 53};
 static const uint8_t NOUT_INNAMES[] = {13, 44, 4, 5};
-static const uint8_t NOUT_KIND[] = {76, 99, 62, 148};
+static const uint8_t NOUT_KIND[] = {77, 100, 63, 148};
 static const char NOUT_PN[] = "CHANNEL\0" "NOTE\0" "SEND\0" "CC";
 static const uint8_t NOUT_CH[] = {0, 1, 54, 0};
-static const uint8_t SPEAK_KIND[] = {113, 149, 150, 16};
+static const uint8_t SPEAK_KIND[] = {114, 149, 150, 17};
 static const char SPEAK_PN[] = "PHRASE\0" "RATE\0" "INTON\0" "MODE";
 static const uint8_t SPEAK_CH[] = {0, 0, 0, 55};
 static const uint8_t SAMPLER_INNAMES[] = {1, 13, 4, 5};
-static const uint8_t SAMPLER_KIND[] = {151, 152, 7};
+static const uint8_t SAMPLER_KIND[] = {151, 152, 8};
 static const char SAMPLER_PN[] = "SAMPLE\0" "TUNE\0" "LEVEL";
 static const uint8_t SAMPLER_CH[] = {56, 0, 0};
 /* One row per distinct parameter kind. The first six fields index DEF_VALS (Q16.16), the last indexes DEF_UNITS. */
-static const int32_t DEF_VALS[121] = {0, 65536, 655, 1310720, 19660800, 7864320, 196608, 327680, 3277, 62259, 32768, -3145728, 3145728, -6553600, 6553600, 131072, 524288, 1048576, 5243, 52429, 655360, 262144, 23592960, 1311, 2621440, 26201, 393216, 2555904, 52, 5242880, 52428, 7, -262144, 66, 3276, 13107, 39322, 19661, 5242, 1048576000, 78643200, 10485760, 2621, 45875, 45875200, 16384000, 458752, 26214, 249036800, 9830, 6554, 2097152, 20316, -65536, 6553, 6521, -1572864, 1572864, 3244, 1441792, 720896, 1310, 6540, 262144000, 52428800, 58982, 4194304, 4588, -2621440, -786432, 12452, 130, 16711680, 7798784, 321, -64225, 64225, 1285, -65536000, 65536000, 98304, 13074, 8323072, 3276800, 4915200, 16384, -1507328, 1507328, 2359296, 2490368, 2752512, 3014656, 2949120, 2424832, 3670016, 2031616, 786432, 983040, 4128768, 327680000, 655360000, 131072000, 15729, -524288, 10486, 3932160, 1953, -1966080, 1304, 1441792000, 14411366, -1179648, 1179648, 23593, 46334, 6488, 6488064, 29491, 2458, 7864, 31457};
+static const int32_t DEF_VALS[121] = {0, 65536, 655, 1310720, 19660800, 7864320, 196608, 2097152, 327680, 3277, 62259, 32768, -3145728, 3145728, -6553600, 6553600, 131072, 524288, 1048576, 5243, 52429, 655360, 262144, 23592960, 1311, 2621440, 26201, 393216, 2555904, 52, 5242880, 52428, 7, -262144, 66, 3276, 13107, 39322, 19661, 5242, 1048576000, 78643200, 10485760, 2621, 45875, 45875200, 16384000, 458752, 26214, 249036800, 9830, 6554, 20316, -65536, 6553, 6521, -1572864, 1572864, 3244, 1441792, 720896, 1310, 6540, 262144000, 52428800, 58982, 4194304, 4588, -2621440, -786432, 12452, 130, 16711680, 7798784, 321, -64225, 64225, 1285, -65536000, 65536000, 98304, 13074, 8323072, 3276800, 4915200, 16384, -1507328, 1507328, 2359296, 2490368, 2752512, 3014656, 2949120, 2424832, 3670016, 2031616, 786432, 983040, 4128768, 327680000, 655360000, 131072000, 15729, -524288, 10486, 3932160, 1953, -1966080, 1304, 1441792000, 14411366, -1179648, 1179648, 23593, 46334, 6488, 6488064, 29491, 2458, 7864, 31457};
 /* the fractions a packed setting names in one byte, Q16 (format 82, web/src/pack.ts PACK_FRAC; one more, 0, that nothing names) */
 static const uint16_t PACK_FRAC[96] = {66, 131, 197, 262, 328, 380, 524, 590, 655, 786, 944, 983, 1291, 1311, 1638, 1966, 1986, 2235, 2327, 2418, 2517, 2621, 2753, 2949, 3277, 3932, 4529, 4588, 4730, 4760, 4915, 5243, 5439, 5461, 5898, 6095, 6554, 7864, 8192, 9175, 9830, 10486, 10923, 11796, 13107, 13271, 13653, 15073, 15729, 16056, 16384, 18350, 19661, 21627, 21823, 21845, 22938, 23593, 24362, 24576, 25559, 26214, 29491, 30802, 32768, 34734, 35133, 35389, 36045, 36700, 37356, 38011, 38339, 39322, 39977, 40632, 42598, 43691, 43713, 43909, 44564, 45220, 45875, 47186, 49152, 51603, 51773, 52429, 54613, 54614, 55706, 57672, 58982, 62259, 63570, 0};
 typedef struct { uint8_t lo, hi, top, initial, inc, step, curve, unit; } par_kind_t;
 static const par_kind_t PAR_KINDS[153] = {
     {0, 1, 1, 0, 2, 2, 0, 0},
     {3, 4, 4, 5, 6, 1, 0, 1},
-    {0, 6, 7, 0, 1, 1, 0, 0},
-    {8, 9, 9, 10, 2, 2, 0, 0},
-    {11, 12, 12, 0, 1, 1, 0, 2},
-    {13, 14, 14, 0, 15, 1, 0, 3},
-    {0, 16, 17, 0, 18, 2, 0, 4},
-    {0, 1, 1, 19, 2, 2, 0, 0},
-    {1, 7, 7, 1, 1, 1, 0, 0},
-    {0, 14, 14, 20, 1, 1, 0, 3},
-    {0, 1, 1, 10, 2, 2, 0, 0},
-    {0, 21, 21, 0, 1, 1, 0, 0},
-    {0, 22, 22, 0, 21, 1, 0, 5},
-    {0, 21, 7, 0, 1, 1, 0, 0},
-    {23, 24, 24, 21, 25, 2, 1, 6},
+    {0, 7, 7, 0, 1, 1, 0, 0},
+    {0, 6, 8, 0, 1, 1, 0, 0},
+    {9, 10, 10, 11, 2, 2, 0, 0},
+    {12, 13, 13, 0, 1, 1, 0, 2},
+    {14, 15, 15, 0, 16, 1, 0, 3},
+    {0, 17, 18, 0, 19, 2, 0, 4},
+    {0, 1, 1, 20, 2, 2, 0, 0},
+    {1, 8, 8, 1, 1, 1, 0, 0},
+    {0, 15, 15, 21, 1, 1, 0, 3},
+    {0, 1, 1, 11, 2, 2, 0, 0},
+    {0, 22, 22, 0, 1, 1, 0, 0},
+    {0, 23, 23, 0, 22, 1, 0, 5},
+    {0, 22, 8, 0, 1, 1, 0, 0},
+    {24, 25, 25, 22, 26, 2, 1, 6},
     {0, 1, 1, 1, 2, 2, 0, 0},
     {0, 1, 1, 0, 1, 1, 0, 0},
-    {0, 20, 20, 26, 1, 1, 0, 0},
-    {27, 4, 4, 5, 6, 1, 0, 0},
-    {0, 15, 6, 0, 1, 1, 0, 0},
-    {0, 26, 26, 6, 1, 1, 0, 0},
-    {28, 29, 29, 21, 30, 31, 1, 6},
-    {32, 21, 21, 0, 18, 2, 0, 0},
-    {32, 21, 21, 1, 18, 2, 0, 0},
-    {33, 7, 7, 2, 34, 33, 1, 7},
-    {33, 7, 7, 35, 34, 33, 1, 7},
-    {0, 1, 1, 36, 2, 2, 0, 0},
-    {33, 16, 16, 37, 38, 33, 1, 7},
-    {0, 15, 15, 1, 23, 2, 0, 0},
-    {3, 39, 39, 40, 41, 1, 2, 6},
-    {0, 1, 1, 35, 2, 2, 0, 0},
-    {0, 21, 21, 1, 42, 2, 0, 8},
-    {0, 16, 16, 0, 18, 2, 0, 0},
-    {0, 1, 1, 43, 2, 2, 0, 0},
-    {1, 44, 44, 45, 46, 1, 0, 9},
-    {0, 9, 9, 47, 2, 2, 0, 0},
+    {0, 21, 21, 27, 1, 1, 0, 0},
+    {28, 4, 4, 5, 6, 1, 0, 0},
+    {0, 16, 6, 0, 1, 1, 0, 0},
+    {0, 27, 27, 6, 1, 1, 0, 0},
+    {29, 30, 30, 22, 31, 32, 1, 6},
+    {33, 22, 22, 0, 19, 2, 0, 0},
+    {33, 22, 22, 1, 19, 2, 0, 0},
+    {34, 8, 8, 2, 35, 34, 1, 7},
+    {34, 8, 8, 36, 35, 34, 1, 7},
     {0, 1, 1, 37, 2, 2, 0, 0},
-    {0, 7, 7, 0, 1, 1, 0, 0},
-    {20, 48, 48, 44, 24, 20, 0, 9},
-    {0, 15, 15, 0, 1, 1, 0, 0},
-    {0, 26, 26, 0, 1, 1, 0, 0},
-    {0, 1, 1, 47, 2, 2, 0, 0},
-    {0, 24, 24, 0, 10, 10, 0, 9},
-    {0, 1, 1, 49, 2, 2, 0, 0},
-    {33, 7, 7, 50, 34, 33, 1, 7},
-    {0, 7, 7, 0, 8, 33, 0, 7},
-    {1, 51, 51, 15, 52, 2, 1, 0},
-    {53, 1, 1, 0, 23, 2, 0, 0},
-    {1, 21, 21, 1, 1, 1, 0, 0},
-    {33, 20, 20, 2, 54, 33, 1, 7},
-    {33, 20, 20, 37, 54, 33, 1, 7},
-    {33, 20, 20, 1, 54, 33, 1, 7},
-    {33, 20, 20, 10, 54, 33, 1, 7},
-    {8, 20, 20, 15, 55, 2, 1, 7},
+    {34, 17, 17, 38, 39, 34, 1, 7},
+    {0, 16, 16, 1, 24, 2, 0, 0},
+    {3, 40, 40, 41, 42, 1, 2, 6},
+    {0, 1, 1, 36, 2, 2, 0, 0},
+    {0, 22, 22, 1, 43, 2, 0, 8},
+    {0, 17, 17, 0, 19, 2, 0, 0},
+    {0, 1, 1, 44, 2, 2, 0, 0},
+    {1, 45, 45, 46, 47, 1, 0, 9},
+    {0, 10, 10, 48, 2, 2, 0, 0},
+    {0, 1, 1, 38, 2, 2, 0, 0},
+    {0, 8, 8, 0, 1, 1, 0, 0},
+    {21, 49, 49, 45, 25, 21, 0, 9},
+    {0, 16, 16, 0, 1, 1, 0, 0},
+    {0, 27, 27, 0, 1, 1, 0, 0},
+    {0, 1, 1, 48, 2, 2, 0, 0},
+    {0, 25, 25, 0, 11, 11, 0, 9},
+    {0, 1, 1, 50, 2, 2, 0, 0},
+    {34, 8, 8, 51, 35, 34, 1, 7},
+    {0, 8, 8, 0, 9, 34, 0, 7},
+    {1, 7, 7, 16, 52, 2, 1, 0},
+    {53, 1, 1, 0, 24, 2, 0, 0},
+    {1, 22, 22, 1, 1, 1, 0, 0},
+    {34, 21, 21, 2, 54, 34, 1, 7},
+    {34, 21, 21, 38, 54, 34, 1, 7},
+    {34, 21, 21, 1, 54, 34, 1, 7},
+    {34, 21, 21, 11, 54, 34, 1, 7},
+    {9, 21, 21, 16, 55, 2, 1, 7},
     {56, 57, 57, 0, 1, 1, 0, 2},
-    {0, 6, 16, 0, 1, 1, 0, 0},
-    {8, 7, 7, 36, 58, 2, 1, 6},
-    {1, 16, 16, 16, 1, 1, 0, 0},
+    {0, 6, 17, 0, 1, 1, 0, 0},
+    {9, 8, 8, 37, 58, 2, 1, 6},
+    {1, 17, 17, 17, 1, 1, 0, 0},
     {0, 6, 6, 0, 1, 1, 0, 0},
-    {1, 17, 17, 6, 1, 1, 0, 0},
-    {0, 20, 59, 1, 1, 1, 0, 0},
+    {1, 18, 18, 6, 1, 1, 0, 0},
+    {0, 21, 59, 1, 1, 1, 0, 0},
     {0, 60, 60, 0, 1, 1, 0, 0},
     {0, 1, 1, 1, 1, 1, 0, 0},
-    {33, 15, 15, 50, 61, 33, 1, 7},
-    {0, 21, 21, 0, 42, 2, 0, 0},
-    {23, 20, 20, 10, 62, 2, 1, 6},
-    {14, 63, 63, 64, 27, 1, 1, 6},
-    {0, 65, 65, 37, 2, 2, 0, 0},
-    {1, 17, 17, 16, 1, 1, 0, 0},
+    {34, 16, 16, 51, 61, 34, 1, 7},
+    {0, 22, 22, 0, 43, 2, 0, 0},
+    {24, 21, 21, 11, 62, 2, 1, 6},
+    {15, 63, 63, 64, 28, 1, 1, 6},
+    {0, 65, 65, 38, 2, 2, 0, 0},
+    {1, 18, 18, 17, 1, 1, 0, 0},
     {1, 66, 66, 1, 1, 1, 0, 0},
-    {1, 16, 16, 1, 67, 2, 1, 0},
-    {68, 0, 0, 69, 10, 10, 0, 10},
-    {1, 3, 3, 21, 70, 50, 0, 0},
-    {33, 35, 35, 2, 71, 33, 1, 7},
-    {2, 1, 1, 50, 2, 2, 1, 7},
-    {0, 57, 57, 0, 10, 10, 0, 10},
-    {1, 17, 17, 17, 1, 1, 0, 0},
+    {1, 17, 17, 1, 67, 2, 1, 0},
+    {68, 0, 0, 69, 11, 11, 0, 10},
+    {1, 3, 3, 22, 70, 51, 0, 0},
+    {34, 36, 36, 2, 71, 34, 1, 7},
+    {2, 1, 1, 51, 2, 2, 1, 7},
+    {0, 57, 57, 0, 11, 11, 0, 10},
+    {1, 18, 18, 18, 1, 1, 0, 0},
     {0, 72, 72, 73, 6, 1, 0, 0},
-    {2, 10, 10, 18, 74, 33, 1, 7},
-    {0, 14, 14, 3, 1, 10, 0, 6},
-    {75, 76, 76, 43, 77, 2, 0, 0},
-    {8, 7, 7, 1, 58, 2, 1, 7},
-    {78, 79, 79, 14, 3, 10, 0, 6},
-    {0, 79, 79, 14, 20, 1, 0, 6},
-    {8, 3, 3, 80, 81, 2, 1, 6},
-    {1, 17, 17, 21, 1, 1, 0, 0},
-    {0, 1, 15, 0, 1, 1, 0, 0},
-    {0, 17, 17, 0, 1, 1, 0, 0},
+    {2, 11, 11, 19, 74, 34, 1, 7},
+    {0, 15, 15, 3, 1, 11, 0, 6},
+    {75, 76, 76, 44, 77, 2, 0, 0},
+    {9, 8, 8, 1, 58, 2, 1, 7},
+    {78, 79, 79, 15, 3, 11, 0, 6},
+    {0, 79, 79, 15, 21, 1, 0, 6},
+    {9, 3, 3, 80, 81, 2, 1, 6},
+    {1, 18, 18, 22, 1, 1, 0, 0},
+    {0, 1, 16, 0, 1, 1, 0, 0},
+    {0, 18, 18, 0, 1, 1, 0, 0},
     {0, 82, 82, 0, 1, 1, 0, 0},
     {0, 82, 82, 82, 1, 1, 0, 0},
-    {0, 26, 20, 21, 1, 1, 0, 0},
-    {50, 1, 1, 10, 2, 2, 0, 0},
-    {83, 84, 29, 83, 1, 1, 0, 11},
-    {1, 66, 66, 17, 1, 1, 0, 0},
-    {0, 26, 16, 21, 1, 1, 0, 0},
+    {0, 27, 21, 22, 1, 1, 0, 0},
+    {51, 1, 1, 11, 2, 2, 0, 0},
+    {83, 84, 30, 83, 1, 1, 0, 11},
+    {1, 66, 66, 18, 1, 1, 0, 0},
+    {0, 27, 17, 22, 1, 1, 0, 0},
     {2, 1, 1, 85, 2, 2, 0, 0},
     {86, 87, 87, 0, 1, 1, 0, 0},
     {0, 87, 87, 0, 1, 1, 0, 0},
-    {0, 46, 46, 6, 1, 1, 0, 0},
+    {0, 47, 47, 6, 1, 1, 0, 0},
     {0, 82, 82, 88, 1, 1, 0, 0},
     {0, 82, 82, 89, 1, 1, 0, 0},
-    {0, 82, 82, 27, 1, 1, 0, 0},
+    {0, 82, 82, 28, 1, 1, 0, 0},
     {0, 82, 82, 90, 1, 1, 0, 0},
     {0, 82, 82, 91, 1, 1, 0, 0},
     {0, 82, 82, 92, 1, 1, 0, 0},
     {0, 82, 82, 93, 1, 1, 0, 0},
     {0, 82, 82, 94, 1, 1, 0, 0},
-    {0, 46, 46, 0, 1, 1, 0, 0},
-    {0, 16, 16, 0, 1, 1, 0, 0},
-    {0, 7, 7, 6, 8, 2, 0, 8},
-    {33, 20, 20, 35, 54, 33, 1, 7},
-    {0, 16, 16, 15, 1, 1, 0, 0},
-    {1, 16, 16, 6, 1, 1, 0, 0},
-    {1, 16, 16, 1, 1, 1, 0, 0},
-    {15, 16, 16, 16, 1, 1, 0, 0},
-    {0, 14, 14, 0, 1, 50, 0, 9},
-    {32, 21, 21, 0, 18, 33, 0, 0},
+    {0, 47, 47, 0, 1, 1, 0, 0},
+    {0, 17, 17, 0, 1, 1, 0, 0},
+    {0, 8, 8, 6, 9, 2, 0, 8},
+    {34, 21, 21, 36, 54, 34, 1, 7},
+    {0, 17, 17, 16, 1, 1, 0, 0},
+    {1, 17, 17, 6, 1, 1, 0, 0},
+    {1, 17, 17, 1, 1, 1, 0, 0},
+    {16, 17, 17, 17, 1, 1, 0, 0},
+    {0, 15, 15, 0, 1, 51, 0, 9},
+    {33, 22, 22, 0, 19, 34, 0, 0},
     {0, 95, 95, 95, 1, 1, 0, 0},
     {0, 95, 95, 96, 1, 1, 0, 0},
-    {0, 97, 97, 20, 1, 1, 0, 0},
+    {0, 97, 97, 21, 1, 1, 0, 0},
     {0, 95, 95, 0, 1, 1, 0, 0},
-    {0, 97, 97, 16, 1, 1, 0, 0},
-    {0, 98, 98, 21, 1, 1, 0, 0},
-    {0, 21, 21, 1, 42, 2, 0, 0},
-    {3, 99, 99, 24, 83, 1, 1, 6},
-    {83, 100, 100, 101, 14, 1, 1, 6},
+    {0, 97, 97, 17, 1, 1, 0, 0},
+    {0, 98, 98, 22, 1, 1, 0, 0},
+    {0, 22, 22, 1, 43, 2, 0, 0},
+    {3, 99, 99, 25, 83, 1, 1, 6},
+    {83, 100, 100, 101, 15, 1, 1, 6},
     {69, 96, 96, 0, 102, 2, 0, 2},
-    {0, 1, 1, 50, 2, 2, 0, 0},
-    {0, 10, 10, 0, 2, 2, 0, 0},
-    {103, 16, 16, 53, 104, 2, 0, 0},
-    {103, 16, 16, 1, 104, 2, 0, 0},
-    {103, 16, 16, 0, 104, 2, 0, 0},
-    {103, 16, 16, 0, 1, 1, 0, 0},
+    {0, 1, 1, 51, 2, 2, 0, 0},
+    {0, 11, 11, 0, 2, 2, 0, 0},
+    {103, 17, 17, 53, 104, 2, 0, 0},
+    {103, 17, 17, 1, 104, 2, 0, 0},
+    {103, 17, 17, 0, 104, 2, 0, 0},
+    {103, 17, 17, 0, 1, 1, 0, 0},
     {0, 82, 82, 105, 1, 1, 0, 0},
-    {23, 6, 6, 47, 106, 2, 1, 7},
-    {107, 0, 0, 53, 37, 50, 0, 10},
-    {2, 15, 15, 50, 108, 2, 1, 7},
-    {1, 51, 51, 16, 1, 1, 0, 0},
-    {0, 51, 51, 6, 1, 1, 0, 0},
-    {0, 51, 51, 0, 1, 1, 0, 0},
-    {0, 26, 26, 21, 1, 1, 0, 0},
-    {20, 109, 109, 79, 110, 50, 1, 6},
-    {111, 112, 112, 0, 113, 50, 0, 10},
-    {50, 20, 20, 114, 115, 33, 1, 0},
-    {0, 7, 7, 1, 1, 1, 0, 0},
+    {24, 6, 6, 48, 106, 2, 1, 7},
+    {107, 0, 0, 53, 38, 51, 0, 10},
+    {2, 16, 16, 51, 108, 2, 1, 7},
+    {1, 7, 7, 17, 1, 1, 0, 0},
+    {0, 7, 7, 6, 1, 1, 0, 0},
+    {0, 27, 27, 22, 1, 1, 0, 0},
+    {21, 109, 109, 79, 110, 51, 1, 6},
+    {111, 112, 112, 0, 113, 51, 0, 10},
+    {51, 21, 21, 114, 115, 34, 1, 0},
+    {0, 8, 8, 1, 1, 1, 0, 0},
     {0, 116, 116, 83, 1, 1, 0, 0},
     {0, 98, 98, 98, 1, 1, 0, 0},
     {0, 92, 92, 0, 117, 2, 0, 9},
     {0, 82, 82, 73, 1, 1, 0, 0},
-    {85, 21, 21, 1, 118, 2, 1, 0},
-    {0, 96, 96, 21, 119, 50, 0, 2},
-    {0, 16, 16, 1, 1, 1, 0, 0},
+    {85, 22, 22, 1, 118, 2, 1, 0},
+    {0, 96, 96, 22, 119, 51, 0, 2},
+    {0, 17, 17, 1, 1, 1, 0, 0},
     {56, 57, 57, 0, 120, 2, 0, 2},
 };
 /* the input names, upper case, packed (def_t inname) */
@@ -2013,7 +2015,7 @@ static inline uint32_t def_nchoice(const def_t *d, uint32_t j)
 static const char DEF_NAMES[] = "MAIN\0" "OSCILLATOR\0" "LFO\0" "NOISE\0" "OFFSET\0" "ATTENUVERTER\0" "ADSR\0" "VCA\0" "MULTIMODE FILTER\0" "MIXER 4\0" "DELAY\0" "REVERB\0" "OUTPUT\0" "SLEW LIMITER\0" "WAVESHAPER\0" "ENV L/R\0" "STRING\0" "WAVETABLE\0" "CHORUS\0" "SEQUENCER\0" "CLOCK DIVIDER\0" "S&H\0" "QUANTIZER\0" "PULSE\0" "PAN\0" "CROSSFADER\0" "FORMANT FILTER\0" "PHASER\0" "BITCRUSHER\0" "LADDER\0" "COMPRESSOR\0" "MATH\0" "LOGIC\0" "GRANULAR\0" "COMB FILTER\0" "RESONATOR\0" "FREQ SHIFTER\0" "PART\0" "RANDOM\0" "VOICING\0" "ARPEGGIATOR\0" "STEPS\0" "MACRO\0" "DRUM MAP\0" "PD OSC\0" "ENV 8\0" "SELECTOR\0" "RATE ENV\0" "RATIO\0" "FOLLOWER\0" "SHIFT REGISTER\0" "COMPARATOR\0" "RANGE\0" "MATRIX\0" "HARMONIZER\0" "LOW PASS GATE\0" "LIMITER\0" "EUCLID\0" "EQ\0" "DX7\0" "STEREO UTIL\0" "NOTE OUT\0" "SPEAK\0" "SAMPLER";
 #define def_name(d) (DEF_NAMES + (d)->name)
 static const def_t DEFS[N_TYPES] = {
-    {FM1_NIN, FM1_NOUT, FM1_NPAR, 1, FM1_CVBASE, -1, FM1_NDATA, 0, 0, 0, FM1_KIND, FM1_PN, FM1_INNAMES, 0, 0},   /* fm1 */
+    {FM1_NIN, FM1_NOUT, FM1_NPAR, 1, FM1_CVBASE, -1, FM1_NDATA, 0, 0, 0, FM1_KIND, FM1_PN, FM1_INNAMES, 0, FM1_SINCE},   /* fm1 */
     {OSC_NIN, OSC_NOUT, OSC_NPAR, 0, OSC_CVBASE, -1, OSC_NDATA, 1, 1, 5, OSC_KIND, OSC_PN, OSC_INNAMES, OSC_CH, OSC_SINCE},   /* osc */
     {LFO_NIN, LFO_NOUT, LFO_NPAR, 0, LFO_CVBASE, -1, LFO_NDATA, 1, 0, 16, LFO_KIND, LFO_PN, LFO_INNAMES, LFO_CH, LFO_SINCE},   /* lfo */
     {NOISE_NIN, NOISE_NOUT, NOISE_NPAR, 0, NOISE_CVBASE, -1, NOISE_NDATA, 0, 1, 20, NOISE_KIND, NOISE_PN, NOISE_INNAMES, 0, 0},   /* noise */

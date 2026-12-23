@@ -2997,6 +2997,39 @@ kit('rest-drums', (add, wire) => {
 });
 events['rest-drums'] = [0, 1, 2, 3].flatMap((k): Ev[] => [[128 * (4 + 260 * k), 'on', 45 + 5 * k], [128 * (20 + 260 * k), 'off', 45 + 5 * k]]);
 ends['rest-drums'] = 128 * 1040;
+// the voice limit (D-1144): eight parts whose long releases overlap, a bass and a drum. Limit 5: a new chord takes the parts
+// that fade, a hit takes one more; limit 3 with four keys: the fourth takes the oldest key's part
+function capKit(name: string, limit: number, r: number): void {
+  kit(name, (add, wire) => {
+    const kb = add('fm1', 0, 0, { limit });
+    const out = add('output', 0, 0, { level: 0.6 });
+    const mix = add('mixer', 0, 0, { l1: 0.5, l2: 0.6 });
+    const al = add('alloc', 0, 0, { voices: 8, assign: 0 });
+    wire(kb, 'keys', al, 'keys');
+    const osc = add('osc', 0, 0, { wave: 1, level: 0.3 }), flt = add('filter', 0, 0, { cutoff: 1800, res: 0.3 }), vca = add('vca', 0, 0), env = add('adsr', 0, 0, { a: 0.004, d: 0.2, s: 0.6, r });
+    wire(al, 'pitch', osc, 'pitch');
+    wire(al, 'gate', env, 'gate');
+    wire(osc, 'out', flt, 'in');
+    wire(flt, 'lp24', vca, 'in');
+    wire(env, 'env', vca, 'cv');
+    wire(vca, 'out', mix, 'in1');
+    const nz = add('noise', 0, 0, { level: 0.6 }), hit = add('env', 0, 0, { l1: 1, r1: 0.001, l2: 0, r2: 0.12, l3: 0, r3: 0.001, l4: 0, r4: 0.001, shot: 1 }), dv = add('vca', 0, 0);
+    wire(kb, 'gate', hit, 'gate');
+    wire(nz, 'out', dv, 'in');
+    wire(hit, 'env', dv, 'cv');
+    wire(dv, 'out', mix, 'in2');
+    wire(mix, 'out', out, 'l');
+    wire(mix, 'out', out, 'r');
+  });
+  const chords = [[57, 60, 64, 67], [55, 59, 62, 65], [53, 57, 60, 64], [52, 55, 59, 62]];
+  events[name] = chords.flatMap((c, k): Ev[] => c.flatMap((n, j): Ev[] => [[128 * (4 + 120 * k + 2 * j) + 40, 'on', n], [128 * (100 + 120 * k) + 17, 'off', n]])).sort((a, b) => a[0] - b[0]);
+  ends[name] = 128 * 560;
+  const p = tests[name], voice = p.modules.filter((m) => ['alloc', 'osc', 'filter', 'adsr'].includes(m.type)).map((m) => m.id);
+  makeAssembly(p, [...voice, p.modules.find((m) => m.type === 'vca')!.id], 'cap voices').poly = {};
+}
+capKit('voice-limit-5', 5, 1.2);
+capKit('voice-limit-3', 3, 1.2);
+capKit('voice-limit-off', 0, 1.2);
 // more module copies than a byte counts (#2139): eight voices of 42 modules each, a chain of Scales, VCAs and filters after
 // an oscillator, every stage mixed out, so a copy that took another's place is heard
 kit(
