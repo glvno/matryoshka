@@ -23,7 +23,7 @@ build/fill_latch_test build/golden/steps-fill-latch-trig.m1p || fail=1   # (#190
 build/countin_early_test build/golden/steps-countin-early.m1p || fail=1   # (#1918) a note just before a count-in's downbeat
 build/idle_test build/golden/idle-stagger.m1p build/golden/idle-stagger.ev || fail=1
 build/proto_test build/golden/acid.m1p build/golden/proto.syx $(cat build/golden/proto.args) build/golden/proto-slot.syx build/golden/steps-kit.m1p build/golden/proto-sandbox.syx build/golden/steps-patterns.m1p build/golden/steps-song.m1p build/golden/steps-locks.m1p || fail=1
-build/proto_test --grow build/golden/*-counted.m1p build/golden/*-slim.m1p build/golden/arm-wide*.m1p || fail=1   # (the FM-1's edits of a counted copy, format 51 and 64, and of format 67's wide member counts: grown in place, D-1005)
+build/proto_test --grow build/golden/*-counted.m1p build/golden/*-slim.m1p build/golden/*-packed.m1p build/golden/arm-wide*.m1p || fail=1   # (the FM-1's edits of a counted copy, format 51 and 64, and of format 67's wide member counts: grown in place, D-1005)
 build/proto_test --maps build/golden/midi-learn.m1p build/golden/acid.m1p || fail=1   # (#1067: the MIDI mapping section, the FM-1's edits of it)
 build/proto_test --param-range build/golden/lines-full.m1p || fail=1   # (#1453: PARAM frames the patch cannot take are dropped)
 # (D-1025) each format 64 twin in its shorter layout against its counted twin: the same cables per module in the same order,
@@ -35,6 +35,15 @@ for s in build/golden/*-slim.m1p; do
   HOST_TEST_DUMP=build/golden-slim.a build/host_test "$c" "${c%.m1p}.ev" "${c%.m1p}.f32" > /dev/null 2>&1 || true
   HOST_TEST_DUMP=build/golden-slim.b build/host_test "$s" "${c%.m1p}.ev" "${c%.m1p}.f32" > /dev/null 2>&1 || true
   if [ ! -s build/golden-slim.a ] || ! cmp -s build/golden-slim.a build/golden-slim.b; then echo "FAIL $(basename "$s"): renders differently from its counted twin"; fail=1; fi
+  rm -f build/golden-slim.a build/golden-slim.b
+done
+# (#1450) and each packed twin (format 82) against that one
+for s in build/golden/*-packed.m1p; do
+  c="${s%-packed.m1p}-slim.m1p"
+  pairs="$pairs $c $s"
+  HOST_TEST_DUMP=build/golden-slim.a build/host_test "$c" "${c%.m1p}.ev" "${c%.m1p}.f32" > /dev/null 2>&1 || true
+  HOST_TEST_DUMP=build/golden-slim.b build/host_test "$s" "${c%.m1p}.ev" "${c%.m1p}.f32" > /dev/null 2>&1 || true
+  if [ ! -s build/golden-slim.a ] || ! cmp -s build/golden-slim.a build/golden-slim.b; then echo "FAIL $(basename "$s"): renders differently from its plain twin"; fail=1; fi
   rm -f build/golden-slim.a build/golden-slim.b
 done
 # shellcheck disable=SC2086

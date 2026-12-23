@@ -6,8 +6,9 @@
 // are walked: every binary with links is one. The Flash tab's restore of a bank backup puts a 1.26 slot's linked patterns
 // back with new ids and rewrites its links to them (#1202 G8).
 import { DEFS } from './modules';
+import { packBytes } from './pack';
 import { PANEL_LABEL_KEYS, PANEL_LABEL_MAX } from './patch';
-import { COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
+import { COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PACKED, PACKED_BIT, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
 import { COUNT_ESC } from './track';
 import { readTables } from './scales';
 
@@ -33,9 +34,24 @@ function panelBytes(p: Uint8Array, at: number): number {
   }
   return at + n <= p.length ? n : 0;
 }
+const packed = (p: Uint8Array): boolean => p[1] >= PACKED && !!(p[3] & PACKED_BIT);
+/** the end of the counted record's parameters (engine.c eng_rec_block) */
+function paramsEnd(p: Uint8Array, at: number): number {
+  const n = p[at + 1] & REC_COUNT;
+  if (!packed(p)) return at + 2 + 4 * n;
+  let q = at + 2 + ((n + 3) >> 2);
+  for (let j = 0; j < n; j++) { const code = p[at + 2 + (j >> 2)] >> 2 * (j & 3) & 3; if (code) q += packBytes(code, p[q]); }
+  return q;
+}
 /** where the module records start (engine.h eng_records_at), 0 when cut short */
 function recordsAt(p: Uint8Array): number {
-  const at = 8 + GROUP_REC * p[3] + (p[3] ? p[2] : 0), n = panelBytes(p, at);
+  const g = p[3] & ~PACKED_BIT;
+  let at = 8;
+  if (packed(p)) {
+    for (let k = 0; k < g; k++) at += 9 + 5 * p[at + 8];
+    at += g ? (p[2] + 1) >> 1 : 0;
+  } else at += GROUP_REC * g + (g ? p[2] : 0);
+  const n = panelBytes(p, at);
   return n ? at + n : 0;
 }
 /** the counted record at `at` is whole enough to size (engine.c eng_rec_ok) */
@@ -45,16 +61,17 @@ function recOk(p: Uint8Array, at: number): boolean {
   const c = p[at + 1], inputs = !!DEFS[type].paramInputs;
   // (bit 6, REC_STEREO: format 67 on an eligible type, #1141; engine.c eng_rec_ok)
   if ((c & REC_COUNT) > npar(type, p[1]) || (c & REC_STEREO && (p[1] < FORMAT_1_27 || !DEFS[type].stereo)) || (c & REC_TEMPLATE && !inputs)) return false;
-  if (!inputs || c & REC_TEMPLATE) return true;
-  const b = at + 2 + 4 * (c & REC_COUNT);
+  const b = paramsEnd(p, at);
+  if (!inputs || c & REC_TEMPLATE) return b <= p.length;
   return b < p.length && !(p[b] & ~PRES_ALL);
 }
 /** the counted record's size, its type byte included (engine.c eng_rec_size) */
 function recSize(p: Uint8Array, at: number): number {
   const type = typeOf(p, at)!, c = p[at + 1];
-  let n = 2 + 4 * (c & REC_COUNT) + (DEFS[type].data ?? 0);
+  const end = paramsEnd(p, at);
+  let n = end - at + (DEFS[type].data ?? 0);
   if (DEFS[type].paramInputs && !(c & REC_TEMPLATE)) {
-    const pres = p[at + 2 + 4 * (c & REC_COUNT)];
+    const pres = p[end];
     n += 1 + (pres & PRES_ATT1 ? 4 : 0) + (pres & PRES_ATT2 ? 4 : 0) + ((pres & PRES_P1 ? 1 : 0) + (pres & PRES_P2 ? 1 : 0)) * maskBytes(type, p[1]);
   }
   return n;
@@ -76,7 +93,15 @@ function records(p: Uint8Array): { at: number[]; end: number } | null {
  * SIDE_OFFSET, never an entry that says nothing, each value 4 bytes after it), 0 when malformed */
 function cablesTo(p: Uint8Array, at: number): number {
   const ncab = p[4] | p[5] << 8;
-  if (!(p[1] >= SLIM && p[7] & F7_CABLES3)) at += (p[7] & F7_CABLES3 && p[1] < SLIM ? 3 : 4) * ncab;
+  if (packed(p) && p[7] & F7_CABLES3) {
+    const counts = at;
+    let more = 0, n = 0;
+    at += (p[2] + 1) >> 1;
+    for (let i = 0; i < p[2]; i++) { const c = p[counts + (i >> 1)] >> 4 * (i & 1) & 15; n += c === 15 ? p[at + more++] : c; }
+    at += more;
+    if (n !== ncab) return 0;
+    for (let k = 0; k < ncab; k++) at += 2 + (p[at + 1] >> 4 === 15 ? 1 : 0) + ((p[at + 1] & 15) === 15 ? 1 : 0);
+  } else if (!(p[1] >= SLIM && p[7] & F7_CABLES3)) at += (p[7] & F7_CABLES3 && p[1] < SLIM ? 3 : 4) * ncab;
   else {
     const nb = (p[2] + 1) >> 1;
     if (at + nb > p.length || (p[2] & 1 && p[at + nb - 1] >> 4)) return 0;

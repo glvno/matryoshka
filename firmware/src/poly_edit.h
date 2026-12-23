@@ -8,7 +8,7 @@
  * range), -1 refused: no such record or a setting the binary's format lacks (nothing written) */
 static int32_t poly_bytes_set(uint8_t *bin, uint32_t len, uint32_t g, uint32_t field, int32_t v)
 {
-    uint32_t at = 8u + ENG_GROUP_REC * (g - 1u);
+    uint32_t at = g && len >= 8u ? eng_group_at(bin, len, g - 1u) : 0u;
     if (!g || len < 8u || field >= ENG_NPOLY || at + 4u > len || (bin[1] < 39u && field == ENG_POLY_UNISON && v > 1) || (bin[1] < 38u && field == ENG_POLY_STACK) || (bin[1] < 37u && (field == ENG_POLY_STEAL || (field == ENG_POLY_ASSIGN && v > 2))))
         return -1;
     v = clampi(v, field == ENG_POLY_PARTS ? 1 : 0,
@@ -39,7 +39,7 @@ static int poly_patch_set(uint8_t *bin, uint32_t len, uint32_t mod, uint32_t fie
     int rc;
     if (g <= 0 || len < 8u)
         return -1;
-    at = 8u + ENG_GROUP_REC * (uint32_t)(g - 1);
+    at = eng_group_at(bin, len, (uint32_t)(g - 1));
     if (at + 4u > len)
         return -1;
     for (i = 0; i < 4u; i++)

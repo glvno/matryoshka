@@ -2222,6 +2222,76 @@ static inline uint32_t eng_pres_bytes(const def_t *d, uint32_t ver, uint32_t pre
 /* bytes a record of a format before ENG_COUNTED has beyond its type byte and parameters: the attenuverters and the six
  * masks (p1, p2, k1..k4), then its data */
 static inline uint32_t eng_old_extra(const def_t *d, uint32_t ver) { return (d->cvbase >= 0 ? 8u + 6u * eng_mask_bytes(d, ver) : 0u) + d->ndata; }
+static void eng_put32(uint8_t *p, int32_t v);
+static inline int32_t par_reach(const def_t *d, uint32_t j);
+uint32_t eng_group_at(const uint8_t *p, uint32_t len, uint32_t g)
+{
+    uint32_t at = 8u;
+    if (!eng_packed(p))
+        return at + ENG_GROUP_REC * g;
+    for (; g--; at += 9u + 5u * p[at + 8u])
+        if (at + 9u > len || p[at + 8u] > ENG_MAX_PARTS)
+            return len + 1u;
+    return at;
+}
+/* module i's poly group (1 ..), 0 none; `len` as eng_records_at has checked it */
+static uint32_t eng_member(const uint8_t *p, uint32_t len, uint32_t i)
+{
+    uint32_t n = eng_ngrp(p), at = n ? eng_group_at(p, len, n) : 0u;
+    return !n ? 0u : eng_packed(p) ? p[at + (i >> 1)] >> (4u * (i & 1u)) & 15u : p[at + i];
+}
+/* A packed setting (web/src/pack.ts) by its 2-bit code: 0 the default, no byte; 1 one byte, a whole number from -48 or a
+ * PACK_FRAC, 255 the value in 4 bytes after it; 2 two bytes, 0 up to 1; 3 three bytes, -128 up to 128 */
+static uint32_t eng_val_bytes(uint32_t code, const uint8_t *q) { return code == 1u && *q == 255u ? 5u : code; }
+static int32_t eng_val_get(uint32_t code, const uint8_t *q, int32_t def)
+{
+    uint32_t v = q[0];
+    if (!code)
+        return def;
+    if (code == 1u)
+        return v == 255u ? rd32(q + 1) : v < 159u ? ((int32_t)v - 48) * ENG_ONE : PACK_FRAC[v - 159u];
+    v |= (uint32_t)q[1] << 8;
+    return code == 2u ? (int32_t)v : (int32_t)((v | (uint32_t)q[2] << 16) << 8) >> 8;
+}
+/* value v's shortest bytes into q, its code */
+static uint32_t eng_val_put(uint8_t *q, int32_t v, int32_t def)
+{
+    uint32_t k, w = (uint32_t)(v >> 16) + 48u;
+    if (v == def)
+        return 0;
+    if (!(v & 0xFFFF) && w < 159u) {
+        q[0] = (uint8_t)w;
+        return 1;
+    }
+    for (k = 0; k < 95u; k++)
+        if (PACK_FRAC[k] == v) {
+            q[0] = (uint8_t)(159u + k);
+            return 1;
+        }
+    k = v >= 0 && v < ENG_ONE ? 2u : w - 48u + 128u < 256u ? 3u : 1u;
+    if (k == 1u)
+        *q++ = 255u;
+    eng_put32(q, v);
+    return k;
+}
+/* the most bytes a value of parameter j within its range takes (pack.ts packRoom) */
+static uint32_t eng_val_room(const def_t *d, uint32_t j)
+{
+    int32_t lo = def_pmin(d, j), hi = par_reach(d, j);
+    return gl_stepped(d, j) && lo >= -48 * ENG_ONE && hi <= 110 * ENG_ONE ? 1u : lo >= 0 && hi <= ENG_ONE ? 2u
+        : lo >= -128 * ENG_ONE && hi < 128 * ENG_ONE ? 3u : 5u;
+}
+/* the code of parameter j of the packed record at p[at] */
+static inline uint32_t eng_val_code(const uint8_t *p, uint32_t at, uint32_t j) { return p[at + 2u + (j >> 2)] >> (2u * (j & 3u)) & 3u; }
+/* where the value of parameter j of the packed record at p[at] starts (j: its count, their end); past len when cut short */
+static uint32_t eng_val_at(const uint8_t *p, uint32_t len, uint32_t at, uint32_t j)
+{
+    uint32_t k, c, q = at + 2u + ((p[at + 1u] & ENG_REC_COUNT) + 3u) / 4u;
+    for (k = 0; k < j && q <= len; k++)
+        if ((c = eng_val_code(p, at, k)) != 0u)
+            q += q < len ? eng_val_bytes(c, p + q) : 1u;
+    return q;
+}
 /* bytes before a record's parameters: its type byte, and since ENG_COUNTED (#667) its parameter count */
 static inline uint32_t eng_rec_head(uint32_t ver) { return ver >= ENG_COUNTED ? 2u : 1u; }
 /* the parameters the record at p[at] holds (its type byte valid; since ENG_COUNTED p[at + 1] must be in the binary): its
@@ -2233,8 +2303,10 @@ static inline uint32_t eng_rec_npar(const uint8_t *p, uint32_t at)
 }
 /* where the attenuverters and masks of the record at p[at] start (a type with parameter inputs; format 51: its presence
  * byte, unless ENG_REC_TEMPLATE) */
-static inline uint32_t eng_rec_block(const uint8_t *p, uint32_t at)
+static uint32_t eng_rec_block(const uint8_t *p, uint32_t at)
 {
+    if (eng_packed(p))
+        return eng_val_at(p, 0x7FFFFFFFu, at, p[at + 1u] & ENG_REC_COUNT);
     return at + eng_rec_head(p[1]) + 4u * eng_rec_npar(p, at);
 }
 /* the record at p[at] (at < len) is whole enough to size: its type is known and, since ENG_COUNTED, its count byte (and a
@@ -2254,6 +2326,8 @@ static inline int eng_rec_ok(const uint8_t *p, uint32_t len, uint32_t at)
     if ((c & ENG_REC_COUNT) > eng_npar(d, p[1]) || ((c & ENG_REC_STEREO) && (p[1] < ENG_SIDES || !DEF_STEREO(p[at] & 0x7Fu))) ||
         ((c & ENG_REC_TEMPLATE) && d->cvbase < 0))
         return 0;
+    if (eng_packed(p) && eng_val_at(p, len, at, c & ENG_REC_COUNT) > len)
+        return 0;
     if (d->cvbase < 0 || (c & ENG_REC_TEMPLATE))
         return 1;
     b = eng_rec_block(p, at);
@@ -2263,7 +2337,7 @@ static inline int eng_rec_ok(const uint8_t *p, uint32_t len, uint32_t at)
 static inline uint32_t eng_rec_size(const uint8_t *p, uint32_t at)
 {
     const def_t *d = &DEFS[p[at] & 0x7Fu];
-    uint32_t n = eng_rec_head(p[1]) + 4u * eng_rec_npar(p, at) + d->ndata;
+    uint32_t n = eng_rec_block(p, at) - at + d->ndata;
     if (p[1] < ENG_COUNTED)
         return n + eng_old_extra(d, p[1]) - d->ndata;
     if (d->cvbase >= 0 && !(p[at + 1u] & ENG_REC_TEMPLATE))
@@ -2276,24 +2350,97 @@ static inline uint32_t eng_rec_size(const uint8_t *p, uint32_t at)
 static inline int eng_cables_grouped(const uint8_t *p) { return p[1] >= ENG_SLIM && (p[7] & ENG_FLAG_CABLES3); }
 /* bytes of a cable that is not grouped: 3 with ENG_FLAG_CABLES3 before ENG_SLIM, else 4 */
 static inline uint32_t eng_cable_bytes(const uint8_t *p) { return (p[7] & ENG_FLAG_CABLES3) && p[1] < ENG_SLIM ? 3u : 4u; }
+/* the cables one after the other from p[at], in every form; a grouped one's module is the one its count is of */
+typedef struct { const uint8_t *p; uint32_t cnt, more, at, g, left; } cab_t;
+static void cab_open(cab_t *c, const uint8_t *p, uint32_t at)
+{
+    uint32_t i, nb = (p[2] + 1u) / 2u;
+    c->p = p;
+    c->cnt = c->at = at;
+    c->g = c->left = 0;
+    if (!eng_cables_grouped(p))
+        return;
+    c->more = c->at += nb;
+    if (eng_packed(p))                           /* (past the counts written as 15: each in a byte, #1450) */
+        for (i = 0; i < p[2]; i++)
+            c->at += (p[c->cnt + (i >> 1)] >> (4u * (i & 1u)) & 15u) == 15u;
+}
+/* the next cable: from module, from output, to module, to input. Checked by eng_cables_to: only as many as there are */
+static void cab_next(cab_t *c, uint8_t *o)
+{
+    const uint8_t *p = c->p, *q = p + c->at;
+    o[0] = q[0];
+    if (!eng_cables_grouped(p)) {
+        if (eng_cable_bytes(p) == 3u)            /* (ENG_FLAG_CABLES3 before ENG_SLIM: the ports in one byte) */
+            o[2] = q[1], o[1] = q[2] >> 4, o[3] = q[2] & 15u;
+        else
+            o[1] = q[1], o[2] = q[2], o[3] = q[3];
+        c->at += eng_cable_bytes(p);
+        return;
+    }
+    while (!c->left) {
+        c->left = p[c->cnt + (c->g >> 1)] >> (4u * (c->g & 1u)) & 15u;
+        c->g++;
+        if (c->left == 15u && eng_packed(p))
+            c->left = p[c->more++];
+    }
+    c->left--;
+    o[2] = (uint8_t)(c->g - 1u);
+    o[1] = q[1] >> 4;
+    o[3] = q[1] & 15u;
+    c->at += 2u;
+    if (eng_packed(p) && o[1] == 15u)
+        o[1] = p[c->at++];
+    if (eng_packed(p) && o[3] == 15u)
+        o[3] = p[c->at++];
+}
+/* cable i of binary p, whose cables start at p[at] */
+static void eng_cable_get(const uint8_t *p, uint32_t at, uint32_t i, uint8_t *o)
+{
+    cab_t c;
+    cab_open(&c, p, at);
+    do
+        cab_next(&c, o);
+    while (i--);
+}
+/* the end of the cables that start at `at`, their sides not among them; 0 malformed or past len */
+static uint32_t eng_cables_only(const uint8_t *p, uint32_t len, uint32_t at)
+{
+    uint32_t ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8, nb = (p[2] + 1u) / 2u, i, k, n = 0, from = at;
+    if (!eng_cables_grouped(p))
+        at += eng_cable_bytes(p) * ncab;
+    else {
+        if (at + nb > len || ((p[2] & 1u) && p[at + nb - 1u] >> 4))
+            return 0;
+        for (at += nb, i = 0; i < p[2]; i++) {
+            k = p[from + (i >> 1)] >> (4u * (i & 1u)) & 15u;
+            if (k == 15u && eng_packed(p)) {
+                if (at >= len)
+                    return 0;
+                k = p[at++];
+            }
+            n += k;
+        }
+        if (n != ncab)
+            return 0;
+        for (i = 0; i < ncab; i++) {
+            if (at + 2u > len)
+                return 0;
+            k = p[at + 1u];
+            at += 2u + (eng_packed(p) ? (k >> 4 == 15u) + ((k & 15u) == 15u) : 0u);
+        }
+    }
+    return at <= len ? at : 0;
+}
 /* the end of the cables that start at `at` (header bytes 4 and 5: their count), format 67's side section included
  * (#1141, patchbin.ts sideRecord: u8 n, n (u8 a cable's place, ascending and under the count, u8 its side 1 L / 2 R);
  * ENG_SCALED, #1475: the side 0..2 in bits 0..1 with ENG_SIDE_GAIN and ENG_SIDE_OFFSET, never an entry that says nothing,
  * each value 4 bytes after it), 0 if they are malformed or run past len */
 static uint32_t eng_cables_to(const uint8_t *p, uint32_t len, uint32_t at)
 {
-    uint32_t ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8, nb = (p[2] + 1u) / 2u, i, n = 0;
-    if (!eng_cables_grouped(p))
-        at += eng_cable_bytes(p) * ncab;
-    else {
-        if (at + nb > len || ((p[2] & 1u) && p[at + nb - 1u] >> 4))
-            return 0;
-        for (i = 0; i < p[2]; i++)
-            n += p[at + (i >> 1)] >> (4u * (i & 1u)) & 15u;
-        if (n != ncab)
-            return 0;
-        at += nb + 2u * ncab;
-    }
+    uint32_t ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8, i, n;
+    if (!(at = eng_cables_only(p, len, at)))
+        return 0;
     if (p[1] >= ENG_SIDES) {
         uint32_t last = 0, b, s, sc = p[1] >= ENG_SCALED;
         if (at >= len)
@@ -2787,7 +2934,7 @@ static uint32_t eng_b_at(const uint8_t *p, uint32_t len, uint32_t mod, int *bad)
 
 int eng_rec_grow(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t npar)
 {
-    uint32_t at, bm, j, n, k, gb;
+    uint32_t at, bm, j, n, k, gb, q;
     int bad;
     const def_t *d;
     if (*len < 8u || p[0] != 0xA1u || p[1] < ENG_COUNTED || mod >= p[2] || !eng_records_end(p, *len, 0) || !(at = eng_rec_at(p, *len, mod)))
@@ -2799,12 +2946,13 @@ int eng_rec_grow(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t
     k = npar > n ? npar - n : 0u;
     if (!k && npar <= eng_npar(d, p[1]))
         return 0;
+    q = eng_packed(p) ? (npar + 3u) / 4u - (n + 3u) / 4u : 4u * k;   /* (packed: the new parameters' codes, at their defaults) */
     bm = k ? eng_b_at(p, *len, mod, &bad) : (bad = 0, 0u);
     gb = bm ? (npar + 7u) / 8u - (n + 7u) / 8u : 0u;   /* (its B bitmap's bytes: the new parameters' B is their A) */
-    if (bad || *len + 4u * k + gb > cap)
+    if (bad || *len + (k ? q : 0u) + gb > cap)
         return -1;
     if (npar > eng_npar(d, p[1])) {              /* (the room for the record's growth kept: a raise is never undone) */
-        if (!d->psince || eng_raise(p, len, cap - 4u * k - gb, d->psince[npar - 1u]) || !(at = eng_rec_at(p, *len, mod)))
+        if (!d->psince || eng_raise(p, len, cap - (k ? q : 0u) - gb, d->psince[npar - 1u]) || !(at = eng_rec_at(p, *len, mod)))
             return -1;
         bm = k ? eng_b_at(p, *len, mod, &bad) : 0u;   /* (SLIM's panel moved the record, the side section the B set) */
         if (k && bad)
@@ -2817,11 +2965,76 @@ int eng_rec_grow(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t
         for (j = 0; j < gb; j++)
             p[bm + (n + 7u) / 8u + j] = 0;
     }
-    eng_gap(p, len, at + 2u + 4u * n, 4u * k);
-    for (j = n; j < npar; j++)
-        eng_put32(p + at + 2u + 4u * j, def_pdef(d, j));
+    if (eng_packed(p)) {
+        eng_gap(p, len, at + 2u + (n + 3u) / 4u, q);
+        for (j = 0; j < q; j++)
+            p[at + 2u + (n + 3u) / 4u + j] = 0;
+    } else {
+        eng_gap(p, len, at + 2u + 4u * n, q);
+        for (j = n; j < npar; j++)
+            eng_put32(p + at + 2u + 4u * j, def_pdef(d, j));
+    }
     p[at + 1u] = (uint8_t)((p[at + 1u] & ~ENG_REC_COUNT) | npar);
     return 0;
+}
+
+int32_t eng_rec_get(const uint8_t *p, uint32_t at, uint32_t par)
+{
+    if (!eng_packed(p))
+        return rd32(p + at + eng_rec_head(p[1]) + 4u * par);
+    return eng_val_get(eng_val_code(p, at, par), p + eng_val_at(p, 0x7FFFFFFFu, at, par), def_pdef(&DEFS[p[at] & 0x7Fu], par));
+}
+
+int eng_rec_put(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t at, uint32_t par, int32_t v)
+{
+    uint8_t b[5], *t = p + at + 2u + (par >> 2);
+    uint32_t c, n, o, q, k;
+    if (!eng_packed(p)) {
+        eng_put32(p + at + eng_rec_head(p[1]) + 4u * par, v);
+        return 0;
+    }
+    c = eng_val_code(p, at, par);
+    q = eng_val_at(p, *len, at, par);
+    o = eng_val_bytes(c, p + q);
+    /* a value the bytes there can hold stays in them, so a turn of a knob seldom moves the binary */
+    if (o == 5u) {
+        eng_put32(p + q + 1u, v);
+        return 0;
+    }
+    eng_put32(b, v);
+    n = (c == 2u && v >= 0 && v < ENG_ONE) || (c == 3u && v >= -128 * ENG_ONE && v < 128 * ENG_ONE) ? c : 0u;
+    if (!n) {
+        k = eng_val_put(b, v, def_pdef(&DEFS[p[at] & 0x7Fu], par));
+        n = eng_val_bytes(k, b);
+        if (*len - o + n > cap)
+            return -1;
+        if (n > o)
+            eng_gap(p, len, q, n - o);
+        else if (n < o)
+            eng_cut(p, len, q, o - n);
+        *t = (uint8_t)((*t & ~(3u << (2u * (par & 3u)))) | k << (2u * (par & 3u)));
+    }
+    for (k = 0; k < n; k++)
+        p[q + k] = b[k];
+    return 0;
+}
+
+void eng_rec_shrink(uint8_t *p, uint32_t *len, uint32_t at, uint32_t npar)
+{
+    uint32_t n = p[at + 1u] & ENG_REC_COUNT, from, to, tag = (npar + 3u) / 4u;
+    if (npar >= n)
+        return;
+    if (!eng_packed(p))
+        eng_cut(p, len, at + 2u + 4u * npar, 4u * (n - npar));
+    else {
+        from = eng_val_at(p, *len, at, npar);
+        to = eng_val_at(p, *len, at, n);
+        eng_cut(p, len, from, to - from);
+        eng_cut(p, len, at + 2u + tag, (n + 3u) / 4u - tag);
+        if (npar & 3u)
+            p[at + 1u + tag] &= (uint8_t)((1u << (2u * (npar & 3u))) - 1u);
+    }
+    p[at + 1u] = (uint8_t)((p[at + 1u] & ~ENG_REC_COUNT) | npar);
 }
 
 int eng_b_keep(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t par)
@@ -2842,7 +3055,7 @@ int eng_b_keep(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t p
         return -1;
     v = bm + (n + 7u) / 8u + 4u * eng_bits(p + bm, par);   /* (after the B values of the parameters before it) */
     eng_gap(p, len, v, 4u);
-    eng_put32(p + v, rd32(p + at + 2u + 4u * par));
+    eng_put32(p + v, eng_rec_get(p, at, par));
     p[bm + (par >> 3)] |= (uint8_t)(1u << (par & 7u));
     return 0;
 }
@@ -3567,7 +3780,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     }
     E.nmod = p[2];
     chained_keys = 0;
-    if (p[3] > ENG_MAX_GROUPS)
+    if (eng_ngrp(p) > ENG_MAX_GROUPS)
         return -1;
     at = eng_records_at(p, len);                 /* the poly groups: their settings, then each module's group */
     if (!at)
@@ -3578,11 +3791,14 @@ int eng_load(const uint8_t *p, uint32_t len)
         eng_buttons(on & tog);
         E.btn_sw = (uint16_t)tog;
     }
-    for (i = 0; i < p[3]; i++) {
-        const uint8_t *q = p + 8u + ENG_GROUP_REC * i;
+    for (i = 0; i < eng_ngrp(p); i++) {
+        const uint8_t *q = p + eng_group_at(p, len, i), *f0 = q + 4u, *s = q + 4u + 5u * ENG_MAX_PARTS;
+        uint32_t nf = ENG_MAX_PARTS;             /* (the parts whose flaws the record holds) */
         grp_t *g = &E.grp[1u + i];
         if (!eng_group_valid(q, p[1]))
             return -3;
+        if (eng_packed(p))
+            s = q + 4u, nf = q[8], f0 = q + 9u;
         g->parts = q[0] & 15u;
         g->stack = q[0] >> 4;
         g->assign = q[1];
@@ -3596,7 +3812,8 @@ int eng_load(const uint8_t *p, uint32_t len)
         g->priority = g->priority0 = q[3] & 0x7Fu;
         g->no_steal = q[3] >> 7;
         for (v = 0; v < ENG_MAX_PARTS; v++) {
-            const uint8_t *f = q + 4u + 5u * v;
+            static const uint8_t none[5] = {0, 0, 0, 0, 100};   /* (patch.ts FLAW_NONE) */
+            const uint8_t *f = v < nf ? f0 + 5u * v : none;
             int32_t det = (int8_t)f[0], bri = (int8_t)f[2], env = (int8_t)f[3];
             if (det < -POLY_FLAW_DETUNE || det > POLY_FLAW_DETUNE || f[1] > 100u || bri < -POLY_FLAW_BRIGHT || bri > POLY_FLAW_BRIGHT
                 || env < -POLY_FLAW_ENV || env > POLY_FLAW_ENV || f[4] > 100u)
@@ -3607,19 +3824,19 @@ int eng_load(const uint8_t *p, uint32_t len)
             g->env[v] = (int8_t)env;
             g->level[v] = f[4];
         }
-        g->src = q[4u + 5u * ENG_MAX_PARTS];     /* checked against the modules below */
-        g->ch = q[5u + 5u * ENG_MAX_PARTS];
-        g->lo = q[6u + 5u * ENG_MAX_PARTS];
-        g->hi = q[7u + 5u * ENG_MAX_PARTS];
+        g->src = s[0];                           /* checked against the modules below */
+        g->ch = s[1];
+        g->lo = s[2];
+        g->hi = s[3];
         if (g->ch > 16u || g->lo > 127u || g->hi > 127u)
             return -3;
     }
     for (i = 0; i < E.nmod; i++) {
-        member[i] = p[3] ? p[8u + ENG_GROUP_REC * p[3] + i] : 0u;
-        if (member[i] > p[3])
+        member[i] = (uint8_t)eng_member(p, len, i);
+        if (member[i] > eng_ngrp(p))
             return -3;
     }
-    E.ngrp = p[3];
+    E.ngrp = (uint8_t)eng_ngrp(p);
     groups_reset();
     E.ncab = (uint16_t)ncab;
     E.has_b = 0;
@@ -3644,16 +3861,18 @@ int eng_load(const uint8_t *p, uint32_t len)
         held[i] = (uint8_t)n0;
         if (at + eng_rec_size(p, at) > len)
             return -3;
-        at += eng_rec_head(p[1]);
+        const uint32_t rec = at;
+        at += eng_rec_head(p[1]) + (eng_packed(p) ? (n0 + 3u) / 4u : 0u);
         nd->par = par_take((p[6] & 1u) ? 2u * d->npar : d->npar);   /* (with the morph B side, flag bit 0) */
         if (!nd->par) {
             nd->par = par_spare;
             return -8;
         }
         for (j = 0; j < d->npar; j++)
-            if (j < n0) {
-                nd->par[j] = par_fit(nd->type, j, rd32(p + at));   /* (D-1129) */
-                at += 4;
+            if (j < n0) {                        /* (D-1129) */
+                uint32_t code = eng_packed(p) ? eng_val_code(p, rec, j) : 4u;
+                nd->par[j] = par_fit(nd->type, j, code == 4u ? rd32(p + at) : eng_val_get(code, p + at, def_pdef(d, j)));
+                at += code == 1u ? eng_val_bytes(code, p + at) : code;
             } else
                 nd->par[j] = def_pdef(d, j);      /* added since the binary's format, or after a counted record's count */
         if (d->cvbase >= 0) {
@@ -3752,33 +3971,15 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < E.nmod; i++)                 /* a Drum map's keys: the keys, or a Steps module or an Arpeggiator of the patch */
         if (E.node[i].ksrc >= 2u && (E.node[i].ksrc - 2u >= E.nmod || (E.node[E.node[i].ksrc - 2u].type != T_STEPS && E.node[E.node[i].ksrc - 2u].type != T_ARP)))
             return -3;
-    const uint32_t cnt = at, grouped = (uint32_t)eng_cables_grouped(p);   /* (format 64: the counts first, eng_cables_to) */
-    uint32_t g = 0, left = 0;
+    cab_t cab;
     if (!eng_cables_to(p, len, at))
         return -3;
-    k = grouped ? 2u : eng_cable_bytes(p);
-    if (grouped)
-        at += (E.nmod + 1u) / 2u;
-    for (c = 0; c < ncab; c++, at += k) {
-        uint8_t fm = p[at], fp, tm, tp;
-        if (k == 2u) {                           /* (grouped: the module they go into from the counts, the ports in one byte) */
-            while (!left) {
-                left = p[cnt + (g >> 1)] >> (4u * (g & 1u)) & 15u;
-                g++;
-            }
-            left--;
-            tm = (uint8_t)(g - 1u);
-            fp = p[at + 1] >> 4;
-            tp = p[at + 1] & 15u;
-        } else if (k == 3u) {                    /* (ENG_FLAG_CABLES3: from module, to module, the ports in one byte) */
-            tm = p[at + 1];
-            fp = p[at + 2] >> 4;
-            tp = p[at + 2] & 15u;
-        } else {
-            fp = p[at + 1];
-            tm = p[at + 2];
-            tp = p[at + 3];
-        }
+    cab_open(&cab, p, at);
+    at = eng_cables_only(p, len, at);
+    for (c = 0; c < ncab; c++) {
+        uint8_t o[4], fm, fp, tm, tp;
+        cab_next(&cab, o);
+        fm = o[0], fp = o[1], tm = o[2], tp = o[3];
         if (fm >= E.nmod || tm >= E.nmod || fm == tm)
             return -5;
         if (fp >= DEFS[E.node[fm].type].nout || tp >= DEFS[E.node[tm].type].nin)

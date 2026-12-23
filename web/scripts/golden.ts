@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Engine } from '../src/engine';
 import { withRowMute } from '../src/row-mutes';
-import { COUNTED, deviceBudget, encodePatch, FLAG_INPUTS, FLAG_LINKS, FORMAT_1_27, FORMAT_1_31, FORMAT_1_33, FORMAT_LINKS, MEMBER_WIDE, PANEL_BYTES, recordSize, SLIM, toQ16 } from '../src/patchbin';
+import { COUNTED, deviceBudget, encodePatch, FLAG_INPUTS, FLAG_LINKS, FORMAT_1_27, FORMAT_1_31, FORMAT_1_33, FORMAT_LINKS, MEMBER_WIDE, PACKED, PANEL_BYTES, recordSize, SLIM, toQ16 } from '../src/patchbin';
 import { cpuEstimate } from '../src/cpu';
 import { DEFS, DEVICE_SR } from '../src/modules';
 import { attFrame, chunkFrames, commitFrame, paramFrame, sandboxFrame, slotEraseFrame, slotFrame, slotInfoFrame } from '../src/protocol';
@@ -6163,10 +6163,12 @@ const counted = new Set<string>();
 // the Drum map row names off their default). The same kits, and every kit with a Drum map or a panel label, again in it
 // whatever their size: tools/golden.sh checks each renders and reads the same as its counted twin (proto_test --same)
 const slim = new Set<string>();
+// #1450: the same kits again packed (format 82): each renders and reads the same as its format 64 twin
+const packedKits = new Set<string>();
 const labelled = Object.keys(tests).filter((n) => tests[n].modules.some((m) => m.type === 'drummap' || Object.values(m.panel?.labels ?? {}).some(Boolean)));
 for (const name of [...Object.keys(audioPresets), 'morph', 'morph-unassigned', 'fixed-links', 'side-input-fanout', 'oracle-morph', 'matrix-presence', 'cables-wide', ...labelled]) {
   if (!tests[name] || bins[name]) continue;
-  for (const [twin, set] of [[`${name} counted`, counted], [`${name} slim`, slim]] as const) {
+  for (const [twin, set] of [[`${name} counted`, counted], [`${name} slim`, slim], [`${name} packed`, packedKits]] as const) {
     if (tests[twin]) continue;
     tests[twin] = structuredClone(tests[name]);
     if (events[name]) events[twin] = events[name];
@@ -6314,7 +6316,7 @@ for (const [name, rows] of [['preset-shape-glide', [['const', 'value', 0.25]]], 
 // GOLDEN_PATCHES=FILE writes every kit's patch (and the layout its binary is forced to) as JSON and stops before rendering:
 // the reader's round trip (scripts/reader-roundtrip.ts) takes the kits from there
 if (process.env.GOLDEN_PATCHES) {
-  writeFileSync(process.env.GOLDEN_PATCHES, JSON.stringify(Object.entries(tests).map(([name, patch]) => ({ name, patch, events: events[name] ?? null, end: ends[name] ?? null, force: counted.has(name) ? COUNTED : slim.has(name) ? SLIM : 0, custom: !!bins[name] }))));
+  writeFileSync(process.env.GOLDEN_PATCHES, JSON.stringify(Object.entries(tests).map(([name, patch]) => ({ name, patch, events: events[name] ?? null, end: ends[name] ?? null, force: counted.has(name) ? COUNTED : slim.has(name) ? SLIM : packedKits.has(name) ? PACKED : 0, custom: !!bins[name] }))));
   process.exit(0);
 }
 for (const [name, patch] of Object.entries(tests)) {
@@ -6400,7 +6402,7 @@ for (const [name, patch] of Object.entries(tests)) {
   const f = slug(name);
   const cpu = cpuEstimate(patch).use;
   if (cpu > 1) console.log(`${name}: estimated at ${Math.round(cpu * 100)} % of the FM-1's CPU (a correctness kit, not a real-time one)`);
-  writeFileSync(new URL(`${f}.m1p`, OUT), bins[name] ?? encodePatch(patch, true, counted.has(name) ? COUNTED : slim.has(name) ? SLIM : 0));
+  writeFileSync(new URL(`${f}.m1p`, OUT), bins[name] ?? encodePatch(patch, true, counted.has(name) ? COUNTED : slim.has(name) ? SLIM : packedKits.has(name) ? PACKED : 0));
   // the parameter values, signal buffers, module copies, modules and the order and Output tables' bytes the editor's budget
   // counts (patchbin.ts poolUse, linesOf), which eng_load must take exactly (host_test checks): the FM-1's memory is
   // counted from them (#649); and whether the FM-1 builds the Wavetable's tables or plays the sine (D-190, D-1475)

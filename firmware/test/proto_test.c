@@ -605,8 +605,9 @@ static int grow_test(int n, char **argv)
                 was = m1_cur_len;
                 m1_patch_param(m, j, v);
                 at = m1_record(m);
-                if (j >= eng_rec_npar(m1_cur, at) || rd32(m1_cur + at + 2u + 4u * j) != v) {
-                    CHECK(m1_cur_len == was);         /* (no room: nothing changed) */
+                if (j >= eng_rec_npar(m1_cur, at) || eng_rec_get(m1_cur, at, j) != v) {
+                    /* no room: nothing changed; in a packed binary (#1450) its code, or the B value it had, may be in */
+                    CHECK(eng_packed(m1_cur) ? m1_valid(m1_cur, m1_cur_len) : m1_cur_len == was);
                     lost++;
                     continue;
                 }

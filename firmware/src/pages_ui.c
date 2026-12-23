@@ -3596,33 +3596,16 @@ static uint32_t ds_ncables(const dp_at_t *s) { return s->pb ? ((uint32_t)s->pb[4
 static void ds_cable(const dp_at_t *s, uint32_t i, uint32_t *f, uint32_t *fp, uint32_t *t, uint32_t *tp)
 {
     const uint8_t *p = s->pb;
-    uint32_t at, g, n = 0, c;
     if (!p) {
         eng_cable(i, f, fp, t, tp);
         return;
     }
-    at = eng_records_end(p, *s->len, 0);                /* (the cables follow the records: dp_pb_open checked them) */
-    if (eng_cables_grouped(p)) {                        /* (the counts first: the module they go into) */
-        for (g = 0; g < p[2] && i >= n + (c = p[at + (g >> 1)] >> (4u * (g & 1u)) & 15u); g++)
-            n += c;
-        at += (p[2] + 1u) / 2u + 2u * i;
-        *f = p[at];
-        *t = g;
-        *fp = p[at + 1u] >> 4;
-        *tp = p[at + 1u] & 15u;
-    } else if (eng_cable_bytes(p) == 3u) {
-        at += 3u * i;
-        *f = p[at];
-        *t = p[at + 1u];
-        *fp = p[at + 2u] >> 4;
-        *tp = p[at + 2u] & 15u;
-    } else {
-        at += 4u * i;
-        *f = p[at];
-        *fp = p[at + 1u];
-        *t = p[at + 2u];
-        *tp = p[at + 3u];
-    }
+    uint8_t c[4];
+    eng_cable_get(p, eng_records_end(p, *s->len, 0), i, c);   /* (the cables follow the records: dp_pb_open checked them) */
+    *f = c[0];
+    *fp = c[1];
+    *t = c[2];
+    *tp = c[3];
 }
 /* where pb's extras entry of device k starts, 0 none */
 static uint32_t pb_extra(const dp_at_t *s, uint32_t k)
@@ -3764,11 +3747,7 @@ static void pb_put(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
         return;                                         /* (a raise to SLIM's layout moves the record: found again) */
     if (eng_b_keep(p, s->len, s->cap, mod, par))
         return;
-    at += eng_rec_head(p[1]) + 4u * par;
-    p[at] = (uint8_t)v;
-    p[at + 1u] = (uint8_t)((uint32_t)v >> 8);
-    p[at + 2u] = (uint8_t)((uint32_t)v >> 16);
-    p[at + 3u] = (uint8_t)((uint32_t)v >> 24);
+    (void)eng_rec_put(p, s->len, s->cap, at, par, v);
 }
 static void pb_param(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
 {
@@ -3854,8 +3833,8 @@ static int dp_pb_open(dp_at_t *s, uint8_t *buf, uint32_t *len, uint32_t cap, uin
         return -1;
     s->nmod = buf[2];
     for (i = 0; i < s->nmod; i++) {
-        s->grp[i] = buf[3] ? buf[8u + ENG_GROUP_REC * buf[3] + i] : 0u;   /* (eng_records_at: the membership bytes are there) */
-        if (!eng_rec_ok(buf, n, at) || s->grp[i] > buf[3])
+        s->grp[i] = (uint8_t)eng_member(buf, n, i);   /* (eng_records_at: the membership bytes are there) */
+        if (!eng_rec_ok(buf, n, at) || s->grp[i] > eng_ngrp(buf))
             return -1;
         s->type[i] = buf[at] & 0x7Fu;
         if (s->type[i] == T_FM1 && s->main < 0)
@@ -4780,7 +4759,17 @@ static __attribute__((noinline)) int dp_room(uint32_t d, const char *name, int f
             for (j = 0; j < 32u; j++) if ((written[m] >> j & 1u) && want <= j) want = j + 1u;
             bm = eng_b_at(bin, len, m, &bad);
             if (bad) return 0;
-            total += 4u * (want - held);
+            if (!eng_packed(bin))
+                total += 4u * (want - held);
+            else {                                       /* (each value at its longest, #1450) */
+                total += (want + 3u) / 4u - (held + 3u) / 4u;
+                for (j = 0; j < want; j++)
+                    if (written[m] >> j & 1u) {
+                        uint32_t had = j < held ? eng_val_at(bin, len, at, j + 1u) - eng_val_at(bin, len, at, j) : 0u;
+                        uint32_t top = eng_val_room(&DEFS[bin[at] & 0x7Fu], j);
+                        total += top > had ? top - had : 0u;
+                    }
+            }
             if (bm) {
                 total += (want + 7u) / 8u - (held + 7u) / 8u;
                 for (j = 0; j < want; j++)
@@ -5467,13 +5456,13 @@ static __attribute__((unused)) int32_t pal_tempo_of(const uint8_t *p, uint32_t l
     uint32_t mod, at = pal_main_at(p, len, &mod);
     if (!at || FM1_P_TEMPO >= eng_rec_npar(p, at))
         return 0;
-    return (int32_t)rd32(p + at + eng_rec_head(p[1]) + 4u * FM1_P_TEMPO);
+    return eng_rec_get(p, at, FM1_P_TEMPO);
 }
 /* v into Main's TEMPO row of the binary buf (*len bytes, room for cap) before it loads (m1_patch_param's way: a counted
  * record that leaves it out grows, a B side keeps its value); no Main, or no room: left as it was */
 static __attribute__((unused)) void pal_tempo_into(uint8_t *buf, uint32_t *len, uint32_t cap, int32_t v)
 {
-    uint32_t mod, at = pal_main_at(buf, *len, &mod), k;
+    uint32_t mod, at = pal_main_at(buf, *len, &mod);
     if (!at)
         return;
     if (FM1_P_TEMPO >= eng_rec_npar(buf, at) && (buf[1] < ENG_COUNTED || eng_rec_grow(buf, len, cap, mod, FM1_P_TEMPO + 1u)
@@ -5481,9 +5470,7 @@ static __attribute__((unused)) void pal_tempo_into(uint8_t *buf, uint32_t *len, 
         return;
     if (eng_b_keep(buf, len, cap, mod, FM1_P_TEMPO))
         return;
-    at += eng_rec_head(buf[1]) + 4u * FM1_P_TEMPO;
-    for (k = 0; k < 4u; k++)
-        buf[at + k] = (uint8_t)((uint32_t)v >> (8u * k));
+    (void)eng_rec_put(buf, len, cap, at, FM1_P_TEMPO, v);
 }
 
 /* device d's values now into pr_vals, as a preset of its namespace (dp_structure) holds them: its rows in canonical

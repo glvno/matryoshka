@@ -174,26 +174,12 @@ static uint32_t drw_members(const uint8_t *p, uint32_t at, uint8_t *out)
 /* cable i of p (any form): from module, from output, to module, to input */
 static void drw_cable(const uint8_t *p, uint32_t len, uint32_t i, uint8_t *c)
 {
-    uint32_t at = eng_records_end(p, len, 0), g, n = 0, k;
-    if (eng_cables_grouped(p)) {
-        for (g = 0; g < p[2] && i >= n + (k = p[at + (g >> 1)] >> (4u * (g & 1u)) & 15u); g++)
-            n += k;
-        at += (p[2] + 1u) / 2u + 2u * i;
-        c[0] = p[at];
-        c[1] = p[at + 1u] >> 4;
-        c[2] = (uint8_t)g;
-        c[3] = p[at + 1u] & 15u;
-    } else {
-        at += 4u * i;
-        for (k = 0; k < 4u; k++)
-            c[k] = p[at + k];
-    }
+    eng_cable_get(p, eng_records_end(p, len, 0), i, c);
 }
 /* where p's side section starts (its count byte; ENG_SIDES) */
 static uint32_t drw_side_at(const uint8_t *p, uint32_t len)
 {
-    uint32_t at = eng_records_end(p, len, 0);
-    return at + (eng_cables_grouped(p) ? (p[2] + 1u) / 2u + 2u * drw_ncab(p) : 4u * drw_ncab(p));
+    return eng_cables_only(p, len, eng_records_end(p, len, 0));
 }
 static uint32_t drw_side_size(const uint8_t *p, uint32_t b)
 {
@@ -248,7 +234,7 @@ static int drw_parse(const uint8_t *r, uint32_t n, uint32_t structure, drw_def_t
         return -1;
     b = d->b = r + at + 2u;
     d->blen = drw_rd16(r + at);
-    if (d->blen < 8u || b[0] != 0xA1u || b[1] != r[8] || b[1] < 66u || b[1] > ENG_PATCH_VERSION || !eng_flags_ok(b)
+    if (d->blen < 8u || b[0] != 0xA1u || b[1] != r[8] || b[1] < 66u || b[1] > ENG_PATCH_VERSION || eng_packed(b) || !eng_flags_ok(b)
         || !(b[6] & 32u) || !(b[7] & ENG_FLAG_EXTRAS) || !eng_records_end(b, d->blen, 0)
         || !eng_cables_to(b, d->blen, eng_records_end(b, d->blen, 0)) || !(at = eng_section_at(b, d->blen, ENG_SEC_DEVICES))
         || !eng_devices_end(b, d->blen, at) || (b[at] & ENG_DEV_TABLE)   /* (a body's texts are its own: no text table) */
@@ -381,17 +367,20 @@ static int drw_cab_take(uint8_t *p, uint32_t *len)
     return 0;
 }
 /* drw_cb's cables back into the copy: grouped by the module they go into when every port is under 16 and no module takes
- * more than 15 (patchbin.ts cablesGrouped), else as they are; the side entries follow their cables. 0 ok, -1 no room */
+ * more than 15 (patchbin.ts cablesGrouped), else as they are; always grouped in a packed copy (packCables); the side entries follow their cables. 0 ok, -1 no room */
+static uint32_t drw_nib(uint32_t v) { return v > 15u ? 15u : v; }
 static int drw_cab_put(uint8_t *p, uint32_t *len, uint32_t cap)
 {
     uint32_t n = drw_cbn(), nm = p[2], nb = (nm + 1u) / 2u, at = eng_records_end(p, *len, 0), side = 2u + 4u * n, g = 1, k, t, i,
-             w, s;
+             w, s, pk = (uint32_t)eng_packed(p), x = 0;
     memset(drw_mb, 0, sizeof drw_mb);                   /* (each module's cables in) */
     for (k = 0; k < n; k++) {
         const uint8_t *c = drw_cab(k);
-        g &= c[1] < 16u && c[3] < 16u && ++drw_mb[c[2]] < 16u;
+        x += ++drw_mb[c[2]] == 15u;                     /* (a packed copy's bytes past two a cable) */
+        x += (c[1] > 14u) + (c[3] > 14u);
+        g &= pk || (c[1] < 16u && c[3] < 16u && drw_mb[c[2]] < 16u);
     }
-    w = (g ? nb + 2u * n : 4u * n) + (drw_cbl - side);
+    w = (g ? nb + 2u * n + (pk ? x : 0u) : 4u * n) + (drw_cbl - side);
     if (*len - 1u + w > cap)
         return -1;
     eng_gap(p, len, at, w - 1u);
@@ -402,14 +391,20 @@ static int drw_cab_put(uint8_t *p, uint32_t *len, uint32_t cap)
     w = at;
     if (g) {
         for (k = 0; k < nb; k++)
-            p[w++] = (uint8_t)(drw_mb[2u * k] | (2u * k + 1u < nm ? drw_mb[2u * k + 1u] : 0u) << 4);
+            p[w++] = (uint8_t)(drw_nib(drw_mb[2u * k]) | (2u * k + 1u < nm ? drw_nib(drw_mb[2u * k + 1u]) : 0u) << 4);
+        for (k = 0; pk && k < nm; k++)
+            if (drw_mb[k] > 14u)
+                p[w++] = drw_mb[k];
         p[7] |= ENG_FLAG_CABLES3;
     }
     for (k = 0; k < n; k++) {
         const uint8_t *c = drw_cab(drw_ma[k]);
         if (g) {
             p[w++] = c[0];
-            p[w++] = (uint8_t)(c[1] << 4 | c[3]);
+            p[w++] = (uint8_t)(drw_nib(c[1]) << 4 | drw_nib(c[3]));
+            for (t = 1; pk && t < 4u; t += 2u)
+                if (c[t] > 14u)
+                    p[w++] = c[t];
         } else {
             memcpy(p + w, c, 4u);
             w += 4u;
@@ -676,8 +671,8 @@ static int drw_remap(uint8_t *p, uint32_t *len, const uint8_t *mm, const uint8_t
         else
             q[0] = mm[q[0]], q[2] = mm[q[2]];
     }
-    for (k = 0; k < p[3]; k++) {                                          /* a poly group's note source: 1 + its module */
-        uint8_t *s = p + 8u + ENG_GROUP_REC * k + 44u;
+    for (k = 0; k < eng_ngrp(p); k++) {                                   /* a poly group's note source: 1 + its module */
+        uint8_t *s = p + eng_group_at(p, *len, k) + (eng_packed(p) ? 4u : 44u);
         if (*s && (*s = (uint8_t)(mm[*s - 1u] + 1u)) == 0u)
             return -1;
     }
@@ -690,11 +685,61 @@ static int drw_remap(uint8_t *p, uint32_t *len, const uint8_t *mm, const uint8_t
     return 0;
 }
 
+/* the group number of module p[2] - 1, the last, out (`m`: that of module m, the ones after it moving down), or of a new
+ * module p[2] in, in no group (m = 0xFF) */
+static void drw_member(uint8_t *p, uint32_t *len, uint32_t m)
+{
+    uint32_t n = p[2], g = eng_ngrp(p), at = eng_group_at(p, *len, g), i, add = m == 0xFFu, v;
+    if (!g)
+        return;
+    if (!eng_packed(p)) {
+        if (add) {
+            eng_gap(p, len, at + n, 1u);
+            p[at + n] = 0;
+        } else
+            eng_cut(p, len, at + m, 1u);
+        return;
+    }
+    if (add) {
+        if (!(n & 1u)) {
+            eng_gap(p, len, at + n / 2u, 1u);
+            p[at + n / 2u] = 0;
+        }
+        return;
+    }
+    for (i = m; i < n; i++) {
+        v = i + 1u < n ? p[at + ((i + 1u) >> 1)] >> (4u * ((i + 1u) & 1u)) & 15u : 0u;
+        p[at + (i >> 1)] = (uint8_t)((p[at + (i >> 1)] & ~(15u << (4u * (i & 1u)))) | v << (4u * (i & 1u)));
+    }
+    if (n & 1u)
+        eng_cut(p, len, at + n / 2u, 1u);
+}
+/* the plain record at rec (rlen bytes) as a packed one into out (0: only its size): its size */
+static uint32_t drw_pack(uint8_t *out, const uint8_t *rec, uint32_t rlen)
+{
+    uint32_t np = rec[1] & ENG_REC_COUNT, w = 2u + (np + 3u) / 4u, j, c, k;
+    uint8_t b[5];
+    if (out)
+        memset(out, 0, w), out[0] = rec[0], out[1] = rec[1];
+    for (j = 0; j < np; j++) {
+        c = eng_val_put(b, rd32(rec + 2u + 4u * j), def_pdef(&DEFS[rec[0] & 0x7Fu], j));
+        if (out)
+            out[2u + j / 4u] |= (uint8_t)(c << (2u * (j & 3u)));
+        for (k = eng_val_bytes(c, b); k; k--)
+            if (out)
+                out[w + k - 1u] = b[k - 1u];
+        w += eng_val_bytes(c, b);
+    }
+    if (out)
+        memcpy(out + w, rec + 2u + 4u * np, rlen - 2u - 4u * np);
+    return w + rlen - 2u - 4u * np;
+}
+
 /* module m's record leaves the copy, with its membership byte, B entry and disabled-input mask byte (nothing names it:
  * drw_remap took the references) */
 static void drw_rec_del(uint8_t *p, uint32_t *len, uint32_t m)
 {
-    uint32_t n = p[2], g = p[3], rec = eng_rec_at(p, *len, m), rsz = eng_rec_size(p, rec), bmask = 0, bent = 0, bsz = 0, k,
+    uint32_t n = p[2], rec = eng_rec_at(p, *len, m), rsz = eng_rec_size(p, rec), bmask = 0, bent = 0, bsz = 0, k,
              at = eng_cables_to(p, *len, eng_records_end(p, *len, 0));   /* (the B set's mask, or what follows the cables) */
     if (p[6] & 1u) {
         bmask = at;
@@ -718,17 +763,18 @@ static void drw_rec_del(uint8_t *p, uint32_t *len, uint32_t m)
             eng_cut(p, len, bmask + (n + 7u) / 8u - 1u, 1u);
     }
     eng_cut(p, len, rec, rsz);
-    if (g)
-        eng_cut(p, len, 8u + ENG_GROUP_REC * g + m, 1u);
+    drw_member(p, len, m);
     p[2] = (uint8_t)(n - 1u);
 }
 
 /* the record rec (rlen bytes) appended as module p[2], its B entry b (blen bytes, 0 none); 0 ok, -1 no room */
 static int drw_mod_add(uint8_t *p, uint32_t *len, uint32_t cap, const uint8_t *rec, uint32_t rlen, const uint8_t *b, uint32_t blen)
 {
-    uint32_t n = p[2], g = p[3], rend, at, bmask = 0, bend = 0, msk = 0, grow;
+    uint32_t n = p[2], rend, at, bmask = 0, bend = 0, msk = 0, grow, raw = rlen;
     if (n >= ENG_MAX_MODULES)
         return -1;
+    if (eng_packed(p))                                          /* (a body's records are plain, drw_parse) */
+        rlen = drw_pack(0, rec, raw);
     rend = eng_records_end(p, *len, 0);
     at = eng_cables_to(p, *len, rend);
     if (b && !(p[6] & 1u)) {                                    /* (a B side in a patch with none: its empty B set first) */
@@ -745,7 +791,7 @@ static int drw_mod_add(uint8_t *p, uint32_t *len, uint32_t cap, const uint8_t *r
     if ((p[6] & 4u) && p[1] < ENG_WTABS)
         msk = at + n;
     grow = (bmask && !(n & 7u) ? 1u : 0u);
-    if (*len + rlen + (b ? blen : 0u) + grow + (msk ? 1u : 0u) + (g ? 1u : 0u) > cap)
+    if (*len + rlen + (b ? blen : 0u) + grow + (msk ? 1u : 0u) + (eng_ngrp(p) ? 1u : 0u) > cap)
         return -1;
     if (msk) {
         eng_gap(p, len, msk, 1u);
@@ -762,11 +808,11 @@ static int drw_mod_add(uint8_t *p, uint32_t *len, uint32_t cap, const uint8_t *r
     if (b)
         p[bmask + n / 8u] |= (uint8_t)(1u << (n & 7u));
     eng_gap(p, len, rend, rlen);
-    memcpy(p + rend, rec, rlen);
-    if (g) {
-        eng_gap(p, len, 8u + ENG_GROUP_REC * g + n, 1u);
-        p[8u + ENG_GROUP_REC * g + n] = 0;
-    }
+    if (eng_packed(p))
+        (void)drw_pack(p + rend, rec, raw);
+    else
+        memcpy(p + rend, rec, rlen);
+    drw_member(p, len, 0xFFu);
     p[2] = (uint8_t)(n + 1u);
     return 0;
 }
