@@ -2665,6 +2665,7 @@ export class Engine {
           x.tickSkip = tickSkip;
           x.ff = ff;
           x.tickLen = tickLen;
+          x.tickExt = this.extLen > 0;
           x.run = run;
           x.buttons = this.buttons;
           x.bend = this.ctl.bend;

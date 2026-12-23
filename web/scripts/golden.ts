@@ -3971,6 +3971,31 @@ tests['main-clock-run'] = make('main-clock-run', (add, wire) => {
 events['main-clock-run'] = [[0, 'on', 57], [128 * 20, 'run', 0], [128 * 160, 'stop', 0], [128 * 200, 'run', 0], [128 * 250, 'off', 57]];
 ends['main-clock-run'] = 128 * 280;
 
+// a synced Delay on the Main clock at 97 bpm, then on MIDI clock at about 120 bpm whose ticks come up to 44 samples early
+// or late: its time comes to rest (#2144)
+tests['delay-sync-clock'] = make('delay-sync-clock', (add, wire) => {
+  const kb = add('fm1', 0, 0, { tempo: 97 });
+  const osc = add('osc', 0, 0, { wave: 1, level: 0.5 });
+  const vca = add('vca', 0, 0);
+  const dly = add('delay', 0, 0, { sync: 1, note: 2, fb: 0.5, mix: 0.5 });
+  const out = add('output', 0, 0);
+  wire(kb, 'pitch', osc, 'pitch');
+  wire(osc, 'out', vca, 'in');
+  wire(kb, 'gate', vca, 'cv');
+  wire(vca, 'out', dly, 'in');
+  wire(kb, 'clock', dly, 'clk');
+  wire(dly, 'out', out, 'l');
+  wire(dly, 'r', out, 'r');
+});
+{
+  const ev: Ev[] = [[0, 'run', 0]], from = 128 * 1100;
+  for (let b = 0; b < 2400; b += 150) ev.push([128 * b, 'on', 57 + ((b / 150) % 5)], [128 * (b + 40), 'off', 57 + ((b / 150) % 5)]);
+  ev.push([from, 'ext', 0]);
+  for (let k = 0; from + 200 + k * 918.75 < 128 * 2400; k++) ev.push([Math.floor((from + 200 + k * 918.75 + ((k * 7919) % 89) - 44) / 128) * 128, 'tick', 0]);
+  events['delay-sync-clock'] = ev.sort((a, b) => a[0] - b[0]);
+  ends['delay-sync-clock'] = 128 * 2400;
+}
+
 // the panel (#60): two Macros (K5 / K6 before the device pages) into an oscillator's level and fine tune, the FX button opens a VCA, the REC button (switched on
 // in the patch: the binary's on mask) a second one
 tests['panel-buttons'] = make('panel-buttons', (add, wire) => {
