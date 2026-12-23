@@ -1,0 +1,149 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Build a groovebox: four slots like an FM-1's four knobs, each in its knob's colour */
+dialog.groove {
+  width: 960px; max-width: calc(100vw - 20px); max-height: calc(100dvh - 24px); padding: 0; overflow: auto;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 48px var(--backdrop);
+  font: 500 14px/1.35 'Barlow', system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.groove [hidden] { display: none !important; }
+.groove :is(h2, h3, h4, p, ul) { margin: 0; }
+.groove :is(button, summary):focus-visible, .groove :is(select, input):focus-visible { outline: 2px solid var(--secondary); outline-offset: 2px; }
+.groove :is(button, select) { min-height: 32px; }
+.groove button { font: 600 13px/1 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.groove button.primary { background: var(--accent); }
+.groove .gb-x { flex: none; width: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); font: 20px/1 'Barlow', system-ui, sans-serif; }
+.groove .gb-x:hover { color: var(--ink); }
+.groove summary { cursor: pointer; color: var(--secondary); font-size: 13px; }
+.groove [data-kind=Drums] { --kind: var(--k1); }
+.groove [data-kind=Bass] { --kind: var(--k2); }
+.groove [data-kind=Poly] { --kind: var(--k3); }
+.groove [data-kind=Free] { --kind: var(--k4); }
+
+.groove header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 8px 8px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.groove h2 { margin-right: auto; font: 600 20px/1 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.gb-seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.gb-seg button { border: 0; border-radius: 0; background: transparent; }
+.gb-seg button:focus-visible { outline-offset: -3px; }
+.gb-seg button[aria-pressed=true] { background: var(--secondary); color: var(--panel); }
+
+.gb-body { display: grid; gap: 14px; padding: 14px 18px 18px; }
+.gb-transport { display: flex; align-items: center; gap: 12px; }
+.groove .gb-play { flex: none; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--secondary); color: var(--accent-ink); font: 18px/1 system-ui, sans-serif; }
+.groove .gb-play.on { background: var(--ink); color: var(--panel); }
+/* the preview is being made */
+.gb-transport[data-wait] .gb-play { animation: gb-wait .8s ease-in-out infinite alternate; }
+@keyframes gb-wait { to { box-shadow: 0 0 0 6px color-mix(in srgb, var(--secondary) 35%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .gb-transport[data-wait] .gb-play { animation: none; opacity: .6; } }
+.gb-status { font-size: 15px; }
+.gb-warn, .gb-fx.lost { color: var(--warning); }
+.gb-transport select { width: 128px; margin-left: auto; }
+.groove .gb-send { min-height: 40px; padding-inline: 16px; font-size: 15px; }
+
+.gb-deck { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.gb-slot { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0 10px 10px; border: 1px solid var(--line); border-top: 4px solid var(--kind); border-radius: 8px; background: var(--bg); }
+.gb-slot.open { border-color: var(--kind); }
+.gb-slot.empty { border-style: solid dashed dashed; background: transparent; }
+.gb-top { display: flex; align-items: center; gap: 8px; min-height: 34px; color: var(--kind); font: 600 14px/1 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; }
+.gb-top .gb-x { margin: 0 -8px 0 auto; }
+.gb-unit:empty { display: none; }
+.gb-unit { padding: 3px 6px; border-radius: 4px; background: var(--ink); color: var(--panel); }
+.groove .gb-pick { display: grid; gap: 5px; padding: 10px; text-align: left; background: var(--panel); }
+.groove :is(.gb-pick, .gb-choice) span { color: var(--muted); font: 500 13px/1.2 'Barlow', system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+.gb-pick b { font-size: 22px; line-height: 1; letter-spacing: .03em; }
+.groove .gb-pick:hover, .gb-slot.open .gb-pick { border-color: var(--kind); }
+.gb-slot.empty .gb-pick { flex: 1; min-height: 96px; place-content: center; border-color: transparent; background: transparent; text-align: center; }
+.gb-slot.empty .gb-pick b { font-size: 16px; color: var(--muted); }
+.gb-slot.empty .gb-pick:hover b { color: var(--ink); }
+.gb-voices { display: grid; gap: 2px; font-size: 13px; }
+.gb-pips { display: flex; margin: 0 -2px; }
+/* the button is taller than the pip it draws, for a finger */
+.groove .gb-pips button { position: relative; flex: 1; max-width: 30px; min-width: 0; min-height: 28px; padding: 0; border: 0; background: transparent; }
+.gb-pips button::before { content: ''; position: absolute; inset: 8px 2px; border: 1px solid var(--kind); border-radius: 3px; opacity: .55; }
+.gb-pips button.lit::before { background: var(--kind); opacity: 1; }
+.gb-pips button:hover::before { opacity: 1; border-color: var(--ink); }
+.gb-pips button.least::after { content: ''; position: absolute; inset: auto 2px 3px; height: 2px; background: var(--ink); }
+.gb-fx { min-height: 1.35em; font-size: 13px; color: var(--muted); }
+.gb-slot details { margin-top: auto; }
+.gb-options { display: grid; padding-top: 4px; font-size: 13px; }
+.gb-options label { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.groove input { margin: 0; accent-color: var(--secondary); }
+.gb-deck[aria-busy] :is(.gb-voices, .gb-fx) { opacity: .5; }
+
+.gb-picker { order: 1; grid-column: 1 / -1; display: grid; gap: 12px; padding: 12px; border: 1px solid var(--kind); border-radius: 8px; }
+.gb-pickhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gb-picker h3 { font-size: 15px; font-weight: 500; }
+.gb-groups { display: flex; flex-wrap: wrap; gap: 14px 22px; }
+.gb-groups:empty { display: none; }
+.gb-group { display: flex; flex-wrap: wrap; gap: 6px; align-content: start; }
+.gb-group h4 { width: 100%; color: var(--muted); font-size: 13px; font-weight: 500; }
+.groove .gb-choice { display: grid; gap: 4px; min-width: 124px; padding: 8px 10px; text-align: left; background: var(--bg); }
+.gb-choice b { font-size: 16px; }
+.groove .gb-choice:hover { border-color: var(--kind); }
+.gb-choice[aria-pressed=true] { border-color: var(--kind); box-shadow: inset 0 0 0 1px var(--kind); }
+.gb-rest { display: grid; margin-top: 6px; }
+.gb-rest > div { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 4px 8px; min-height: 38px; border-top: 1px solid var(--line); font-size: 13px; }
+.gb-rest span { color: var(--muted); }
+
+.gb-result { display: grid; gap: 10px; }
+.gb-result:empty { display: none; }
+.gb-result[inert] { opacity: .5; }
+.gb-split { display: flex; align-items: center; gap: 8px; }
+.gb-split select { flex: 1; min-width: 0; }
+.gb-machine { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px 24px; padding-top: 12px; border-top: 1px solid var(--line); }
+.gb-name { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 32px; }
+.gb-name b { flex: none; font: 600 15px/1 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .06em; }
+.gb-name span { min-width: 0; color: var(--muted); font-size: 13px; }
+.gb-name select { width: 100%; }
+.gb-machine .gb-actions { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+.gb-machine details { grid-column: 1 / -1; }
+.gb-link { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 14px; }
+.gb-note:empty { display: none; }
+.gb-machine ul { padding: 6px 0 0 18px; font-size: 13px; color: var(--muted); }
+.gb-meter { display: grid; grid-template-columns: auto minmax(20px, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; }
+.gb-meter > i { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.gb-meter i i { display: block; height: 100%; background: var(--secondary); }
+.gb-meter.near i i { background: var(--warning); }
+.gb-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.gb-note { font-size: 13px; }
+.gb-note:not(.gb-warn) { color: var(--muted); }
+
+@media (max-width: 760px) {
+  .gb-body { padding: 10px; gap: 10px; }
+  .groove header { padding-left: 12px; }
+  .gb-deck { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  /* a slot is a strip: kind, instrument and × on one line, then voices, effects and options */
+  .gb-slot { flex-flow: row wrap; align-items: center; gap: 4px 8px; padding: 6px 4px 6px 10px; }
+  .gb-top { display: contents; }
+  .gb-top > span { color: var(--kind); font: 600 14px/1 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; }
+  .gb-top > span:first-child { width: 44px; }
+  .gb-top > .gb-unit { color: var(--panel); }
+  /* the rest of the line, less the kind, the A / B badge and ×, so the voices start the next one */
+  .groove .gb-pick { order: 1; flex: 1 1 calc(100% - 130px); min-width: 0; min-height: 44px; gap: 3px; padding: 6px 10px; }
+  .gb-pick b { font-size: 18px; }
+  .groove .gb-top .gb-x { order: 2; width: 40px; height: 44px; margin: 0; }
+  .gb-voices { order: 3; }
+  .gb-voices:has(.gb-pips) { width: 100%; grid-template-columns: minmax(0, 240px) minmax(84px, 1fr); align-items: center; gap: 8px; }
+  .gb-fx { order: 4; flex: 1; min-width: 0; min-height: 0; }
+  .gb-slot details { order: 5; margin: 0 6px 0 auto; }
+  .gb-slot summary { padding: 5px 0; }
+  .gb-slot details[open] { width: 100%; }
+  .gb-options { grid-template-columns: 1fr 1fr; padding-top: 0; }
+  .gb-options label { min-height: 36px; }
+  .gb-picker { order: 0; }
+  .gb-slot.empty { padding-block: 0; }
+  .gb-slot.empty .gb-pick { min-height: 44px; }
+  .gb-transport { flex-wrap: wrap; gap: 8px 10px; }
+  .gb-status { flex: 1; min-width: 0; line-height: 1.2; }
+  .gb-transport select { flex: 1; order: 1; width: 0; min-height: 40px; }
+  .groove .gb-send { flex: 1; order: 1; padding-inline: 8px; }
+  .gb-transport::after { content: ''; order: 0; width: 100%; }
+  .gb-seg { order: 1; width: 100%; }
+  .gb-seg button { flex: 1; }
+  .gb-groups { display: grid; }
+  .gb-group { display: grid; grid-template-columns: 1fr 1fr; }
+  .gb-group h4 { grid-column: 1 / -1; }
+  .gb-rest > div { grid-template-columns: 110px minmax(0, 1fr) auto; padding: 4px 0; }
+  .gb-machine { grid-template-columns: minmax(0, 1fr); padding-top: 10px; }
+  .gb-machine .gb-actions { grid-row: auto; grid-column: 1; justify-content: flex-start; }
+  .gb-actions button { flex: auto; padding-inline: 6px; }
+}

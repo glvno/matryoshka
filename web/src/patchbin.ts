@@ -164,7 +164,7 @@ import { deviceView, keysInto, MAX_POLY, type DeviceGroup, VOICING_CABLE_INPUTS 
 import { devicesOf, isVoiceRow, NAME_MAX, type Device, type Page, type PageRow } from './pages';
 import { allModules, assembliesOf, assemblyById, chainHelpers, deviceModules, effectsOf, ROW_NAMES_MAX } from './assembly';
 import { structureAndRows } from './structure';
-import { CPU, cpuEstimate, planCosts, type CpuEstimate } from './cpu';
+import { CPU, cpuEstimate, cpuSettings, planCosts, type CpuEstimate } from './cpu';
 import { schedule, type Schedule } from './schedule';
 import { instIsEngine } from './engines';
 import { engineUnreached } from './arm';
@@ -1866,10 +1866,10 @@ export function lineBudget(source: Patch, allocation: BufferAllocation = 0): Lin
   const { patch: p, groups } = deviceView(source, true);
   return linesOf(p, copiesOf(p, groups), poolUse(p, groups, allocation));
 }
-/** does a two-core schedule's allocation fit (#802, engine.c eng_load): its buffers (the lanes' own) and the lines, beside
- * the copies and values of allocation rule 1. Input: deviceView(source, true) */
-export function scheduleFits(p: Patch, groups: DeviceGroup[], s: Schedule): boolean {
-  return linesOf(p, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical }).fits;
+/** the memory a two-core schedule takes (#802, engine.c eng_load): its buffers (the lanes' own) and the lines, beside the
+ * copies and values of allocation rule 1; the wavetables are built in what remains. Input: deviceView(source, true) */
+function scheduledLines(p: Patch, groups: DeviceGroup[], s: Schedule): LineBudget {
+  return linesOf(p, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical });
 }
 /** the physical signal buffers engine.c allocates (rule 1): its two-core schedule's while they fit, else the one-core
  * allocation's */
@@ -1877,7 +1877,7 @@ export function deviceBuffers(source: Patch): number {
   const { patch: p, groups } = deviceView(source, true);
   const { rig, table } = planCosts(CPU);
   const s = schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source));
-  return signalBuffers(p, groups, false, s.on && scheduleFits(p, groups, s) ? s : undefined).physical;
+  return signalBuffers(p, groups, false, s.on && scheduledLines(p, groups, s).fits ? s : undefined).physical;
 }
 export const KEY_ROUTING_BYTES = 8040;
 function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBudget {
@@ -2010,6 +2010,8 @@ export interface Budget {
   use: number;
   /** the memory: what takes it (lineBudget) */
   lines: LineBudget;
+  /** the memory while the patch plays on both cores: what the wavetables really get (`lines` when it plays on one) */
+  playbackLines: LineBudget;
 }
 
 /** the patch bytes the budget counts: the binary's, plus the room kept for the engine devices' preset names (presetNames) */
@@ -2043,9 +2045,14 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
   const counted = items.filter((i) => (i.max > 2 && !SANITY_CAPS.has(i.key)) || i.used > i.max);
   const fullest = counted.reduce<BudgetItem | undefined>((a, i) => (!a || i.used / i.max > a.used / a.max ? i : a), undefined);
   const memory = fullest ? fullest.used / fullest.max : 0;
-  const cpu = cpuEstimate(source, CPU, 2, (s) => scheduleFits(p, groups, s));
-  if (cpu.use > 1) over.push({ key: 'cpu', label: 'CPU (estimate)', used: Math.round(cpu.use * 100), max: 100 });
+  let playbackLines = lines;
+  const cpu = cpuEstimate(source, CPU, 2, (s) => {
+    const scheduled = scheduledLines(p, groups, s);
+    if (scheduled.fits) playbackLines = scheduled;
+    return scheduled.fits;
+  });
+  if (cpu.use > 1 && !cpuSettings.warnOnly) over.push({ key: 'cpu', label: 'CPU (estimate)', used: Math.round(cpu.use * 100), max: 100 });
   for (const label of browserOnly(source)) over.push({ key: 'browser', label, used: 1, max: 0 });
-  return { buffers, instances, params, fits: !over.length, items, over, memory, fullest, cpu, use: Math.max(memory, cpu.use), lines };
+  return { buffers, instances, params, fits: !over.length, items, over, memory, fullest, cpu, use: Math.max(memory, cpu.use), lines, playbackLines };
 }
 

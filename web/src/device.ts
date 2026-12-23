@@ -23,6 +23,7 @@ export function deviceLayoutKey(patch: Patch): string {
 import { FEATURE_DEVICE_SETTINGS, deviceSettingsFrame, parseDeviceSettings, deviceSettingsMoreFrame, parseDeviceSettingsMore, type DeviceSettings, FEATURE_MASTER_EQ, MASTER_EQ, masterEqFrame, parseMasterEq, type MasterEq, armsFrame, parseArmsNow, FEATURE_WIDE_ARMS, editorSkips, FEATURE_ARMS, FEATURE_LONG_PRESETS, FEATURE_PANEL_REPORT, parseKeysNow, parseGuideNow, type KeysNow, type PanelState, PRESET_VALUES_MAX, PRESET_VALUES_OLD, FEATURE_TEMPO, parseTempoNow, tempoFrame, RIG_STRUCTURE, sandboxFrame, FEATURE_SANDBOX, type SandboxPage, devicePresetName, parsePresetData, parsePresetEntry, parsePresetStored, presetDelFrame, presetGetFrame, presetPutFrame, presetsFrame, type DevicePresetEntry, muteFrame, trackFrames, parseTrack, parseLocksNow, type RawLock, patternFrame, songFrame, parsePatternNow, parseSongNow, focusFrame, liveFrame, transportFrame, attFrame, bypassFrame, chunkFrames, CMD, parseSlot, rangeFrame, slotEraseFrame, slotFrame, slotInfoFrame, slotCount, type SlotInfo, commitFrame, helloFrame, paramFrame, parse, parseAck, parseInfo, STATUS_TEXT, storeFrame, type Ack, type Info } from './protocol';
 import { FEATURE_PATTERN_STORE, FEATURE25_PATTERNS_STORED, FEATURE25_TRACK_CARD, parseLinkNow, parsePatEntry, parsePatStored, PAT_FULL, PAT_MISSING, PAT_OK, PAT_RANGE, PAT_STATUS, PAT_USED, patDelFrame, patPutFrames, patsFrame, readStoredPattern, type PatListItem, type StoredPatternEntry } from './protocol';
 import { deviceSettingsLimiterFrame, parseDeviceSettingsLimiter, deviceSettingsAskFrame, parseDeviceSettingsAsk } from './protocol';
+import { deviceSettingsLinkFrame, parseDeviceSettingsLink, type Fm1LinkNow, type Fm1LinkRole } from './protocol';
 import type { LayoutKey } from './controls';
 import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
@@ -510,6 +511,34 @@ export class DeviceLink {
     this.identity = ids[pick] ?? await this.identify(0, 1);
     if (this.hasPads) this.post(padsReadFrame());   // (the FM-1 does not send its map after HELLO: read it; a 'pads' event)
     return info;
+  }
+
+  /** Every other FM-1 on USB beside the one `linked` holds, each with a link of its own (Build a groovebox sends to two).
+   *  Only ports named like an FM-1 are asked, and one set to ignore the editor is left alone (#702). The caller lets go of
+   *  them (`close`) */
+  static async others(linked: DeviceLink): Promise<DeviceLink[]> {
+    const access = await navigator.requestMIDIAccess({ sysex: true });
+    const pairs = linkCandidates(access.inputs.values(), access.outputs.values(), emulatorsLinkable(false))
+      .filter((c) => c.named && c.inp.id !== linked.inp?.id);
+    const asked = await Promise.all(pairs.map(async (c) => {
+      const link = new DeviceLink();
+      link.attach(c.inp, c.out);
+      try {
+        if (!editorSkips(await link.hello())) return link;
+      } catch {
+        /* no answer: not a Matryoshka */
+      }
+      link.detach();
+      return null;
+    }));
+    const found = asked.filter((l) => l !== null);
+    await Promise.all(found.map(async (l, i) => { l.identity = await l.identify(i + 1, found.length + 1); }));
+    return found;
+  }
+
+  /** let go of the ports */
+  close(): void {
+    this.detach();
   }
 
   /** what tells the attached FM-1 apart (D-965, fm1-choice.ts readFm1Id), with its place among the FM-1s that answered */
@@ -1123,6 +1152,16 @@ export class DeviceLink {
     return this.serial(async () => {
       if (!this.connected || !this.takesDeviceSettings) return null;
       return parseDeviceSettingsAsk(await this.request(deviceSettingsAskFrame(on), (x) => x?.cmd === CMD.deviceSettingsReply))?.askToSave ?? null;
+    });
+  }
+
+  /** the FM-1's FM-1 LINK (GLO › LINK › CONNECTIONS, D-1870), set first when `role` is given; null: its firmware cannot
+   *  say or be told, so it is set on the FM-1 */
+  fm1Link(role?: Fm1LinkRole): Promise<Fm1LinkNow | null> {
+    return this.serial(async () => {
+      if (!this.connected) throw new Error('the FM-1 is not connected');
+      if (!this.takesDeviceSettings) return null;
+      return parseDeviceSettingsLink(await this.request(deviceSettingsLinkFrame(role), (x) => x?.cmd === CMD.deviceSettingsReply, FLASH_TIMEOUT));
     });
   }
 

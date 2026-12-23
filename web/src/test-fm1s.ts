@@ -43,15 +43,18 @@ function port(id: string, name: string): FakePort {
  * longer read adds (D-1460; without it a firmware from before that read, which refuses it); `limiter`: its LIMITER, what
  * read [2] adds after VEL TO LEVEL (1.36.3; without it a firmware from before, which refuses it); `rig`: it carries the test
  * rig's mark; `ignore`: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702); `identity`: its answer to M-VAVE's handshake
- * (`ota-FM-1_700`: an update loader, which answers nothing else).
+ * (`ota-FM-1_700`: an update loader, which answers nothing else); `takes`: it takes this editor's patches (CHUNK, COMMIT);
+ * `address`: its Bluetooth address's three lowest octets, on firmware whose FM-1 LINK the editor can set (D-1870); it says it
+ * is linked as soon as it leads.
  */
-export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; velLevel?: number; limiter?: number; rig?: boolean; ignore?: boolean; identity?: string } = {}): FakeFm1 {
+export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; velLevel?: number; limiter?: number; rig?: boolean; ignore?: boolean; identity?: string; takes?: boolean; address?: number[] } = {}): FakeFm1 {
   const portName = o.port ?? 'Matryoshka';
   const i = port(id, portName), out = port(id.toUpperCase(), portName);
   const deliver = (data: ArrayLike<number>): void => void setTimeout(() => (i as FakePort & { deliver: (d: Uint8Array) => void }).deliver(Uint8Array.from(data)), 1);
   const identity = o.identity ?? 'FM-1_7011100';
   const loader = /^ota-/.test(identity);
   const features = (o.features ?? MODERN) | (o.ignore ? 1 << 19 : 0);
+  let leads = false, bluetooth = false, peer = [0, 0, 0];
   out.send = (d) => {
     const bytes = Array.from(d);
     out.sent.push(bytes);
@@ -65,12 +68,20 @@ export function fakeFm1(id: string, o: { port?: string; features?: number; name?
     }
     const p = loader ? null : parse(bytes);
     if (p?.cmd === CMD.hello)
-      deliver(frame(CMD.info, [1, 64, 255, 3 | (o.ignore ? 8 : 0), 1, features & 0xff, (features >> 8) & 0xff, 48, 60, 1, 11, 0, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff]));
+      deliver(frame(CMD.info, [1, 64, 255, 3 | (o.ignore ? 8 : 0), 1, features & 0xff, (features >> 8) & 0xff, o.takes ? 31 : 48, o.takes ? 255 : 60, 1, 11, 0, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, ...(o.takes ? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 253, 0, 0] : [])]));
+    else if (o.takes && p && (p.cmd === CMD.chunk || p.cmd === CMD.commit)) deliver(frame(CMD.ack, [p.cmd, p.cmd === CMD.chunk ? p.payload[0] : 0, 0, 0]));
     else if (p?.cmd === CMD.deviceSettings && features & FEATURE_DEVICE_SETTINGS) {
       const name = Array.from({ length: 16 }, (_, k) => o.name?.charCodeAt(k) ?? 0);
       const serial = Array.from({ length: 16 }, (_, k) => parseInt((o.serial ?? '0'.repeat(32)).slice(2 * k, 2 * k + 2), 16));
       const more = p.payload.length === 1 && p.payload[0] === 1, lim = p.payload.length === 1 && p.payload[0] === 2;
-      const no = (more && o.velLevel === undefined) || (lim && o.limiter === undefined);
+      if (p.payload[0] === 5 && p.payload.length <= 5 && o.address) {
+        const [, role] = p.payload;
+        if (role !== undefined) leads = role === 1;
+        if (role) bluetooth = true;
+        if (role === 1) peer = p.payload.slice(2, 5);
+        return deliver(frame(CMD.deviceSettingsReply, [0, ...name, 50, ...serial, 0, 2, 1, (bluetooth ? 1 : 0) | (leads ? 2 : 0) | (peer.some((v) => v) ? 4 : 0), leads ? 3 : 0, ...o.address, ...peer]));
+      }
+      const no = p.payload[0] === 5 || (more && o.velLevel === undefined) || (lim && o.limiter === undefined);
       deliver(frame(CMD.deviceSettingsReply, [no ? 1 : 0, ...name, 50, ...serial, ...(no ? [] : more ? [o.velLevel!] : lim ? [o.velLevel ?? 0, o.limiter!] : [])]));
     } else if (p?.cmd === CMD.presetGet && features & 128)
       deliver(frame(CMD.presetData, [...p.payload.slice(0, 20), ...(o.rig ? [1, 0, 0, 1, 0] : [0xff])]));

@@ -202,6 +202,10 @@ A **Steps track** that plays a **Drum map**: the FM-1's SEQ page shows it as a g
 
 Main's K1..K4 are bound to the rows of the page in focus; they edit those rows and are not signals in the patch.
 
+### Effect bus
+
+An effect that several instruments share in a groovebox: Delay bus or Reverb bus. Its card has one send row per instrument, how much of that instrument goes into the effect. The effect's sound is added to the instruments' dry sound. Unlike the [Output drawer](#output-drawer), which takes the whole mix, each instrument sets its own amount.
+
 ### Effect memory
 
 The FM-1's RAM for the lines of its line-type modules: every Delay, reverb, chorus, string, comb, Granular and Limiter. It is two areas, divided when a patch loads: what the patch's memory arena has left after its module copies, signal buffers and parameter values, and about 26 KB of other RAM. A patch fits only when every line does. A Delay's line holds its length, or two or four times that at a lower rate. The editor's budget shows how much a patch takes and which module takes what.
