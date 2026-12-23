@@ -58,22 +58,28 @@ export async function play(link: DeviceLink, patch: Patch): Promise<string> {
 /** What to do by hand when the firmware takes no FM-1 LINK setting from the editor */
 export const LINK_BY_HAND = 'To play them together, set BLUETOOTH to ON on both FM-1s, in GLO › LINK › CONNECTIONS. Then set FM-1 LINK to ON on A, on the same page. This firmware can’t take these settings from the editor.';
 
-/** FM-1 LINK between two FM-1s: `b` follows and `a` leads it, by its Bluetooth address. False: the firmware of one of them
- *  cannot be told, and neither is changed */
-export async function linkFm1s(a: DeviceLink, b: DeviceLink): Promise<boolean> {
-  const [now, peer] = await Promise.all([a.fm1Link(), b.fm1Link()]);
-  if (!now || !peer) return false;
-  await b.fm1Link('follow');
-  await a.fm1Link({ lead: peer.address });
-  return true;
-}
+/** why an FM-1's Bluetooth does not start (midi_ble.c ble_quiet) */
+const noRadio = (l: DeviceLink): string => `Bluetooth has not started on ${labelOf(l)}. It starts once that FM-1 is stopped and silent, with nothing recording it over USB.`;
 
-/** Wait until `a` says it is linked. Their radios start only after two silent seconds with the transport stopped, so this
- *  can take a while; false after `tries` seconds or once `live` says to stop */
-export async function linkedNow(a: DeviceLink, live: () => boolean, tries = 40, pause = 1000): Promise<boolean> {
-  for (let i = 0; i < tries && live() && a.connected; i++) {
-    if ((await a.fm1Link())?.state === FM1_LINK.linked) return true;
+/** FM-1 LINK between two FM-1s: `b` follows and `a` leads it, by its Bluetooth address, then a wait until `a` says it is
+ *  linked. Their radios start only after two silent seconds with the transport stopped, so this can take a while: `tries`
+ *  seconds, or until `live` says to stop. '' linked, else what to tell the user; LINK_BY_HAND: the firmware of one of them
+ *  cannot be told, and neither is changed */
+export async function linkFm1s(a: DeviceLink, b: DeviceLink, live: () => boolean, tries = 40, pause = 1000): Promise<string> {
+  const [now, before] = await Promise.all([a.fm1Link(), b.fm1Link()]);
+  if (!now || !before) return LINK_BY_HAND;
+  let peer = await b.fm1Link('follow'), state: number = FM1_LINK.off, told = false;
+  for (let i = 0; i < tries && live(); i++) {
+    // (firmware before the prototype of 2026-12-23 has no address, all 0, until its radio first starts)
+    if (!told && peer?.address.some(Boolean)) {
+      await a.fm1Link({ lead: peer.address });
+      told = true;
+    }
+    if (told) state = (await a.fm1Link())?.state ?? FM1_LINK.off;
+    else peer = await b.fm1Link();
+    if (state === FM1_LINK.linked) return '';
     await new Promise((r) => setTimeout(r, pause));
   }
-  return false;
+  return !told ? noRadio(b) : state === FM1_LINK.off ? noRadio(a)
+    : `${labelOf(a)} is still looking for ${labelOf(b)}. Keep both stopped, silent and near each other.`;
 }

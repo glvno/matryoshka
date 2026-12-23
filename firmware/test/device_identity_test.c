@@ -356,7 +356,8 @@ static void settings_ext_test(void)
     puts("Settings extension: kept beside the record, older records and damage read flat, atomic with the record");
 }
 /* midi_ble.c's: this FM-1's address, the link's state, and what ends a link to the FM-1 remembered before */
-static uint8_t ble_addr[6]={0x11,0x22,0x33,0x44,0x55,0xC6}, ble_forced;
+static uint8_t ble_addr[6], ble_forced;                /* (0 until made: the radio has not started since the boot) */
+static void ble_addr_make(void) { static const uint8_t a[6]={0x11,0x22,0x33,0x44,0x55,0xC6}; memcpy(ble_addr,a,6); }
 static struct { struct { uint8_t st, sync; } run; } blk;
 static int forgot;
 static void blk_forget(void) { forgot++; }

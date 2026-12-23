@@ -2,7 +2,7 @@
 // Build a groovebox's Send to one or two FM-1s (#2137), on fake ones.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DeviceLink } from './device';
-import { GrooveFm1s, labelOf, linkedNow, linkFm1s, play, refusal } from './groove-fm1s';
+import { GrooveFm1s, labelOf, LINK_BY_HAND, linkFm1s, play, refusal } from './groove-fm1s';
 import { solveGroup } from './groove-pair';
 import { newPart } from './groove-plan';
 import { CMD } from './protocol';
@@ -86,12 +86,30 @@ it('says which FM-1 needs an update instead of sending', async () => {
 it('links A to B’s own address, and changes neither when one firmware cannot be told', async () => {
   const home = unit('home', 1, { address: [1, 2, 3] }), stage = unit('stage', 2, { address: [7, 8, 9] });
   const [a, b] = (await linked(home, stage)).all.targets as DeviceLink[];
-  expect(await linkFm1s(a, b)).toBe(true);
+  expect(await linkFm1s(a, b, () => true, 2, 1)).toBe('');
   expect(await a.fm1Link()).toMatchObject({ bluetooth: true, leads: true, peer: [7, 8, 9] });
   expect(await b.fm1Link()).toMatchObject({ bluetooth: true, leads: false, peer: null });
-  expect(await linkedNow(a, () => true, 1, 1)).toBe(true);
 
   const [c, d] = (await linked(unit('new', 1, { address: [1, 2, 3] }), unit('old', 2))).all.targets as DeviceLink[];
-  expect(await linkFm1s(c, d)).toBe(false);
+  expect(await linkFm1s(c, d, () => true, 2, 1)).toBe(LINK_BY_HAND);
   expect(await c.fm1Link()).toMatchObject({ bluetooth: false, leads: false });
+});
+
+it('waits for the address of an FM-1 whose Bluetooth has not started, and never leads to no address', async () => {
+  const home = unit('home', 1, { address: [1, 2, 3] }), stage = unit('stage', 2, { address: [7, 8, 9], radioAfter: 4 });
+  const [a, b] = (await linked(home, stage)).all.targets as DeviceLink[];
+  expect(await linkFm1s(a, b, () => true, 20, 1)).toBe('');
+  expect((await a.fm1Link())!.peer).toEqual([7, 8, 9]);
+
+  const [c, d] = (await linked(unit('one', 1, { address: [1, 2, 3] }), unit('two', 2, { address: [7, 8, 9], radioAfter: 99 }))).all.targets as DeviceLink[];
+  expect(await linkFm1s(c, d, () => true, 3, 1)).toMatch(/^Bluetooth has not started on FM-1 TWO/);
+  expect(await c.fm1Link()).toMatchObject({ leads: false, peer: null });
+});
+
+it('asks an FM-1 again what it plays when its USB went and came back', async () => {
+  const { editor } = await linked(unit('home', 1), unit('stage', 2));
+  editor.info = null;
+  const kit = solveGroup([{ ...newPart('Monolith D'), keepFx: true }]).patch!;
+  await play(editor, kit);
+  expect(uploads(usb[0])).toBe(1);
 });

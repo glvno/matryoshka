@@ -273,15 +273,20 @@ static uint32_t m1_pack7(const uint8_t *in, uint32_t n, uint8_t *out)
     return o;
 }
 
+/* a reply of at most M1_REPLY_MAX payload bytes, built on the stack; a longer one is not sent (it would run over the return
+ * address) and goes by m1_reply_long */
+#define M1_REPLY_MAX 45u                                     /* (DEVICE_SETTINGS' read 5) */
 static void m1_reply(uint32_t cmd, const uint8_t *payload, uint32_t n)
 {
-    uint8_t f[48];
+    uint8_t f[6u + (8u * M1_REPLY_MAX + 6u) / 7u];
     uint32_t w = 0;
     f[w++] = 0xF0;
     f[w++] = 0x7D;
     f[w++] = 0x4D;
     f[w++] = 0x31;
     f[w++] = (uint8_t)cmd;
+    if (n > M1_REPLY_MAX)
+        return;
     w += m1_pack7(payload, n, f + w);
     f[w++] = 0xF7;
     m1_send(f, w);
@@ -1446,7 +1451,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         return 1;
     switch (f[3]) {
     case C_DEVICE_SETTINGS: {
-        uint8_t out[45];                                     /* (45: the read 5's, D-1460, D-1128, D-908, D-1870) */
+        uint8_t out[M1_REPLY_MAX];                           /* (45: the read 5's, D-1460, D-1128, D-908, D-1870) */
+        _Static_assert(sizeof out >= DS_LINK_N, "the read 5 fits a reply");
         uint32_t count=(uint32_t)m1_device_settings(d,len,out);
         m1_reply(R_DEVICE_SETTINGS,out,count);
         break;

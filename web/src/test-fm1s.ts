@@ -45,16 +45,17 @@ function port(id: string, name: string): FakePort {
  * rig's mark; `ignore`: GLO > LINK > CONNECTIONS > EDITOR at IGNORE (#702); `identity`: its answer to M-VAVE's handshake
  * (`ota-FM-1_700`: an update loader, which answers nothing else); `takes`: it takes this editor's patches (CHUNK, COMMIT);
  * `address`: its Bluetooth address's three lowest octets, on firmware whose FM-1 LINK the editor can set (D-1870); it says it
- * is linked as soon as it leads.
+ * is linked as soon as it leads. `radioAfter`: how many reads after BLUETOOTH ON its radio starts, and it has no address before
+ * (firmware of before 2026-12-23).
  */
-export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; velLevel?: number; limiter?: number; rig?: boolean; ignore?: boolean; identity?: string; takes?: boolean; address?: number[] } = {}): FakeFm1 {
+export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; velLevel?: number; limiter?: number; rig?: boolean; ignore?: boolean; identity?: string; takes?: boolean; address?: number[]; radioAfter?: number } = {}): FakeFm1 {
   const portName = o.port ?? 'Matryoshka';
   const i = port(id, portName), out = port(id.toUpperCase(), portName);
   const deliver = (data: ArrayLike<number>): void => void setTimeout(() => (i as FakePort & { deliver: (d: Uint8Array) => void }).deliver(Uint8Array.from(data)), 1);
   const identity = o.identity ?? 'FM-1_7011100';
   const loader = /^ota-/.test(identity);
   const features = (o.features ?? MODERN) | (o.ignore ? 1 << 19 : 0);
-  let leads = false, bluetooth = false, peer = [0, 0, 0];
+  let leads = false, bluetooth = false, peer = [0, 0, 0], waits = o.radioAfter ?? 0;
   out.send = (d) => {
     const bytes = Array.from(d);
     out.sent.push(bytes);
@@ -79,7 +80,8 @@ export function fakeFm1(id: string, o: { port?: string; features?: number; name?
         if (role !== undefined) leads = role === 1;
         if (role) bluetooth = true;
         if (role === 1) peer = p.payload.slice(2, 5);
-        return deliver(frame(CMD.deviceSettingsReply, [0, ...name, 50, ...serial, 0, 2, 1, (bluetooth ? 1 : 0) | (leads ? 2 : 0) | (peer.some((v) => v) ? 4 : 0), leads ? 3 : 0, ...o.address, ...peer]));
+        if (bluetooth && role === undefined && waits) waits--;
+        return deliver(frame(CMD.deviceSettingsReply, [0, ...name, 50, ...serial, 0, 2, 1, (bluetooth ? 1 : 0) | (leads ? 2 : 0) | (peer.some((v) => v) ? 4 : 0), leads ? 3 : 0, ...(waits ? [0, 0, 0] : o.address), ...peer]));
       }
       const no = p.payload[0] === 5 || (more && o.velLevel === undefined) || (lim && o.limiter === undefined);
       deliver(frame(CMD.deviceSettingsReply, [no ? 1 : 0, ...name, 50, ...serial, ...(no ? [] : more ? [o.velLevel!] : lim ? [o.velLevel ?? 0, o.limiter!] : [])]));

@@ -4,7 +4,7 @@ import type { Patch } from './patch';
 import { cpuSettings } from './cpu';
 import { DEVICE } from './patchbin';
 import type { DeviceLink } from './device';
-import { GrooveFm1s, labelOf, LINK_BY_HAND, linkedNow, linkFm1s, play as playOn, refusal } from './groove-fm1s';
+import { GrooveFm1s, labelOf, linkFm1s, play as playOn, refusal } from './groove-fm1s';
 import { askReplace, sendOverUnsaved } from './send-ask';
 import type { Instrument, Limit, PairResult, PartChoice } from './groove-pair';
 import { newPart, patchesFor, type Lineup, type Plan } from './groove-plan';
@@ -323,12 +323,8 @@ export function openGroovebox(host: GrooveHost): void {
     const token = ++linking, live = () => token === linking && dialog.open;
     const say = (text: string) => { if (live()) linkNote.textContent = text; };
     try {
-      say('Setting up FM-1 LINK…');
-      if (!await linkFm1s(a, b)) return say(LINK_BY_HAND);
       say('Linking over Bluetooth. This starts once both FM-1s are stopped and silent.');
-      const ok = await linkedNow(a, live);
-      say(ok ? 'Linked. Press PLAY on A and both play together, also without the computer.'
-        : 'FM-1 LINK is set up, but they have not linked yet. Keep both stopped, silent and near each other.');
+      say(await linkFm1s(a, b, live) || 'Linked. Press PLAY on A and both play together, also without the computer.');
     } catch (e) { say(`FM-1 LINK was not set up: ${(e as Error).message}`); }
   }
 

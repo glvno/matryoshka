@@ -781,6 +781,7 @@ export class DeviceLink {
     const submitted = structuredClone(patch), bytes = encoded?.slice(), store = this.linkStore;
     this.invalidateOrigins();
     const run = async (): Promise<Sent> => {
+      if (!this.info) await this.hello();   // (its USB went and came back: what it plays is not known until it is asked again)
       // Recheck inside the serial queue: the device may have changed after a caller encoded it.
       if (!takesTrackCards(this.info, submitted)) throw new Error(UPDATE_FOR_TRACK_CARD);
       const sent = this.patternsStored ? await this.storeFirst(submitted, submitted.name) : null;
@@ -901,6 +902,7 @@ export class DeviceLink {
   uploadSlot(slot: number, name: string, patch: Patch): Promise<Sent> {
     const submitted = structuredClone(patch);
     return this.serial(async () => {
+      if (!this.info) await this.hello();   // (as in upload)
       if (!takesTrackCards(this.info, submitted)) throw new Error(UPDATE_FOR_TRACK_CARD);
       const sent = this.patternsStored ? await this.storeFirst(submitted, name) : null;
       if (!sent && !holdsFactoryLinks(submitted, this.linkStore)) throw new Error(UPDATE_TO_SYNC);

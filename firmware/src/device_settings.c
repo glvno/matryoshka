@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Main-loop settings transaction. Needs the settings pack/store hooks,
- * flash_ok, boot_safe, patches_up and ui_dirty; for FM-1 LINK link_on, link_peer and link_sync (ui.c), ble_addr,
+ * flash_ok, boot_safe, patches_up and ui_dirty; for FM-1 LINK link_on, link_peer and link_sync (ui.c), ble_addr, ble_addr_make,
  * ble_forced, blk and blk_forget (midi_ble.c). */
 /* DEVICE_SETTINGS: empty reads; 17 bytes set name[16] and return percent; the one byte 1 reads with the settings that
  * came later (D-1460), the one byte 2 with LIMITER too (D-1128), the one byte 3 with ASK TO SAVE too (D-908), and the
@@ -66,6 +66,7 @@ static uint32_t ds_link_read(uint8_t *out)
     out[37]=(uint8_t)((cfg.bluetooth ? DS_LINK_BT : 0u) | (link_on ? DS_LINK_ON : 0u) |
                       (link_peer[0]&LINK_PEER_ON ? DS_LINK_PEER : 0u) | (link_sync&3u)<<4);
     out[38]=blk.run.sync ? 0u : blk.run.st;     /* (broadcast sync holds the radio: no link) */
+    ble_addr_make();                            /* (the radio may not have started since the boot) */
     memcpy(out+39,ble_addr,3);
     memcpy(out+42,link_peer+1,3);
     return DS_LINK_N;
