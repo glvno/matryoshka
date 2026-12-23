@@ -59,6 +59,26 @@ const answers = [card + 'release ARP', card + 'press REC'];
 record(['S8/play', 'S8/tempo'], 'cards', ...answers);
 record(['S8/keys', 'S8/layers'], 'cards', ...answers, card + 'press SAVE');
 
+const sheetClear = 'press SEQ, press OCT+, press REC, release REC, press OCT-, release OCT-';
+const askAgain = sheetClear + ', release OCT+, press HOME, release HOME, press REC';
+const unlockHeld = (b: string) => `press ${b}, press HOME, release HOME, press HOME, release HOME, release ${b}`;
+record(['S1+S5+S6/history'], 'steprec-drum',
+  sheetClear + ', press PLAY, release PLAY',
+  'press EDIT, press OCT-, release EDIT, press SEQ, press REC, release REC, press OCT+, release SEQ, press HOME, release HOME, press REC, release REC',
+  ...['PLAY', 'SEQ', 'REC', 'ENV', 'SAVE', 'FX', 'SEL', 'EDIT'].map(unlockHeld),
+  'press PLAY, press HOME, release HOME, press HOME, release PLAY',
+  'press PLAY, press HOME, release HOME, release PLAY, press HOME, release HOME, press PLAY, release PLAY',
+  'press PLAY, press HOME, release HOME, release PLAY, press PLAY, release PLAY');
+record(['S1+S5+S6/tempo'], 'steprec-drum', unlockHeld('GLO'));
+record(['S1/play'], 'steps-drum-run', unlockHeld('PLAY'));
+record(['S1'], 'steps-drum', askAgain, 'press SEL, down W1, up W1, release SEL, ' + askAgain,
+  sheetClear + ', turn K2, release SEQ, release OCT+, press HOME, release HOME, press SEQ, press REC',
+  'press SEQ, press HOME, release HOME, press REC, release REC, release SEQ, press REC',
+  'press ENV, press HOME, release HOME, release ENV, press SEQ, press REC, release REC, press ENV, press REC');
+record(['S2'], 'tracks', askAgain);
+record(['S4'], 'song', askAgain);
+record(['S5'], 'steprec-drum', askAgain);
+
 const targets = Object.entries(RUNS).flatMap(([name, fixtures]) => fixtures.flatMap((fixture) => {
   if (values.chart !== undefined && values.chart !== name || values.fixture !== undefined && values.fixture !== fixture) return [];
   const key = `${name} ${fixture}`, paths = witnesses.get(key);

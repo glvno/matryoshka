@@ -86,6 +86,7 @@ it('replays the materialized tree in disjoint shards, counting a repeated path o
   for (let lo = ordered.length - 1; lo >= 0; lo--) {
     const chain = [ordered[lo]];
     while (chain[0].parent >= 0) chain.unshift(p.nodes[chain[0].parent]);
+    expect([...replay.commands(lo, lo + 1)]).toEqual(chain.map(({ id, event, dt }, depth) => ({ id, depth, event, dt })));
     const path: string[] = [];
     let bad = false;
     for (const { node, depth, prefix } of replay.walk(lo, lo + 1)) {
@@ -97,6 +98,29 @@ it('replays the materialized tree in disjoint shards, counting a repeated path o
   }
   expect(run.result()).toEqual({ tested: expected.tested, groups: expected.groups,
     fields: expected.mismatches.length, firsts: expected.mismatches.filter((m) => m.first).length });
+});
+
+it('keeps early and late inputs when a block widens and the next block begins', () => {
+  // Nine switches give 512 configurations. The high-numbered knob needs more than a byte with the first-visit bit.
+  const knobs = Array.from({ length: 130 }, (_, i) => `K${i}`);
+  const regions = knobs.slice(-9).map((name) => ({
+    id: name, states: ['off', 'on'], initial: 'off', on: [{ on: `turn ${name}`, to: 'on' }],
+  }));
+  const k = compile({ ...chart, knobs, regions, quiet: { all: [] }, home: `${regions[0].id}:off` }, {});
+  expect(k.errors).toEqual([]);
+  const p = replayPlan(k, k.init);
+  expect(p.count).toBe(512 * knobs.length);
+  const seen = new Uint8Array(p.count);
+  for (const { node: n } of p.walk(0, p.count)) {
+    if (n.event === 0 || n.event === knobs.length - 1 || Math.abs(n.id - 65536) <= 1) {
+      expect(n.event).toBe(n.id % knobs.length);
+      const expected = p.cfgs.cfg(n.from);
+      if (n.event >= knobs.length - 9) expected[n.event - (knobs.length - 9)] = 1;
+      expect(p.cfgs.cfg(n.to)).toEqual(expected);
+    }
+    seen[n.id]++;
+  }
+  expect(seen.every((n) => n === 1)).toBe(true);
 });
 
 for (const fixture of ['steps-drum', 'song']) {
