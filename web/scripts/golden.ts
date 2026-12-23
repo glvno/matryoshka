@@ -5819,6 +5819,16 @@ if (process.argv.includes('--panel-fixtures')) {
     p.assemblies!.find((a) => a.modules.includes(dx.id))!.params.push({ module: dx.id, param: 'level', label: 'level' });
     writeFileSync(new URL('dx7-poly.m1p', out), encodePatch(p, true));
   }
+  // two instruments of one structure, their values packed (#1450), and one, not packed: a preset loaded into one (fm1_save_test)
+  for (const two of [true, false]) {
+    const p = newPatch(DEFS), [main, output] = p.modules;
+    for (const y of two ? [0, 900] : [0]) {
+      const card = insertAssembly(p, DEFS, FACTORY.find((d) => d.name === 'Monolith D')!, 900, y);
+      for (const c of card.inputs) if (c.kind !== 'mod') connect(p, DEFS, { module: main.id, port: c.port }, { module: c.module, port: c.port });
+      for (const side of ['l', 'r']) connect(p, DEFS, { module: card.outputs[0].module, port: card.outputs[0].port }, { module: output.id, port: side });
+    }
+    writeFileSync(new URL(two ? 'two-packed.m1p' : 'one-plain.m1p', out), encodePatch(p, true, two ? PACKED : SLIM));
+  }
   // The FX drawer's fixtures (format 66; the master FX bus ones are frozen in firmware/test/legacy_fx_fixtures.h)
   writeFxPanelFixtures(out);
   await writeLabelFixtures(out);   // (format 77's label rules: each patch in its SLIM form and with every rule, D-1707)

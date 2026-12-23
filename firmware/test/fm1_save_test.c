@@ -80,6 +80,27 @@ static int32_t held(const uint8_t *p, uint32_t at, uint32_t q)
     return q < eng_rec_npar(p, at) ? eng_rec_get(p, at, q) : def_pdef(&DEFS[p[at] & 0x7Fu], q);
 }
 
+/* the places pages_follow keeps are those a new read of the binary finds */
+static int places_hold(void)
+{
+    static pdev_t dv[PG_DEVS];
+    static ppage_t pp[PG_PAGES];
+    uint32_t nd = pg_ndev, np = pg_npage, at = pg_built_at, i, k;
+    int ok;
+    if (at == 0xFFFFFFFFu)                              /* (a preset's name went in: read again before the next use) */
+        return 1;
+    memcpy(dv, pg_dev, sizeof dv);
+    memcpy(pp, pg_page, sizeof pp);
+    pages_build();
+    ok = nd == pg_ndev && np == pg_npage && at == pg_built_at;
+    for (i = 0; ok && i < nd; i++)
+        ok = dv[i].name == pg_dev[i].name && dv[i].rows == pg_dev[i].rows && dv[i].mem == pg_dev[i].mem;
+    for (i = 0; ok && i < np; i++)
+        for (ok = pp[i].name == pg_page[i].name && pp[i].nrows == pg_page[i].nrows, k = 0; ok && k < pp[i].nrows; k++)
+            ok = pp[i].lab[k] == pg_page[i].lab[k] && pp[i].xo[k] == pg_page[i].xo[k];
+    return ok;
+}
+
 int main(void)
 {
     char msg[40], nm[17], lab[18], want[40];
@@ -249,6 +270,85 @@ int main(void)
         check("  SAVE's tempo goes into its own place, every other value as it was", same);
     } else
         check("(the packed fixture)", 0);
+
+    /* a preset loaded into one of two instruments of the same structure: each value it writes can move what stands after the
+     * records, the list of its rows too (pages_follow). Every preset on both: the same values as written into a patch that
+     * does not run (dp_rows on pb), so none goes to the other instrument, or to Main's tempo; the engine and the binary agree */
+    for (w = 0; w < 2u; w++) {
+        const char *f = w ? "build/panel-fixtures/one-plain.m1p" : "build/panel-fixtures/two-packed.m1p";
+        uint32_t loads = 0, off = 0, moved = 0, q, dd, nk;
+        if (load_fixture(f)) {
+            check("(the fixture of two instruments)", 0);
+            continue;
+        }
+        pv_gen++;
+        pages_ensure();
+        for (dd = 0; dd < pg_ndev; dd++) {
+            nk = dn_engine(dd) ? dp_list(dd) : 0u;
+            for (k = 0; k < nk; k++) {
+                dp_at_t s;
+                uint32_t len, was;
+                int raw = 0, nn;
+                if (load_fixture(f))
+                    break;
+                pv_gen++;
+                pages_ensure();
+                (void)dp_list(dd);
+                memcpy(work, pv_bin, pv_len);
+                len = was = pv_len;
+                if ((nn = dp_take(dd, pr_list[k], 0, nm, &raw)) <= 0 || pr_structure != pg_dev[dd].structure
+                    || dp_pb_open(&s, work, &len, M1_PATCH_MAX, pg_dev[dd].bin, pg_dev[dd].structure) || dp_rows(&s, nn, 0))
+                    continue;
+                (void)dp_list(dd);
+                if (dp_load(dd, k))
+                    continue;
+                eng_preset_snap();
+                off += !places_hold();
+                loads++;
+                moved += len != was;
+                for (d = 0; d < pv_bin[2]; d++) {
+                    uint32_t at = eng_rec_at(pv_bin, pv_len, d), bt = eng_rec_at(work, len, d);
+                    for (q = 0; q < DEFS[pv_bin[at] & 0x7Fu].npar; q++)
+                        if (held(pv_bin, at, q) != held(work, bt, q)
+                            || (!(eng_tempo_row(d, q)) && eng_get_param(d, q) != held(pv_bin, at, q)))
+                            off++;
+                }
+            }
+        }
+        printf("      (%s: %u loads, %u of them moved the binary, %u values off)\n", w ? "plain" : "packed", (unsigned)loads, (unsigned)moved, (unsigned)off);
+        check(w ? "  an instrument of a plain patch: the same" : "a preset into one of two alike instruments of a packed patch: its own rows alone", loads > 4u && !off);
+    }
+
+    /* K1..K4 on every page of a packed patch, there and back: the places kept hold, no other module's value moves */
+    if (!load_fixture("build/panel-fixtures/two-packed.m1p")) {
+        uint32_t turns = 0, moved = 0, bad = 0, g, q, was;
+        pv_gen++;
+        pages_ensure();
+        for (d = 0; d < pg_ndev; d++)
+            for (g = 0; g < pg_dev[d].npg; g++)
+                for (k = 0; k < 8u; k++) {
+                    memcpy(slot, pv_bin, pv_len);
+                    slot_len = was = pv_len;
+                    pages_focus(d, g);
+                    loop();
+                    enc(2 + (int)(k & 3u), k & 4u ? -3 : 3);
+                    turns++;
+                    moved += pv_len != was;
+                    bad += !places_hold();
+                    for (n = 0, w = 0; w < pv_bin[2]; w++)
+                        for (q = 0; q < DEFS[pv_bin[eng_rec_at(pv_bin, pv_len, w)] & 0x7Fu].npar; q++)
+                            if (held(pv_bin, eng_rec_at(pv_bin, pv_len, w), q) != held(slot, eng_rec_at(slot, slot_len, w), q)) {
+                                const ppage_t *pg = &pg_page[pg_dev[d].pg0 + g];
+                                const uint8_t *x = row_more(pg, k & 3u);
+                                uint32_t i, own = (k & 3u) < pg->nrows && pg->mod[k & 3u] == w && pg->par[k & 3u] == q;
+                                for (i = 0; x && i < x[0]; i++)
+                                    own |= x[1u + 2u * i] == w && x[2u + 2u * i] == q;
+                                bad += !own;
+                            }
+                }
+        printf("      (%u turns, %u of them moved the binary, %u bad)\n", (unsigned)turns, (unsigned)moved, (unsigned)bad);
+        check("K1..K4 on every page of a packed patch: the row and those it also sets, no other", turns > 30u && moved > 4u && !bad);
+    }
 
     /* Q12: the user's own slot */
     d = run("8 LIRE");

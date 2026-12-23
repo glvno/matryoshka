@@ -340,6 +340,7 @@ static int pal_refuse(void)
     pal_refused += pal_waits;
     return pal_waits;
 }
+static void pages_follow(void) {}                     /* (pages_ui.c's: no device pages here) */
 #include "../src/proto.c"
 #ifndef PROTO_TEST_FACTORY
 static uint32_t fact_begins, fact_sector, fact_off, fact_n, fact_commits;

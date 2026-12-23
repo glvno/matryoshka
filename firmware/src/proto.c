@@ -444,8 +444,9 @@ static void m1_put32(uint32_t at, int32_t v)
     m1_cur[at + 3] = (uint8_t)((uint32_t)v >> 24);
 }
 
+static void pages_follow(void);                              /* pages_ui.c: the device pages' places in m1_cur follow */
 /* the stored copy follows live edits: write the value into the binary patch */
-static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
+static void m1_patch_value(uint32_t mod, uint32_t par, int32_t v)
 {
     uint32_t at = m1_record(mod);
     if (eng_tempo_row(mod, par))                             /* the global tempo moved, not the patch's own (D-907) */
@@ -468,6 +469,14 @@ static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
                                                               * it for every row, patchbin.ts packedRoom) */
         return;
     m1_edited = 1;
+}
+static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
+{
+    uint32_t was = m1_cur_len;
+    m1_patch_value(mod, par, v);
+    if (m1_cur_len != was)                                   /* (a longer or shorter packed value, a record that grew: all
+                                                              * that comes after the records has moved) */
+        pages_follow();
 }
 
 /* the panel section of the running patch (engine.h eng_panel_at), 0 without one */

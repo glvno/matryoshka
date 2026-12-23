@@ -153,7 +153,7 @@ static eng_mset_t s64(uint64_t v) { eng_mset_t s = mset_none(); s.w[0] = (uint32
 static int poly_row_set(uint32_t mod, uint32_t field, int32_t v) { return host_poly_set(mod, field, v); }
 /* a row's value into the running binary, as proto.c's m1_patch_param does on the FM-1: a poly row's reload (above) then
  * keeps the rows a preset set before it (#448: Cassia 1's voices row comes after some of its rows) */
-static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
+static void m1_patch_value(uint32_t mod, uint32_t par, int32_t v)
 {
     uint32_t at = eng_records_at(pv_bin, pv_len), i;
     if (!eng_tempo_row(mod, par))                       /* (proto.c: the global tempo is no part of the patch) */
@@ -177,6 +177,13 @@ static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
     if (eng_b_keep(pv_bin, &pv_len, sizeof pv_bin, mod, par))
         return;
     (void)eng_rec_put(pv_bin, &pv_len, sizeof pv_bin, at, par, v);
+}
+static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
+{
+    uint32_t was = pv_len;
+    m1_patch_value(mod, par, v);
+    if (pv_len != was)
+        pages_follow();
 }
 static void m1_patch_bypass(uint32_t mod, int on)
 {
