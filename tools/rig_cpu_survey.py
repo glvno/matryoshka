@@ -7,7 +7,7 @@
 # overload guard's mean ISR time at each sample and the late halves of the phase. Reload for EACH phase so a voice shed in an earlier
 # phase cannot make the next one look cheaper. Peaks include the first block; a sample need not precede shedding.
 # With --run, a factory patch that shipped with patterns up to 1.24.1 (it ships without them now) is uploaded with them,
-# as the editor encodes it (firmware/test/pattern_cases.h PATTERNED_CASES, cd web && npm run export-defs), so each phase
+# as the editor encodes it (firmware/test/pattern_cases.h SURVEY_CASES, cd web && npm run export-defs), so each phase
 # measures its pattern 1 playing.
 import sys, time, json, argparse, re
 import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -27,10 +27,16 @@ PATTERNED_CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
 def patterned(path=PATTERNED_CASES):
     """{name: bytes} of each factory patch with the patterns it shipped with up to 1.24.1, by its name (presets.h's)"""
     src = open(path).read()
-    arrays = {m.group(1): bytes(int(x) for x in m.group(2).split(","))
-              for m in re.finditer(r"static const uint8_t (PTC_PATTERNED_\d+)\[\d+\] = \{([\d,]*)\};", src)}
-    return {m.group(1): arrays[m.group(2)]
-            for m in re.finditer(r'\{"([^"]+)", (PTC_PATTERNED_\d+), \d+\}', src)}
+    count = int(re.search(r"#define N_PATTERNED_CASES (\d+)", src)[1])
+    table = src.split(" SURVEY_CASES[N_PATTERNED_CASES] = {", 1)[1].split("};", 1)[0]
+    # PRESET_LIST uses the FM-1's uppercase names; the pattern fixtures use the editor's spelling.
+    patches = {}
+    for name, key, size in re.findall(r'\{"([^"]+)", (PTC_\w+), (\d+)\}', table):
+        data = re.search(rf"static const uint8_t {key}\[{size}\] = \{{([\d,]*)\}};", src)
+        patches[name.upper()] = bytes(map(int, data[1].split(",")))
+    if len(patches) != count:
+        raise ValueError(f"{path}: incomplete CPU survey table")
+    return patches
 
 
 def page(link, n):
@@ -90,6 +96,9 @@ if not 1 <= args.hold <= 60:
 ps = presets(args.presets)
 if args.run and not os.path.isdir(args.presets):    # (a patch that shipped with patterns up to 1.24.1: with them, its pattern 1 playing)
     withpat = patterned()
+    unmatched = withpat.keys() - {name for name, _ in ps}
+    if unmatched:
+        parser.error("survey patches missing from factory bank: " + ", ".join(sorted(unmatched)))
     ps = [(name, withpat.get(name, data)) for name, data in ps]
 filt = args.names.split(',') if args.names else None
 unknown = set(filt or []) - {name for name, _ in ps}
