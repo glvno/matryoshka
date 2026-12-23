@@ -76,24 +76,24 @@ APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
 # in NOINIT, copied there at boot by main.c). Only functions the compiler keeps out of line everywhere: a section attribute in
 # the source would instead stop this compiler inlining across the two sections and change the code. Code from the flash
 # runs through a 32 KB instruction cache that a block's code overflows, so most of it is fetched again every block (about
-# 2 us a 64-byte line); the list is the code with the most of those fetches per byte, in the emulator's timing model over
-# the poly benchmark (web/scripts/poly-bench.ts, `m1emu cpu --modtime` with M1EMU_PROF on a build with ENG_RAMCODE=0;
-# docs/measurements/2026-11-18-poly-headroom.md), whole functions, greedy up to 12.64 KB. Profiled on the 1.20 headroom
-# build (float filters, Reverb, Delay and Low pass gate; #979), whose hot code differs from the fixed-point build's.
+# 2 us a 64-byte line). Start with instruction line fills per byte (m1emu cpu --modtime, M1EMU_PROF, ENG_RAMCODE=0
+# on LEGACY, which fits without packing the hot code). The 1.45 profile covers factory patches stopped and playing
+# with effects. Give main-loop fills 30% of the weight of audio fills. Keep reverb_kernel despite its size: without
+# it Briefcase 3 and Canvas both lost over 60 us a block on the rig. Check both layouts: changing this list also
+# changes inlining and placement in flash (size_fns.py).
 # It must fit in NOINIT after .noinit (build.py checks), and nothing in it may run before fm1_cstart copies it there (the
 # P33 helpers that read the reset reason do). Only this file's functions: the compiler-rt helpers are not renamed.
 # Calls and tail calls between the flash and NOINIT are the 4-byte forms, within their +-4 MiB reach
 # (tools/emu/src/isa_tests.rs). ENG_RAMCODE=0 leaves everything in the flash. A benchmark build (M1_BENCH=1) defaults to
-# 0: its buffers in NOINIT (bench.c, about 4.8 KB) leave no room for the list there. The list's last entry, lcd_blit, went
-# back to the flash when format 73's wavetables (#1473) grew eng_section_at past NOINIT's last 0 B.
+# 0: its buffers in NOINIT (bench.c, about 4.8 KB) leave no room for the list there.
 RAMCODE = os.environ.get("ENG_RAMCODE", "0" if os.environ.get("M1_BENCH") == "1" else "1")
 FAST_TEXT = (
-    "toast_wanted", "bt_c1_job", "usb_retry", "eng_find", "eng_transport_running", "eng_steps_module",
-    "pages_select", "panel_key_queue", "exp2_scale", "fm1_led_key", "env_rate_q8", "pages_at",
-    "unit_of", "fm1_adc_read", "uac_tap", "host_poll", "keys_report", "uac_render_start", "ctl_rate", "div64_lu",
-    "fm1_timer2_irq", "ctl_ramp16", "value_of", "fm1_alnk0_irq", "eng_lane_run", "eng_section_at", "reverb_kernel",
-    "group_cables", "fm1__sr_bits", "eng_records_end", "sch_lane", "eng_steps_rec", "eng_click_mix", "eng_rec_size",
-    "ana_init", "eng_udivmod64", "batt_mark_sync", "ctl_ramp30",
+    "test_input_recent", "lk_linked", "toast_wanted", "head_free", "panel_key_queue", "pages_select", "fm1_adc_read",
+    "fm1_led_key", "m_const", "bt_c1_job", "fill", "usb_retry", "div64_lu", "signal_mean", "sin_turn", "uac_tap",
+    "ctl_rate", "steps_sounding", "steps_countdown", "m_noise", "eng_steps_count", "m_chorus", "steps_len", "nf_check",
+    "ear_guard", "steps_e8", "fm1_alnk0_irq", "m_fm1", "ctl_ramp30", "env_rate_q8", "steps_ht", "m_bypass", "ctl_keeps",
+    "mset_none", "m_mixer", "eng_lane_run", "out_block", "eng_transport_running", "m_math", "pages_at", "dev_like",
+    "pal_fade_due", "eng_steps_module", "reverb_kernel", "fm1_input_tick_end", "unit_of", "value_of",
 ) if RAMCODE == "1" else ()
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
