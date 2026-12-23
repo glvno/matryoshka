@@ -26,8 +26,9 @@ export interface RestOrder {
   root: number[];
 }
 
-/** Each module after its sources (patch.ts processingOrder), and one that rests after what opens its VCA */
-export function restOrder(x: FeedModel): RestOrder {
+/** Each module after its sources (patch.ts processingOrder), and one that rests after what opens its VCA; `rests` false: as
+ * firmware before D-1143 ran them, nothing resting */
+export function restOrder(x: FeedModel, rests = true): RestOrder {
   const n = x.type.length, into: number[][] = x.type.map(() => []), out: number[][] = x.type.map(() => []);
   x.cables.forEach((c, k) => { into[c.to].push(k); out[c.from].push(k); });
   const closer = new Array<number>(n).fill(-1), closedBy = new Array<number>(n).fill(-1), root = new Array<number>(n).fill(-1);
@@ -75,6 +76,7 @@ export function restOrder(x: FeedModel): RestOrder {
     });
     if (all) [closer[m], closedBy[m], root[by]] = [by, cvOf(by), rootOf(by)];
   }
+  if (!rests) return { order: first, closer: closer.fill(-1), closedBy: closedBy.fill(-1), root };
   if (!closer.some((v) => v >= 0)) return { order: first, closer, closedBy, root };
   for (;;) {
     const order = walk(), at = places(order);

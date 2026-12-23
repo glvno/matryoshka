@@ -159,10 +159,11 @@ const readSurvey = (f: string) => JSON.parse(readFileSync(new URL(`../../docs/me
 const median = (v: number[]): number => [...v].sort((a, b) => a - b)[(v.length - 1) >> 1];
 /** the table as the surveys' firmware (1.32.0) ran, for each change since that moves a surveyed patch: no ear guard
  * (1.36.3, D-1128, CpuTable.earGuard), and the Quantizer's kernel before #1792 (its row counted on 1.38.0: every sample
- * searched the scale; Hera 6's quantizers) */
+ * searched the scale; Hera 6's quantizers), and the order of the modules before D-1143 and D-1145 */
 const SURVEYED: CpuTable = {
   ...CPU,
   earGuard: 0,
+  readOrder: true,
   types: {
     ...CPU.types,
     quant: { run: 2076, cv: 86, dims: [{ param: 'scale', values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }, { input: 'in' }], grid: [2171, 35783, 2076, 23623, 2076, 23623, 2038, 18759, 2038, 18759, 2076, 23623, 2076, 23623, 2057, 21191, 2057, 21191, 1981, 11463, 1961, 9030] },

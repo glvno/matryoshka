@@ -1696,6 +1696,10 @@ static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint8_t *next)
  * other), else lives to the end of the poly segment that reads it (the odd parts' lanes). Allocation rule 1 charges
  * only the physical buffers of the one-core allocation: a schedule takes more only while they and the lines fit
  * (eng_load). Comparison builds (rule 0) still reserve one buffer per value. */
+#ifndef ENG_WORST                        /* (-DENG_WORST=1, tools/cpu/build.sh: no block is shorter for a silent or held input, a
+                                         * finished envelope or a module nobody hears: the costs the editor's estimate counts) */
+#define ENG_WORST 0
+#endif
 #ifndef ENG_BUF_REUSE
 #define ENG_BUF_REUSE 1
 #endif
@@ -3847,6 +3851,9 @@ static int env_done(const node_t *nd, const inst_t *it)
 /* is copy v of a module that rests heard by nobody this block: what shuts its VCA is finished, and that VCA's cv is 0 for the
  * whole block and it is not bypassed (only its own VCA: the cv of one further on need not be worked out yet) */
 static int ring_quiet(const esig_t *in, uint32_t n);
+#if ENG_WORST
+#define ENG_REST 0
+#endif
 #ifndef ENG_REST                     /* (-DENG_REST=0: nothing rests, for tests that compare sample for sample: tools/golden.sh) */
 #define ENG_REST 1
 #endif
@@ -10677,6 +10684,8 @@ static int ring_quiet(const esig_t *in, uint32_t n);
 /* is a gate, trigger, clock or reset low (under half) for the whole block: nothing starts in it */
 static __attribute__((noinline)) int sig_low(const esig_t *x, uint32_t n)
 {
+    if (ENG_WORST)
+        return x == zero_buf;
     uint32_t i;
     if (x == zero_buf)
         return 1;
@@ -10691,6 +10700,8 @@ static __attribute__((noinline)) int sig_low(const esig_t *x, uint32_t n)
 /* does a signal hold one value for the whole block */
 static __attribute__((noinline)) int sig_held(const esig_t *x, uint32_t n)
 {
+    if (ENG_WORST)
+        return 0;
     const esig_t a = x[0];
     uint32_t i;
     if (x == zero_buf)
@@ -11819,6 +11830,8 @@ static int ring_endf(const float *s, uint32_t ns)
 static int ring_quiet(const esig_t *in, uint32_t n)
 {
     uint32_t i;
+    if (ENG_WORST)
+        return 0;
     if (in == zero_buf)
         return 1;
     for (i = 0; i + 4u <= n; i += 4u)
@@ -13897,7 +13910,7 @@ static void m_env(const node_t *nd, inst_t *it, uint32_t n)
     static const uint8_t LP[6] = {ENV_P_L4, ENV_P_L1, ENV_P_L2, ENV_P_L3, ENV_P_L3, ENV_P_L4};
     static const uint8_t RP[6] = {0, ENV_P_R1, ENV_P_R2, ENV_P_R3, 0, ENV_P_R4};
     static const uint8_t SL[6] = {0, 0, 1, 2, 0, 3};   /* the segment's cache slot */
-    if (stage == 0 && !prev && sig_low(gate, n)) {     /* at rest, and nothing starts it */
+    if (!ENG_WORST && stage == 0 && !prev && sig_low(gate, n)) {     /* at rest, and nothing starts it */
         it->s.env.v = EF(it, ENV_P_L4) << 14;
         fill(out, it->s.env.v >> 14, n);
         return;
@@ -16924,7 +16937,7 @@ static __attribute__((noinline)) void m_pulse(const node_t *nd, inst_t *it, uint
     esig_t *out = it->out[0];
     int32_t len = (int32_t)((((uint64_t)(uint32_t)EF(it, PULSE_P_TIME) * ENG_SR) + 32768u) >> 16), rem = it->s.pls.rem, t1 = it->s.pls.t1;
     uint32_t i;
-    if (n && rem <= 0 && sig_low(trig, n)) {     /* closed, and nothing opens it */
+    if (!ENG_WORST && n && rem <= 0 && sig_low(trig, n)) {     /* closed, and nothing opens it */
         fill(out, 0, n);
         it->s.pls.t1 = trig[n - 1u];
         return;
