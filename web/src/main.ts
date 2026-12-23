@@ -1841,6 +1841,8 @@ async function openCapabilityInspector(): Promise<void> {
   capabilityInspector.open();
 }
 const capabilityExperiment = new URLSearchParams(location.search).get('capabilities') === '1';
+/** Build a groovebox (#2137) stays out of the menu until the owner makes it public: open the editor with `?groovebox=1` */
+const grooveboxPreview = new URLSearchParams(location.search).get('groovebox') === '1';
 const patchMenu = (): MenuItem[] => {
   const name = editor.patch.name.trim();
   const items: MenuItem[] = [
@@ -1854,6 +1856,7 @@ const patchMenu = (): MenuItem[] => {
     { text: 'Save scene…', run: () => void saveScene($('patch-menu-btn')), disabled: sceneHint() },
     { text: 'FM-1 & MIDI settings\u2026', run: () => $<HTMLDialogElement>('device-bar').showModal(), rule: true },
   ];
+  if (grooveboxPreview) items.push({ text: 'Build a groovebox…', run: () => void import('./groovebox').then((m) => m.openGroovebox((p) => loadNamed(p, { once: true }), savePatch)), rule: true });
   if (capabilityExperiment) items.push({ text: 'Inspect assembly capabilities…', run: () => void openCapabilityInspector(), rule: true });
   // only while the open patch's name is one of Your patches; the open patch stays open
   if (name && isSaved(name)) items.push({ text: 'Delete from Your patches', run: () => deleteSaved(name), danger: true, rule: true });

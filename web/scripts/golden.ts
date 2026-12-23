@@ -22,6 +22,7 @@ import { presetPattern, seedPresetPattern } from '../src/preset-patterns';
 import { allModules, bypassAssembly, exposePort, insertAssembly, makeAssembly, rowTargets } from '../src/assembly';
 import { FACTORY } from '../src/assemblies';
 import { wireEngine } from '../src/engines';
+import { addSharedEffects } from '../src/groove-sends';
 import { withParts } from '../src/test-poly';
 import { acid, cardRows } from '../src/test-patches';
 import { withFxBus } from '../src/factory-bank';
@@ -5931,6 +5932,49 @@ for (const [key, fx] of [['fx-drawers', legacyFx], ['fx-drawers-stereo', (type: 
     [128 * 300, 'off', 48],
     [128 * 340, 'on', 55], [128 * 380, 'bon', 3], [128 * 400, 'off', 55],
     [128 * 1000, 'on', 52], [128 * 1060, 'off', 52],
+  ];
+  ends[key] = 128 * 1200;
+}
+
+// The groovebox's shared Delay and Reverb (D-1531): two parts, the second in stereo, each with its own send. EDIT switches
+// the Delay (its Crossfade with it) and LFO the Reverb: off while a note sounds, so the tail rings over the dry sound and
+// no dry sound comes back through the send, on again, and off for good.
+{
+  const key = 'fx-shared-sends';
+  const p = make(key, (add, wire) => {
+    const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.6 });
+    for (const [coarse, sides] of [[0, ['lr']], [12, ['l', 'r']]] as const) {
+      const osc = add('osc', 0, 0, { wave: 1, coarse, level: 0.4 }), env = add('adsr', 0, 0, { a: 0.004, d: 0.06, s: 0.7, r: 0.04 });
+      wire(kb, 'pitch', osc, 'pitch'); wire(kb, 'gate', env, 'gate');
+      for (const s of sides) {
+        const vca = add('vca', 0, 0);
+        wire(osc, 'out', vca, 'in'); wire(env, 'env', vca, 'cv');
+        for (const side of s) wire(vca, 'out', out, side);
+      }
+    }
+  });
+  const [main, out, ...rest] = p.modules;
+  const cards = [rest.slice(0, 3), rest.slice(3)].map((ms, i) => {
+    const card = makeAssembly(p, ms.map((m) => m.id), `Part ${i + 1}`);
+    for (const m of ms.filter((x) => x.type === 'vca')) exposePort(card, 'out', m.id, 'out');
+    return card;
+  });
+  const [delay, reverb] = addSharedEffects(p, cards.map((card) => ({ card, label: card.label })), main, out);
+  const level = (id: number, l1: number, l2: number) => Object.assign(p.modules.find((m) => m.id === id)!.params, { l1, l2 });
+  level(delay.params[0].module, 0.5, 0.2);
+  level(reverb.params[0].module, 0.1, 0.4);
+  for (const [button, effect] of [['edit', delay], ['lfo', reverb]] as const) {
+    setKind(p, button, 'bypass');
+    setTarget(p, button, { asm: effect.id });
+    setSwitches(p, button, true);
+  }
+  tests[key] = p;
+  events[key] = [
+    [0, 'on', 48],
+    [128 * 120, 'bon', 3], [128 * 160, 'bon', 4],
+    [128 * 300, 'boff', 3], [128 * 340, 'boff', 4],
+    [128 * 420, 'off', 48],
+    [128 * 460, 'on', 55], [128 * 500, 'bon', 3], [128 * 510, 'bon', 4], [128 * 560, 'off', 55],
   ];
   ends[key] = 128 * 1200;
 }
