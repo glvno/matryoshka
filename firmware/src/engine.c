@@ -15651,7 +15651,7 @@ int eng_song_ticks(uint32_t s, uint32_t k)
         h += steps_entry_ht(s, j, h, &pass);
     return (int32_t)(h / 2u);
 }
-/* An internally clocked track with no reset cable, from sample i of an n-sample block: the first sample m_steps's loop must
+/* An internally clocked track, before checking its reset input: the first sample from i of n that m_steps's loop must
  * take one at a time, n if none. Those are a gap or a hit to show, the transport's start (START_AT), the block's tick, a
  * half step's or a swung step's countdown reaching 0, and a timed note's end. Every sample before it only counts down and
  * writes the same outputs (steps_skip). */
@@ -15683,7 +15683,6 @@ static void steps_skip(inst_t *it, uint32_t t, int timed, esig_t *trig, esig_t *
 {
     uint32_t j;
     int32_t up = E.trk_nsnd[t] && steps_sounding(t) ? ENG_ONE : 0;
-    it->s.stp.r1 = 0;
     if (it->s.stp.half > 0 && E.running)
         it->s.stp.half -= (int32_t)k;
     it->s.stp.sst = (int32_t)((uint32_t)it->s.stp.sst + k);
@@ -15762,9 +15761,21 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     for (i = 0; i < n; i++) {
         int32_t adv = 0, sl, late = 0;           /* (late: an owed step's samples since the clock brought it) */
         uint32_t how = ext ? TURN_EXT : TURN_OWN;   /* (a pass's end here: steps_turn) */
-        if (!ext && reset == zero_buf) {         /* samples where nothing steps, fires or ends: in one pass (#802) */
+        if (!ext) {                             /* samples where nothing steps, fires or ends: in one pass (#802) */
             uint32_t e = steps_quiet(it, t, i, n, timed);
+            if (reset != zero_buf) {            /* Scan only the quiet span. Leave a rising edge for the loop below,
+                                                 * where reset precedes a clock tick on the same sample. */
+                int32_t prev = it->s.stp.r1;
+                for (uint32_t j = i; j < e; j++) {
+                    if (reset[j] >= 32768 && prev < 32768) {
+                        e = j;
+                        break;
+                    }
+                    prev = reset[j];
+                }
+            }
             if (e > i) {
+                it->s.stp.r1 = reset[e - 1u];
                 steps_skip(it, t, timed, trig + i, keys + i, pitch + i, vel + i, tr + i, e - i);
                 i = e - 1u;
                 continue;
