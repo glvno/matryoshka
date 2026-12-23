@@ -25,8 +25,10 @@ const starts = [
   ['Perun 4', 'Silver Box', 'Algo Four'],
   ['Spokes 6', 'Silver Box', 'Algo Four'],
 ];
-/** How each instrument makes its sound, and what it follows. A new factory instrument shows under Other until it is here. */
+/** How each instrument makes its sound, and what it follows, in the picker's order: the kits cut for a groovebox first
+ *  (groove-kits.ts). A new factory instrument shows under Other until it is here. */
 const methods: Record<string, Record<string, string>> = {
+  'Core kits': { '808 Core': 'TR-808', '909 Core': 'TR-909', 'Verona Core': 'DRM1' },
   'Analog style': {
     'Monolith D': 'Minimoog', 'Oracle V': 'Prophet-5', 'Silver Box': 'TB-303', 'Hera 6': 'Juno-106', 'Sallen 20': 'MS-20',
     'Expander S': 'Oberheim SEM', Wanderer: 'ARP Odyssey', 'Briefcase 3': 'VCS3', 'Io 4': 'Jupiter-4', 'Vernon 100': 'ElectroComp 100',
