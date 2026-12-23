@@ -801,13 +801,14 @@ async function main() {
   const T = () => page.evaluate(() => window.__m1test.state());
   /** nothing armed (#395), on the FM-1 and in the editor: the FM-1's device page names no armed track in its footer
    *  (D-1494: no KEYS WIRED there any more) and the editor's armed set, which follows the FM-1's (ARMS_NOW, #191), is empty */
-  const noneArmed = async (ms = 3000) => !!(await until(async () => {
+  // The emulator also sees ARM in the previous page's STAYS ARMED message. It expires on the FM-1's clock.
+  const noneArmed = (ms = 3000) => emu.waitFor(async () => {
     const state = await T();
-    if (state.armed.length || !(await emu.text(FOOT_HELP))) return null;
+    if (state.armed.length || !(await emu.text(FOOT_HELP))) return false;
     // TEST_SCREEN spells the MODERN footer's arm mark ARMED (not UNARMED).
     const armed = state.layout.fm1 === 'modern' ? (await emu.texts()).some(t => /\bARMED\b/.test(t)) : await emu.text('ARM ');
-    return !armed || null;
-  }, ms));
+    return !armed;
+  }, ms);
   async function deviceVerb(button) {
     if ((await T()).layout.fm1 !== 'modern') {
       if (button === B.save) return seqWith(B.env, () => emu.tap(B.save));
@@ -3138,10 +3139,11 @@ async function main() {
         const st = await T();
         await check('rec count-in: the transport stays stopped during the count-in (no Start reached the editor)',
           !st.deviceRunning && !st.playing, `FM-1 ${st.deviceRunning ? 'running' : 'stopped'}, editor ${st.playing ? 'playing' : 'stopped'}`);
-        const ran = await until(async () => (await T()).deviceRunning, bar + 3000);
+        // The count-in advances on the FM-1's clock. On a busy host a wall-clock wait can expire mid-bar.
+        const ran = await emu.waitFor(async () => (await T()).deviceRunning, bar + 3000);
         const t1 = await emu.now();
-        await check('rec count-in: the FM-1 starts after the bar, its Start reaching the editor', !!ran && t1 - t0 >= bar - 100,
-          `running ${t1 - t0} ms after REC, a bar is ${bar} ms`);
+        await check('rec count-in: the FM-1 starts after the bar, its Start reaching the editor', ran && t1 - t0 >= bar - 100,
+          `${ran ? 'running' : 'still stopped'} ${t1 - t0} ms after REC, a bar is ${bar} ms`);
         await emu.elapse(bar);
         await check('rec count-in: then it runs on', (await T()).deviceRunning && !(await emu.text('COUNT-IN')));
         await emu.tap(B.rec);                          // (REC off)
