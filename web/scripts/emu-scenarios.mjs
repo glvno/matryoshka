@@ -399,8 +399,8 @@ class Emu extends Target {
   snap(name) { return this.cmd(`snap ${join(OUT, `${name}.png`)}`); }
   /** emulated time (the checks below count in it: the interpreter runs slower than the wall clock) */
   async ms() { return Number((await this.cmd('ms')).split(' ')[1]); }
-  /** let `ms` emulated ms pass */
-  wait(ms) { return this.cmd(`wait ${ms}`); }
+  /** The bridge parses integer milliseconds only. A fractional beat would wait zero. */
+  wait(ms) { return this.cmd(`wait ${Math.round(ms)}`); }
   /** (Target's, in emulated ms: the interpreter falls behind the wall clock under load, #487, so a key held for a wall
    *  clock time was held for less on the FM-1) */
   elapse(ms) { return this.wait(ms); }
@@ -1628,16 +1628,6 @@ async function main() {
                                  // still loads on the bar line, no audio half is late (DIAG 119), and the gap stays short.
                                  // Two drones in palettes 6 and 7, a saw and a Wavetable on custom 1 = [analog 4, organ 7];
                                  // the transport runs; saw -> Wavetable -> saw -> Wavetable, each gap logged
-      const homeKey = async (k, ms) => {
-        await emu.key(B.home, true);
-        await emu.elapse(100);
-        await emu.key(BLACK[k], true);
-        await emu.elapse(ms);
-        await emu.key(BLACK[k], false);
-        await emu.elapse(60);
-        await emu.key(B.home, false);
-        await emu.elapse(200);
-      };
       const made = await page.evaluate(async () => {
         const { DEFS } = await import('/src/modules.ts');
         const { addModule, connect, newPatch } = await import('/src/patch.ts');
@@ -1667,7 +1657,7 @@ async function main() {
           await window.__m1test.putPaletteEntry(ps[0], window.__m1test.entryFor(slots[0], 'T PAL SAW', m.saw.json));
           await window.__m1test.putPaletteEntry(ps[1], window.__m1test.entryFor(slots[1], 'T PAL WT', m.wt.json));
         }, [free, made, P]);
-        await homeKey(P[0], 150);
+        await paletteKey(BLACK[P[0]], 150);
         await check('palette wavetable: palette 6 plays the saw', await emu.waitFor(async () => (await T()).slot === free[0], 6000), JSON.stringify(await T()));
         await emu.elapse(1000);
         await emu.tap(B.play);
@@ -1675,7 +1665,7 @@ async function main() {
         let n = 0;
         for (const [k, to] of [[P[1], 'the Wavetable'], [P[0], 'the saw'], [P[1], 'the Wavetable']]) {
           const l0 = await late(), d0 = await emu.diagWords(202);
-          const h = await heardAround(`palette-wavetable-${++n}`, 100, 3000, () => homeKey(k, 150));
+          const h = await heardAround(`palette-wavetable-${++n}`, 100, 3000, () => paletteKey(BLACK[k], 150));
           const d = await emu.diagWords(202), l1 = await late();
           const gap = h.silence(-100, 3000), loud = h.peak(2500, 3000);
           const how = `run tick ${d[0] | 0}, bar ${d[1]} ticks, gap ${gap.toFixed(1)} ms, ${l1 - l0} late halves, peak after ${loud}`;
@@ -3061,7 +3051,7 @@ async function main() {
           `armed ${p}, unarmed ${was}`);
       }
     },
-    async playOnce() {   // #632 (D-820): SEQ held + PLAY counts in a bar with a click, plays the pattern once, stops by itself
+    async playOnce() {   // #632 (D-820): count in a bar with a click, play the pattern once, stop automatically
       await check('play once: the 808 Kit opens, synced', await openSynced('808 Kit'));
       const modern = (await T()).layout.fm1 === 'modern';
       const once = async () => {
@@ -3121,9 +3111,11 @@ async function main() {
       await emu.elapse(100);
       await release();
       await emu.elapse(Math.max(beat, 200));
+      await check('play once: the second count-in is underway before PLAY', await emu.text('COUNT-IN') && !(await emu.text('QUANTIZE')));
       await emu.tap(B.play);
       await emu.elapse(Math.max(bar, 1000) * 1.5);
-      await check('play once: PLAY in the count-in ends it, nothing starts', !(await T()).deviceRunning && !(await emu.text('PLAY ONCE')));
+      const after = await T();
+      await check('play once: PLAY in the count-in ends it, nothing starts', !after.deviceRunning && !after.playing && !(await emu.text('PLAY ONCE')));
       await emu.snap('play-once');
     },
     async recCountIn() {   // #1893 (D-803): REC from a stop with COUNT-IN counts in with the transport held, then starts it
@@ -7812,7 +7804,7 @@ async function main() {
       const [c0] = await emu.diagWords(114);
       await check('one core: both cores run and nothing is barred before (DIAG 114)', (c0 & 0xff) === 1 && !((c0 >> 16) & 0xff), `word 0 ${c0.toString(16)}`);
       await emu.diagWords(113);                         // (one wrong check word for the next self-test, within 100 ms)
-      await check('one core: core 1 refuses the wrong job; the bar says 1 CORE: POWER OFF TO RESET', await emu.waitText('1 CORE: POWER OFF TO RESET', 3000));
+      await check('one core: core 1 refuses the wrong job; the bar says 1 CORE: POWER OFF TO RESET', await waitMessage('1 CORE: POWER OFF TO RESET', 3000));
       await emu.snap('one-core-bar');
       const [c1] = await emu.diagWords(114);
       const r1 = rec(await emu.diagWords(115));
