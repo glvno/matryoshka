@@ -10,7 +10,7 @@ import { DEFS, ENVELOPE_TYPES, LFO_RANGE_K, MATRIX_N, matrixPin, STACKS, TRACK_P
 import { allModules, assembliesOf, chainHelpers, deviceModules, parentOf, rackOf } from './assembly';
 import { flawOf, hasMorph, type ModuleInst, type Patch } from './patch';
 import { allocatorOf, deviceView, polyGroups } from './poly';
-import { schedule, scheduleTime, scheduleWork, SCH_FORK, SCH_SYNC, type PlanCosts, type Schedule } from './schedule';
+import { fittingSchedule, schedule, scheduleTime, scheduleWork, SCH_FORK, SCH_SYNC, type PlanCosts, type Schedule } from './schedule';
 import { feedModel, outputRead, scaledSumInto, sourcesInto, stereoAt } from './feeds';
 import { rackTargets } from './rack-plan';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
@@ -530,8 +530,8 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
   let parted = splitGroups.size;
   if (cores === 2 && c) {
     const { rig, table: tc } = planCosts(table);
-    const s = schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source));
-    if (s.on && (scheduleFits?.(s) ?? true)) {
+    const s = fittingSchedule((plain) => schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source), plain), scheduleFits ?? (() => true));
+    if (s.on) {
       const each = (m: number): number => work.get(p.modules[m].id) ?? 0;
       const items = s.order.reduce((n, m) => n + each(m) * s.copies[m], 0);
       // (the hand-over and the wait are in the schedule's units: engine.c SCH_SYNC, SCH_FORK)

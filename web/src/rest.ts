@@ -76,13 +76,13 @@ export function restOrder(x: FeedModel): RestOrder {
     if (all) [closer[m], closedBy[m], root[by]] = [by, cvOf(by), rootOf(by)];
   }
   if (!closer.some((v) => v >= 0)) return { order: first, closer, closedBy, root };
-  const order = walk(), at = places(order);
-  // a cable that read the block before must still do so, and the other way round: else nothing rests in this patch
-  if (x.cables.some((c) => (pos[c.from] < pos[c.to]) !== (at[c.from] < at[c.to]))) {
-    closer.fill(-1);
-    closedBy.fill(-1);
-    return { order: first, closer, closedBy, root };
+  for (;;) {
+    const order = walk(), at = places(order);
+    // a cable that read the block before must still do so, and the other way round: else nothing rests in this patch; nor
+    // does a module that makes its own VCA's cv. Ordered again without those
+    const moved = x.cables.some((c) => (pos[c.from] < pos[c.to]) !== (at[c.from] < at[c.to]));
+    const off = closer.flatMap((v, m) => (v >= 0 && (moved || at[closedBy[m]] >= at[m]) ? [m] : []));
+    if (!off.length) return { order, closer, closedBy, root };
+    for (const m of off) closer[m] = closedBy[m] = -1;
   }
-  for (let m = 0; m < n; m++) if (closer[m] >= 0 && at[closedBy[m]] >= at[m]) closer[m] = closedBy[m] = -1;   // (it makes its own cv)
-  return { order, closer, closedBy, root };
 }
