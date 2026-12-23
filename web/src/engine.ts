@@ -288,6 +288,7 @@ export class Engine {
   private capRoots: Node[] = [];
   /** the samples of the last block (voiceCap) */
   private capLast = BLOCK;
+  private capBusy = false;
   /** blocks mod IDLE_CHECK (never reset, engine.c idle_blk): which idle parts run their check */
   private idleBlk = 0;
   /** the samples since the patch loaded (engine.c E.frames): each block's start goes to Voice.frames */
@@ -1923,7 +1924,9 @@ export class Engine {
     let v = vs.findIndex((x) => x.on && x.note === note && x.ch === ch);
     if (v < 0) {
       const free = vs.map((x, i) => (x.on ? -1 : i)).filter((i) => i >= 0);
-      if (free.length && !(free.length < n && this.capFull())) {   // (the voice limit: the group's own oldest gives way)
+      const full = free.length > 0 && free.length < n && this.capFull();   // (the voice limit: the group's own oldest gives way)
+      if (free.length && !full) v = this.capReuse(g);
+      if (v >= 0) { /* (its part that fades the longest) */ } else if (free.length && !full) {
         const mode = g.cfg.assign;
         if (mode === 0 || mode === 3) {
           for (let k = 0; k < n && v < 0; k++) if (!vs[(g.rot + k) % n].on) v = (g.rot + k) % n;
@@ -2514,6 +2517,19 @@ export class Engine {
   private get voiceLimit(): number {
     return Math.round(this.order.find((x) => x.type === 'fm1')?.params.limit ?? 0);
   }
+  /** the voices that sound (engine.c cap_count): not a group with no envelope in it, whose modules run once, a mono
+   * instrument's: its envelope counts */
+  private capCount(): number {
+    const poly = this.groups.map((_, gi) => this.order.some((x) => x.group === gi && (ENVELOPE_TYPES.has(x.type) || x.type === 'dx7')));
+    return this.capRoots.filter((r) => (r.inst[0].state as { stage: number }).stage !== 0).length
+      + this.groups.reduce((n, g, gi) => n + (poly[gi] ? g.parts.filter((x) => !x.idle || x.gate > 0 || x.retrig).length : 0), 0);
+  }
+  /** with the voice limit reached, the part of g that fades the longest, for a new note to take (engine.c cap_reuse); -1 none */
+  private capReuse(g: Group): number {
+    const lim = this.voiceLimit;
+    if (!lim || this.capCount() < lim) return -1;
+    return g.parts.reduce((a, x, i) => (!x.on && !x.idle && !(x.gate > 0) && (a < 0 || x.offStamp < g.parts[a].offStamp) ? i : a), -1);
+  }
   /** do the notes held on the poly groups reach the voice limit (engine.c cap_full)? */
   private capFull(): boolean {
     const lim = this.voiceLimit;
@@ -2528,20 +2544,19 @@ export class Engine {
   private voiceCap(n: number): void {
     this.groups.forEach((g, gi) => g.parts.forEach((x, v) => { if (x.cut) this.partSilence(gi, v); x.cut = false; }));
     const lim = this.voiceLimit;
+    this.capBusy = false;
     if (lim) {
-      let sounding = this.capRoots.filter((r) => (r.inst[0].state as { stage: number }).stage !== 0).length;
-      // (a group with no envelope in it: its modules run once, a mono instrument's, and its envelope counts)
-      const voices = this.groups.map((_, gi) => this.order.some((x) => x.group === gi && (ENVELOPE_TYPES.has(x.type) || x.type === 'dx7')));
+      let sounding = this.capCount();
       const fading: { gi: number; v: number; at: number }[] = [];
-      this.groups.forEach((g, gi) => g.parts.forEach((x, v) => {
-        if (!voices[gi]) return;
-        if (!x.idle || x.gate > 0 || x.retrig) sounding++;
-        if (!x.idle && !(x.gate > 0) && !x.retrig && !x.on) fading.push({ gi, v, at: x.offStamp });
-      }));
+      this.groups.forEach((g, gi) => {
+        if (!this.order.some((x) => x.group === gi && (ENVELOPE_TYPES.has(x.type) || x.type === 'dx7'))) return;
+        g.parts.forEach((x, v) => { if (!x.idle && !(x.gate > 0) && !x.retrig && !x.on) fading.push({ gi, v, at: x.offStamp }); });
+      });
       for (const f of fading.sort((a, b) => a.at - b.at || a.gi - b.gi || a.v - b.v)) {
         if (sounding <= lim) break;
         if (this.partCut(f.gi, f.v, n)) sounding--;
       }
+      this.capBusy = sounding >= lim;   // (an idle part's check waits)
     }
     this.capLast = n;
   }
@@ -2783,7 +2798,7 @@ export class Engine {
       this.groups.forEach((g, gi) =>
         g.parts.forEach((x, v) => {
           if (x.idle && (x.gate > 0 || x.retrig)) x.idle = false;
-          x.skip = !!x.idle && ((this.idleBlk + gi * MAX_PARTS + v) % IDLE_CHECK !== 0 || !!x.cut);
+          x.skip = !!x.idle && (this.capBusy || (this.idleBlk + gi * MAX_PARTS + v) % IDLE_CHECK !== 0 || !!x.cut);
         }),
       );
       this.idleBlk = (this.idleBlk + 1) % IDLE_CHECK;

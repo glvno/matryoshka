@@ -2,6 +2,7 @@
 // Main's voice limit (D-1144, engine.ts voiceCap): the oldest fading note gives way, whichever instrument it is in.
 import { describe, expect, it } from 'vitest';
 import { makeAssembly } from './assembly';
+import { cpuEstimate } from './cpu';
 import { Engine } from './engine';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, validatePatch, type ModuleInst, type Patch } from './patch';
@@ -57,17 +58,17 @@ describe('the voice limit', () => {
     r.chord(A, true); r.play(60);
     for (const n of A) { r.chord([n], false); r.play(2); }
     r.chord(B, true); r.play(2);
-    expect(r.parts()).toBe('..ffHHHH');   // (57 and 60 let go first)
+    expect(r.parts()).toBe('HHffHH..');   // (two new parts, then the two that let go first play the rest)
   });
   it('takes them from another instrument too, and counts a drum', () => {
     const r = new Rig(patch(6, 1, true));
     r.chord(A, true); r.play(200);         // (the drum has rung out)
     r.chord(A, false); r.play(4); r.chord(B, true); r.play(3);
-    expect(r.parts()).toBe('...fHHHH');    // (four held, the drum, one fading)
+    expect(r.parts()).toBe('HH.fHH..');    // (four held, the drum, one fading)
     const two = new Rig(patch(5, 2));
     two.chord([60], true); two.play(20); two.chord([60], false); two.play(3);
     two.chord([64], true); two.play(20); two.chord([64], false); two.play(3); two.chord([67], true); two.play(3);
-    expect(two.parts()).toBe('.fH..... ffH.....');   // (the first instrument's 60 before the second's)
+    expect(two.parts()).toBe('ffH..... Hf......');   // (five: at the limit the second instrument's 67 took its own oldest, 60)
   });
   it('never takes a held note for another instrument\'s; at the limit an instrument takes its own oldest', () => {
     const r = new Rig(patch(3, 1, true));
@@ -85,5 +86,11 @@ describe('the voice limit', () => {
       return s.reduce((m, v, i) => (i ? Math.max(m, Math.abs(v - s[i - 1])) : 0), 0);
     };
     expect(step(4)).toBeLessThan(step(0) * 1.2);
+  });
+  it('the CPU estimate counts the voices the limit lets sound', () => {
+    const use = (limit: number, cards = 2): number => cpuEstimate(patch(limit, cards)).use;
+    expect(use(16)).toBeCloseTo(use(0), 6);
+    expect(use(8)).toBeLessThan(use(0) - 0.02);
+    expect(use(4)).toBeLessThan(use(8) - 0.01);
   });
 });

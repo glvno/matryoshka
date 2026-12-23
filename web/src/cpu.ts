@@ -6,10 +6,10 @@
 // measured on the FM-1 itself can replace it (`source`). Every figure here is an estimate.
 import TABLE from './cpu-costs.json';
 import PLAN from './plan-costs.json';
-import { DEFS, LFO_RANGE_K, MATRIX_N, matrixPin, STACKS, TRACK_POLY } from './modules';
+import { DEFS, ENVELOPE_TYPES, LFO_RANGE_K, MATRIX_N, matrixPin, STACKS, TRACK_POLY } from './modules';
 import { allModules, assembliesOf, chainHelpers, deviceModules, parentOf, rackOf } from './assembly';
 import { flawOf, hasMorph, type ModuleInst, type Patch } from './patch';
-import { deviceView } from './poly';
+import { allocatorOf, deviceView, polyGroups } from './poly';
 import { schedule, scheduleTime, scheduleWork, SCH_FORK, SCH_SYNC, type PlanCosts, type Schedule } from './schedule';
 import { feedModel, outputRead, scaledSumInto, sourcesInto, stereoAt } from './feeds';
 import { rackTargets } from './rack-plan';
@@ -374,10 +374,36 @@ export interface PlanTable {
   bypass: number;
 }
 
+/**
+ * The patch as the voice limit (Main's `limit`, engine.ts voiceCap) lets it play at most, null when it has none or all its
+ * voices fit: as many parts as the limit in all, the dearest ones, each poly instrument with at least one. The drums and
+ * the mono instruments count whole: a note held on a poly instrument does not give way to them.
+ */
+function withinVoiceLimit(source: Patch, table: CpuTable): Patch | null {
+  const main = source.modules.find((m) => m.type === 'fm1'), lim = Math.round(main?.params.limit ?? 0);
+  if (!main || lim <= 0) return null;
+  const free: Patch = { ...source, modules: source.modules.map((m) => (m === main ? { ...m, params: { ...m.params, limit: 0 } } : m)) };
+  const poly = polyGroups(source).flatMap((g) => {
+    const alloc = allocatorOf(source, g.asm), parts = Math.round(alloc?.params.voices ?? 1);
+    return alloc && parts > 1 && source.modules.some((m) => g.modules.has(m.id) && (ENVELOPE_TYPES.has(m.type) || m.type === 'dx7')) ? [{ alloc: alloc.id, parts, ids: g.modules }] : [];
+  });
+  if (poly.reduce((n, g) => n + g.parts, 0) <= lim) return free;
+  const cost = new Map(cpuEstimate(free, table, 1).modules.map((m) => [m.id, m.cycles / m.copies]));
+  const each = (ids: ReadonlySet<number>): number => [...ids].reduce((n, id) => n + (cost.get(id) ?? 0), 0);
+  let left = lim;
+  const voices = new Map(poly.sort((a, b) => each(b.ids) - each(a.ids)).map((g) => {
+    const n = Math.max(1, Math.min(g.parts, left));
+    left -= n;
+    return [g.alloc, n];
+  }));
+  return { ...free, modules: free.modules.map((m) => (voices.has(m.id) ? { ...m, params: { ...m.params, voices: voices.get(m.id)! } } : m)) };
+}
 /** cores: 2, the FM-1 since #271 (core 0's time: the second core's share of a two-core schedule, #802, or of the split poly
  * groups' odd parts, plus an idle second core's cost); 1 as with core 1 held. `scheduleFits`: whether the schedule's buffers
  * and the lines fit the arena (patchbin.ts deviceBudget; else engine.c loads without the schedule); unknown: they fit */
 export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 = 2, scheduleFits?: (s: Schedule) => boolean): CpuEstimate {
+  const capped = withinVoiceLimit(source, table);
+  if (capped) return cpuEstimate(capped, table, cores);
   // counted on what the FM-1 runs (poly.ts deviceView): an allocator is a Part in each group it drives
   const { patch: p, groups } = deviceView(source, true);
   const groupOf = new Map<number, number>();

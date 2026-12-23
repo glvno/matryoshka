@@ -6200,9 +6200,28 @@ static __attribute__((noinline)) void group_off_mpe(grp_t *g, uint32_t note, uin
  * else the one free the longest); with none free one is taken over by priority (last: the oldest note; low / high: the
  * highest / lowest note, only for a lower / higher key; otherwise the key does not sound). A taken-over part restarts its
  * envelopes unless legato is on. */
+static uint32_t cap_limit(void)
+{
+    return E.main == NO_MAIN ? 0u : (uint32_t)clampi(round_q16(E.node[E.main].par[FM1_P_LIMIT]), 0, 32);
+}
+static uint32_t cap_count(void);
+/* with the voice limit reached: the part of g that fades the longest, for a new note to take (else that note would add a
+ * voice and the limit end this one); -1 none, or room left */
+static __attribute__((noinline)) int cap_reuse(const grp_t *g)
+{
+    const pv_t *vs = &E.pv[g->pv0];
+    uint32_t lim = cap_limit(), i;
+    int v = -1;
+    if (!lim || cap_count() < lim)
+        return -1;
+    for (i = 0; i < g->parts; i++)
+        if (!vs[i].on && !vs[i].idle && !vs[i].gate && (v < 0 || vs[i].off_stamp < vs[v].off_stamp))
+            v = (int)i;
+    return v;
+}
 static __attribute__((noinline)) int cap_full(void)   /* do the notes held on the poly groups reach the voice limit? */
 {
-    uint32_t lim = E.main == NO_MAIN ? 0u : (uint32_t)round_q16(E.node[E.main].par[FM1_P_LIMIT]), i, on = 0;
+    uint32_t lim = cap_limit(), i, on = 0;
     for (i = 1; lim && i < ENG_NPV; i++)         /* (0: Main's own keyboard) */
         on += E.pv[i].on != 0u;
     return lim && on >= lim;
@@ -6242,6 +6261,8 @@ ALLOC_T void group_on_t(grp_t *g, uint32_t note, int32_t vel_q16, uint32_t ch, i
             v = (int)i;
     if (v < 0 && nfree && (uint32_t)nfree < n && cap_full())
         nfree = 0;                               /* (the voice limit: the group's own oldest gives way) */
+    if (v < 0 && nfree)
+        v = cap_reuse(g);
     if (v < 0 && nfree) {
         if (g->assign == 0 || g->assign == 3) {
             for (i = 0; i < n && v < 0; i++)
@@ -18406,11 +18427,8 @@ static void part_silence(uint32_t k, uint32_t v)
 #define CAP_ROOTS 16u
 static uint8_t cap_root[CAP_ROOTS], cap_nroot, cap_poly;   /* cap_poly: bit k - 1, group k has envelopes in it: its parts are voices (else
                                                   * its modules run once, a mono instrument's, and its envelope counts) */
+static uint8_t cap_busy;                         /* the limit is reached: an idle part's check waits (voice_cap) */
 static uint32_t cap_cut, cap_n = ENG_BLOCK;      /* the parts cut in the last block (bit (k - 1) * ENG_MAX_PARTS + v), its samples */
-static uint32_t cap_limit(void)
-{
-    return E.main == NO_MAIN ? 0u : (uint32_t)clampi(round_q16(E.node[E.main].par[FM1_P_LIMIT]), 0, 32);
-}
 static int cap_env(uint32_t t) { return t == T_ADSR || t == T_ENV || t == T_ENV8 || t == T_RATEENV; }
 /* the drums and mono instruments, once each (after rest_build) */
 static void cap_build(void)
@@ -18478,22 +18496,29 @@ static int part_cut(uint32_t k, uint32_t v, uint32_t n)
     cap_cut |= 1u << ((k - 1u) * ENG_MAX_PARTS + v);
     return 1;
 }
+/* the voices that sound */
+static uint32_t cap_count(void)
+{
+    uint32_t i, k, v, sounding = 0;
+    for (i = 0; i < cap_nroot; i++)
+        sounding += !env_done(&E.node[cap_root[i]], &inst_pool[E.node[cap_root[i]].inst0]);
+    for (k = 1; k <= E.ngrp; k++)
+        for (v = 0; (cap_poly >> (k - 1u) & 1u) && v < E.grp[k].parts; v++) {
+            const pv_t *x = &E.pv[E.grp[k].pv0 + v];
+            sounding += !x->idle || x->gate || x->retrig;
+        }
+    return sounding;
+}
 static __attribute__((noinline)) void voice_cap(uint32_t n)
 {
-    uint32_t lim = cap_limit(), k, v, i, sounding = 0, fixed = 0;
+    uint32_t lim = cap_limit(), k, v, sounding = 0, fixed = 0;
     for (k = 1; cap_cut && k <= E.ngrp; k++)     /* the last block's: silent from here on */
         for (v = 0; v < ENG_MAX_PARTS; v++)
             if (cap_cut >> ((k - 1u) * ENG_MAX_PARTS + v) & 1u)
                 part_silence(k, v);
     cap_cut = 0;
     if (lim) {
-        for (i = 0; i < cap_nroot; i++)
-            sounding += !env_done(&E.node[cap_root[i]], &inst_pool[E.node[cap_root[i]].inst0]);
-        for (k = 1; k <= E.ngrp; k++)
-            for (v = 0; v < E.grp[k].parts; v++) {
-                const pv_t *x = &E.pv[E.grp[k].pv0 + v];
-                sounding += (cap_poly >> (k - 1u) & 1u) && (!x->idle || x->gate || x->retrig);
-            }
+        sounding = cap_count();
         while (sounding > lim) {
             uint32_t bk = 0, bv = 0;
             for (k = 1; k <= E.ngrp; k++)
@@ -18511,6 +18536,7 @@ static __attribute__((noinline)) void voice_cap(uint32_t n)
                 fixed |= 1u << ((bk - 1u) * ENG_MAX_PARTS + bv);
         }
     }
+    cap_busy = lim && sounding >= lim;
     cap_n = n;
 }
 
@@ -19762,7 +19788,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
                 x->flaw = (int32_t)g->detune[v] * 65536 / 1200 + flaw_drift(x->dw.y, g->drift[v]);
                 if (x->idle && (x->gate || x->retrig))
                     x->idle = 0;
-                x->skip = x->idle && ((E.idle_blk + (k - 1u) * ENG_MAX_PARTS + v) % IDLE_CHECK != 0u
+                x->skip = x->idle && (cap_busy || (E.idle_blk + (k - 1u) * ENG_MAX_PARTS + v) % IDLE_CHECK != 0u
                                       || (cap_cut >> ((k - 1u) * ENG_MAX_PARTS + v) & 1u));   /* (cut: its line plays, part_cut) */
             }
         }
