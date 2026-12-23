@@ -101,7 +101,9 @@ export function machine(a: Alphabet, learn = false): Machine {
     const always = ALWAYS_FRESH.includes(b);
     const usedBy = (from: string[], to: string): Transition[] => events.filter((e) => e !== `press ${b}` && e !== `release ${b}`)
       .map((e) => (/^(press|down|turn) /.test(e) ? { on: e, from, to } : { on: e, from, if: marks(b, e), to }));
-    const unlock: Transition[] = lockable.includes(b) && has('HOME')
+    // Unlock calls bind_fresh with HOME still down. FX stays used, even if its finger has already lifted.
+    const freshOnUnlock = b !== 'FX' && lockable.includes(b) && has('HOME');
+    const unlock: Transition[] = freshOnUnlock
       ? [{ on: 'press HOME', from: ['down.used'], if: and(`lock:${b}`, fires('edges.unlock', 'press HOME')), to: 'down' }]   // bind_fresh
       : [];
     const timers = [{ id: `tap${b}`, ms: 600, states: ['down'] }];
@@ -156,7 +158,7 @@ export function machine(a: Alphabet, learn = false): Machine {
         { on: `release ${b}`, from: ['down'], to: 'up' },
         { on: `release ${b}`, from: ['down.used'], to: 'up.used' },
         ...usedBy(['down'], 'down.used'), ...unlock, held600,
-        ...(lockable.includes(b) && has('HOME') ? [{ on: 'press HOME', from: ['up.used'], if: and(`lock:${b}`, fires('edges.unlock', 'press HOME')), to: 'up' }] : []),
+        ...(freshOnUnlock ? [{ on: 'press HOME', from: ['up.used'], if: and(`lock:${b}`, fires('edges.unlock', 'press HOME')), to: 'up' }] : []),
       ],
     };
   };
@@ -447,7 +449,9 @@ export function machine(a: Alphabet, learn = false): Machine {
     defs['marks:ARP@press ARP'] = not(fires('edges.perf_start', 'press ARP'));
   }
   if (has('FX')) {
-    defs['marks:FX@press FX'] = or('#sem.clearAsking', and(fires('edges.fresh', 'press FX'), not(alone('FX'))));
+    // A card can cover the clear question. Only a press that reaches the question answers it.
+    defs['marks:FX@press FX'] = or(and('#sem.clearAsking', '#reaches:edges.clear_cancel@press FX'),
+      and(fires('edges.fresh', 'press FX'), not(alone('FX'))));
     // Releasing a pitch before FX must not retarget the ratchet to the entire chord.
     for (const k of a.keys) defs[`marks:FX@up ${k.id}`] = not(fillHeld);
   }

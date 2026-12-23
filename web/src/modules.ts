@@ -100,6 +100,9 @@ export interface Ctx {
   voice: Voice;
   /** Display-only values after dedicated CV processing; never fed back into DSP parameters. */
   display?: Record<string, number>;
+  /** Chorus in an FX transition: line gain before sample zero and its signed increment. */
+  lineGain?: number;
+  lineStep?: number;
 }
 
 export interface ModuleImpl<S = any> {
@@ -3217,7 +3220,8 @@ const chorus: ModuleImpl<ChorusState> = {
     const inR = c.connected.r ? c.inp.r : c.inp.in;   // a right signal (#1141): the line hears (in + r) / 2, r its own dry
     for (let i = 0; i < c.n; i++) {
       const xl = c.inp.in[i], xr = inR[i], x = c.connected.r ? (xl + xr) / 2 : xl;
-      s.buf[s.w] = x;
+      // Taper at write time: at low sample rates a tap can already read this block.
+      s.buf[s.w] = c.lineStep === undefined ? x : x * Math.max(0, Math.min(1, c.lineGain! + (i + 1) * c.lineStep));
       const dl = base + swing * Math.sin(2 * Math.PI * s.phase);
       const dr = base + swing * Math.sin(2 * Math.PI * (s.phase + 0.25));
       c.out.l[i] = xl * dry + tap(dl) * mix;

@@ -17196,6 +17196,12 @@ static void m_fx(const node_t *nd, inst_t *it, uint32_t n, uint32_t target)
             fx_end(nd, it, run);
         return;
     }
+    /* Taper the Chorus writes too: otherwise the first tap finds a full-level edge halfway through the ramp.
+     * Even the shortest tap (4 ms) reads before this block, so we can scale the new Q13 samples in place. */
+    _Static_assert((CH_BASE_Q16 - CH_SWING_Q16) >> 16 >= ENG_BLOCK, "Chorus taps must precede this block");
+    int16_t *ch = nd->type == T_CHORUS ? it->s.ch.buf : 0;
+    uint32_t w = ch ? it->s.ch.w + CH_LEN - n : 0;
+    if (w >= CH_LEN) w -= CH_LEN;
     /* buf_take keeps every input alive through this module's turn (end < next writer).
      * Thus post-kernel dry reads need neither a scratch block nor a longer lifetime. */
     for (i = 0; i < n; i++) {
@@ -17206,6 +17212,10 @@ static void m_fx(const node_t *nd, inst_t *it, uint32_t n, uint32_t target)
             /* Keep a partly enabled wet tail at its existing level, not a jump to full. */
             if (gain && !wet_only) gain--;
             if (run->tail == 2u) fade = fade > FX_FADE_STEP ? fade - FX_FADE_STEP : 0u;
+        }
+        if (ch) {
+            ch[w] = (int16_t)((ch[w] * (int32_t)gain + 512) >> 10);
+            if (++w == CH_LEN) w = 0;
         }
         for (j = 0; j < d->nout; j++) {
             esig_t *o = it->out[j];
