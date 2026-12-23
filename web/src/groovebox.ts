@@ -159,7 +159,7 @@ export function openGroovebox(host: GrooveHost): void {
     });
   }
   const job = (choices: Slots, ask?: 'fits' | 'why', on = units): Job =>
-    ({ parts: choices.filter(p => p !== undefined), units: on, velLevel: cpuSettings.velLevel, ask });
+    ({ parts: choices.filter(p => p !== undefined), units: on, cpu: { ...cpuSettings }, ask });
 
   // ---- hearing it: two bars in a loop, which go on through a change of instrument
   type Heard = 'all' | 0 | 1;
@@ -591,6 +591,9 @@ export function openGroovebox(host: GrooveHost): void {
     status.textContent = units === 2 && !dual ? 'It all fits on one FM-1. FM-1 B is free.'
       : solved.some(v => v.cpu > 90) ? 'It fits, with the CPU nearly full.'
       : solved.every(v => v.room) ? 'It fits, with room for more notes.' : 'It fits, with little room for more notes.';
+    const heavy = Math.max(...solved.map(v => v.cpu));
+    status.classList.toggle('gb-warn', heavy > 100);
+    if (heavy > 100) status.textContent = `CPU estimate ${Math.round(heavy)} %: you can send it, but the FM-1 may drop voices or go silent.`;
     // Keep playing through a change. One FM-1's preview has no meaning once the split is gone.
     if (hearing !== undefined && !dual) hearing = 'all';
     drawHear();

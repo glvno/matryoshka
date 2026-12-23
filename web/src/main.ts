@@ -510,6 +510,7 @@ let fm1Panel: PanelState | null = null;
  *  again on connect, when the FM-1 leaves its menu, when the budget opens and when the editor's own Velocity changes */
 let fm1Vel: number | 'old' | null = null;
 cpuSettings.velLevel = null;   // (no FM-1 yet: reserved)
+cpuSettings.warnOnly = new URLSearchParams(location.search).get('cpu') === 'warn';
 let fm1VelAsk = 0;
 /** also the FM-1's LIMITER (GLO › SOUND › OUTPUT, 1.36.3), which the editor's engines follow: the FM-1's when it reports it, else 2
  *  (-6 dB RMS); read in the same request */
@@ -1949,7 +1950,7 @@ function showBudget(): void {
   fitsDevice = b.fits;
   syncChip();
   const el = $('budget');
-  el.classList.toggle('over', !b.fits);
+  el.classList.toggle('over', !b.fits || b.cpu.use > 1);
   const memOver = b.over.filter((i) => i.key !== 'cpu' && i.key !== 'browser');
   const fullest = memOver[0] ?? b.fullest;
   const [mem, cpu] = el.querySelectorAll('.budget-row');
@@ -1958,7 +1959,7 @@ function showBudget(): void {
   const costs = cardCosts(editor.patch, b.cpu);
   editor.showCpu(costs);
   el.querySelector('summary')!.title = b.fits
-    ? `Fits the FM-1. Memory: the fullest limit (${fullest?.label ?? 'none'}) is ${Math.round(b.memory * 100)} % used. CPU: about ${Math.round(b.cpu.use * 100)} % of the audio time, an estimate. Open for the details.`
+    ? `Fits the FM-1. Memory: the fullest limit (${fullest?.label ?? 'none'}) is ${Math.round(b.memory * 100)} % used. CPU: about ${Math.round(b.cpu.use * 100)} % of the audio time, an estimate${b.cpu.use > 1 ? ': the FM-1 may drop voices or go silent' : ''}. Open for the details.`
     : `Over the FM-1 budget (${b.over.map((i) => i.label).join(', ')}): it plays here in the browser, the FM-1 cannot ${b.over.some((i) => i.key === 'cpu') ? 'keep up with' : 'load'} it.`;
   const list = el.querySelector('.budget-list')!;
   const head = (text: string): HTMLElement => {

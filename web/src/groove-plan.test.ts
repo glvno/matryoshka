@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { expect, it } from 'vitest';
 import { encodePatch } from './patchbin';
+import { cpuSettings } from './cpu';
 import { newPart, patchesFor, Planner } from './groove-plan';
 
 it('finds room by moving a previous pick and rejects a fourth instrument with no compatible split', () => {
@@ -33,6 +34,24 @@ it('rechecks the same addition after a machine or requirement change and disting
   expect(planner.arrange(parts, 1).plans).toEqual([]);
   parts[0].keepFx = false;
   expect(planner.arrange(parts, 1).plans[0].groups).toEqual([[0, 1]]);
+});
+
+it('with CPU as a warning only, takes a lineup the estimate alone refuses, never one over another limit', () => {
+  const parts = ['Light Kit', 'Silver Box', 'Algo Four'].map(newPart);
+  const usual = new Planner().arrange(parts, 1).results[7];
+  parts[2].minVoices = 8;
+  const tooBig = ['Light Kit', 'Monolith D', 'Algo Four'].map(newPart);
+  expect(new Planner().fits(parts, 1)).toBe(false);
+  cpuSettings.warnOnly = true;
+  try {
+    const heavy = new Planner().arrange(parts, 1).results[7];
+    expect(heavy.cpu).toBeGreaterThan(100);
+    expect(heavy.voices).toEqual([null, 1, 8]);
+    expect(encodePatch(heavy.patch!, false, 0, 1).length).toBeLessThanOrEqual(3840);
+    parts[2].minVoices = 1;
+    expect(new Planner().arrange(parts, 1).results[7].voices).toEqual(usual.voices);   // (still the lighter one unless asked)
+    expect(new Planner().fits(tooBig, 1)).toBe(false);
+  } finally { cpuSettings.warnOnly = false; }
 });
 
 it('prefers a sidechain sender on the other FM-1 and considers a three plus one split', () => {

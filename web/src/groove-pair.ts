@@ -588,7 +588,8 @@ export function solveGroup(choices: PartChoice[]): PairResult {
       }
       if (budget.playbackLines.wtSine || budget.over.some(i => i.key !== 'bytes')) return false;
       // Notes and labels change only storage here. Reuse this voice count's CPU and memory for all six layouts.
-      const base = balance + fx.score + (cpu <= 90 ? 200 : 0);
+      // (over 100 only with cpuSettings.warnOnly: then the nearest to it)
+      const base = balance + fx.score + (cpu <= 90 ? 200 : 0) - Math.max(0, cpu - 100) * 10;
       let playable = false;
       patterns: for (const pattern of ['full', 'sparse', 'single'] as const) {
         if (playable && pattern === 'single') break;
