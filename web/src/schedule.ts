@@ -71,11 +71,11 @@ export function scheduleWork(s: Schedule, work: (m: number) => number): (m: numb
  * decides which ends first on the FM-1, and the table's plan is the one the FM-1 played before. Both are made in two orders:
  * restOrder's, and the modules by the longest chain of work that starts with each (engine.c sch_order), kept when it ends
  * sooner by 1 / SCH_SOON; `plain`: restOrder's alone (its values live shorter: engine.c's next try when the buffers do not
- * fit, fittingSchedule) */
-export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table: PlanCosts, helpers: Set<number>, fxTargets: ReadonlySet<number> = new Set(), plain = false): Schedule {
+ * fit, fittingSchedule); `rests` false: as firmware before D-1143 (restOrder) */
+export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table: PlanCosts, helpers: Set<number>, fxTargets: ReadonlySet<number> = new Set(), plain = false, rests = true): Schedule {
   const x = feedModel(p, groups);
   const { group, copies, cables } = x;
-  const { order: first, closedBy } = restOrder(x);
+  const { order: first, closedBy } = restOrder(x, rests);
   const pos: number[] = [];
   first.forEach((m, k) => { pos[m] = k; });
   const steps = (m: number): boolean => p.modules[m].type === 'steps';

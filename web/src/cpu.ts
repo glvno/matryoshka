@@ -118,6 +118,8 @@ export interface CpuTable {
    * counted with LIMITER OFF; cpuEstimate adds it to every patch's time (whether a patch is that loud depends on how it is
    * played), not to `cycles`. The rig's surveys of SURVEY and RIG predate it (cpu.test.ts SURVEYED leaves it out there) */
   earGuard?: number;
+  /** the plan of firmware before D-1143 and D-1145: each module after what it reads (cpu.test.ts, against a survey of it) */
+  readOrder?: true;
   /** summing several cables into one input: per summed input, per source; `scaled`: the same for an input a scaled cable
    *  feeds (#1475, D-1047), a sum even of one source with a multiply per source and sample */
   sum: { port: number; source: number; scaled: { port: number; source: number } };
@@ -532,7 +534,7 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
   let parted = splitGroups.size;
   if (cores === 2 && c) {
     const { rig, table: tc } = planCosts(table);
-    const s = fittingSchedule((plain) => schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source), plain), scheduleFits ?? (() => true));
+    const s = fittingSchedule((plain) => schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source), plain || !!table.readOrder, !table.readOrder), scheduleFits ?? (() => true));
     if (s.on) {
       const each = (m: number): number => work.get(p.modules[m].id) ?? 0;
       const items = s.order.reduce((n, m) => n + each(m) * s.copies[m], 0);
