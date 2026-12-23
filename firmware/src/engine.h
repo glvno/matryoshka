@@ -33,7 +33,7 @@ eng_step_entry_t *eng_steps_entry_memory(void); /* NULL for legacy routes */
 
 #define ENG_BLOCK 128u
 #define ENG_ONE 65536
-#define ENG_PATCH_VERSION 81   /* 81: live knob motion in the lock records (ENG_MOTION_FMT, #2131); 80 (1.44, patchbin.ts FORMAT_1_44): SWING NOTE, the 8THS mask of a track in the patterns section (ENG_PAT_8THS, ENG_SWING8_FMT); 79 (1.43, patchbin.ts FORMAT_1_43): a pattern's own swing in its rate byte's top half and a song entry's repeat count in its pattern byte's top bits (ENG_RT, ENG_SONG_REP, ENG_SWING_FMT); 78 (1.41, patchbin.ts FORMAT_1_41): the Quantizer's root input, move and order appended (QUANT_I_ROOT, QUANT_P_MOVE, QUANT_P_ORDER, quant_glide); 77 (1.40, patchbin.ts FORMAT_1_40): the label rules in the device pages section (ENG_LABELS: rules P, T, C and the text table D, D-1707); 76 (1.39, patchbin.ts FORMAT_1_39): the Quantizer's custom scales after the wavetables (ENG_SCALES, #1710) and its scales past format 75's eleven; 75 (1.36, patchbin.ts FORMAT_1_36): the Sampler module type (T_SAMPLER, docs/ledger/samples.md D-1612); 74 (1.34, patchbin.ts FORMAT_1_34): the Speak module type, its phrases the record's data (T_SPEAK, #1553); 73 (1.33, patchbin.ts FORMAT_1_33): the Note Out module type (T_NOUT, D-1271) and the cables' gains and offsets in the side section (ENG_SCALED, #1475); 72 (1.31, patchbin.ts FORMAT_1_31): the Stereo utility module type (T_STUTIL, #1324); 71 (1.30, patchbin.ts FORMAT_1_30): the DX7 module type, its packed voice the record's data (T_DX7, #1338); 70 (1.29, patchbin.ts FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (SHIFT_I_PM, SHIFT_P_PM, #1337); 69 (1.28.1, patchbin.ts FORMAT_1_28_1): the Harmonizer's `retrig` appended (HARM_P_RETRIG, #1329); 68 (1.28, patchbin.ts FORMAT_1_28): the Harmonizer's `invkeys` appended (HARM_P_INVKEYS, the inversion keys, #1311); 67 (1.27, patchbin.ts FORMAT_1_27): more than 128 modules (ENG_MAX_MODULES 254, #1286) and a device's member count past 127 (ENG_MEMBER_WIDE); 66 (1.26.3, patchbin.ts FORMAT_RACK): flag bit 14 is the FX rack instead of the master FX bus: the patch's effects and FX drawers (eng_rack_end, ENG_FX_EFFECTS, #1214); 65 (the release after 1.22, patchbin.ts FORMAT_1_23): the MIDI learn mappings as the binary's last section (eng_maps, ENG_MAPS, #1067); 64 (the release after 1.21, patchbin.ts FORMAT_1_22): the EQ type (T_EQ, #1107) appended after the Euclid, and the shorter panel labels, cables and Drum map row names (ENG_SLIM, D-1025); 63 (release 1.20, patchbin.ts FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid type (T_EUCLID, #1018) appended after the Limiter, and Steps notes' timing words, ratchets and micro timing (ENG_TIME_BIT, #675, #677); 62 (release 1.19, patchbin.ts FORMAT_1_19): the Low pass gate (T_LPG, #1018) and the Limiter (T_LIMIT, #1019) types appended after the Harmonizer; 61: a cable into a Part's priority input (PART_I_PRIORITY, #976); 60: trig conditions, a note's condition word after it (ENG_NOTE_COND, #674); 59: the stored pattern links (ENG_FLAG_LINKS, #901) after the P-locks; 58: the Oscillator's `phase` (where sync restarts the cycle, #691) appended; 57: the ADSR's `ads` (release at the decay's time, D-745) appended; 56: Env L/R's `curve` (a linear fall, #689) appended; 55: optional validated master FX bus after format54 origins and before macro ranges */
+#define ENG_PATCH_VERSION 82   /* 82: packed binaries (ENG_PACKED, #1450); 81: live knob motion in the lock records (ENG_MOTION_FMT, #2131); 80 (1.44, patchbin.ts FORMAT_1_44): SWING NOTE, the 8THS mask of a track in the patterns section (ENG_PAT_8THS, ENG_SWING8_FMT); 79 (1.43, patchbin.ts FORMAT_1_43): a pattern's own swing in its rate byte's top half and a song entry's repeat count in its pattern byte's top bits (ENG_RT, ENG_SONG_REP, ENG_SWING_FMT); 78 (1.41, patchbin.ts FORMAT_1_41): the Quantizer's root input, move and order appended (QUANT_I_ROOT, QUANT_P_MOVE, QUANT_P_ORDER, quant_glide); 77 (1.40, patchbin.ts FORMAT_1_40): the label rules in the device pages section (ENG_LABELS: rules P, T, C and the text table D, D-1707); 76 (1.39, patchbin.ts FORMAT_1_39): the Quantizer's custom scales after the wavetables (ENG_SCALES, #1710) and its scales past format 75's eleven; 75 (1.36, patchbin.ts FORMAT_1_36): the Sampler module type (T_SAMPLER, docs/ledger/samples.md D-1612); 74 (1.34, patchbin.ts FORMAT_1_34): the Speak module type, its phrases the record's data (T_SPEAK, #1553); 73 (1.33, patchbin.ts FORMAT_1_33): the Note Out module type (T_NOUT, D-1271) and the cables' gains and offsets in the side section (ENG_SCALED, #1475); 72 (1.31, patchbin.ts FORMAT_1_31): the Stereo utility module type (T_STUTIL, #1324); 71 (1.30, patchbin.ts FORMAT_1_30): the DX7 module type, its packed voice the record's data (T_DX7, #1338); 70 (1.29, patchbin.ts FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (SHIFT_I_PM, SHIFT_P_PM, #1337); 69 (1.28.1, patchbin.ts FORMAT_1_28_1): the Harmonizer's `retrig` appended (HARM_P_RETRIG, #1329); 68 (1.28, patchbin.ts FORMAT_1_28): the Harmonizer's `invkeys` appended (HARM_P_INVKEYS, the inversion keys, #1311); 67 (1.27, patchbin.ts FORMAT_1_27): more than 128 modules (ENG_MAX_MODULES 254, #1286) and a device's member count past 127 (ENG_MEMBER_WIDE); 66 (1.26.3, patchbin.ts FORMAT_RACK): flag bit 14 is the FX rack instead of the master FX bus: the patch's effects and FX drawers (eng_rack_end, ENG_FX_EFFECTS, #1214); 65 (the release after 1.22, patchbin.ts FORMAT_1_23): the MIDI learn mappings as the binary's last section (eng_maps, ENG_MAPS, #1067); 64 (the release after 1.21, patchbin.ts FORMAT_1_22): the EQ type (T_EQ, #1107) appended after the Euclid, and the shorter panel labels, cables and Drum map row names (ENG_SLIM, D-1025); 63 (release 1.20, patchbin.ts FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid type (T_EUCLID, #1018) appended after the Limiter, and Steps notes' timing words, ratchets and micro timing (ENG_TIME_BIT, #675, #677); 62 (release 1.19, patchbin.ts FORMAT_1_19): the Low pass gate (T_LPG, #1018) and the Limiter (T_LIMIT, #1019) types appended after the Harmonizer; 61: a cable into a Part's priority input (PART_I_PRIORITY, #976); 60: trig conditions, a note's condition word after it (ENG_NOTE_COND, #674); 59: the stored pattern links (ENG_FLAG_LINKS, #901) after the P-locks; 58: the Oscillator's `phase` (where sync restarts the cycle, #691) appended; 57: the ADSR's `ads` (release at the decay's time, D-745) appended; 56: Env L/R's `curve` (a linear fall, #689) appended; 55: optional validated master FX bus after format54 origins and before macro ranges */
 #define ENG_LABELS 77                 /* the first format with the label rules in the device pages section (patchbin.ts
                                        * LABEL_RULES, D-1707): an empty page name on a later page of its device's group (part
                                        * > 0) is the page before's (rule P); a text may be ENG_TEXT_TYPE (rule T) or a reference
@@ -246,6 +246,18 @@ static inline int eng_flags_ok(const uint8_t *p)
  * 0 if it is cut short or malformed */
 uint32_t eng_panel_bytes(const uint8_t *p, uint32_t len, uint32_t at);
 
+/* The format whose binaries can be packed (#1450, patchbin.ts PACKED): bit 7 of the poly group count says so; one without it
+ * has format 81's layout. Packed: a group's record is its four settings, its note source, channel and keys, u8 the parts
+ * whose flaws follow and theirs (the other parts have none); the modules' group numbers take 4 bits, an even module's low;
+ * a module record's parameters are a 2-bit code each and then the values' bytes (engine.c eng_val_get); the cables are
+ * grouped, a count or a port past 14 in a byte of its own (engine.c cab_t) */
+#define ENG_PACKED 82
+static inline int eng_packed(const uint8_t *p) { return p[1] >= ENG_PACKED && (p[3] & 0x80u); }
+/* the poly groups the binary holds */
+static inline uint32_t eng_ngrp(const uint8_t *p) { return p[1] >= ENG_PACKED ? p[3] & 0x7Fu : p[3]; }
+/* where poly group g's record (0 ..) starts, with g = eng_ngrp the group numbers; past len when it is cut short */
+uint32_t eng_group_at(const uint8_t *p, uint32_t len, uint32_t g);
+
 /* where the panel section of a patch binary starts: after the 8 header bytes, the poly groups' records (ENG_GROUP_REC each,
  * header byte 3 = their count) and, with any group, one membership byte per module. 0 if the binary is too short. */
 static inline uint32_t eng_panel_at(const uint8_t *p, uint32_t len)
@@ -253,8 +265,9 @@ static inline uint32_t eng_panel_at(const uint8_t *p, uint32_t len)
     uint32_t at;
     if (len < 8u)
         return 0;
-    at = 8u + ENG_GROUP_REC * p[3] + (p[3] ? p[2] : 0u);
-    return eng_panel_bytes(p, len, at) ? at : 0;
+    at = eng_group_at(p, len, eng_ngrp(p));
+    at += !eng_ngrp(p) ? 0u : eng_packed(p) ? (p[2] + 1u) / 2u : p[2];
+    return at <= len && eng_panel_bytes(p, len, at) ? at : 0;
 }
 
 /* where the module records start: after the panel section. 0 if the binary is too short. */
@@ -793,6 +806,13 @@ int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v);
  * master FX bus for an appended parameter, or too big for cap (left as it was). eng_narrow never narrows a binary raised
  * past ENG_WIDE. */
 int eng_rec_grow(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t npar);
+/* The A value of parameter `par` of the record at p[at], one it holds, in either form (ENG_PACKED), Q16 */
+int32_t eng_rec_get(const uint8_t *p, uint32_t at, uint32_t par);
+/* The same set to v. A packed value can take more or fewer bytes: what follows moves then (*len; `at` stays). 0, or -1 with
+ * nothing written when the binary would pass cap */
+int eng_rec_put(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t at, uint32_t par, int32_t v);
+/* The counted record at p[at] keeps its first npar parameters (the binary has no morph B set) */
+void eng_rec_shrink(uint8_t *p, uint32_t *len, uint32_t at, uint32_t npar);
 /* Before parameter `par` of module `mod` (one its record holds: eng_rec_grow first) gets a new A value in a counted
  * binary with a morph B set: a module with a B side whose B set leaves that parameter out (its B is its A) gets its A
  * value as an explicit B value, so the B side stays where it was (D-1005). *len grows by 4 at most; 0 = done (or nothing

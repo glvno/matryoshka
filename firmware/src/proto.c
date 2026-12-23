@@ -464,7 +464,9 @@ static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
     if (eng_b_keep(m1_cur, &m1_cur_len, M1_PATCH_MAX, mod, par))   /* (a module with a B side whose B set leaves this
                                                               * parameter out: its B value goes in first, D-1005) */
         return;
-    m1_put32(at + eng_rec_head(m1_cur[1]) + 4u * par, v);
+    if (eng_rec_put(m1_cur, &m1_cur_len, M1_PATCH_MAX, at, par, v))   /* (no room for a longer packed value, #1450: the budget keeps
+                                                              * it for every row, patchbin.ts packedRoom) */
+        return;
     m1_edited = 1;
 }
 
@@ -700,14 +702,14 @@ static uint32_t m1_ranges_at(const uint8_t *p, uint32_t len)
 static int m1_valid(const uint8_t *p, uint32_t len)
 {
     uint32_t at = eng_records_at(p, len);
-    if (!at || p[0] != 0xA1 || (p[1] > ENG_PATCH_VERSION || p[1] < ENG_PATCH_COMPAT_VERSION) || p[3] > POLY_MAX_GROUPS)
+    if (!at || p[0] != 0xA1 || (p[1] > ENG_PATCH_VERSION || p[1] < ENG_PATCH_COMPAT_VERSION) || eng_ngrp(p) > POLY_MAX_GROUPS)
         return 0;
     if (!eng_flags_ok(p))
         return 0;
     if (p[2] > ENG_MAX_MODULES || ((uint32_t)p[4] | (uint32_t)p[5] << 8) > ENG_MAX_CABLES)
         return 0;
-    for (uint32_t g = 0; g < p[3]; g++)
-        if (!eng_group_valid(p + 8u + ENG_GROUP_REC * g, p[1])) return 0;
+    for (uint32_t g = 0; g < eng_ngrp(p); g++)
+        if (!eng_group_valid(p + eng_group_at(p, len, g), p[1])) return 0;
     if (!(at = eng_maps_at(p, len)))                           /* the sections up to the master FX bus, past it the macro ranges */
         return 0;
     if (at < len && (!p[at] || p[at] > ENG_MAPS_MAX))          /* then the MIDI mappings (#1067), last */
@@ -1011,19 +1013,17 @@ static int m1_track_fit(uint32_t mod, int npar)
     const uint32_t *w, *now;
     int32_t v = eng_get_param(mod, STEPS_P_LEN);
     int n = eng_pattern_notes(mod, 0, &w), i;
-    uint32_t at, sec, cnt, k, b = 1, c = 0;
+    uint32_t at, sec, cnt, b = 1, c = 0;
     m1_patch_track(mod);
     m1_patch_param(mod, STEPS_P_LEN, v);
     at = m1_record(mod);
-    if (npar >= 0 && at && m1_cur[1] >= ENG_COUNTED && !(m1_cur[6] & 1u) && (k = eng_rec_npar(m1_cur, at)) > (uint32_t)npar) {   /* (no morph B set) */
-        m1_splice(at + 2u + 4u * (uint32_t)npar, 4u * (k - (uint32_t)npar), 0);
-        m1_cur[at + 1u] = (uint8_t)((m1_cur[at + 1u] & ~ENG_REC_COUNT) | (uint32_t)npar);
+    if (npar >= 0 && at && m1_cur[1] >= ENG_COUNTED && !(m1_cur[6] & 1u) && eng_rec_npar(m1_cur, at) > (uint32_t)npar) {   /* (no morph B set) */
+        eng_rec_shrink(m1_cur, &m1_cur_len, at, (uint32_t)npar);
         return 1;
     }
     if (n < 0 || !at || STEPS_P_LEN >= eng_rec_npar(m1_cur, at))
         return 0;
-    at += eng_rec_head(m1_cur[1]) + 4u * STEPS_P_LEN;
-    if (((uint32_t)m1_cur[at] | (uint32_t)m1_cur[at + 1u] << 8 | (uint32_t)m1_cur[at + 2u] << 16 | (uint32_t)m1_cur[at + 3u] << 24) != (uint32_t)v)
+    if (eng_rec_get(m1_cur, at, STEPS_P_LEN) != v)
         return 0;
     if (!(m1_cur[6] & 16u) && (m1_pat_clean() & 1u))  /* (pattern 1 a clean link, #1292: the store holds the engine's words,
                                                       * unless the edit went back) */

@@ -4,13 +4,15 @@
 // sections into a patch. Every format the encoder writes (WRITE_FLOOR .. VERSION) reads; an older or newer one, a wrong
 // magic or a binary that ends early is refused (null).
 import { DEFS, DRUM_ROWS, PANEL_BUTTONS } from './modules';
-import { MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX } from './patch';
+import { packBytes, unpackValue } from './pack';
+import { FLAW_NONE, MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX, type ParamDef } from './patch';
 import {
   BYPASS_BIT, COUNTED, DEV_TABLE, FLAG_CABLES3, FLAG_DEVICES, FLAG_EXTRAS, FLAG_INPUT_MAP, FLAG_INPUTS, FLAG_LINKS, FLAG_LOCKS, FLAG_MORPH,
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
   FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, LABEL_RULES, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, NAMES_BUILT, OLD_MASKS, POLY_ROW,
   PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
   typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS, FORMAT_MOTION,
+  PACKED, PACKED_BIT, toQ16,
 } from './patchbin';
 import { COUNT_ESC, lockMotion, type SongEntry } from './track';
 import { type WaveTable } from './wt-custom';
@@ -112,6 +114,17 @@ class Reader {
   get left(): number { return this.b.length - this.at; }
 }
 
+/** a packed record's parameters (patchbin.ts PACKED, pack.ts) */
+function packedParams(r: Reader, ps: ParamDef[]): number[] {
+  const codes = Array.from({ length: Math.ceil(ps.length / 4) }, () => r.u8());
+  return ps.map((pd, j) => {
+    const code = codes[j >> 2] >> 2 * (j & 3) & 3, n = code ? packBytes(code, r.b[r.at]) : 0, x = unpackValue(r.b, r.at, code, toQ16(pd.default));
+    if (x === null || r.at + n > r.b.length) throw new RangeError('not a packed value');
+    r.at += n;
+    return x;
+  });
+}
+
 /** the binary's sections, or null when this editor does not read it (see the top of this file) */
 export function parseBinary(bin: ArrayLike<number>): BinPatch | null {
   try {
@@ -138,17 +151,26 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   if (r.u8() !== 0xa1) return null;
   const v = r.u8();
   if (v < WRITE_FLOOR || v > VERSION) return null;
-  const nmod = r.u8(), ng = r.u8(), ncab = r.u16(), flags = r.u16();
+  const nmod = r.u8(), gb = r.u8(), ng = gb & ~PACKED_BIT, packed = gb !== ng, ncab = r.u16(), flags = r.u16();
+  if (packed && v < PACKED) return null;
   const groups: BinGroup[] = [];
   for (let g = 0; g < ng; g++) {
     const parts = r.u8(), assign = r.u8(), legato = r.u8(), priority = r.u8();
     const flaws: BinGroup['flaws'] = [];
     const s8 = (x: number): number => (x << 24) >> 24;
-    for (let k = 0; k < MAX_PARTS; k++) flaws.push({ detune: s8(r.u8()), drift: r.u8(), bright: s8(r.u8()), env: s8(r.u8()), level: r.u8() });
+    const flawed = (n: number): void => { for (let k = 0; k < n; k++) flaws.push({ detune: s8(r.u8()), drift: r.u8(), bright: s8(r.u8()), env: s8(r.u8()), level: r.u8() }); };
+    if (!packed) flawed(MAX_PARTS);
     const src = r.u8() - 1, channel = r.u8(), low = r.u8(), high = r.u8();
+    if (packed) {   // (the parts whose flaws it holds; the others have none)
+      const n = r.u8();
+      if (n > MAX_PARTS) return null;
+      flawed(n);
+      while (flaws.length < MAX_PARTS) flaws.push({ ...FLAW_NONE });
+    }
     groups.push({ parts: parts & 15, unisonParts: parts >> 4, assign, legato: legato & 0x3f, unison: !!(legato & 0x80), unisonShare: !!(legato & 0x40), priority: priority & 0x7f, steal: !(priority & 0x80), flaws, src, channel, low, high });
   }
-  const groupOf: number[] = ng ? Array.from({ length: nmod }, () => r.u8()) : new Array(nmod).fill(0);
+  const halves = packed && ng ? Array.from({ length: Math.ceil(nmod / 2) }, () => r.u8()) : [];
+  const groupOf: number[] = !ng ? new Array(nmod).fill(0) : packed ? Array.from({ length: nmod }, (_, i) => halves[i >> 1] >> 4 * (i & 1) & 15) : Array.from({ length: nmod }, () => r.u8());
   const panel = { switches: r.u16(), on: r.u16(), labels: [] as string[] };
   if (v >= SLIM) {
     const held = r.u8();
@@ -168,7 +190,7 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
       stereo = !!(c & REC_STEREO);
       if (n > def.params.length) return null;
     }
-    const m: BinModule = { type, bypass: !!(tb & BYPASS_BIT), stereo, params: Array.from({ length: n }, () => r.i32()), data: [], group: groupOf[i] };
+    const m: BinModule = { type, bypass: !!(tb & BYPASS_BIT), stereo, params: packed ? packedParams(r, def.params.slice(0, n)) : Array.from({ length: n }, () => r.i32()), data: [], group: groupOf[i] };
     if (def.paramInputs) {
       const mb = maskBytes(type);
       if (v < COUNTED) {
@@ -190,7 +212,18 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   const cables: BinCable[] = [];
   const port4 = (from: number, to: number, ports: number): BinCable => ({ from, to, fromPort: ports >> 4, toPort: ports & 15 });
   let cableForm: BinPatch['cableForm'] = 'wide';
-  if (flags & FLAG_CABLES3 && v >= SLIM) {
+  if (flags & FLAG_CABLES3 && packed) {   // (PACKED: a count or a port past 14 in a byte of its own)
+    cableForm = 'grouped';
+    const counts: number[] = [];
+    for (let k = 0; k < Math.ceil(nmod / 2); k++) { const b = r.u8(); counts.push(b & 15, b >> 4); }
+    counts.forEach((n, i) => { if (n === 15) counts[i] = r.u8(); });
+    for (let to = 0; to < nmod; to++) for (let k = 0; k < counts[to]; k++) {
+      const c = port4(r.u8(), to, r.u8());
+      if (c.fromPort === 15) c.fromPort = r.u8();
+      if (c.toPort === 15) c.toPort = r.u8();
+      cables.push(c);
+    }
+  } else if (flags & FLAG_CABLES3 && v >= SLIM) {
     cableForm = 'grouped';
     const counts: number[] = [];
     for (let k = 0; k < Math.ceil(nmod / 2); k++) { const b = r.u8(); counts.push(b & 15, b >> 4); }
