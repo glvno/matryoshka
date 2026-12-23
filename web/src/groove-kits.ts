@@ -52,10 +52,10 @@ function dropTrigSwitch(p: Patch, kit: AssemblyInst): void {
 export const CORE_KITS: Record<string, CoreKit> = {
   '808 Core': { from: '808 Kit', drop: ['tom', 'rim', 'claves', 'maracas', 'cymbal'], rows: { 'CP/MA': 'CP' },
     notes: "The 808 Kit's kick, snare, clap, hats and cowbell, without its toms, rim, claves, maracas and cymbal." },
-  '909 Core': { from: '909 Kit', drop: ['low tom', 'mid tom', 'high tom', 'rim', 'crash', 'ride'], simplify: dropSecondRows,
-    notes: "The 909 Kit's kick, snare, clap and hats with its accents, without its toms, rim, crash and ride." },
-  'Verona Core': { from: 'Verona Drum 1', drop: ['drum 2', 'multi', 'hi hat 2'], simplify: dropTrigSwitch,
-    notes: "Verona Drum 1's kick, drum 1, snare, clap and one hi-hat, open and closed, without its second drum and hi-hat and MULTI." },
+  '909 Core': { from: '909 Kit', drop: ['low tom', 'mid tom', 'high tom', 'crash', 'ride'], simplify: dropSecondRows,
+    notes: "The 909 Kit's kick, snare, clap, rim and hats with its accents, without its toms, crash and ride." },
+  'Verona Core': { from: 'Verona Drum 1', drop: ['multi', 'hi hat 2'], simplify: dropTrigSwitch,
+    notes: "Verona Drum 1's kick, both drums, snare, clap and one hi-hat, open and closed, without MULTI and its second hi-hat." },
 };
 
 /** modules of the kit that nothing reads any more, or that lost everything they passed on, go; a Drum map row that plays nothing is off */
