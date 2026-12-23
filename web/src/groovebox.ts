@@ -6,7 +6,7 @@ import { DEVICE } from './patchbin';
 import type { DeviceLink } from './device';
 import { GrooveFm1s, labelOf, LINK_BY_HAND, linkedNow, linkFm1s, play as playOn, refusal } from './groove-fm1s';
 import { askReplace, sendOverUnsaved } from './send-ask';
-import type { Instrument, PairResult, PartChoice } from './groove-pair';
+import type { Instrument, Limit, PairResult, PartChoice } from './groove-pair';
 import { newPart, patchesFor, type Lineup, type Plan } from './groove-plan';
 import type { Job, Reply } from './groove-worker';
 import './groovebox.css';
@@ -17,9 +17,12 @@ const kinds: { name: string; add: string; takes: (a: Instrument) => boolean }[] 
   { name: 'Poly', add: 'Add a poly', takes: a => (a.voices ?? 0) > 1 },
   { name: 'Free', add: 'Add any instrument', takes: () => true },
 ];
-/** Lineups that fit one FM-1 and were played in the emulator, in slot order. The first opens. */
+/** Lineups that fit one FM-1 and were played in the emulator, in slot order ('': an empty slot). The first opens. */
 const starts = [
   ['Light Kit', 'Shush 101', 'Algo Four'],
+  ['909 Core', 'Monolith D', '', 'Monolith D'],
+  ['808 Core', 'Shush 101', 'Algo Four'],
+  ['Verona Core', 'Shush 101', 'Algo Four'],
   ['Light Kit', 'Silver Box', 'Algo Four'],
   ['Light Kit', 'Silver Box', 'Expander S'],
   ['Perun 4', 'Silver Box', 'Algo Four'],
@@ -66,9 +69,9 @@ export interface GrooveHost {
 type Slots = (PartChoice | undefined)[];
 const fill = (names: string[]): Slots => kinds.map((_, i) => names[i] ? newPart(names[i]) : undefined);
 // Kept while the page is open, so closing the dialog loses nothing.
-let slots = fill(starts[0]), units = 1;
+let slots = fill(starts[0]), units = 1, limit: Limit = 'auto';
 /** the last choices that fit, for Undo */
-let good: { slots: Slots; units: number } | undefined;
+let good: { slots: Slots; units: number; limit: Limit } | undefined;
 /** Send sets FM-1 LINK up between two FM-1s */
 let linkThem = true;
 
@@ -115,13 +118,15 @@ export function openGroovebox(host: GrooveHost): void {
     if (!good) return;
     slots = structuredClone(good.slots);
     units = good.units;
+    limit = good.limit;
+    limits.value = String(limit);
     slots.forEach((_, i) => drawSlot(i));
     change();
     play.focus();
   });
   const start = el('select');
   start.setAttribute('aria-label', 'Start from a groovebox that fits');
-  start.append(new Option('Start from…', ''), ...starts.map((s, i) => new Option(s.join(' + '), String(i))));
+  start.append(new Option('Start from…', ''), ...starts.map((s, i) => new Option(s.filter(Boolean).join(' + '), String(i))));
   start.onchange = () => {
     slots = fill(starts[Number(start.value)]);
     start.value = '';
@@ -133,7 +138,14 @@ export function openGroovebox(host: GrooveHost): void {
   transport.append(play, status, undo, start, send1);
 
   const deck = el('div', '', 'gb-deck'), result = el('div', '', 'gb-result'), body = el('div', '', 'gb-body');
-  body.append(transport, deck, result);
+  // Main's voice limit, for each FM-1's patch
+  const limitRow = el('label', 'Voice limit', 'gb-limit'), limits = el('select'), auto = new Option('Auto', 'auto');
+  limits.append(auto, new Option('Off', '0'), ...[3, 4, 5, 6, 7, 8, 10, 12, 16].map(n => new Option(String(n))));
+  limits.value = String(limit);
+  limits.onchange = () => { limit = limits.value === 'auto' ? 'auto' : Number(limits.value); change(); };
+  limitRow.append(limits, el('span', 'When more notes sound at once, the one that has faded longest stops first.'));
+  limitRow.hidden = true;
+  body.append(transport, deck, limitRow, result);
   dialog.append(head, body);
   document.body.append(dialog);
   dialog.showModal();
@@ -159,7 +171,7 @@ export function openGroovebox(host: GrooveHost): void {
     });
   }
   const job = (choices: Slots, ask?: 'fits' | 'why', on = units): Job =>
-    ({ parts: choices.filter(p => p !== undefined), units: on, cpu: { ...cpuSettings }, ask });
+    ({ parts: choices.filter(p => p !== undefined), units: on, limit, cpu: { ...cpuSettings }, ask });
 
   // ---- hearing it: two bars in a loop, which go on through a change of instrument
   type Heard = 'all' | 0 | 1;
@@ -525,6 +537,10 @@ export function openGroovebox(host: GrooveHost): void {
   function show(lineup: Lineup, plan: Plan) {
     const solved = patchesFor(plan, lineup), dual = solved.length === 2;
     const at = slots.flatMap((p, i) => p ? [i] : []);
+    if (limit === 'auto') {
+      const each = solved.map(v => v.limit ? String(v.limit) : 'off');
+      auto.text = `Auto (${dual && each[0] !== each[1] ? `A ${each[0]}, B ${each[1]}` : each[0]})`;
+    } else auto.text = 'Auto';
     result.replaceChildren();
     hearButtons.clear();
     targetCells.length = 0;
@@ -605,6 +621,7 @@ export function openGroovebox(host: GrooveHost): void {
     const id = ++revision;
     machine.forEach((b, i) => b.setAttribute('aria-pressed', String(units === i + 1)));
     undo.hidden = true;
+    limitRow.hidden = !slots.some(p => p && (catalog.find(a => a.name === p.name)?.voices ?? 0) > 1);
     status.classList.remove('gb-warn');
     if (!slots.some(Boolean)) {
       patches = [];
@@ -622,7 +639,7 @@ export function openGroovebox(host: GrooveHost): void {
       deck.removeAttribute('aria-busy');
       result.inert = false;
       if (lineup.plans.length) {
-        good = structuredClone({ slots, units });
+        good = structuredClone({ slots, units, limit });
         return show(lineup, lineup.plans[0]);
       }
       patches = [];

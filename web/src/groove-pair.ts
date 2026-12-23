@@ -27,11 +27,15 @@ import { FM1_PRESETS } from './presets';
 import type { StepNote } from './track';
 
 type Voice = number | null;
+/** Main's voice limit (D-1144): the most voices that sound at once, 0 none, or 'auto' */
+export type Limit = number | 'auto';
 type Performance = { arp: boolean; harmony: boolean; sidechainOut: boolean; sidechainIn: boolean };
 export type Instrument = Performance & { name: string; voices: Voice; fx: boolean; drums: boolean; factory: boolean; notes: string };
 export type PartChoice = Partial<Performance> & { name: string; minVoices: number; keepFx: boolean };
 export type PairResult = {
   patch: Patch | null; voices: Voice[]; effects: string; free: number; cpu: number; room: boolean;
+  /** the patch's voice limit, 0 none */
+  limit: number;
   /** what each part kept of its own effects (null: it has none), and whether they share a delay and a reverb */
   drawers: (Drawer | null)[]; shared: boolean;
   reasons: string[]; changes: string[];
@@ -167,7 +171,7 @@ const patchNames: Record<string, string> = {
 const initials = (name: string) => name.includes(' ') ? name.split(' ').map(w => /^\d+$/.test(w) ? w : w[0]).join('') : name.slice(0, 3);
 type Group = {
   parts: Spec[]; choices: PartChoice[]; names: string[]; labels: string[]; jobs: Role[];
-  stock: Voice[]; minimum: Voice[]; original: number; required: number;
+  stock: Voice[]; minimum: Voice[]; original: number; required: number; limit: number;
 };
 // One bit per part, not per instrument: identical cards can have different protected drawers. `inserts`: the parts that
 // send to the shared Delay and Reverb in place of their own and keep their other effects.
@@ -202,10 +206,11 @@ function receiver(p: Patch, card: AssemblyInst, output: number, name: string): M
 }
 
 /** Build the wiring once per effects choice. Adjust notes, labels and VOICES tops in place during the search. */
-function build({ parts, choices, names, labels, jobs }: Group, fx: Fx): Candidate {
+function build({ parts, choices, names, labels, jobs, limit }: Group, fx: Fx): Candidate {
   const p = newPatch(DEFS, parts.map(s => patchNames[s.name] ?? s.name).join(' + '));
   const [main, out] = p.modules;
   main.params.tempo = 120;
+  main.params.limit = limit;
   out.params.level = .5 / parts.length;
   out.x = 2200;
   out.y = 550;
@@ -426,7 +431,11 @@ type Fit = {
   free: number; cpu: number; room: boolean; score: number;
 };
 
-function prepare(choices: PartChoice[]): Group | string {
+/** 'auto': three or more instruments with a poly one play five voices at once */
+const limitFor = (parts: Spec[], limit: Limit): number =>
+  limit !== 'auto' ? limit : parts.length > 2 && parts.some(s => (s.voices ?? 0) > 1) ? 5 : 0;
+
+function prepare(choices: PartChoice[], limit: Limit): Group | string {
   if (choices.length < 1 || choices.length > 4) return 'Choose one to four instruments for one FM-1.';
   instruments();
   const parts: Spec[] = [], names: string[] = [], labels: string[] = [];
@@ -456,7 +465,7 @@ function prepare(choices: PartChoice[]): Group | string {
   }
   const stock = parts.map(p => p.voices);
   const minimum = stock.map((v, i) => v === null ? null : Math.max(1, choices[i].minVoices));
-  return { parts, choices, names, labels, jobs: roles(parts), stock, minimum, original, required };
+  return { parts, choices, names, labels, jobs: roles(parts), stock, minimum, original, required, limit: limitFor(parts, limit) };
 }
 
 /** With one note per track, group records are fixed size and lowering VOICES can only add a cap.
@@ -497,8 +506,8 @@ function impossibleDry(group: Group, { set }: Candidate): boolean {
 }
 
 /** Only existence matters here. Do not rank, materialize a voice grid, or build another patch after a hit. */
-export function canFitGroup(choices: PartChoice[]): boolean {
-  const group = prepare(choices);
+export function canFitGroup(choices: PartChoice[], limit: Limit = 0): boolean {
+  const group = prepare(choices, limit);
   if (typeof group === 'string' || choices.filter(c => c.arp).length > DEVICE.arps
       || choices.filter(c => c.harmony).length > DEVICE.harms) return false;
   const treatments = options(group);
@@ -537,8 +546,8 @@ function shortfall(group: Group, { set, budget }: Candidate) {
 }
 
 /** Why a group that canFitGroup refuses does not fit, without searching for a fit again. */
-export function whyNot(choices: PartChoice[]): string[] {
-  const group = prepare(choices);
+export function whyNot(choices: PartChoice[], limit: Limit = 0): string[] {
+  const group = prepare(choices, limit);
   if (typeof group === 'string') return [group];
   return shortfall(group, build(group, options(group).find(fx => !fx.shared && fx.mask === group.required)!)).reasons;
 }
@@ -547,9 +556,9 @@ export function solvePair(a: PartChoice, b: PartChoice): PairResult {
   return solveGroup([a, b]);
 }
 
-export function solveGroup(choices: PartChoice[]): PairResult {
-  const failure: PairResult = { patch: null, voices: [], effects: '', free: 0, cpu: 0, room: false, drawers: [], shared: false, reasons: [], changes: [] };
-  const group = prepare(choices);
+export function solveGroup(choices: PartChoice[], limit: Limit = 0): PairResult {
+  const failure: PairResult = { patch: null, voices: [], effects: '', free: 0, cpu: 0, room: false, limit: 0, drawers: [], shared: false, reasons: [], changes: [] };
+  const group = prepare(choices, limit);
   if (typeof group === 'string') return { ...failure, reasons: [group] };
   const { parts, stock, minimum, names, labels } = group;
   const treatments = options(group);
@@ -643,5 +652,5 @@ export function solveGroup(choices: PartChoice[]): PairResult {
   if (free > stockFree) changes.push(`Saves ${free - stockFree} patch bytes.`);
   if (stockCpu - cpu >= .05) changes.push(`Estimated CPU drops from ${stockCpu.toFixed(1)}% to ${cpu.toFixed(1)}%.`);
   const drawers = parts.map((s, i) => s.fx ? drawerFor(fx, i) : null);
-  return { patch, voices, effects, cpu, free, room, drawers, shared: fx.shared, reasons: [], changes };
+  return { patch, voices, effects, cpu, free, room, limit: group.limit, drawers, shared: fx.shared, reasons: [], changes };
 }

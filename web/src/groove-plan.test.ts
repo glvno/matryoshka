@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest';
 import { encodePatch } from './patchbin';
 import { cpuSettings } from './cpu';
+import type { Limit } from './groove-pair';
 import { newPart, patchesFor, Planner } from './groove-plan';
 
 it('finds room by moving a previous pick and rejects a fourth instrument with no compatible split', () => {
@@ -61,4 +62,22 @@ it('prefers a sidechain sender on the other FM-1 and considers a three plus one 
   for (const part of parts.slice(1)) part.sidechainIn = true;
   const lineup = planner.arrange(parts, 2);
   expect(lineup.plans[0]).toEqual({ groups: [[0], [1, 2, 3]], unmatched: [] });
+});
+
+it('writes the voice limit into the patch: Auto is five for three instruments with a poly one, else none', () => {
+  const trio = ['808 Core', 'Shush 101', 'Algo Four'].map(newPart);
+  const written = (limit: Limit, parts = trio) => {
+    const r = new Planner(limit).arrange(parts, 1).results[(1 << parts.length) - 1];
+    expect(r.patch!.modules.find(m => m.type === 'fm1')!.params.limit).toBe(r.limit);
+    return r;
+  };
+  const free = written(0), auto = written('auto');
+  expect([free.limit, auto.limit, written(8).limit]).toEqual([0, 5, 8]);
+  expect(auto.voices[2]!).toBeGreaterThanOrEqual(free.voices[2]!);   // (the limit leaves room for more allotted voices)
+  expect(written('auto', trio.slice(1)).limit).toBe(0);
+  expect(written('auto', ['909 Core', 'Monolith D', 'Monolith D'].map(newPart)).limit).toBe(0);
+  // Eight allotted voices cost no more than the five that may sound.
+  trio[2].minVoices = 8;
+  cpuSettings.warnOnly = true;
+  try { expect(written('auto').cpu).toBeLessThan(written(0).cpu - 10); } finally { cpuSettings.warnOnly = false; }
 });

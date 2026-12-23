@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { canFitGroup, solveGroup, type PairResult, type PartChoice } from './groove-pair';
+import { canFitGroup, solveGroup, type Limit, type PairResult, type PartChoice } from './groove-pair';
 
 export const newPart = (name: string): PartChoice => ({ name, minVoices: 1, keepFx: false });
 export type Plan = { groups: number[][]; unmatched: number[] };
@@ -26,12 +26,13 @@ export const patchesFor = (plan: Plan, lineup: Lineup) => plan.groups.map(group 
 export class Planner {
   private known = new Map<string, boolean>();
   private solved = new Map<string, PairResult>();
+  constructor(readonly limit: Limit = 0) {}
 
   private possible(choices: PartChoice[]) {
     const key = JSON.stringify(choices);
     let fits = this.known.get(key);
     if (fits === undefined) {
-      fits = canFitGroup(choices);
+      fits = canFitGroup(choices, this.limit);
       this.known.set(key, fits);
     }
     return fits;
@@ -51,7 +52,7 @@ export class Planner {
       const choices = group.map(i => parts[i]);
       const key = JSON.stringify(choices);
       const result = keep.get(key) ?? this.solved.get(key) ??
-        (this.known.get(key) === false && units > 1 ? null : solveGroup(choices));
+        (this.known.get(key) === false && units > 1 ? null : solveGroup(choices, this.limit));
       if (result) {
         this.known.set(key, !!result.patch);
         if (result.patch) keep.set(key, result);
