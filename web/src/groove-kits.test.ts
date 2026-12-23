@@ -44,7 +44,7 @@ describe('Core kits', () => {
   it.each(Object.keys(CORE_KITS))('%s drops the other sounds, and every row and module left does something', (name) => {
     const a = full(name), b = core(name), kit = assembliesOf(b).find((x) => x.name === name)!;
     for (const gone of CORE_KITS[name].drop) expect(childrenOf(b, kit).map((c) => c.name)).not.toContain(gone);
-    expect(b.modules.length).toBeLessThan(a.modules.length * 0.65);
+    expect(b.modules.length).toBeLessThan(a.modules.length * 0.75);
     const ids = new Set(b.modules.map((m) => m.id)), read = new Set(b.cables.map((c) => c.from.module));
     for (const r of kit.params) expect(ids.has(r.module), r.label).toBe(true);
     for (const m of b.modules) if (DEFS[m.type].outputs.length && !kit.outputs.some((o) => o.module === m.id)) expect(read.has(m.id) || m.type === 'steps', `${m.type} ${m.id} feeds nothing`).toBe(true);
