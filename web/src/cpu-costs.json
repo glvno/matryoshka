@@ -1494,51 +1494,51 @@
  "checks": [
   {
    "name": "Monolith D",
-   "cycles": 193290
+   "cycles": 193314
   },
   {
    "name": "Oracle V",
-   "cycles": 692338
+   "cycles": 692358
   },
   {
    "name": "Silver Box",
-   "cycles": 129132
+   "cycles": 129156
   },
   {
    "name": "Hera 6",
-   "cycles": 705263
+   "cycles": 705281
   },
   {
    "name": "Sallen 20",
-   "cycles": 245058
+   "cycles": 245082
   },
   {
    "name": "Expander S",
-   "cycles": 852696
+   "cycles": 852720
   },
   {
    "name": "Algo Four",
-   "cycles": 954583
+   "cycles": 954607
   },
   {
    "name": "Canvas",
-   "cycles": 371414
+   "cycles": 371424
   },
   {
    "name": "Wanderer",
-   "cycles": 244052
+   "cycles": 244076
   },
   {
    "name": "Briefcase 3",
-   "cycles": 403159
+   "cycles": 403175
   },
   {
    "name": "Io 4",
-   "cycles": 450949
+   "cycles": 450967
   },
   {
    "name": "Vernon 100",
-   "cycles": 292783
+   "cycles": 292807
   },
   {
    "name": "8 Lire",
@@ -1558,15 +1558,15 @@
   },
   {
    "name": "808 Kit",
-   "cycles": 623214
+   "cycles": 623222
   },
   {
    "name": "909 Kit",
-   "cycles": 628416
+   "cycles": 628423
   },
   {
    "name": "Cassia 1",
-   "cycles": 768101
+   "cycles": 768119
   },
   {
    "name": "Verona Drum 1",
@@ -1574,7 +1574,7 @@
   },
   {
    "name": "Shush 101",
-   "cycles": 188102
+   "cycles": 188126
   },
   {
    "name": "Acid, 4 parts",

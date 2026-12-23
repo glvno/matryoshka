@@ -6372,6 +6372,33 @@ const presetAt = (p: Patch, at: number, members: string[], rows: [string, string
   return [[at, 'pbeg', 0], ...members.map((t): Ev => [at, 'pmem', ix(t)]),
     ...rows.map(([t, n, v]): Ev => [at, 'ppar', ix(t) * 256 + DEFS[t].params.findIndex((q) => q.name === n), Math.round(v * 65536)]), [at, 'pend', 0]];
 };
+// Silver Box's stepped turn: enable a cold Chorus as its taps shorten over the preset glide.
+{
+  const name = 'preset-chorus', at = 128 * 4;
+  const p = make(name, (add, wire) => {
+    add('fm1', 0, 0);
+    const dc = add('const', 0, 0, { value: 0.125 }), out = add('output', 0, 0, { level: 1 });
+    wire(dc, 'out', out, 'l');
+    wire(dc, 'out', out, 'r');
+  });
+  const ch = insertEffect(p, addDrawer(p, 'output'), { type: 'chorus' });
+  bypassAssembly(p, ch, true);
+  setKind(p, 'edit', 'bypass');
+  setTarget(p, 'edit', { asm: ch.id });
+  setSwitches(p, 'edit', true);
+  tests[name] = p;
+  // A drawer can have paired kernels. Glide both copies of every card row, not just the first.
+  const ev: Ev[] = [[0, 'bon', 4], [at, 'boff', 4], [at, 'pbeg', 0]];
+  const values = { depth: 0.16, rate: 0.3, mix: 0.14 };
+  for (const [i, m] of p.modules.entries()) if (m.type === 'chorus') {
+    ev.push([at, 'pmem', i]);
+    for (const [param, value] of Object.entries(values))
+      ev.push([at, 'ppar', i * 256 + DEFS.chorus.params.findIndex(q => q.name === param), Math.round(value * 65536)]);
+  }
+  ev.push([at, 'pend', 0]);
+  events[name] = ev;
+  ends[name] = at + 128 * 16;
+}
 const presetKit = (name: string, dly: boolean, members: string[], rows: [string, string, number][], voices = 1): void => {
   kit(name, (add, wire) => {
     const kb = add('fm1', 0, 0), osc = add('osc', 0, 0, { wave: 2, level: 0.5 }), flt = add('filter', 0, 0, { cutoff: 400, res: 0.3 });

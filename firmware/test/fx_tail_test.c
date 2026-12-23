@@ -4,6 +4,7 @@
  * build/fx-tail-test
  * Integration separately loads actual FX racks (format 66) and master FX buses (55..65) through eng_load. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "engine.c"
 
@@ -32,7 +33,10 @@ static stage_t *setup(uint32_t type)
     for (i = 0; i < MAX_OUT; i++) inst.out[i] = dummy_out;
     inst.in[DEFS[type].thru] = input;
     inst.out[0] = left;
-    if (type == T_DELAY) {
+    if (type == T_CHORUS) {
+        inst.out[1] = right;
+        inst.s.ch.buf = line;
+    } else if (type == T_DELAY) {
         inst.out[1] = right;
         inst.s.dly.buf = line;
         inst.s.dly.len = DELAY_LEN;
@@ -67,6 +71,39 @@ static uint64_t render(uint32_t frames, int32_t value)
     }
     one.run[0] = fx.run[0];
     return energy;
+}
+
+/* A constant input exposes either tap jumping from the empty line to live sound. Keep the previous
+ * sample across block boundaries: Silver Box's moving right tap crosses that edge at sample 640. */
+static void chorus_transition(void)
+{
+    stage_t *stage = setup(T_CHORUS);
+    stage->run[0].gain = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        int32_t x = pass ? -8192 : 8192, l = x, r = x, peak = 0;
+        if (pass) {
+            stage->on = 0;
+            render(37, -x);
+            render(FX_RAMP, -x);
+            stage->on = 1;
+        }
+        for (int block = 0; block < 16; block++) {
+            int k = pass ? 0 : (block < 10 ? block + 1 : 10);
+            effective[CHORUS_P_DEPTH] = 32768 - 22282 * k / 10;
+            effective[CHORUS_P_RATE] = 39322 - 19661 * k / 10;
+            effective[CHORUS_P_MIX] = 32768 - 23593 * k / 10;
+            render(ENG_BLOCK, x);
+            for (uint32_t i = 0; i < ENG_BLOCK; i++) {
+                if (abs(left[i] - l) > peak) peak = abs(left[i] - l);
+                if (abs(right[i] - r) > peak) peak = abs(right[i] - r);
+                l = left[i];
+                r = right[i];
+            }
+            if (!block) CHECK(abs(l) < abs(x) && abs(r) < abs(x), "Chorus ramps away from dry before either new tap arrives");
+        }
+        CHECK(peak <= (pass ? 16 : 256), "Chorus taps enter smoothly on both sides, including across blocks");
+        CHECK(abs(l - x) <= 1 && abs(r - x) <= 1, "both Chorus taps reach full level after the ramp");
+    }
 }
 
 static void skip_record(void)
@@ -144,6 +181,7 @@ int main(void)
 {
     stage_t *stage;
     uint32_t i;
+    chorus_transition();
     skip_record();
     rack_record();
     stage = setup(T_DELAY);
