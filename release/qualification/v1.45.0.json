@@ -1,0 +1,687 @@
+{
+  "schema": 1,
+  "version": "1.45.0",
+  "firmware_product": "FM-1_7014500",
+  "source_commit": "8ead3f1e09f5435c859ef1558d563ce5b059fe90",
+  "source_tree": "1b3c94167b59ea4f6af2760ffc5f1943e21a9faf",
+  "frozen_commit": "8ead3f1e09f5435c859ef1558d563ce5b059fe90",
+  "editor_commit": "23d66496025c070964091491f57e9889d6cb3aa6",
+  "editor_source": "Merged #2159. Same firmware/ and tools/ as the release build. No changes to editor code in the release record.",
+  "plan": "D-1783, D-1784, D-1785. Issues #552 and #2131. No groovebox or custom layouts.",
+  "release_approval": {
+    "owner": "michael glaviano",
+    "date": "2026-12-24",
+    "source": "Owner in chat, relayed by the main agent",
+    "quote": "i'm pleased with 1.45, let's release it",
+    "scope": "Publish MODERN and LEGACY from run 51269526601, paired with the editor from #2159. No other release or play-test checklist is covered.",
+    "exception_quote": "publish anyway, i've been playing the prototype and the controls are great",
+    "exception": "For 1.45.0 only, the owner accepts playing MODERN on the groovebox prototype in place of both the GAUZE sign-off (D-1780) and his device check of the release package (D-105). The prototype has a different sound engine. He did not specify which FM-1 he played. This is not an owner play-test of either 1.45.0 package or of LEGACY."
+  },
+  "build": {
+    "workflow": "release.yml",
+    "run": 51269526601,
+    "attempt": 1,
+    "options": {
+      "ENG_AOT": 0,
+      "ENG_RAMCODE": 1,
+      "ENG_BUF_REUSE": 1,
+      "FELUCCA_SPEED": "-O2",
+      "defines": {
+        "ENG_AOT": "0",
+        "ENG_BUF_REUSE": "1"
+      },
+      "FELUCCA_USB_LAYOUT": null
+    },
+    "variant_defines": {
+      "modern": {
+        "normal": {
+          "M1_EMU_MIDI": "0"
+        },
+        "bridge": {
+          "M1_EMU_MIDI": "1"
+        }
+      },
+      "legacy": {
+        "normal": {
+          "M1_EMU_MIDI": "0"
+        },
+        "bridge": {
+          "M1_EMU_MIDI": "1"
+        }
+      }
+    },
+    "verification": "Compared download, SHA256SUMS, manifest, package sidecars, editor copies and every file in the zip. A separate clean build also matched the packages, apps, font and both factory regions.",
+    "artifact": 17636251969,
+    "archive_sha256": "8eb8f348e65e0b41fd91e3da3384ea4bf0e82cf678b61c5cd2fef67cec511873"
+  },
+  "build_manifest_sha256": "565155b53e86316e35e76b87fda223c057a146d80b5e7e9e86fe77cfaa81f3d8",
+  "artifacts": {
+    "modern": {
+      "package": {
+        "name": "matryoshka-1.45.0.fwsc",
+        "size": 610615,
+        "sha256": "e843d34cafddebd9e06dfd220a874df155629b78cbb87307cab07c40ea2e3699"
+      },
+      "app": {
+        "name": "matryoshka-1.45.0-app.bin",
+        "size": 578076,
+        "sha256": "0bc649ccc2168a7aa9b8dc67784aea457bca98975b94e23da5e9f6532c3ac435"
+      },
+      "sidecar": {
+        "name": "matryoshka-1.45.0.json",
+        "size": 488,
+        "sha256": "638157fbd3f69416a86133a2e1e60c1fe6971d9f06b4f42eb30013ccd0798314"
+      },
+      "bridge": {
+        "name": "matryoshka-emu.bin",
+        "size": 572744,
+        "sha256": "54a2496e1417d2679b8e9a4767c9b5dd65d52c41367ef2bbebe6b581b98c4b34"
+      },
+      "factory": {
+        "name": "matryoshka-factory.bin",
+        "sha256": "6b64a8e5c89097ab566f157c7db1047488e9a6c8dae91205d2000f674f53cc41"
+      },
+      "bundled_sidecar_sha256": "25c2630a6d4bdf5f307fbe63ed63724809287d2b62f4e5c0ded8f1e69fce3ff8"
+    },
+    "legacy": {
+      "package": {
+        "name": "matryoshka-legacy-1.45.0.fwsc",
+        "size": 610615,
+        "sha256": "6d84ef80e236b676150ef95636f6048905ba33f01a188dc6d45f3864732bb4db"
+      },
+      "app": {
+        "name": "matryoshka-legacy-1.45.0-app.bin",
+        "size": 554152,
+        "sha256": "3dea07a6a3bc19884c945997579ab6e7aed7d794e94a66047f78339e2c5da9d4"
+      },
+      "sidecar": {
+        "name": "matryoshka-legacy-1.45.0.json",
+        "size": 495,
+        "sha256": "ad013b8bb52ca7772ba77a7a80f550520416f42f290c195455a73ffb1886b7e6"
+      },
+      "bridge": {
+        "name": "matryoshka-legacy-emu.bin",
+        "size": 548856,
+        "sha256": "671ba86d5e9cda7b752f8a1d457cd480bbb95076391d0523b840b0b19a52ea2e"
+      },
+      "factory": {
+        "name": "matryoshka-factory-legacy.bin",
+        "sha256": "9fee8d9b01424b2d09c737b5711fc21aca6c1d320310f2e0b327352dd9e19eda"
+      },
+      "bundled_sidecar_sha256": "a910f7a2c1fa031464ad0f872616744be7e624309b4db35c253068e45f872f25"
+    },
+    "font": {
+      "name": "matryoshka-1.45.0-font.bin",
+      "size": 40911,
+      "sha256": "65693e9c7679441840da15b1b7250cf3abc9edc64d5045e38c6da837cbab1745"
+    },
+    "zip_sha256": "ab4cd66a6469c37256d5f3642d2ff307becf73f47f757e165892c7ba8d3bab87",
+    "checksums_sha256": "738365316bfe1a33d9eb13516a8d6346a9782f2ab47b5b0b2225757044e447c6"
+  },
+  "factory_content": {
+    "version": 35,
+    "set": "5fb9dc"
+  },
+  "patch_format": "81 for recorded knob motion",
+  "checks": {
+    "modern": {
+      "boot": 60,
+      "smoke": 342,
+      "one_core": 10,
+      "affected_initial": "366 of 367 checks passed; failed: [3] rec count-in: the FM-1 starts after the bar, its Start reaching the editor",
+      "corrected_runner_passed": 89,
+      "hardware": {
+        "passed": 65,
+        "skipped": 3,
+        "reason": "Analog output mix is downstream of USB audio. No headphone result claimed.",
+        "receipt_sha256": "16da4063055293b3bc851fea590bb666a2c2820162d8bff33eb3fe77fc01706d"
+      },
+      "block_time_us_vs_1_44": {
+        "base": 1888.809,
+        "now": 1946.301,
+        "delta": 57.492,
+        "percent": 3.044
+      },
+      "no_comparable_quiet_window": [
+        "Monolith D",
+        "Shush 101",
+        "Silver Box",
+        "Wanderer"
+      ],
+      "flash_free_bytes": 3488,
+      "pool_free_bytes": 8420
+    },
+    "legacy": {
+      "boot": 60,
+      "smoke": 327,
+      "one_core": 10,
+      "affected_initial": "321 of 325 checks passed, 3 skipped (modernLock: a MODERN scenario: this firmware is the LEGACY image (D-1962); modernClear: a MODERN scenario: this firmware is the LEGACY image (D-1962); modernSel: a MODERN scenario: this firmware is the LEGACY image (D-1962)); failed: [1] scrounge armed: Scrounge opens again, nothing armed",
+      "corrected_runner_passed": 87,
+      "hardware": {
+        "passed": 65,
+        "skipped": 3,
+        "reason": "Analog output mix is downstream of USB audio. No headphone result claimed.",
+        "receipt_sha256": "5a85f2f70edaf55bbf7d6da567df75b12d507e3b9f7b9e4fa0a7b6f845d47cd9"
+      },
+      "block_time_us_vs_1_44": {
+        "base": 1888.809,
+        "now": 1935.747,
+        "delta": 46.938,
+        "percent": 2.485
+      },
+      "no_comparable_quiet_window": [
+        "Monolith D",
+        "Shush 101",
+        "Silver Box",
+        "Wanderer"
+      ],
+      "flash_free_bytes": 27412,
+      "pool_free_bytes": 8264
+    }
+  },
+  "emulator": {
+    "runner": "64a00841e38fb17869419cb8338213ae64cb1192",
+    "initial_commit": "6efa754b45d07ced0e2410413feb2d6777bb5b2b",
+    "initial": "Original MODERN 1174/1180; not a pass. Superseded palette, count-in and Chorus cases in affected runs. LEGACY 1126/1130 with four MODERN-only skips.",
+    "reuse": "Retain unaffected checks across candidate fixes. Rerun affected scenarios, boot, smoke and one-core on the frozen images. The two remaining scenario failures were resolved with test clock corrections in #2158.",
+    "replays": "Both failures were host-clock timeouts. Wait for the same predicates on FM-1 time. The LEGACY reload cleared the editor armed set before the previous ARM banner expired. No firmware changes or passes attributed to the original failed attempts.",
+    "replay_receipt_sha256": "1af125d3bc4e7ad98a7fcc5d7697dbc1eba4312ed4ddb7fdf0d308bdc105cf22"
+  },
+  "host": {
+    "change": "#2156: scheduler reset span and weight",
+    "head": "c90f8e42ffce900bf921a10194a58d2962189149",
+    "checks": "25 selected groups, guard, golden, AOT, buffer budget, host_test, exact_factory and exact_steps on one and two cores. No ThreadSanitizer claim.",
+    "receipt_sha256": "ac2e8f43752592dc3d5c29bdda2b55af5e619ed5b02c3eb59ded2c71c761226d"
+  },
+  "editor": {
+    "head": "c59c30fc923a47f293a10688e1618e0f29423b97",
+    "tests_passed": 669,
+    "files": 27,
+    "production_build": "passed",
+    "calibration": "380 measurements across both layouts; 107 cases in bounds. No headroom exception.",
+    "install": "tools/fm1_install_test.py: 62 tests, 7 skips; install-layout, flasher and upload-gate: 42 passed, 2 skipped. Production bundle and coverage installation verified."
+  },
+  "hardware_stress": {
+    "scrounge": "P01, +8 dB LOW, eight retriggered notes, edits and USB capture. 1,800 seconds of play without late blocks, overload, mute, shedding or restart. First capture ended at 1,599.9 seconds; separate supervised capture 301.2 seconds. Not one continuous recording.",
+    "kit909": "600.04 seconds, 87.87% peak; no late blocks or mutes. MODERN about 3% slower than 1.44.0 in paired quiet windows. Four patch comparisons inconclusive on each layout.",
+    "restore": "Rig A restored to 1.44.0 after qualification; stored data matched."
+  },
+  "coverage": {
+    "display": {
+      "schema": 1,
+      "reportSha256": "8b6271b3b5a2e00e1686844d40c44e01d8b9d18ae94baf0df03e5029394ba53b",
+      "measuredAt": "2026-12-23",
+      "measuredCommit": "29b297d3daf7b18a0e0bd543b8415704f452d661",
+      "sourceFingerprint": "5a05c74d370cd34a640bc77d8599050124a17e586e4fa74341122ae780fff9a8",
+      "sourceUrl": "https://github.com/glvno/matryoshka/issues/552#issuecomment-7987613631",
+      "measurementLabel": "candidate 29b297d3",
+      "targetRelease": "v1.45.0",
+      "display": "historical",
+      "qualification": "display-only",
+      "instrumentation": "All web tests except the slow renders (levels-*, headroom-*, kit909, audition-render); those pass separately without coverage."
+    },
+    "public_web": "4,729 passed, 9 skipped. Historical measurement, not a new full run on #2159.",
+    "slow_renders": {
+      "fromCommit": "a33cfbffb0ae064c52c38df45d22d39289dca8de",
+      "run": 51223560880,
+      "matchedJobs": [
+        158219270253,
+        158219270328,
+        158219270400,
+        158219270428,
+        158219270434,
+        158219270766
+      ],
+      "reason": "Only web changes since that green run are controls-chart code and tests. Device panel, help, protocol and test files changed; no engine, sound definitions or render inputs changed."
+    },
+    "private": "Cassia 1 backup migration, #2142: unresolved; not counted as passed."
+  },
+  "controls": {
+    "quick": "79 paths, 673 edges across 22 chart/fixture pairs",
+    "two_held": {
+      "source": "f5a887ced5c3c3afc17544c78b847ad22842e1aa",
+      "hosted_jobs": 43,
+      "local_commands": 247,
+      "local_transitions": 977946255,
+      "local_symbolic": 77,
+      "differences": 0,
+      "evidence_sha256": "831d91efdbfe81cf5121beee42d28cda7cc844ffb73ceee550a9fa5950e513d7"
+    },
+    "three_held": {
+      "source": "29b297d3daf7b18a0e0bd543b8415704f452d661",
+      "status": "Incomplete. Stopped at the owner’s request during travel. Resume only on the owner’s instruction. Not a pass. Defects found after publication go to 1.45.1.",
+      "planned_pairs": 239,
+      "clean_pairs": 49,
+      "transitions": 2331145320,
+      "completed": [
+        "S1+S5+S6/layers steprec-drum",
+        "S1/layers steps-drum",
+        "S1/layers steps-roll",
+        "mini steps-drum",
+        "S2/replace tracks-replace",
+        "S3/performance device",
+        "S3/performance device-tracks",
+        "S3/performance device-fx",
+        "S3/performance device-learn",
+        "S1 steps-drum",
+        "S1 steps-roll",
+        "S1 steps-drum-quick",
+        "S2 tracks",
+        "S2 tracks-multi",
+        "S2 tracks-quick",
+        "S1+S6 take-drum",
+        "S1+S6 take-roll",
+        "S2+S6 take-tracks",
+        "S3+S6 take-device",
+        "S1+S5+S6 steprec-drum",
+        "S1+S5+S6 steprec-live",
+        "S5 steprec-drum",
+        "S5 steprec-roll",
+        "S5 steprec-live",
+        "S5 steprec-quick",
+        "S3 device",
+        "S3 device-tracks",
+        "S3 device-fx",
+        "S3 device-learn",
+        "S3 device-quick",
+        "S7 menu",
+        "S7 menu-update",
+        "S7 menu-quick",
+        "S8 sandbox",
+        "S8 sandbox-quick",
+        "S1+S2 steps-drum",
+        "S1+S2 tracks",
+        "S1/play steps-drum",
+        "S1/play steps-roll",
+        "S1/play steps-drum-run",
+        "S1/play steps-roll-run",
+        "S2/play tracks",
+        "S2/play tracks-multi",
+        "S2/play tracks-run",
+        "S1+S6/play take-drum",
+        "S1+S6/play take-roll",
+        "S2+S6/play take-tracks",
+        "S3+S6/play take-device",
+        "S1+S5+S6/play steprec-drum"
+      ],
+      "model_or_host_differences": [
+        "S4 song",
+        "S4 song-row",
+        "S4 song-short",
+        "S4 song-empty",
+        "S4 song-quick",
+        "S8 cards",
+        "S8 cards-quick"
+      ],
+      "replay": "These seven passed separately with chart or host corrections, plus S4/play song-run. Neither those results nor samples count towards the frozen total.",
+      "unfinished_pairs": 183,
+      "unfinished": [
+        "S1+S5+S6/layers steprec-live",
+        "S1+S5+S6/keys steprec-drum",
+        "S1+S5+S6/keys steprec-live",
+        "S1+S5+S6/history steprec-drum",
+        "S1+S5+S6/history steprec-live",
+        "S1+S6/layers take-drum",
+        "S1+S6/layers take-roll",
+        "S1+S2/layers steps-drum",
+        "S1+S2/layers tracks",
+        "S1/keys steps-drum",
+        "S1/keys steps-roll",
+        "S1/keys steps-drum-run",
+        "S1/keys steps-roll-run",
+        "S1+S6/keys take-drum",
+        "S1+S6/keys take-roll",
+        "S1+S2/keys steps-drum",
+        "S1+S2/keys tracks",
+        "S1/history steps-drum",
+        "S1/history steps-roll",
+        "S1/history steps-drum-run",
+        "S1/history steps-roll-run",
+        "S1+S6/history take-drum",
+        "S1+S6/history take-roll",
+        "S1+S2/history steps-drum",
+        "S1+S2/history tracks",
+        "S1+S5+S6/play steprec-live",
+        "S5/play steprec-drum",
+        "S5/play steprec-roll",
+        "S5/play steprec-live",
+        "S4/play song",
+        "S4/play song-row",
+        "S4/play song-short",
+        "S4/play song-empty",
+        "S4/play song-run",
+        "S3/play device",
+        "S3/play device-tracks",
+        "S3/play device-fx",
+        "S3/play device-learn",
+        "S3/play device-run",
+        "S7/play menu",
+        "S7/play menu-update",
+        "S7/play menu-run",
+        "S8/play cards",
+        "S8/play sandbox",
+        "S8/play cards-run",
+        "S1+S2/play steps-drum",
+        "S1+S2/play tracks",
+        "S1/tempo steps-drum",
+        "S1/tempo steps-roll",
+        "S1/tempo steps-drum-run",
+        "S1/tempo steps-roll-run",
+        "S2/tempo tracks",
+        "S2/tempo tracks-multi",
+        "S2/tempo tracks-run",
+        "S1+S6/tempo take-drum",
+        "S1+S6/tempo take-roll",
+        "S2+S6/tempo take-tracks",
+        "S3+S6/tempo take-device",
+        "S1+S5+S6/tempo steprec-drum",
+        "S1+S5+S6/tempo steprec-live",
+        "S5/tempo steprec-drum",
+        "S5/tempo steprec-roll",
+        "S5/tempo steprec-live",
+        "S4/tempo song",
+        "S4/tempo song-row",
+        "S4/tempo song-short",
+        "S4/tempo song-empty",
+        "S4/tempo song-run",
+        "S3/tempo device",
+        "S3/tempo device-tracks",
+        "S3/tempo device-fx",
+        "S3/tempo device-learn",
+        "S3/tempo device-run",
+        "S7/tempo menu",
+        "S7/tempo menu-update",
+        "S7/tempo menu-run",
+        "S8/tempo cards",
+        "S8/tempo sandbox",
+        "S8/tempo cards-run",
+        "S1+S2/tempo steps-drum",
+        "S1+S2/tempo tracks",
+        "S2/layers tracks",
+        "S2/layers tracks-multi",
+        "S2+S6/layers take-tracks",
+        "S3+S6/layers take-device",
+        "S5/layers steprec-drum",
+        "S5/layers steprec-roll",
+        "S5/layers steprec-live",
+        "S4/layers song",
+        "S4/layers song-row",
+        "S4/layers song-short",
+        "S4/layers song-empty",
+        "S3/layers device",
+        "S3/layers device-tracks",
+        "S3/layers device-fx",
+        "S3/layers device-learn",
+        "S7/layers menu",
+        "S7/layers menu-update",
+        "S8/layers cards",
+        "S8/layers sandbox",
+        "S2/keys tracks",
+        "S2/keys tracks-multi",
+        "S2/keys tracks-run",
+        "S2+S6/keys take-tracks",
+        "S3+S6/keys take-device",
+        "S5/keys steprec-drum",
+        "S5/keys steprec-roll",
+        "S5/keys steprec-live",
+        "S4/keys song",
+        "S4/keys song-row",
+        "S4/keys song-short",
+        "S4/keys song-empty",
+        "S4/keys song-run",
+        "S3/keys device",
+        "S3/keys device-tracks",
+        "S3/keys device-fx",
+        "S3/keys device-learn",
+        "S3/keys device-run",
+        "S7/keys menu",
+        "S7/keys menu-update",
+        "S7/keys menu-run",
+        "S8/keys cards",
+        "S8/keys sandbox",
+        "S8/keys cards-run",
+        "S1/verbs steps-drum",
+        "S1/verbs steps-roll",
+        "S1/verbs steps-drum-run",
+        "S1/verbs steps-roll-run",
+        "S2/verbs tracks",
+        "S2/verbs tracks-multi",
+        "S2/verbs tracks-run",
+        "S1+S6/verbs take-drum",
+        "S1+S6/verbs take-roll",
+        "S2+S6/verbs take-tracks",
+        "S3+S6/verbs take-device",
+        "S1+S5+S6/verbs steprec-drum",
+        "S1+S5+S6/verbs steprec-live",
+        "S5/verbs steprec-drum",
+        "S5/verbs steprec-roll",
+        "S5/verbs steprec-live",
+        "S4/verbs song",
+        "S4/verbs song-row",
+        "S4/verbs song-short",
+        "S4/verbs song-empty",
+        "S4/verbs song-run",
+        "S3/verbs device",
+        "S3/verbs device-tracks",
+        "S3/verbs device-fx",
+        "S3/verbs device-learn",
+        "S3/verbs device-quick",
+        "S3/verbs device-run",
+        "S7/verbs menu",
+        "S7/verbs menu-update",
+        "S7/verbs menu-run",
+        "S8/verbs cards",
+        "S8/verbs sandbox",
+        "S8/verbs cards-run",
+        "S1+S2/verbs steps-drum",
+        "S1+S2/verbs tracks",
+        "S2/history tracks",
+        "S2/history tracks-multi",
+        "S2/history tracks-run",
+        "S2+S6/history take-tracks",
+        "S3+S6/history take-device",
+        "S5/history steprec-drum",
+        "S5/history steprec-roll",
+        "S5/history steprec-live",
+        "S4/history song",
+        "S4/history song-row",
+        "S4/history song-short",
+        "S4/history song-empty",
+        "S4/history song-run",
+        "S3/history device",
+        "S3/history device-tracks",
+        "S3/history device-fx",
+        "S3/history device-learn",
+        "S3/history device-run",
+        "S7/history menu",
+        "S7/history menu-update",
+        "S7/history menu-run",
+        "S8/history cards",
+        "S8/history sandbox",
+        "S8/history cards-run"
+      ],
+      "limits": "Only finished, clean, whole chart/fixture pairs count. No partial worker progress, sampled paths, or timing-infeasible events count. Tests compare one reachable representative per modeled state; not every possible input history.",
+      "interrupted": [
+        "S1+S6/layers take-drum",
+        "S1+S5+S6/play steprec-live",
+        "S1+S5+S6/layers steprec-live"
+      ],
+      "sampled": {
+        "priority": {
+          "pairs": 239,
+          "patterns": 1199565,
+          "comparisons": 2795486,
+          "differences": 0,
+          "hash": "3fe867361698a58b9c38b39ccca214d2fff3d5a36d3af0a38512ca0747ade57f"
+        },
+        "seeded": {
+          "pairs": 239,
+          "patterns": 166565,
+          "comparisons": 1340093,
+          "differences": 6,
+          "hash": "6372b1ae7fa8e13e1cdc2c3dc67b7113b371419ada463bb9c1ea24b87db1b7af"
+        },
+        "correctedHostAndChart": {
+          "pairs": 239,
+          "patterns": 166565,
+          "comparisons": 1339755,
+          "differences": 0,
+          "hash": "354d6ebdd693348eae57e1328c9f6163c1611456f590f2f1f795a1fc7378bca7"
+        },
+        "notes": "Separate, overlapping samples. Six original seeded mismatch classes traced to the model and host. Corrected repeat uses a separate worktree, not a pass on the original model."
+      },
+      "journal_snapshot_sha256": "5e716d1e615f8f227cc6fbf4b4f77416af7e20911cc2945e11b6db63db5f0b15",
+      "separate_scheduled_run": {
+        "run": 51548079638,
+        "source": "23d66496025c070964091491f57e9889d6cb3aa6",
+        "scope": "Not included in the local comparison. At review, 14 failed jobs on S4 and S8 repeated SONG-clear and Help differences or counted a masked ENV release during ARP. The cards chart applies the release even though the common chart and panel mask both edges. No firmware discrepancy identified in these examples."
+      }
+    }
+  },
+  "evidence": {
+    "summary": "https://github.com/glvno/matryoshka/issues/552#issuecomment-7987613631",
+    "two_held": "https://github.com/glvno/matryoshka/pull/2151#issuecomment-7989687645",
+    "qualification_index_sha256": "afcd1a88f7353ac5c1aa7008dc4b051e0e2f1626f59786933f65ed9a7c86a210",
+    "before_handoff_sha256": "53b157edf9e873f7e221ea75a7535ef53551fe70bcc2df676d975b0afdf93f5d",
+    "editor_sha256": "d88f705eb6a45cf4a930b3ca787745786e7381a35d1c1bfacede5496caf44da1",
+    "commands_and_results": {
+      "boot": {
+        "command_sha256": "3b320a34040e586af75c780ff7d706bb5420b986da0dccd057715aa6ac2374a6",
+        "log_sha256": "25f7855a601a50e54f3b7ced1c360e5f693e67e053f3b26924bb5c8c58bb82b9",
+        "exit": 0
+      },
+      "calibration": {
+        "command_sha256": "1523c10b58f05312027f24b219c03a38687ea21d7eb51ad355b9c66cde207b4b",
+        "log_sha256": "79a64ee00f929359d7fd3bf985be8754a16d531f10090763f48a12b3db7ba229",
+        "exit": 0
+      },
+      "clock-callers": {
+        "command_sha256": "ce991cb06c17911fa60e0b89644e8bd9057cdb2a225694f18388d34397b93b31",
+        "log_sha256": "b7b238c6002f95401f425b0c3e7b503c142a9cf3ce5c86e4f2b5f64cf4dbe8e2",
+        "exit": 0
+      },
+      "clock-checks": {
+        "command_sha256": "6d0b55ad029ecef23702bd58e666e478f5cf3ea47ceaa479204386d247d683a1",
+        "log_sha256": "e2697684f534bfcabb61168f061074ab26fb191c878d28f9f16e89f164068cb9",
+        "exit": 0
+      },
+      "clock-pinned": {
+        "command_sha256": "cc078f38d8094437fbb18c9d74d90d59f97f58f4ef00b63024e01dd168ff90d9",
+        "log_sha256": "fc0b5dff14a8421e2909453d421beddce4c49a3b1d2ac30431802b8035defff1",
+        "exit": 0
+      },
+      "emulator": {
+        "command_sha256": "a234b59f92cef1994b2ba2c1495533a99adbec95593b04bf02504fdc17f320ce",
+        "log_sha256": "fdd15b5429838718701f749a046f981f543036463c19f9110e9090640f6d4484",
+        "exit": 1
+      },
+      "fit-model": {
+        "command_sha256": "618df3e9b1264c41a0bb542aefcd1eee67d74058facc36694b0dfc3c19c4657c",
+        "log_sha256": "1956dda5e86083678f273359892a0fb2515df311fc54b14faed6f5b68437f917",
+        "exit": 0
+      },
+      "freeze": {
+        "command_sha256": "00149d69005a647759ab20dab0cc0e10f12aa7aa1d94d67cb677b1ea0fc82b61",
+        "log_sha256": "f408ef9fa4d5f24301211c5bb90688870074dabe71618678c3766abee85a62f1",
+        "exit": 0
+      },
+      "legacy-current": {
+        "command_sha256": "fb06960cfc50630bc2a223ba2df1502160e48d1d68f344093f5039f46a244e5f",
+        "log_sha256": "00a26dbabc2a6c6a0453f28a4b82114ce1cdaed36a85cd3162e462318c54ccf0",
+        "exit": 0
+      },
+      "legacy-device-safe": {
+        "command_sha256": "28cb03708b34678ff51c400c6cff380f422d4a3db93d06e58ead8a3075acb99f",
+        "log_sha256": "41659f940d8de91bf058f57ae4cdce777053985c0ad2a3bba202160ace6887f9",
+        "exit": 0
+      },
+      "legacy-extra": {
+        "command_sha256": "f047449cd4ec5e61a62eaaf15dc3ec07090f5e2ef8aeafe1b372ff9ceaafc4d8",
+        "log_sha256": "8d16c20e7a6b8c314469e9d7527bbec2d369c2c94921029b49fb9d611be99221",
+        "exit": 0
+      },
+      "legacy-late": {
+        "command_sha256": "5eb38fcf4312aacb99c87d3971c5751b0f157f7f839e23880f4ee3cd68cc09b4",
+        "log_sha256": "7f01cfe703657607dc5e9ea1937a4fa2d64f24143a3d1dbbc6a7ca6f786aa01f",
+        "exit": 0
+      },
+      "modern-current": {
+        "command_sha256": "81bb687cf6c4c18224fce24ff8da9c45a756c7f296e9131ac12902454f7e457d",
+        "log_sha256": "2b8f1fff6656e77afd05b6ff2139409191dccb8d2e9c36043a64de0ee1fa0a06",
+        "exit": 1
+      },
+      "modern-device-safe": {
+        "command_sha256": "f670af17fa705ee0dd49c7b11e8808a4b74c064da50eb70db82521cb5d943e8e",
+        "log_sha256": "709a2d1329390be7227d1a5bed429dbc3af1c13df4f04a8921994e987280ccb8",
+        "exit": 0
+      },
+      "modern-extra": {
+        "command_sha256": "005fe87732dfc73dc444442963276d6675de2604530bc39340baa76520dc8df1",
+        "log_sha256": "10bdc4400b4e5c3d30c48c9be7e869f8b1391ae2343995b14c8a4291d3d55825",
+        "exit": 0
+      },
+      "modern-late": {
+        "command_sha256": "d0b59a51c2ef2d6eda977fb119a382d2603f8e3f14a4e4215f08ab5fb83db863",
+        "log_sha256": "e3c38b0391048a38f9b3e9fa75d916211e6691b0af95b4a9c5f4660817ab73e9",
+        "exit": 0
+      },
+      "modern-reinstall": {
+        "command_sha256": "a2c4fedbe39710945f0012011a19055a87d50fbc502b8eb4bd2ad2d47ab5e450",
+        "log_sha256": "62e0c7161719af521c4c8c39b89f5eb3036d2d3812333b211c2011266d8bdbcb",
+        "exit": 0
+      },
+      "quick-proof": {
+        "command_sha256": "61675bb47bcf1b163e68677f421b6f3c554f04fc8ed3a796b749feec6599c962",
+        "log_sha256": "0a4e20c4d98333e2c7243dc8f2481828d5bc353c245dda9ee91e7fd07f1ce818",
+        "exit": 0
+      },
+      "record-clock": {
+        "command_sha256": "21b16e7996e8672ad192292d58f55cc23cd32aaf7ccc2a722c8a0a344802b394",
+        "log_sha256": "86c40d099c1464bb0e309f4d3637c6ee90c2bce50711d198256c0af4ad5594be",
+        "exit": 1
+      },
+      "recorder": {
+        "command_sha256": "f48ccb1a3cc0535ef6a512d17328f852e7c65702a8185876dea41763f9b69d5a",
+        "log_sha256": "5a8b942b3bb7dce126730858ddde2282ecda7256b4bf0e2abca23f5e68491852",
+        "exit": 0
+      },
+      "restore-slot": {
+        "command_sha256": "c0712c34dadf6b3c36317ae01edb74537a6fb4c8ea2bcdf7cbe506f670a5cc7d",
+        "log_sha256": "3546fc7a9ff619f79892767eeca4ff3da098aeac7f3003ffed93306956254566",
+        "exit": 0
+      },
+      "scrounge-usb": {
+        "command_sha256": "09bee7b9cd0e65d2b63d28f940e32ecf6a14d3be3e15059e9fbcfedf7128cc6c",
+        "log_sha256": "338687aff317959d39c3fffb08550820997500e44b4248d1058a34878e28e7eb",
+        "exit": 0
+      },
+      "soak-audio": {
+        "command_sha256": "90f22e63cddd1e65d16c219c438fca5c381ec606f4328d2df380b09810699c30",
+        "log_sha256": "8c2965ab472a948b3b190c6b5d54ce3d9acded75c4c529a6ff4e35473a98fc7b",
+        "exit": 1
+      },
+      "soak-play": {
+        "command_sha256": "ab2ad450256dce1cb2bc04a6a4b156085f80fe8fcce8887a80872d0e6ba37c41",
+        "log_sha256": "f7bb2675336f2e0a295751c1172bb4d31f0e6c40246833b6392328d6b642468a",
+        "exit": 0
+      },
+      "unarm-trace": {
+        "command_sha256": "6e0b7cd38ae85eb8f66b614a4ff9553a07b399b77092c2f36d6f3f974542fe15",
+        "log_sha256": "04db3162d0d844d78746275a55c69443a710a84f4fe5a48f48f9cccbf366a7be",
+        "exit": 0
+      },
+      "usb-audit": {
+        "command_sha256": "6bbde974128176100f4cddd09cf46d6e4477b71909cff970e4b11d2cc3e2e79f",
+        "log_sha256": "a4a417debb018dcd16c4d426875936abd1f156a836efa0d8127a1cbe18f8524b",
+        "exit": 0
+      }
+    },
+    "superseded_attempts": {
+      "modern-current": "Slot 1 comparison stopped the first attempt. Restored the baseline, verified it, reinstalled and checked the resulting stored data separately.",
+      "record-clock": "Emulator executable changed during the attempt. Used clock-pinned with matching executable and both bridge hashes instead.",
+      "emulator": "See initial affected results and #2158 replays.",
+      "soak-audio": "Short capture, not a continuous 1,800 s recording. See hardware_stress."
+    }
+  },
+  "status": "Owner approved publication of both layouts with a one-release device-check exception. Three-held comparison incomplete, not a pass."
+}
