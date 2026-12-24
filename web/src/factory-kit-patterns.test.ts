@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import STORE from './factory-store.json';
 import { buildFactoryBank, buildSelectedFactoryBank, selectedFactoryProfile } from './factory-bank';
 import { FACTORY_KITS, KIT_FIRST_ID, KIT_IDS_PER_KIT, gridNotes } from './factory-kit-patterns';
-import { DEVICE, deviceBudget, encodePatch, linkPlan } from './patchbin';
+import { PATCH_HALF, deviceBudget, encodePatch, linkPlan } from './patchbin';
 import { decodePayload, fnv, FNV0, PATTERN_NAME_BYTES, storedName } from './pattern-store';
 import { deviceView } from './poly';
 import { COND_FILL, LINK_ID_MAX, PATTERNS_MAX, READ_ONLY_ID, SONG_LEN_MAX, type StepNote } from './track';
@@ -90,11 +90,12 @@ describe('the factory kits\' linked patterns', () => {
       });
       expect(linkPlan(p, dev, 'assume').refs).toEqual(linked);
       const bin = encodePatch(p, true, 0, 1);
-      // (the 909's inline patterns take it past the FM-1's bytes, within the CPU counter's 4,096: cpu-checks.ts)
-      expect(bin.length).toBeLessThanOrEqual(linked.length < kit.patterns.length ? 4096 : DEVICE.bytes);
+      // (the 909's inline patterns take it past one sector, within the CPU counter's 4,096: cpu-checks.ts)
+      expect(bin.length).toBeLessThanOrEqual(linked.length < kit.patterns.length ? 4096 : PATCH_HALF);
       expect(deviceBudget(p, 1).over.filter((i) => i.key !== 'cpu' && (linked.length === kit.patterns.length || i.key !== 'bytes'))).toEqual([]);
-      // (an FM-1 whose store lists none of them, an older firmware: every pattern goes inline, and the patch outgrows it)
-      expect(encodePatch(p, true, 0, 1, new Map()).length).toBeGreaterThan(DEVICE.bytes);
+      // Without a matching store every pattern goes inline, even when packing can save a sector.
+      expect(linkPlan(p, dev, new Map()).refs).toEqual([]);
+      expect(encodePatch(p, true, 0, 1, new Map()).length).toBeGreaterThan(bin.length);
       // the songs: over the linked patterns, as the FM-1 shows them
       expect(main.seq!.songs!.map((s) => s.map((e) => e.pat + 1))).toEqual(kit.songs);
       for (const s of kit.songs) {

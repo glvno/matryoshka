@@ -45,7 +45,7 @@ import { candidateTitle, countText, generateText, renderList, renderProgress, re
 import { OutputLoudness } from './loudness-view';
 import { LimiterMeters } from './limit-view';
 import { EnvScreens } from './env-view';
-import { addToBank, bankCandidates, bankPatches, buildPatchesSection, deviceName, inBank, type LibrarySection as LibraryPane } from './bank';
+import { addToBank, bankCandidates, bankPatches, binLength, buildPatchesSection, deviceName, inBank, type LibrarySection as LibraryPane } from './bank';
 import { askUpdatePalette } from './update-palette-view';
 import { updateNote } from './palette-update';
 import { idbPlans, memoryPlans, PalettePlans, workerRunner } from './palette-plans';
@@ -130,7 +130,8 @@ import { inlineWordmarks } from './brand';
 import { clipText, parseClip, type Clip } from './clipboard';
 import { isGlobalTempo, patchTempo, readTempo, tempo, TEMPO_KEY, tempoNow } from './tempo';
 import { addableModules, assemblyShelves, openableByValue, openableGroups } from './catalog';
-import { binaryPage, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, FORMAT_1_41, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
+import { binaryPage, DEVICE, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, FORMAT_1_41, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
+import { LEGACY_CABLES, PATCH_HALF } from './patch-limits';
 import { WT_BUILTIN, WT_TABLE_BYTES } from './wt-custom';
 import { SCALE_ADAPT, SCALES_1_36 } from './scales';
 import { UploadGate } from './upload-gate';
@@ -228,6 +229,7 @@ let wtSineWas = false;   // (the last budget's: the patch plays a sine for its W
 /** the pattern store the budget last counted with (patchbin.ts BudgetStore: `every` while an FM-1 that stores every pattern
  *  is connected, #1202) */
 let budgetStore: BudgetStore = 'assume';
+let budgetBytes = DEVICE.bytes;
 /** the budget's cost list (#942, showBudget): its order, and whether every module is listed or the first CPU_ROWS */
 let cpuSort: 'cost' | 'name' = 'cost';
 let cpuAll = false;
@@ -1941,7 +1943,8 @@ function wtSineText(left: number): string {
   return `WAVETABLE PLAYS SINE: the FM-1 builds the Wavetable's tables (${kb(WT_TABLE_BYTES)} KB) in what the patch leaves of its memory, and this patch leaves ${kb(left)} KB, so every Wavetable plays a sine there. Free ${kb(WT_TABLE_BYTES - left)} KB more: a shorter Delay, fewer voices or one line-type module less.`;
 }
 function showBudget(): void {
-  const countChanged = editor.bufferAllocation !== device.bufferAllocation || budgetStore !== device.budgetStore;
+  const countChanged = editor.bufferAllocation !== device.bufferAllocation || budgetStore !== device.budgetStore || budgetBytes !== DEVICE.bytes;
+  budgetBytes = DEVICE.bytes;
   editor.bufferAllocation = device.bufferAllocation;
   budgetStore = device.budgetStore;
   if (countChanged) fillPicker();
@@ -2027,8 +2030,11 @@ function showBudget(): void {
       return line;
     })];
   };
+  const twoSlots = b.items.some(i => i.key === 'bytes' && i.used > PATCH_HALF);
+  const expanded = twoSlots || b.items.some(i => i.key === 'cables' && i.used > LEGACY_CABLES);
   list.replaceChildren(
     head('Memory'),
+    ...(expanded && b.fits ? [head(twoSlots ? 'Needs new firmware · two bank slots' : 'Needs new firmware · one bank slot')] : []),
     ...b.items.filter((i) => i.used > 0 && (!SANITY_CAPS.has(i.key) || i.used > i.max)).flatMap((i) => (i.key === 'memory' ? lineLines() : [budgetLine(i.label, i.used / i.max, `${i.used} / ${i.max}`, '', i.max > 1)])),
     head('CPU, estimated'),
     ...costly,
@@ -4554,7 +4560,7 @@ async function storePatch(link: DeviceLink, patch: Patch, fallback?: number): Pr
   devStatus('reading the FM-1\u2019s slots\u2026');
   const slots = await link.readBank();
   devStatus('');
-  const slot = await chooseSlot($<HTMLDialogElement>('store-slot'), slots, patch.name, fallback);
+  const slot = await chooseSlot($<HTMLDialogElement>('store-slot'), slots, patch.name, fallback, binLength(patch, device.budgetStore));
   if (slot === null) return null;
   // a used slot is overwritten only when the user says so (#148, D-580): the dialog's Replace said so for what it showed;
   // a slot that changed since asks again. Cancel sends nothing

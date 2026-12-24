@@ -515,9 +515,12 @@ static __attribute__((noinline)) void pal_save_sound(uint32_t pos)   /* (not inl
         cur_preset = slot;
     }
     ui_msg("SAVING", 5000);
-    if ((cur_from_editor || m1_edited) && m1_store(m1_cur, m1_cur_len)) {   /* C3: the slot only when edited */
-        ui_msg("ERROR", NUDGE_MS);
-        return;
+    if (cur_from_editor || m1_edited) {             /* C3: the slot only when edited */
+        int rc = m1_store(m1_cur, m1_cur_len);
+        if (rc) {
+            ui_msg(rc == -3 ? MSG_PAL_BANK_FULL : "ERROR", NUDGE_MS);
+            return;
+        }
     }
     cur_from_editor = 0;
     for (i = 0; i < PAL_FIXED; i++)

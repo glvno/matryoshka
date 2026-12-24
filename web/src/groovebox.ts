@@ -2,7 +2,8 @@
 // Build a groovebox (#2137): four slots, each with the instruments that fit beside the others.
 import type { Patch } from './patch';
 import { cpuSettings } from './cpu';
-import { DEVICE } from './patchbin';
+import { MAX_PATCH_BYTES, PATCH_HALF } from './patch-limits';
+import { widePatches } from './protocol';
 import type { DeviceLink } from './device';
 import { GrooveFm1s, labelOf, linkFm1s, play as playOn, refusal } from './groove-fm1s';
 import { askReplace, sendOverUnsaved } from './send-ask';
@@ -162,7 +163,7 @@ export function openGroovebox(host: GrooveHost): void {
     });
   }
   const job = (choices: Slots, ask?: 'fits' | 'why', on = units): Job =>
-    ({ parts: choices.filter(p => p !== undefined), units: on, cpu: { ...cpuSettings }, ask });
+    ({ parts: choices.filter(p => p !== undefined), units: on, wide: wideFor(on), cpu: { ...cpuSettings }, ask });
 
   // ---- hearing it: two bars in a loop, which go on through a change of instrument
   type Heard = 'all' | 0 | 1;
@@ -177,7 +178,7 @@ export function openGroovebox(host: GrooveHost): void {
   }
   function drawHear() {
     play.disabled = !patches.length;
-    send1.disabled = sending || !patches.length;
+    send1.disabled = sending || deck.hasAttribute('aria-busy') || !patches.length;
     send1.textContent = patches.length === 2 ? 'Send to both' : 'Send to FM-1';
     play.textContent = hearing === 'all' ? '■' : '▶';
     play.setAttribute('aria-label', hearing === 'all' ? 'Stop' : 'Hear the groovebox');
@@ -194,7 +195,7 @@ export function openGroovebox(host: GrooveHost): void {
   function render() {
     const token = ++listening;
     const wasm = new URL(`${import.meta.env.BASE_URL}fm1-engine.wasm`, document.baseURI).href;
-    ask({ patches: hearing === 'all' ? patches : [patches[hearing!]], wasm }, () => token === listening, r => {
+    ask({ patches: hearing === 'all' ? patches : [patches[hearing!]], wasm, wide }, () => token === listening, r => {
       if (!('audio' in r) || !ctx) return;
       const buffer = ctx.createBuffer(2, r.audio[0].length, r.rate);
       r.audio.forEach((channel, i) => buffer.getChannelData(i).set(channel));
@@ -224,6 +225,15 @@ export function openGroovebox(host: GrooveHost): void {
 
   // ---- the FM-1s: Send plays a patch there at once, Store… keeps it in a slot
   const fm1s = new GrooveFm1s(host.device);
+  // A split can put either group on either machine. Use the smaller capacity for both.
+  function wideFor(on: number) {
+    for (let i = 0; i < on; i++) {
+      const link = fm1s.targets[i] ?? host.device;
+      if (link.connected && !widePatches(link.info)) return false;
+    }
+    return true;
+  }
+  let wide = wideFor(units);
   let sending = false, linking = 0;
   /** each machine's row: its FM-1's name, or the list to choose from */
   const targetCells: HTMLElement[] = [];
@@ -239,6 +249,7 @@ export function openGroovebox(host: GrooveHost): void {
       list.onchange = () => {
         fm1s.choose(i, found[Number(list.value)]);
         drawTargets();
+        if (wide !== wideFor(units)) change();
         targetCells[i].querySelector('select')!.focus();
       };
       cell.replaceChildren(list);
@@ -256,6 +267,10 @@ export function openGroovebox(host: GrooveHost): void {
     // (one cable: A, then the other FM-1 plugged in for B, is the only one there)
     if (which.length === 1 && fm1s.found.length === 1) fm1s.choose(which[0], fm1s.found[0]);
     drawTargets();
+    if (wide !== wideFor(units)) {
+      change();
+      throw new Error('Checking what fits the connected FM-1. Try again after the check.');
+    }
     if (missing()) throw new Error(fm1s.found.length > patches.length || fm1s.found.length === 2 ? 'Choose which FM-1 is which below, then send.'
       : 'Only one FM-1 answered. Connect the other one by USB too, or send A and B one at a time.');
     return which.map(i => fm1s.targets[i]!);
@@ -549,7 +564,7 @@ export function openGroovebox(host: GrooveHost): void {
       name.append(el('b', letter ? `FM-1 ${letter}` : 'FM-1'), target);
       targetCells.push(target);
       box.append(name,
-        meter('Patch', 1 - v.free / DEVICE.bytes, `${v.free} ${v.free === 1 ? 'byte' : 'bytes'} left`, v.free < 256),
+        meter('Patch', 1 - v.free / (wide ? MAX_PATCH_BYTES : PATCH_HALF), `${v.free} ${v.free === 1 ? 'byte' : 'bytes'} left`, v.free < 256),
         meter('CPU', v.cpu / 100, `${Math.round(v.cpu)} %`, v.cpu > 90));
       if (dual) {
         const b = button('', () => void hear(i as 0 | 1));
@@ -602,6 +617,7 @@ export function openGroovebox(host: GrooveHost): void {
   let revision = 0;
   function solve() {
     const id = ++revision;
+    wide = wideFor(units);
     machine.forEach((b, i) => b.setAttribute('aria-pressed', String(units === i + 1)));
     undo.hidden = true;
     status.classList.remove('gb-warn');
@@ -614,6 +630,7 @@ export function openGroovebox(host: GrooveHost): void {
     }
     status.textContent = 'Checking…';
     deck.setAttribute('aria-busy', 'true');
+    send1.disabled = true;
     result.inert = true;
     ask(job(slots), () => id === revision, reply => {
       if (!('lineup' in reply)) return;
@@ -650,7 +667,11 @@ export function openGroovebox(host: GrooveHost): void {
   };
   undo.hidden = true;
   play.disabled = start.disabled = send1.disabled = true;
-  if (host.device.connected) void fm1s.find().then(() => dialog.open ? drawTargets() : fm1s.close(), () => {});
+  if (host.device.connected) void fm1s.find().then(() => {
+    if (!dialog.open) return fm1s.close();
+    drawTargets();
+    if (catalog.length && wide !== wideFor(units)) change();
+  }, () => {});
   machine.forEach(b => { b.disabled = true; });
   worker.onmessage = ({ data }: MessageEvent<Reply>) => {
     if (!('catalog' in data)) return receive?.(data);

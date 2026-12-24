@@ -17,8 +17,8 @@
  *   not a reason to drop a part. A render far over its half is late every time: a part goes every second half, as
  *   before.
  * For OVL_GRACE halves after a patch load the late ones do not count, and the mean may reach a whole half: a load's start
- * is its dearest moment (every part runs until it is found idle, the tracks' first notes come together), and a part dropped
- * there is gone until the next load. A late half then is one click. A load the FM-1 cannot play at all still drops parts
+ * is its dearest moment (every part runs until it is found idle, the tracks' first notes come together).
+ * A late half then is one click. A load the FM-1 cannot play at all still drops parts
  * at once: over a whole half the main loop gets no time, whatever the patch does later.
  * After a drop the mean starts again below the limit and the late halves are forgotten, so the next part goes only if
  * the overload goes on. */
@@ -34,6 +34,7 @@ typedef struct {
     uint32_t avg;                  /* the mean ISR time, ticks << OVL_AVG_SHIFT */
     uint16_t since;                /* halves since the last late one (OVL_LATE_SPAN: none that counts) */
     uint16_t grace;                /* halves left whose lateness does not count */
+    uint16_t cool;                 /* consecutive halves with headroom for a returning part */
 } ovl_guard_t;
 
 static inline void ovl_guard_reset(ovl_guard_t *g)
@@ -41,6 +42,7 @@ static inline void ovl_guard_reset(ovl_guard_t *g)
     g->avg = 0;
     g->since = OVL_LATE_SPAN;
     g->grace = OVL_GRACE;
+    g->cool = 0;
 }
 
 /* the mean ISR time in ticks */
@@ -65,7 +67,21 @@ static inline int ovl_guard_step(ovl_guard_t *g, uint32_t ticks, uint32_t half, 
     }
     if (again || ovl_guard_mean(g) > lim) {
         g->avg = (lim - lim / 8u) << OVL_AVG_SHIFT;   /* a fresh start below the limit: a part more only if it goes on */
+        g->cool = 0;
         g->since = OVL_LATE_SPAN;
+        return 1;
+    }
+    return 0;
+}
+
+/* Only while parts are retired. Leave 15 points between shedding and recovery. A late or hot
+ * half breaks the streak even if the average hides it. Restore at most one part per two seconds. */
+static inline int ovl_recover(ovl_guard_t *g, uint32_t ticks, uint32_t half, int late)
+{
+    if (late || ticks > half / 100u * 85u || ovl_guard_mean(g) > half / 100u * 75u)
+        g->cool = 0;
+    else if (++g->cool == OVL_LATE_SPAN) {
+        g->cool = 0;
         return 1;
     }
     return 0;

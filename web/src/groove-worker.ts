@@ -3,13 +3,13 @@ import './device-shown';
 import { cpuSettings } from './cpu';
 import { Fm1Engine } from './fm1-engine';
 import { DEVICE_SR } from './modules';
-import { encodePatch } from './patchbin';
+import { encodePatch, setPatchCapacity } from './patchbin';
 import { instruments, whyNot, type Instrument, type PartChoice } from './groove-pair';
 import { Planner, type Lineup } from './groove-plan';
 import type { Patch } from './patch';
 
 /** `ask`: only whether the parts fit, or why they do not fit one FM-1, instead of the whole lineup */
-export type Job = { parts: PartChoice[]; units: number; cpu: typeof cpuSettings; ask?: 'fits' | 'why' } | { patches: Patch[]; wasm: string };
+export type Job = { parts: PartChoice[]; units: number; wide: boolean; cpu: typeof cpuSettings; ask?: 'fits' | 'why' } | { patches: Patch[]; wasm: string; wide: boolean };
 export type Reply = { catalog: readonly Instrument[] } | { lineup: Lineup } | { fits: boolean } | { why: string[] } | { audio: Float32Array[]; rate: number } | { error: string };
 const worker = globalThis as unknown as { onmessage(e: MessageEvent<Job>): void; postMessage(reply: Reply, transfer?: Transferable[]): void };
 let engine: WebAssembly.Module | undefined;
@@ -40,6 +40,7 @@ async function preview(patches: Patch[], wasm: string) {
 }
 worker.onmessage = async ({ data }) => {
   try {
+    setPatchCapacity(data.wide);
     if ('parts' in data) {
       if (cpuSettings.velLevel !== data.cpu.velLevel || cpuSettings.warnOnly !== data.cpu.warnOnly) {
         Object.assign(cpuSettings, data.cpu);

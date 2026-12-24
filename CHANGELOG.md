@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Larger patches** ([D-1708](docs/ledger/patch-format.md#D-1708)). A patch can have up to 512 cables and take up to 7,680 bytes. A patch over 3,840 bytes uses the space of two slots but has just one slot number. Connect your FM-1 to see its limits before sending.
+
+- **Voices come back after an overload** ([D-362](docs/ledger/engine.md#D-362)). The FM-1 fades out released notes before cutting held notes. When the load eases, voices return one at a time for new notes. You don't have to reload the patch.
+
 - **Voice limit for a whole patch** (issue #2066, [D-1144](docs/ledger/engine.md#D-1144)). Set LIMIT on the Main module to the most voices that may sound at once. Pads, basses and drum hits all count, and the note that has faded the longest makes room, whichever instrument plays it. Held notes are not cut by another instrument. The CPU meter counts the limit, so more instruments fit. Needs firmware with patch format 82.
 - **A preset keeps your VOICES when several instruments play** ([D-1809](docs/ledger/patches-and-presets.md#D-1809)). In a patch where more than one track plays an instrument, PRESET changes the sound and leaves the number of voices as you set it.
 - **The CPU estimate warns and no longer refuses** ([D-1535](docs/ledger/editor.md#D-1535)). You can send a patch the editor estimates at over 100 %. If the FM-1 drops voices, turn VOICES down.

@@ -10,7 +10,7 @@ import { adpcmDecode, adpcmEncode, HALF_RATE, readSample, SAMPLE_MAX, SAMPLE_RAT
 import type { LibrarySection } from './bank';
 import type { DeviceLink } from './device';
 import { NOTE_NAMES } from './patch';
-import { slotCount, slotLabel } from './protocol';
+import { holdsPatch, slotCount, slotLabel, usedSlots } from './protocol';
 import { BUNDLED_SAMPLES, bundledEdit } from './sample-bank';
 import { costOf, editOf, freeSlots, loadLocalSamples, mixdown, packEdit, parseSlots, resample, saveLocalSamples, snapZero, specOf, toPcm16, type LocalSample, type SampleEdit } from './sample-edit';
 import type { SampleInfo } from './sample-link';
@@ -273,15 +273,17 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     for (const s of slotsUsed) used.add(s);
     const own = onFm1.find((s) => s.num === edit!.num && s.whole)?.slots ?? [];
     const need = costOf(specOf(edit).pcm.length).slots;   // (piecesFor counts stored values: a half-rate spec's are halved)
-    const pick = freeSlots(new Set([...used, ...own]), slotCount(device.info), need) ?? freeSlots(used, slotCount(device.info), need);
+    const pick = need > slotCount(device.info) - used.size - extraSlots ? null :
+      freeSlots(new Set([...used, ...own]), slotCount(device.info), need) ?? freeSlots(used, slotCount(device.info), need);
     slotsIn.value = pick ? pick.map((s) => s + 1).join(' ') : '';
   };
   /** the slots that hold patches, read with the samples */
   let slotsUsed: number[] = [];
+  let extraSlots = 0;
   const readPatchSlots = async (): Promise<void> => {
-    const out: number[] = [];
-    for (let s = 0; s < slotCount(device.info); s++) if ((await device.readSlot(s)).used) out.push(s);
-    slotsUsed = out;
+    const patches = (await device.readBank()).filter(holdsPatch);
+    slotsUsed = patches.map(s => s.slot);
+    extraSlots = usedSlots(patches) - patches.length;
   };
   const save = (): void => {
     if (!edit) return;
@@ -303,6 +305,10 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
       const slots = parseSlots(slotsIn.value, slotCount(device.info));
       if (!slots) throw new Error('type the slots its pieces go into, one each (as 46 47 48)');
       if (slots.length !== pieces.length) throw new Error(`it takes ${pieces.length} slot${pieces.length === 1 ? '' : 's'}; ${slots.length} were given`);
+      await readPatchSlots();
+      const occupied = onFm1?.filter(s => s.whole && s.num !== spec.num).reduce((n, s) => n + s.slots.length, 0) ?? 0;
+      if (slotsUsed.length + extraSlots + occupied + pieces.length > slotCount(device.info))
+        throw new Error('Not enough room in the bank. Large patches use two slots.');
       await device.sendSample(spec.num, spec.name, pieces, slots);
       keepLocal({ num: spec.num, name: spec.name, pieces });
       onFm1 = await device.listSamples();
@@ -512,6 +518,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     deviceChanged(shown) {
       onFm1 = null;
       slotsUsed = [];
+      extraSlots = 0;
       refresh();
       if (shown) enter();
     },

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { recoveredLines } from './test-buffer-budget';
 // Connecting the FM-1 syncs by default (#171): the decision on connect and the chip's state; Live over the budget (#200).
-import { describe, expect, it, vi } from 'vitest';
-import { chipState, DeviceLink, type DeviceEvent, holdsFactoryLinks, IGNORED_NOW, ignoredFound, linkCandidates, type LinkCandidate, liveSync, notFound, sysexRefused, sandboxChip, SANDBOX_HOVER, sameBinary, syncLine, syncOnConnect, syncsWith, syncUpdateNotice, takesTrackCards, transportOf } from './device';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chipState, DeviceLink, type DeviceEvent, holdsFactoryLinks, IGNORED_NOW, ignoredFound, linkCandidates, type LinkCandidate, liveSync, notFound, PatchRefused, sysexRefused, sandboxChip, SANDBOX_HOVER, sameBinary, syncLine, syncOnConnect, syncsWith, syncUpdateNotice, takesTrackCards, transportOf } from './device';
 import { attachMidi } from './input';
 import { legacyFactoryStore } from './pattern-store';
 import { DEFS } from './modules';
 import { addModule, connect, newPatch, removeModule } from './patch';
-import { deviceBudget, encodePatch, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_RACK, VERSION } from './patchbin';
+import { DEVICE, deviceBudget, encodePatch, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_RACK, setPatchCapacity, VERSION } from './patchbin';
+import { chipOf } from './sandbox';
 import { factoryWithPatterns, FM1_PRESETS } from './presets';
 import { CMD, STATUS_SWITCH_WAITS, STATUS_TEXT, SWITCH_WAITS, FEATURE5_FORMAT_67, FEATURE_ARMS, FEATURE_WIDE_ARMS, frame, liveFrame, PADS_CMD, parse } from './protocol';
 import { subtractiveSaw } from './test-patches';
@@ -175,7 +176,7 @@ describe('sandbox mode (the FM-1 as a sandbox patch\'s controller)', () => {
 });
 
 describe('syncsWith', () => {
-  const info = (features: number) => ({ version: 1, maxModules: 64, maxCables: 128, flashOk: true, patchLoaded: true, delays: 4, features, features25: 0, features26: 0, features27: 0, midiOut: null });
+  const info = (features: number) => ({ version: 1, maxModules: 64, maxCables: 255, maxPatchBytes: 3840, flashOk: true, patchLoaded: true, delays: 4, features, features25: 0, features26: 0, features27: 0, midiOut: null });
   it('holds back firmware that does not report support for current patch format: it refuses every patch the editor sends', () => {
     expect(syncsWith(info(246 | (63 << 8)))).toBe(false); // unreleased format 37 builds
     expect(syncsWith(info(246 | (127 << 8)))).toBe(false); // unreleased format 38 builds
@@ -187,11 +188,12 @@ describe('syncsWith', () => {
     expect(syncsWith(info(246 | (7 << 8)))).toBe(false); // 1.3.0 .. 1.4 (format 34)
   });
   it('uses the reported inclusive range instead of the legacy feature bits', () => {
-    const base = info(0);
+    const base = { ...info(0), maxCables: 512, maxPatchBytes: 7680 };
     expect(syncsWith({ ...base, patchFormats: { min: 31, max: VERSION } })).toBe(true);
     expect(syncsWith({ ...base, patchFormats: { min: VERSION, max: VERSION } })).toBe(true);
     expect(syncsWith({ ...base, patchFormats: { min: 31, max: 200 } })).toBe(true);
-    expect(syncsWith({ ...base, patchFormats: { min: 31, max: VERSION - 1 } })).toBe(false);
+    expect(syncsWith({ ...info(0), patchFormats: { min: 31, max: 82 } })).toBe(true);
+    expect(syncsWith({ ...info(0), patchFormats: { min: 31, max: 81 } })).toBe(false);
     const legacy = info(246 | (255 << 8));
     expect(syncsWith({ ...legacy, patchFormats: { min: 31, max: 38 } })).toBe(false);
     expect(syncsWith({ ...legacy, patchFormats: { min: VERSION + 1, max: 200 } })).toBe(false);
@@ -269,6 +271,7 @@ describe('linkCandidates', () => {
 });
 
 describe('DeviceLink.connect', () => {
+  afterEach(() => setPatchCapacity(true));
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   const withMidi = async <T,>(ins: FakePort[], outs: FakePort[], run: () => Promise<T>, refuse?: Error): Promise<T> => {
     const saved = g.navigator.requestMIDIAccess, savedWin = g.window;
@@ -284,6 +287,57 @@ describe('DeviceLink.connect', () => {
       g.window = savedWin;
     }
   };
+  it('uses the selected FM-1’s capacity for chips, Live and slot writes, not a probe’s', async () => {
+    const inp = port('i', 'FM-1'), out = port('o', 'FM-1');
+    const link = new DeviceLink(), patch = newPatch(DEFS);
+    const track = addModule(patch, DEFS.steps, 0, 0);
+    connect(patch, DEFS, { module: track.id, port: 'pitch' }, { module: patch.modules.find(m => m.type === 'output')!.id, port: 'l' });
+    track.patterns = Array.from({ length: 60 }, (_, i) => ({
+      notes: Array.from({ length: 16 }, (_, at) => ({ at, len: 1, note: 40 + ((at + i) % 40), vel: 100, chance: 50 })),
+    }));
+    const bin = encodePatch(patch);
+    expect(bin.length).toBeGreaterThan(3840);
+    expect(bin[1]).toBeLessThan(83);
+    expect(chipOf(patch).fits).toBe(true);
+    const info = (wide: boolean) => frame(CMD.info, [1, 254, 255, 3, 1, 0, 0, 31, wide ? 83 : 82,
+      ...Array(16).fill(0), FEATURE5_FORMAT_67, 0, 0, 0, ...(wide ? [0, 30, 0, 2] : [])]);
+    let probeBytes: number | undefined;
+    let full = false;
+    out.send = (data) => {
+      out.sent.push(data);
+      const { cmd, payload } = parse(data)!;
+      const status = full && (cmd === CMD.slot || cmd === CMD.store) ? 7 : 0;
+      inp.onmidimessage?.({ data: cmd === CMD.hello ? info(false) : frame(CMD.ack, [cmd, payload[0] ?? 0, status, 0]) });
+      if (cmd === CMD.hello) probeBytes ??= DEVICE.bytes;
+    };
+    await withMidi([inp], [out], async () => {
+      await link.connect();
+      expect(probeBytes).toBe(7680);
+      expect(syncsWith(link.info)).toBe(true);
+      expect(chipOf(patch).fits).toBe(false);
+      expect(liveSync.frame(link.connected, true, deviceBudget(patch).fits)).toEqual({ paused: true });
+      const before = out.sent.length;
+      await expect(link.upload(patch)).rejects.toThrow(/budget/);
+      await expect(link.uploadSlot(3, 'BIG', patch)).rejects.toThrow(/budget/);
+      await expect(link.uploadSlotBin(3, 'BIG', bin)).rejects.toThrow(/3840/);
+      const cables = Uint8Array.of(0xa1, 83, 1, 0, 0, 1, 0, 0);
+      await expect(link.uploadSlotBin(3, 'WIDE', cables)).rejects.toThrow(/255 cables/);
+      expect(out.sent).toHaveLength(before);
+      inp.onmidimessage?.({ data: info(true) });
+      expect(chipOf(patch).fits).toBe(true);
+      expect((await link.upload(patch)).bin).toEqual(bin);
+      await link.uploadSlotBin(3, 'BIG', bin);
+      cables[1] = 81;
+      await expect(link.uploadSlotBin(3, 'WIDE', cables)).rejects.toThrow(/255 cables/);
+      full = true;
+      await expect(link.uploadSlot(3, 'BIG', patch)).rejects.toBeInstanceOf(PatchRefused);
+      await expect(link.store()).rejects.toThrow(/Free a slot/);
+      await link.hello();
+      expect(chipOf(patch).fits).toBe(false);
+      link.release();
+      expect(chipOf(patch).fits).toBe(true);
+    });
+  });
   it('refreshes allocation rules for each device, unsolicited INFO, and failed reconnect', async () => {
     const fm1 = { i: port('f', 'FM-1'), o: port('F', 'FM-1') };
     let rule: number | undefined = 1;
@@ -295,9 +349,9 @@ describe('DeviceLink.connect', () => {
       setTimeout(() => fm1.i.onmidimessage?.({ data: answer }), 0);
     };
     const link = new DeviceLink(), patch = recoveredLines();
-    const shared = encodePatch(patch, false, 0, 1);
     await withMidi([fm1.i], [fm1.o], async () => {
       await link.connect();
+      const shared = encodePatch(patch, false, 0, 1);
       expect(link.bufferAllocation).toBe(1);
       await expect(link.upload(patch)).resolves.toMatchObject({ inline: [] });
       await expect(link.uploadSlot(0, 'TEST', patch)).resolves.toMatchObject({ inline: [] });

@@ -22,9 +22,10 @@ import type { BufferAllocation } from './signal-buffers';
 import { PatchRefused, sameBinary, storeFullText, type DeviceLink } from './device';
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
-import { deviceBudget, encodePatch, type BudgetStore } from './patchbin';
+import { DEVICE, deviceBudget, layout, PATCH_HALF, withLatestPatchCapacity, type BudgetStore } from './patchbin';
+import { orderWrites, roomFor, slotCost } from './store-slot';
 import { EXAMPLE_PRESETS, FM1_PRESETS, PRESETS } from './presets';
-import { BANK_SLOTS, holdsPatch, NAME_BYTES, SLOTS_MAX, slotLabel, type SlotInfo } from './protocol';
+import { BANK_SLOTS, holdsPatch, NAME_BYTES, SLOTS_MAX, slotLabel, usedSlots, type SlotInfo } from './protocol';
 import { restoreBankBackup, savedSlots } from './bank-backup';
 import { renamedKey } from './storage-key';
 import { addCommunity, addedCommunity, onAddedChange, openCommunity, removeCommunity } from './community';
@@ -55,7 +56,7 @@ const STORE_OVER = 'matryoshka.bank-over';
  *  while to work out, and the Library rows ask again on every change) */
 const fitsKnown = new Map<string, boolean>();
 const fits = (p: Patch, allocation: BufferAllocation = 0, store: BudgetStore = 'assume'): boolean => {
-  const key = allocation + store + JSON.stringify(p);
+  const key = DEVICE.bytes + ':' + allocation + store + JSON.stringify(p);
   let ok = fitsKnown.get(key);
   if (ok === undefined) {
     ok = deviceBudget(p, allocation, store).fits;
@@ -113,7 +114,8 @@ const copyOf = (p: Patch): Patch => validatePatch(JSON.parse(JSON.stringify(p)),
  *  copy that fits a 1.26 FM-1 with its patterns stored stays (#1202) */
 function reread(): Entry[] {
   let list = load();
-  const misfit = list.filter((e) => e.patch && !fits(e.patch, 0, 'every'));
+  // Connecting older firmware must not move larger patches out of this browser's bank.
+  const misfit = withLatestPatchCapacity(() => list.filter((e) => e.patch && !fits(e.patch, 0, 'spill')));
   const over = loadOver();
   for (const e of [...over, ...misfit]) if (!isSaved(e.name)) savePatch({ ...e.patch!, name: e.name });
   if (over.length) {
@@ -130,17 +132,38 @@ function reread(): Entry[] {
   return list;
 }
 
+/** Bank entries are replaced, never edited in place. Cache their stored size under the current encoding rules,
+ *  not their budget (which includes room for future edits and can cross a slot boundary). */
+const lengths = new WeakMap<Entry, { store: BudgetStore; limit: number; length: number }>();
+function entryLength(e: Entry, store: BudgetStore = 'spill'): number {
+  const cached = lengths.get(e);
+  if (cached?.store === store && cached.limit === DEVICE.bytes) return cached.length;
+  const length = binLength(patchOf(e), store);
+  lengths.set(e, { store, limit: DEVICE.bytes, length });
+  return length;
+}
+
+/** The longest prefix that fits, without changing the order or dropping the rest from the offline copy. */
+export function bankPrefix(lengths: readonly number[], room: number): number {
+  for (let i = 0; i < lengths.length; i++) {
+    room -= slotCost(lengths[i]);
+    if (room < 0) return i;
+  }
+  return lengths.length;
+}
+
 /** put `e` into the list under its name (replacing a copy of that name; a factory entry of that name too when
  *  `overFactory`); an error line, or null when it went in */
 function putEntry(list: Entry[], e: Entry, overFactory = false): string | null {
   const i = list.findIndex((x) => x.name === e.name);
   if (i >= 0 && !list[i].patch && e.patch && !overFactory) return `"${e.name}" is a factory patch's name: rename yours to put it in the bank`;
-  if (i >= 0) {
-    list[i] = e;
-    return null;
+  const growth = slotCost(entryLength(e)) - (i < 0 ? 0 : slotCost(entryLength(list[i])));
+  if (growth > 0) {
+    const over = list.reduce((used, x) => used + slotCost(entryLength(x)), growth) - BANK_SLOTS;
+    if (over > 0) return `Not enough room in the bank (${BANK_SLOTS} slots). Free ${over} slot${over === 1 ? '' : 's'} before adding "${e.name}".`;
   }
-  if (list.length >= BANK_SLOTS) return `the bank is full (${BANK_SLOTS} slots): "${e.name}" was not added`;
-  list.push(e);
+  if (i >= 0) list[i] = e;
+  else list.push(e);
   return null;
 }
 
@@ -149,10 +172,10 @@ function putEntry(list: Entry[], e: Entry, overFactory = false): string | null {
 export function addToBank(p: Patch): string {
   const name = p.name.trim() || 'PATCH';
   const copy = copyOf({ ...p, name });
-  if (!fits(copy)) return `"${name}" is a sandbox patch, too big for the FM-1, so it cannot go into the bank: Your patches keep it, marked SANDBOX`;
   const list = load();
   const had = list.some((e) => e.name === name);
-  const err = putEntry(list, { name, patch: copy });
+  const err = withLatestPatchCapacity(() => fits(copy, 0, 'spill') ? putEntry(list, { name, patch: copy })
+    : `"${name}" is a sandbox patch, too big for the FM-1, so it cannot go into the bank: Your patches keep it, marked SANDBOX`);
   if (err) return err;
   save(list);
   return `"${name}" ${had ? 'updated in' : 'kept in'} the bank`;
@@ -166,30 +189,30 @@ export const deviceName = (name: string): string =>
  *  is not in the list (overwritten). Upload asks before it writes when there are any (#148) */
 export function uploadLoses(have: SlotInfo[], names: string[]): SlotInfo[] {
   const kept = new Set(names.map(deviceName));
-  return have.filter((s) => holdsPatch(s) && (s.slot >= names.length || !kept.has(s.name)));
+  return have.filter((s) => !s.sample).filter((s, i) => s.used && (i >= names.length || !kept.has(s.name)));
 }
 
 /** the slot a patch named `name` goes to on the FM-1: the used slot of that name (it replaces it: asked first), else the
  *  first empty one; null when the bank is full */
-export function slotFor(have: SlotInfo[], name: string): { slot: number; replaces: SlotInfo | null } | null {
+export function slotFor(have: SlotInfo[], name: string, length = 1): { slot: number; replaces: SlotInfo | null } | null {
   const n = deviceName(name);
   const same = have.find((s) => holdsPatch(s) && s.name === n);
-  if (same) return { slot: same.slot, replaces: same };
-  const free = have.find((s) => !s.used);
-  return free ? { slot: free.slot, replaces: null } : null;
+  const to = same ?? have.find((s) => !s.used);
+  return to && roomFor(to, have.length - usedSlots(have), length) ? { slot: to.slot, replaces: same ?? null } : null;
 }
 
-/** the FM-1's bank holds the offline copy: its used slots are 0..n-1, with the copy's names and binary lengths in order */
+/** The offline copy in order from the start, passing over slots reserved for samples. */
 export function bankMatches(have: SlotInfo[], copy: { name: string; length: number }[]): boolean {
-  return have.filter(holdsPatch).length === copy.length
-    && copy.every((e, i) => have[i]?.used && have[i].name === deviceName(e.name) && have[i].length === e.length);
+  const slots = have.filter((s) => !s.sample);
+  return slots.filter(holdsPatch).length === copy.length
+    && copy.every((e, i) => slots[i]?.used && slots[i].name === deviceName(e.name) && slots[i].length === e.length);
 }
 
 /** the length of the binary a patch takes in a slot of an FM-1 that counts with `store` (patchbin.ts BudgetStore: `every`
  *  on a 1.26 FM-1, whose slots link every pattern 2..64); a patch that cannot be encoded: -1, which no slot has */
 export const binLength = (p: Patch, store: BudgetStore = 'assume'): number => {
   try {
-    return encodePatch(p, true, 0, 0, store).length;
+    return layout(p, undefined, 0, store).size;
   } catch {
     return -1;
   }
@@ -307,16 +330,17 @@ export const bankCandidates = (list: Entry[] = load()): Candidate[] => [
 ];
 
 /** where Send bank moves each patch (#1196, the palette follows it): old slot → new slot of each used slot whose patch
- *  (its name and binary length) the sent list holds, at that list index; a patch the list does not hold is left out */
+ *  (its name and binary length) the sent list holds, skipping sample slots; a patch the list does not hold is left out */
 export function slotMoves(have: SlotInfo[], sent: { name: string; length: number }[]): Map<number, number> {
   const moves = new Map<number, number>();
   const taken = new Set<number>();
+  const targets = have.filter((s) => !s.sample);
   for (const s of have) {
     if (!holdsPatch(s)) continue;
     const i = sent.findIndex((e, k) => !taken.has(k) && deviceName(e.name) === s.name && e.length === s.length);
     if (i < 0) continue;
     taken.add(i);
-    moves.set(s.slot, i);
+    moves.set(s.slot, targets[i].slot);
   }
   return moves;
 }
@@ -431,17 +455,11 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
 
   const live = (): boolean => device.connected;
   /** the store the FM-1's budget and its slots' lengths count with (patchbin.ts BudgetStore) */
-  const store = (): BudgetStore => device.budgetStore;
+  const store = (): BudgetStore => live() ? device.budgetStore : 'spill';
   /** the candidates for a slot's patch: the offline copy, Your patches, the factory patches */
   const candidates = (): Candidate[] => bankCandidates(list);
   const lengthIn = (p: Patch): number => binLength(p, store());
-  const factoryLength = new Map<string, number>(); // a factory patch's binary length, by store and name
-  const lengthOf = (e: Entry): number => {
-    if (e.patch) return lengthIn(e.patch);
-    const key = store() + e.name;
-    if (!factoryLength.has(key)) factoryLength.set(key, lengthIn(patchOf(e)));
-    return factoryLength.get(key)!;
-  };
+  const lengthOf = (e: Entry): number => entryLength(e, store());
   const matches = (): boolean => !!slots && bankMatches(slots, list.map((e) => ({ name: e.name, length: lengthOf(e) })));
 
   const run = async (what: string, fn: () => Promise<void>): Promise<void> => {
@@ -494,8 +512,9 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
       return;
     }
     if (!slots) return say('Read the FM-1 first');
-    const to = slotFor(slots, name);
-    if (!to) return say(`The FM-1's bank is full (${device.bankSlots} slots): "${name}" was not sent`);
+    const length = lengthIn(patch);
+    const to = slotFor(slots, name, length);
+    if (!to) return say(`Not enough room in the FM-1’s bank for "${name}".${length > PATCH_HALF ? ' This patch takes two slots and needs one free slot even when replacing another patch.' : ''}`);
     if (to.replaces && !window.confirm(`FM-1 slot ${slotLabel(to.slot)} holds "${to.replaces.name}". Replace it with "${name}"?`)) return say('Nothing was sent');
     void run('Sending', async () => {
       status.textContent = `Sending "${name}" to slot ${slotLabel(to.slot)}…`;
@@ -531,7 +550,9 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     const total = mine.length + added.length;
     mineCount.textContent = `${total} patch${total === 1 ? '' : 'es'}`;
     // a full bank leaves → working: it can still replace a patch of the same name, and else says the bank is full
-    const full = live() ? !!slots && !slots.some((s) => !s.used) : list.length >= BANK_SLOTS;
+    const offline = live() ? [] : list.map(lengthOf);
+    const occupied = live() ? slots ? usedSlots(slots) : 0 : offline.reduce((n, length) => n + slotCost(length), 0);
+    const full = occupied >= (live() ? device.bankSlots : BANK_SLOTS);
     const waiting = live() && !slots;
     const sandbox = (): HTMLElement => chipEl({ fits: false, text: 'SANDBOX' });
     const toFm1Btn = (name: string, ok: boolean, patch: () => Patch): HTMLElement =>
@@ -618,6 +639,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
         return libRow('', [
           el('span', { class: 'slot', textContent: slotLabel(s.slot) }),
           dragName(el('span', { class: 'grow', textContent: s.name }), { name: copy?.name ?? s.name, patch: () => copy?.patch ?? null, slot: { slot: s.slot, name: s.name } }),
+          ...(s.length > PATCH_HALF ? [el('span', { class: 'muted', textContent: '2 slots' })] : []),
         ], [
           el('button', { class: 'delete', textContent: '×', title: 'Erase this slot on the FM-1 (asks first)', ariaLabel: `erase slot ${slotLabel(s.slot)} on the FM-1`, disabled: busy, onclick: () => {
             if (!window.confirm(`Erase FM-1 slot ${slotLabel(s.slot)} ("${s.name}")? ${copy ? 'This browser keeps its copy.' : reads ? 'This browser has no copy of it (← reads it from the FM-1 into Your patches first), so it is gone for good.' : 'This browser has no copy of it, so it is gone for good.'}`)) return;
@@ -643,11 +665,12 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
             } }),
         ]);
       }) : [el('p', { class: 'muted', textContent: 'The bank is empty: HOME + PRESET steps through the factory patches built into the firmware.' })]));
-      countEl.textContent = `${used.length} of ${device.bankSlots} slots used on the FM-1`;
+      countEl.textContent = `${occupied} of ${device.bankSlots} slots used on the FM-1${slots!.some((s) => s.sample) ? ', including samples' : ''}`;
     } else {
       bankEl.replaceChildren(...(list.length ? list.map((e, i) => libRow('', [
         el('span', { class: 'slot', textContent: slotLabel(i) }),
         dragName(el('span', { class: 'grow', textContent: e.name }), { name: e.name, patch: () => patchOf(e) }),
+        ...(offline[i] > PATCH_HALF ? [el('span', { class: 'muted', textContent: '2 slots · needs updated firmware' })] : []),
         ...(e.patch ? [] : [el('span', { class: 'muted', textContent: 'factory' })]),
       ], [
         el('button', { textContent: '▲', title: 'move up', ariaLabel: `move "${e.name}" up`, disabled: busy || i === 0, onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; changed(); } }),
@@ -662,7 +685,8 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
         el('button', { class: 'delete', textContent: '×', title: 'take it out of the bank (Your patches keep theirs)', ariaLabel: `take "${e.name}" out of the bank`, disabled: busy, onclick: () => { list.splice(i, 1); changed(); } }),
         el('button', { class: 'lib-move', textContent: '←', ariaLabel: `copy "${e.name}" into Your patches`, title: 'Copy into Your patches', disabled: busy, onclick: () => toBrowser(e.name, patchOf(e)) }),
       ])) : [el('p', { class: 'muted', textContent: 'Empty. → beside a patch, or Add from factory, puts one here.' })]));
-      countEl.textContent = live() ? '' : `${list.length} of ${BANK_SLOTS} slots${list.length > BANK_SLOTS ? `: the last ${list.length - BANK_SLOTS} do not fit the ${BANK_SLOTS} slots of a 1.26 FM-1` : ''}`;
+      const over = offline.length - bankPrefix(offline, BANK_SLOTS);
+      countEl.textContent = live() ? '' : `${occupied} of ${BANK_SLOTS} slots${over ? `: the last ${over} patch${over === 1 ? ' does' : 'es do'} not fit` : ''}`;
     }
   };
 
@@ -700,48 +724,58 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     });
   };
   send.onclick = () => void run('Sending the bank', async () => {
-    // an FM-1 whose pattern store is on has fewer slots than the offline copy can hold (#901, 48 from 1.26): the entries
-    // past them stay
-    const room = device.bankSlots;
-    if (list.length > room && !window.confirm(`This FM-1 has ${room} slots: the last ${list.length - room} entr${list.length - room === 1 ? 'y' : 'ies'} of the ${BANK_NAME.toLowerCase()} (${list.slice(room, room + 6).map((e) => e.name).join(', ')}${list.length - room > 6 ? ', …' : ''}) do not fit and are not sent. Send the first ${room}?`)) {
-      status.textContent = 'Nothing was sent.';
-      return;
-    }
-    const total = Math.min(list.length, room);
     status.textContent = 'Reading the bank on the FM-1…';
     const have = await device.readBank();
     slots = have;
+    const targets = have.filter((s) => !s.sample);
+    const sizes = list.map(lengthOf);
+    const total = bankPrefix(sizes, targets.length);
+    if (!total) return say('Not enough room on the FM-1 for the first patch. Nothing was sent.');
+    if (total < list.length && !window.confirm(`This FM-1 has ${targets.length} slots for patches. A large patch takes two. The last ${list.length - total} ${list.length - total === 1 ? 'entry does' : 'entries do'} not fit (${list.slice(total, total + 6).map((e) => e.name).join(', ')}${list.length - total > 6 ? ', …' : ''}). Send the first ${total}?`)) {
+      status.textContent = 'Nothing was sent.';
+      return;
+    }
+    const writes: { slot: number; length: number; index: number }[] = [];
+    for (const [i, s] of targets.entries()) {
+      if (i < total) {
+        if (sizes[i] < 0 || !fits(patchOf(list[i]), device.bufferAllocation, store()))
+          return say(`"${list[i].name}" does not fit this FM-1. Nothing was sent.`);
+        writes.push({ slot: s.slot, length: sizes[i], index: i });
+      } else if (s.used) writes.push({ slot: s.slot, length: 0, index: i });
+    }
+    orderWrites(have, writes);
     const lost = uploadLoses(have, list.slice(0, total).map((e) => e.name));
     const shown = lost.slice(0, 8).map((s) => `${slotLabel(s.slot)} ${s.name}`).join(', ') + (lost.length > 8 ? ', …' : '');
     if (lost.length && !window.confirm(`Sending the ${BANK_NAME.toLowerCase()} replaces ${lost.length} patch${lost.length === 1 ? '' : 'es'} on the FM-1 that it does not hold (${shown}). Send anyway?`)) {
       status.textContent = 'Nothing was sent.';
       return;
     }
-    const moves = slotMoves(have, list.slice(0, total).map((e) => ({ name: e.name, length: lengthOf(e) })));
     bar.hidden = false;
     // (to a 1.26 FM-1 each patch's patterns go into its store, then the patch, before the next patch's: #1202. A patch the
     // store has no room for and that does not fit with its patterns inside is refused, its slot left as it was)
     const notes: string[] = [];
-    for (let i = 0; i < total; i++) {
-      status.textContent = `Sending ${i + 1} of ${total}: ${list[i].name}`;
-      bar.value = (100 * i) / total;
+    let attempted = 0, sentCount = 0;
+    for (const { slot, index: i, length } of writes) {
+      if (!length) {
+        status.textContent = `Emptying slot ${slotLabel(slot)}`;
+        await device.eraseSlot(slot);
+        continue;
+      }
+      status.textContent = `Sending ${attempted + 1} of ${total}: ${list[i].name}`;
+      bar.value = (100 * attempted++) / total;
       try {
-        const sent = await device.uploadSlot(i, list[i].name.toUpperCase(), patchOf(list[i]));
+        const sent = await device.uploadSlot(slot, list[i].name.toUpperCase(), patchOf(list[i]));
+        sentCount++;
         if (sent.inline.length) notes.push(storeFullText(list[i].name, sent.inline));
       } catch (e) {
         if (!(e instanceof PatchRefused)) throw e;
-        notes.push(`Slot ${slotLabel(i)} was left as it was: ${e.message}`);
+        notes.push(`Slot ${slotLabel(slot)} was left as it was: ${e.message}`);
       }
     }
-    for (let i = total; i < have.length; i++)
-      if (holdsPatch(have[i])) {
-        status.textContent = `Emptying slot ${slotLabel(i)}`;
-        await device.eraseSlot(i);
-      }
     bar.value = 100;
     slots = await device.readBank();
-    ev.slotsMoved?.(moves);
-    status.textContent = `${total} patches are on the FM-1. Hold HOME and turn PRESET to step through them.${notes.length ? ` ${notes.join(' ')}` : ''}`;
+    ev.slotsMoved?.(slotMoves(have, slots.filter((s) => !s.sample)));
+    status.textContent = `Sent ${sentCount} of ${total} patches to the FM-1. Hold HOME and turn PRESET to step through them.${notes.length ? ` ${notes.join(' ')}` : ''}`;
     if (notes.length) showToast(notes.join(' '));
   });
   readBtn.onclick = () => void readDevice();

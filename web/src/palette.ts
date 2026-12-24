@@ -20,6 +20,8 @@
 // loads it when the FM-1 says it landed in place (PALETTE_NOW with no SLOT_NOW before it).
 import { assemblyById } from './assembly';
 import { binLength, deviceName, knownCopy, readFm1Bin, readFm1Slot, type Candidate, type KnownCopy } from './bank';
+import { PATCH_HALF } from './patch-limits';
+import { usedSlots } from './protocol';
 import { readLabel } from './patch-reader';
 import { capturePreset, fm1Copy, fm1Refusal, forgetReplaced, keepUserPresets, markSent, presetsFor, presetsOf, rememberedPreset, rememberFm1Replaced, replaceUserPresets, sameName, userPresets, type Preset } from './device-presets';
 import { identityOf, instrumentOf, isOlder, presetVersion, translatePreset, versionOf } from './instrument';
@@ -653,7 +655,7 @@ export class Palette {
         patchWhy = done;
         older = 'why' in fit ? fit.older ?? '' : '';
       }
-      const where = o.slot ? { slot: o.slot.slot, label: o.slot.name, store: false } : this.placeFor(deviceName(name.trim() || 'PATCH'), bank!);
+      const where = o.slot ? { slot: o.slot.slot, label: o.slot.name, store: false } : this.placeFor(deviceName(name.trim() || 'PATCH'), bank!, patch!);
       if (!where) return { ok: false, line: `The FM-1's bank is full: ${said} was not added to the palette`, stored: false, sent: 0 };
       // (the entry names a device's preset only while the device plays it, D-1226: a stale "Init" after knob edits is
       // left out, and so is its preset)
@@ -1099,7 +1101,9 @@ export class Palette {
 
   /** a free slot for a patch named `label` (its device name) in `bank`, numbered when a used slot has that name
    *  (`clash`: that slot); null when the bank is full. Nothing is written */
-  private placeFor(label: string, bank: SlotInfo[]): { slot: number; label: string; store: boolean; clash?: number } | null {
+  private placeFor(label: string, bank: SlotInfo[], patch: Patch): { slot: number; label: string; store: boolean; clash?: number } | null {
+    const room = bank.length - usedSlots(bank);
+    if (room < 1 || (room === 1 && this.ports.device.encodeFor(patch).length > PATCH_HALF)) return null;
     const free = bank.find((s) => !s.used);
     if (!free) return null;
     const taken = new Set(bank.filter(holdsPatch).map((s) => deviceName(s.name)));

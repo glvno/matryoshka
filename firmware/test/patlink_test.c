@@ -332,6 +332,44 @@ static int refused(int (*op)(uint32_t, uint32_t *, uint32_t, uint32_t), uint32_t
     nb = state(b);
     return m1_cur_len == len && !memcmp(bin, m1_cur, len) && na == nb && !memcmp(a, b, na);
 }
+/* #2066: use real records, not more patterns (those can spill, or exhaust the note pool before the patch fills).
+ * Append unconnected Matrix modules to these counted, single-part patches. Each holds up to 16 gains; an explicit
+ * empty presence byte instead of the template flag lets the last few bytes reach the exact SLOT_GET boundary. */
+static uint32_t add_matrices(uint8_t *b, uint32_t len, uint32_t extra)
+{
+    uint32_t count = extra <= SL_HALF ? 64u : 128u, at = eng_records_end(b, len, 0);
+    uint32_t groups = eng_cables_grouped(b) ? count / 2u : 0u;
+    uint32_t values = extra - groups - 2u * count, i, j;
+    if (!at || b[1] < ENG_COUNTED || b[3] || (b[6] & 5u) || b[2] + count > ENG_MAX_MODULES ||
+        len + extra > M1_PATCH_MAX || values / 4u > count * MATRIX_NPAR)
+        return 0;
+    if (groups) {
+        uint32_t end = at + (b[2] + 1u) / 2u;
+        eng_gap(b, &len, end, groups);
+        memset(b + end, 0, groups);
+    }
+    eng_gap(b, &len, at, extra - groups);
+    b[2] += count;
+    for (i = 0; i < count; i++) {
+        uint32_t held = (values / 4u + i) / count;
+        b[at++] = T_MATRIX;
+        b[at++] = (uint8_t)(held | (i < values % 4u ? 0u : ENG_REC_TEMPLATE));
+        for (j = 0; j < held; j++, at += 4u)
+            eng_put32(b + at, ENG_ONE / 2);
+        if (i < values % 4u)
+            b[at++] = 0;
+    }
+    return len;
+}
+/* Give a one-sector case the same room for edits under the two-sector limit, keeping its cable format. */
+static int load_large(const uint8_t *p, uint32_t len)
+{
+    uint8_t b[M1_PATCH_MAX];
+    memcpy(b, p, len);
+    if (eng_upgrade(b, &len, sizeof b) || !(len = add_matrices(b, len, SL_HALF)))
+        return -1;
+    return load_patch(b, len);
+}
 /* the binary filled with patterns of the first track from pattern `first` on until it holds no more: 100 long words each,
  * then single notes */
 static void fill_bytes(uint32_t first)
@@ -389,10 +427,10 @@ static void doubles(void)
     OK(!eng_lock_set(m, 0, 0, (uint32_t)eng_find(T_OUTPUT), 0, 0, 0, 1));
     OK(refused(pl_double, 0, -3));
     pt_on = 0;
-    OK(!load_patch(PATTERN_CASES[all].patch, PATTERN_CASES[all].patch_len));
+    OK(!load_large(PATTERN_CASES[all].patch, PATTERN_CASES[all].patch_len));
     fill_bytes(5);
     OK(refused(pl_double, 1, -4));
-    OK(!load_patch(PATTERN_CASES[one].patch, PATTERN_CASES[one].patch_len));
+    OK(!load_large(PATTERN_CASES[one].patch, PATTERN_CASES[one].patch_len));
     fill_bytes(5);
     OK(refused(pl_double, 0, -4));
     pt_on = 1;
@@ -580,7 +618,7 @@ static void halves(void)
     OK(eng_locks_count() == ENG_MAX_LOCKS);
     OK(refused(pl_halve, 1, -3));
     pt_on = 0;
-    OK(!load_patch(PATTERN_CASES[odd].patch, PATTERN_CASES[odd].patch_len));
+    OK(!load_large(PATTERN_CASES[odd].patch, PATTERN_CASES[odd].patch_len));
     fill_bytes(5);
     OK(refused(pl_halve, 1, -4));                /* (track 2's new pattern 2 does not fit) */
     pt_on = 1;
@@ -722,7 +760,8 @@ static void link_frames(void)
         return;
     frame(C_HELLO, 0, 0);
     n = reply(0, R_INFO, b, sizeof b);
-    OK(n == 29u && (b[14] & 2u) && b[15] == 48u && rd16(b + 16) > 0u && rd16(b + 18) == pt_total_bytes() && (b[25] & 7u) == 7u && (b[20] & 1u));
+    OK(n == 33u && (b[14] & 2u) && b[15] == 48u && rd16(b + 16) > 0u && rd16(b + 18) == pt_total_bytes() && (b[25] & 7u) == 7u && (b[20] & 1u));
+    OK(n == 33u && b[2] == 255u && rd16(b + 29) == 7680u && rd16(b + 31) == 512u);
     /* PUT in two chunks */
     memset(b, 0, sizeof b);
     b[2] = (uint8_t)PATTERN_CASES[c].payload_len;
@@ -1040,7 +1079,7 @@ static int grow_one(uint32_t m, uint32_t *cnt)
 static void store(void)
 {
     static uint8_t a5[PT_MAX + 64u], b5[PT_MAX + 64u], w2[PT_MAX + 64u], bin[M1_PATCH_MAX];
-    uint32_t c, m, p, id3, id5, idc = 0, n5, n2, len, cnt = 0, k, full;
+    uint32_t c, m, p, id3, id5, idc = 0, n5, n2, len, cnt = 0;
     const uint32_t *w;
     pt_info_t in;
     char name[PT_NAME + 1u];
@@ -1075,6 +1114,17 @@ static void store(void)
     notes_at(4, 2, 70u);
     OK(pl_commit("B", 1) == 0 && pl_link(4) == idc);
     OK(!sl_write(1, "B", m1_cur, m1_cur_len));
+    /* With only the spare sector left, a wide SAVE can fail after relinking. The old slot must still play its
+     * original pattern even when it had the only reference to the edited entry. */
+    n5 = encode(4, a5);
+    for (p = 2; p < bank_slots; p++)
+        OK(!sl_write(p, "FILL", PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    OK(!sl_room(1, M1_PATCH_MAX));
+    notes_at(4, 4, 90u);
+    OK(!pl_commit("B", sl_commit_owner(1)) && pl_link(4) != idc);
+    OK(!load_slot(1) && pl_link(4) == idc && encode(4, b5) == n5 && !memcmp(a5, b5, n5));
+    for (p = 2; p < bank_slots; p++)
+        OK(!sl_erase(p));
     /* two patterns of one patch alike: one edited splits off */
     OK(!load_slot(0));
     notes_at(2, 4, 40u);
@@ -1109,6 +1159,8 @@ static void store(void)
      * engine keeps what the binary has, the bar says so) */
     OK((len = patterned_bin("808 Kit", bin)) != 0 && !load_patch(bin, len));
     m = (uint32_t)eng_steps_module(0);
+    OK(!grow_one(m, &cnt) && cnt == TRACK_NOTES_MAX && !pl_link(0) && m1_cur_len > SL_HALF && m1_valid(m1_cur, m1_cur_len));
+    OK((len = add_matrices(bin, len, SL_HALF)) != 0 && !load_patch(bin, len));
     OK(!grow_one(m, &cnt) && cnt == TRACK_NOTES_MAX && pl_link(0) && m1_valid(m1_cur, m1_cur_len));
     pt_on = 0;
     OK(!load_patch(bin, len));
@@ -1133,7 +1185,7 @@ static int kit_909(int shipped)
     uint32_t p;
     int32_t n;
     if (!shipped) {
-        if (!(n = (int32_t)patterned_bin("909 Kit", b)) || load_patch(b, (uint32_t)n))
+        if (!(n = (int32_t)patterned_bin("909 Kit", b)) || load_large(b, (uint32_t)n))
             return -1;
         for (p = 1; p < ENG_PATTERNS; p++) {
             clear(p);
@@ -1142,8 +1194,7 @@ static int kit_909(int shipped)
         m1_patch_patterns();
         return m1_patch_locks() ? 0 : -1;
     }
-    memcpy(b, PTC_KIT909_1_32, sizeof PTC_KIT909_1_32);
-    return load_patch(b, sizeof PTC_KIT909_1_32);
+    return load_large(PTC_KIT909_1_32, sizeof PTC_KIT909_1_32);
 }
 /* pattern p of the first track: n notes on 16 steps, then c P-locks over 10 rows (another module's parameter 1 each, a
  * step's rows first), each into the binary as the SEQ page puts it */
@@ -1239,7 +1290,7 @@ static void copy_capacity(void)
     static uint8_t dest[PT_MAX + 64u];
     memset(nor, 0xFF, sizeof nor);
     boot();
-    OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    OK(!load_large(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
     m = (uint32_t)eng_steps_module(0);
     m2 = (uint32_t)eng_steps_module(1);
     for (j = 0; j < TRACK_NOTES_MAX; j++)
@@ -1273,7 +1324,7 @@ static void copy_capacity(void)
     OK(!load_patch(m1_cur, m1_cur_len) && encode(3, pay) == n && !memcmp(dest, pay, n));
 
     /* P01's notes are a different patch section. Its replacement must fit that section too. */
-    OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
+    OK(!load_large(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
     OK(eng_pattern_set_notes(m, 1, w, 100) && m1_patterns_fit());
     store_fill(0, 0);
     fill_bytes(5);
@@ -1815,8 +1866,16 @@ static void slot_get(void)
     drw_len = 0;
     OK(slot_all(9, 1, got, &total) == 0 && total == 0xFFFFu && slot_all(60, 0, got, &total) == 0 && total == 0xFFFFu);
     OK(m1_cur_len == rlen && !memcmp(m1_cur, run, rlen));
+    /* The same backup at exactly two sectors. Save with links, then recover the entire format 83 patch without
+     * them, including the last chunk. A larger pattern set still fits with links, but not as a backup. */
+    OK(slot_all(4, 1, st, &total) == len && !eng_raise(st, &len, sizeof st, ENG_CABLE16));
+    OK(add_matrices(st, len, M1_PATCH_MAX - len) == M1_PATCH_MAX && !load_patch(st, M1_PATCH_MAX));
+    OK(pl_commit("BIG", 6) == 0 && pl_link(2) && m1_cur_len > SL_HALF && m1_cur_len < M1_PATCH_MAX);
+    OK(!sl_write(6, "BIG", m1_cur, m1_cur_len) && !load_slot(0));
+    OK(slot_all(6, 1, got, &total) == M1_PATCH_MAX && !memcmp(got, st, M1_PATCH_MAX));
+    OK(!slot_bk && m1_cur_len == rlen && !memcmp(m1_cur, run, rlen) && !snd_muted && eng_run);
     /* too big with every pattern inside: 0xFFFE, the running patch back */
-    OK(!load_slot(4));
+    OK(!load_slot(6));
     for (p = 1; p < ENG_PATTERNS; p++) {
         for (k = 0; k < 64u; k++)
             words[k] = NW(k % 16u, 1u, 30u + k, 77u, 0u);

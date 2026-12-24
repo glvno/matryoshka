@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { canFitGroup, solveGroup, type PairResult, type PartChoice } from './groove-pair';
+import { DEVICE } from './patchbin';
 
 export const newPart = (name: string): PartChoice => ({ name, minVoices: 0, keepFx: false });
 export type Plan = { groups: number[][]; unmatched: number[] };
@@ -20,6 +21,8 @@ function assignments(count: number, units: number): number[][][] {
 }
 
 const id = (group: number[]) => group.reduce((bits, i) => bits | (1 << i), 0);
+// Both feasibility and the best routing depend on the target firmware's patch capacity.
+const cacheKey = (choices: PartChoice[]) => `${DEVICE.bytes}:${JSON.stringify(choices)}`;
 export const patchesFor = (plan: Plan, lineup: Lineup) => plan.groups.map(group => lineup.results[id(group)]);
 
 /** One worker per dialog. Keep boolean answers across edits, not hundreds of complete patches. */
@@ -28,7 +31,7 @@ export class Planner {
   private solved = new Map<string, PairResult>();
 
   private possible(choices: PartChoice[]) {
-    const key = JSON.stringify(choices);
+    const key = cacheKey(choices);
     let fits = this.known.get(key);
     if (fits === undefined) {
       fits = canFitGroup(choices);
@@ -49,7 +52,7 @@ export class Planner {
       const mask = id(group);
       if (checked.has(mask)) return checked.get(mask);
       const choices = group.map(i => parts[i]);
-      const key = JSON.stringify(choices);
+      const key = cacheKey(choices);
       const result = keep.get(key) ?? this.solved.get(key) ??
         (this.known.get(key) === false && units > 1 ? null : solveGroup(choices));
       if (result) {

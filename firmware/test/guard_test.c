@@ -134,6 +134,21 @@ int main(void)
     n = run(&g, 3440, steady_96, &first);
     CHECK(n >= 1 && first >= OVL_GRACE && first < OVL_GRACE + 40u, "a steady 96 %% drops a part once the grace is over (dropped %d, first at %u)", n, first);
 
+    /* A burst at the end of a cool window must not immediately hand a part back. */
+    later(&g);
+    for (uint32_t i = 0; i < OVL_LATE_SPAN - 1; i++)
+        CHECK(!ovl_recover(&g, 1900, HALF_US, 0), "early recovery at %u", i);
+    CHECK(!ovl_recover(&g, 1900, HALF_US, 1), "recovery during a missed deadline");
+    for (uint32_t i = 0; i < OVL_LATE_SPAN - 1; i++)
+        CHECK(!ovl_recover(&g, 1900, HALF_US, 0), "early recovery after lateness at %u", i);
+    CHECK(!ovl_recover(&g, 2600, HALF_US, 0), "recovery during a hot block");
+    g.avg = 2300u << OVL_AVG_SHIFT;
+    for (uint32_t i = 0; i < OVL_LATE_SPAN; i++)
+        CHECK(!ovl_recover(&g, 1900, HALF_US, 0), "recovery at 79 percent");
+    g.avg = 1900u << OVL_AVG_SHIFT;
+    for (uint32_t i = 1; i <= 2 * OVL_LATE_SPAN; i++)
+        CHECK(ovl_recover(&g, 1900, HALF_US, 0) == (i % OVL_LATE_SPAN == 0), "wrong recovery cadence at %u", i);
+
     printf(fails ? "guard_test: %d failed\n" : "guard_test: ok\n", fails);
     return fails ? 1 : 0;
 }

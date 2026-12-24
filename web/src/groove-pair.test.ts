@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { armView } from './arm';
 import { allModules, assembliesOf, bypassAssembly, drawerOf, effectsOf, outputDrawer, parentOf } from './assembly';
+import { cpuSettings } from './cpu';
 import { FACTORY_COMPRESSOR_PARAMS } from './factory-compressor';
 import { canFitGroup, instruments, solveGroup, solvePair, type PairResult, type PartChoice } from './groove-pair';
 import { keyFeed } from './key-routing';
 import { DEFS } from './modules';
 import { devicesOf } from './pages';
 import { validatePatch, type Patch } from './patch';
-import { DEVICE, deviceBudget, encodePatch, layout } from './patchbin';
+import { DEVICE, deviceBudget, encodePatch, layout, setPatchCapacity } from './patchbin';
+
+function legacy() {
+  setPatchCapacity(false);
+  onTestFinished(() => setPatchCapacity(true));
+}
 
 const choice = (name: string, minVoices = 1, keepFx = false): PartChoice => ({ name, minVoices, keepFx });
 const topLevel = (p: Patch) => assembliesOf(p).filter(a => !a.drawer && !parentOf(p, a.id));
@@ -48,8 +54,8 @@ function reopen(result: PairResult, switches: string[] = [], count = 2): Patch {
 describe('one to four tracks on one FM-1', () => {
   it('warns when two-core playback takes the space needed by a wavetable even though the patch loads', () => {
     const p = reopen(solveGroup([choice('Vernon 100', 1, true)]), [], 1);
-    // The longer delay leaves about 47 KB on one core but only 27 KB on two. The tables need 36 KB.
-    p.modules.find(m => m.type === 'delay')!.params.length = 2400;
+    // The longer delay leaves room for the tables on one core but not on two.
+    p.modules.find(m => m.type === 'delay')!.params.length = 2200;
     const budget = deviceBudget(p, 1);
     expect(budget.fits).toBe(true);
     expect(budget.lines.wtSine).toBe(false);
@@ -126,7 +132,32 @@ describe('one to four tracks on one FM-1', () => {
     expect(canFitGroup(parts.map(c => ({ ...c, keepFx: true })))).toBe(false);
   });
 
+  it('keeps six Hera voices and four independent sends to each bus on a wide FM-1', () => {
+    const { warnOnly } = cpuSettings;
+    cpuSettings.warnOnly = true;
+    onTestFinished(() => { cpuSettings.warnOnly = warnOnly; });
+    const mono = choice('Monolith D');
+    const parts = [mono, mono, choice('Hera 6', 6), choice('Verona Drum 1')];
+    expect(canFitGroup(parts)).toBe(true);
+    const result = solveGroup(parts);
+    const p = reopen(result, [], 4);
+    expect(result.voices).toEqual([1, 1, 6, null]);
+    expect(result.shared).toBe(true);
+    expect(result.drawers).toEqual(['inserts', 'inserts', 'inserts', null]);
+    expect(sharedEffects(p)).toEqual(['Delay bus', 'Reverb bus']);
+    expect(encodePatch(p, false, 0, 1).length).toBeGreaterThan(3840);
+    expect(p.cables.length).toBeGreaterThan(255);
+    for (const bus of topLevel(p).filter(a => a.chain)) {
+      const sends = bus.chain!.helpers![0];
+      for (const [i, card] of cards(p).entries()) {
+        const ids = allModules(p, card);
+        expect(p.cables.some(c => c.to.module === sends && c.to.port === `in${i + 1}` && ids.includes(c.from.module))).toBe(true);
+      }
+    }
+  });
+
   it('rejects empty, oversized, incompatible and over-budget groups in both searches', () => {
+    legacy();
     const lead = choice('Mono Lead'), harmony = { ...lead, harmony: true };
     for (const parts of [[], Array(5).fill(lead), [lead, lead, { ...lead, sidechainOut: true }],
       [lead, lead, lead, choice('Basic Poly', 5)], [harmony, harmony, harmony],
@@ -157,6 +188,7 @@ describe('two instruments on one FM-1', () => {
       const alloc = p.modules.find(m => m.type === 'alloc' && members.includes(m.id))!;
       expect(keyFeed(armed, alloc)?.id).toBe(t.id);
     }
+    legacy();
     const pinned = solveGroup(Array(3).fill({ ...mono, keepFx: true }));
     expect(pinned.patch).toBeNull();
     expect(pinned.reasons.join(' ')).toContain('patch bytes');
@@ -191,6 +223,7 @@ describe('two instruments on one FM-1', () => {
   });
 
   it('keeps music and every name reserve on a lineup with little room left', () => {
+    legacy();
     const result = solveGroup([choice('909 Core'), choice('Monolith D'), choice('Monolith D')]);
     const p = reopen(result, [], 3);
     expect(result.free).toBeLessThan(512);
@@ -285,7 +318,21 @@ describe('two instruments on one FM-1', () => {
     }
   });
 
+  it('costs only the requested receiver when other drawers keep their bypassed compressors', () => {
+    const mono = choice('Monolith D');
+    const result = solveGroup([{ ...mono, sidechainIn: true }, mono, mono]);
+    const p = result.patch!;
+    const compressors = p.modules.filter(m => m.type === 'dyn');
+    expect(compressors.map(m => m.bypass)).toEqual([true, true, true]);
+    const saved = deviceBudget(p, 1);
+    const first = allModules(p, cards(p)[0]);
+    delete compressors.find(m => first.includes(m.id))!.bypass;
+    const active = deviceBudget(p, 1);
+    expect(result.cpu).toBeCloseTo(100 * Math.max(saved.cpu.use, active.cpu.use));
+  });
+
   it('preserves the MIDI Compressor when other FX must go and never doubles a protected receiver', () => {
+    legacy();
     const pair = { ...choice('Monolith D'), sidechainIn: true };
     const result = solveGroup([pair, choice('Monolith D'), choice('Monolith D')]);
     const p = reopen(result, ['dyn'], 3);
@@ -319,6 +366,7 @@ describe('two instruments on one FM-1', () => {
   });
 
   it('reports non-storage limits even when the music fits', () => {
+    legacy();
     const result = solvePair(choice('Silver Box'), choice('Meridian 8'));
     expect(result.patch).toBeNull();
     expect(result.free).toBeGreaterThan(0);

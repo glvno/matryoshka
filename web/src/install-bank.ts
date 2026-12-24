@@ -16,7 +16,7 @@ import type { KeptCopy, LinkedEntry, SlotBackup } from './bank-backup';
 import { linksOf } from './bin-links';
 import { runningVersion } from './fm1-version';
 import type { Patch } from './patch';
-import { encodePatch } from './patchbin';
+import { encodePatch, FORMAT_CABLE16, MAX_PATCH_BYTES, PATCH_HALF } from './patchbin';
 import { applyPayload, payloadHash, portablePatch, withLinks } from './pattern-store';
 import { BANK_SLOTS, FEATURE25_PATTERNS_STORED, FEATURE25_SLOT_GET, holdsPatch, SLOT_INLINE, SLOT_STORED, slotCount, slotLabel, type Info, type SlotInfo, type SlotRefusal, type StoredPatternEntry } from './protocol';
 import type { BufferAllocation } from './signal-buffers';
@@ -39,6 +39,14 @@ export const storesEveryPattern = (info: Info): boolean => !!(info.features25 & 
  *  (before 1.26): its bank must be looked at before the install. A 1.26 FM-1 that kept 60 slots handles them itself */
 export const needsBankCheck = (info: Info): boolean => slotCount(info) > BANK_SLOTS && !storesEveryPattern(info);
 
+/** The package's limit is from its checksum-matched sidecar only. The dev product id alone says nothing about
+ *  support for two-sector patches or format 83. SLOT_INFO reports the stored length, not the size with patterns inline. */
+export async function checkWideBank(info: Info, patchBytes: number | undefined, read: () => Promise<SlotInfo[]>): Promise<void> {
+  if (patchBytes === MAX_PATCH_BYTES || !(info.maxPatchBytes > PATCH_HALF || (info.patchFormats?.max ?? 0) >= FORMAT_CABLE16)) return;
+  const atRisk = (await read()).filter((s) => holdsPatch(s) && (s.length > PATCH_HALF || !s.format || s.format >= FORMAT_CABLE16));
+  if (atRisk.length) throw new Error(`Nothing was installed. This package may lose patches in ${slotList(atRisk)}. Install a bundled firmware that supports larger patches, or copy these patches to this browser in Library › Patches, check the copies, then erase those slots before installing.`);
+}
+
 /** why a package older than 1.26 does not go onto a 1.26 FM-1 unasked: the Install panel's dialog and tools/fm1_install.py
  *  say it */
 export const OLDER_FIRMWARE_TEXT = 'This FM-1 runs firmware 1.26 or later, which keeps patterns 2 to 64 of its patches in the pattern store. Firmware older than 1.26 cannot read them.';
@@ -49,11 +57,11 @@ export const sendsBank = (info: Info): boolean => !!(info.features25 & FEATURE25
 export const NO_BACKUP_TEXT = 'This FM-1’s firmware cannot send its patches, so there is no backup to make: update it to the current firmware first to back up its bank.';
 
 /** what the Install panel's dialog adds about the backup it offers */
-export const BACKUP_TEXT = 'Back up the bank first: every slot with its patterns inside, as older firmware reads it, and the pattern store’s kept copies, '
+export const BACKUP_TEXT = 'Back up the bank first: the patches, their patterns and the pattern store’s kept copies, '
   + 'to this browser or to a file (Load patch from .json brings it back); Library › Patches › Restore FM-1 bank backup writes it to an FM-1.';
 /** what the dialog says of slots too big for older firmware with every pattern inside */
 export const onlyNewText = (slots: readonly SlotInfo[]): string =>
-  `${slotList(slots)} cannot go back to firmware older than 1.26 with every pattern inside; ${slots.length === 1 ? 'it is' : 'they are'} kept for restoring onto 1.26.`;
+  `${slotList(slots)} cannot go back to firmware older than 1.26 with every pattern inside. Restore to firmware that supports the original patches and their stored patterns.`;
 /** why a backup waits (SLOT_GET's refusals), and what the dialog asks before Retry */
 export const HELD_TEXT: Record<'edited' | 'running', string> = {
   edited: 'The FM-1’s patch has unsaved edits (or the editor’s Live holds it, or a palette switch waits): save or discard the edits on the FM-1 first (or stop Live), then Retry.',
@@ -117,7 +125,9 @@ export async function bankBackup(slots: readonly SlotInfo[], candidates: Candida
     const links = linksOf(stored);
     const linked = new Map<number, Uint8Array>();
     for (const [, id] of links) if (!linked.has(id)) linked.set(id, await payload(id));
-    if (inline === 'too big') {
+    // New firmware can inline more than the old patch limit. Keep the original linked form instead, so a
+    // one-slot patch stays one slot and its patterns can be restored even when the bank is full.
+    if (inline === 'too big' || inline.length > PATCH_HALF || inline[1] >= FORMAT_CABLE16 || stored.length > PATCH_HALF || stored[1] >= FORMAT_CABLE16) {
       const patterns: LinkedEntry[] = [...linked].map(([id, p]) => ({ id, name: entries.find((e) => e.id === id)?.name ?? '', payload: p }));
       out.slots.push({ slot: s.slot, name: s.name, binary: stored, patterns, saved });
       out.onlyNew.push(s);

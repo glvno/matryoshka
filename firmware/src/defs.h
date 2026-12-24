@@ -2082,11 +2082,11 @@ static const def_t DEFS[N_TYPES] = {
 };
 /* one copy of each type, a block: what the two-core plan balances (engine.c sched_build, #802), in 64 cycles: its median
  * time measured on the test rig (web/src/plan-costs.json; cpu.ts planCosts rig) */
-static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 135, 113, 116, 24, 57, 62};
+static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 134, 112, 114, 23, 56, 61};
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 23u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {13, 76, 32, 51, 7, 7, 31, 7, 320, 8, 109, 1217, 2, 38, 94, 36, 328, 184, 324, 153, 86, 34, 46, 38, 47, 59, 274, 219, 52, 161, 103, 44, 27, 465, 275, 450, 682, 10, 13, 1, 23, 56, 7, 15, 131, 32, 12, 174, 8, 9, 11, 64, 92, 10, 2, 177, 176, 28, 135, 113, 116, 24, 57, 62};
+static const uint16_t DEF_TCOST[N_TYPES] = {11, 75, 30, 51, 4, 5, 25, 25, 188, 5, 108, 1216, 1, 33, 93, 34, 327, 183, 324, 151, 86, 33, 45, 37, 46, 58, 271, 218, 50, 159, 101, 42, 26, 464, 274, 449, 681, 8, 10, 1, 22, 50, 4, 11, 130, 30, 9, 173, 5, 7, 8, 63, 90, 7, 1, 176, 175, 23, 134, 112, 114, 23, 56, 61};
 #define DEF_TCOST_BYPASS 18u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate; each table
    the narrowest type its largest mask fits) */

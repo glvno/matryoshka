@@ -90,7 +90,8 @@ def parked(text):
 
 class Packages(unittest.TestCase):
     def test_v15_is_the_v15_target(self):
-        product, image, target = fi.load_package(V15, False)
+        product, image, target, wide = fi.load_package(V15, False)
+        self.assertFalse(wide)
         self.assertEqual((product, target), ("FM-1_015", "v15"))
 
     def test_ours_has_no_mvave_target(self):
@@ -117,7 +118,8 @@ class Packages(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FM1_OPEN_FILE"), "FM1_OPEN_FILE not set")
     def test_mvave_official_open(self):
-        product, image, target = fi.load_package(os.environ["FM1_OPEN_FILE"], False)
+        product, image, target, wide = fi.load_package(os.environ["FM1_OPEN_FILE"], False)
+        self.assertFalse(wide)
         self.assertRegex(product, r"^FM-1_8\d{6}$")
         self.assertEqual(target, "open")
 
@@ -369,6 +371,38 @@ class EditorLink(Link):
         return True
 
 
+def bank_info(fmt, slots, version=(0, 0, 0)):
+    """Bank fields of INFO: 1.44 and the pre-83 dev build end at byte 28."""
+    info = bytearray(29)
+    info[:3] = 1, 254, 255
+    info[7:12] = 31, fmt, *version
+    info[14], info[15], info[25] = 2, slots, fi.FEATURE_PATTERNS_STORED
+    if fmt >= 83:
+        info.extend((0, 30, 0, 2))     # 7680 bytes, 512 cables (u16 LE)
+    return info
+
+
+class WideLink(Link):
+    """Format 83: each slot reports (length, format, kind), or stays silent."""
+    def __init__(self, *slots):
+        super().__init__()
+        self.info = bank_info(83, len(slots))
+        self.slots = slots
+
+    def send(self, pkt):
+        if pkt == fi.editor_frame(fi.C_HELLO):
+            self.q.append(fi.editor_frame(fi.R_INFO, self.info))
+        elif pkt[4] == fi.C_SLOT_INFO:
+            s = fi.unpack7(pkt[5:-1])[0]
+            if self.slots[s] is not None:
+                size, fmt, used = self.slots[s]
+                data = [s, used, size & 255, size >> 8, *b"P".ljust(20, b"\0")]
+                if fmt is not None:
+                    data.append(fmt)
+                self.q.append(fi.editor_frame(fi.R_SLOT, data))
+        return True
+
+
 class Bank(unittest.TestCase):
     """#1202, G9: before a 1.26 package goes onto an FM-1 with an older bank of 60 slots, its bank is read: more than 48
     patches refuse, slots 49 and up used say they move, an FM-1 in update mode cannot be asked"""
@@ -384,6 +418,45 @@ class Bank(unittest.TestCase):
         buf = io.StringIO()
         fi.bank_check(fi.Device(link, fi.Identity(text, text.split("_")[0], 0), "FM-1"), product, buf)
         return buf.getvalue()
+
+    def test_wide_downgrade_even_between_dev_builds(self):
+        link = WideLink((3840, 81, 1), (3841, 73, 1), (2100, 83, 1), (3840, 0, 2))
+        dev = fi.Device(link, fi.Identity("FM-1_7000000", "FM-1", 0), "FM-1")
+        fi.check_wide_slots(dev, dev.id.text, True)
+        with self.assertRaisesRegex(fi.InstallError, "02 P, 03 P") as e:
+            fi.check_wide_slots(dev, dev.id.text, False)
+        self.assertNotIn("01 P", str(e.exception))
+        self.assertNotIn("04 P", str(e.exception))
+        self.assertTrue(dev.link.closed)
+
+    def test_wide_downgrade_requires_a_known_bank_capacity(self):
+        for size, slots in ((32, 48), (33, 0), (33, 65)):
+            with self.subTest(size=size, slots=slots):
+                link = WideLink()
+                link.info = bank_info(83, slots)[:size]
+                dev = fi.Device(link, fi.Identity("FM-1_7000000", "FM-1", 0), "FM-1")
+                with self.assertRaisesRegex(fi.InstallError, "bank capacity") as e:
+                    fi.check_wide_slots(dev, "FM-1_7014400", False)
+                self.assertEqual(e.exception.code, "bank")
+                self.assertTrue(link.closed)
+
+    def test_wide_downgrade_refuses_a_silent_slot_or_unknown_patch_format(self):
+        for slot in (None, (3840, None, 1), (3840, 0, 1)):
+            with self.subTest(slot=slot):
+                link = WideLink((0, 0, 0), (3840, 0, 2), slot)
+                dev = fi.Device(link, fi.Identity("FM-1_7000000", "FM-1", 0), "FM-1")
+                with self.assertRaisesRegex(fi.InstallError, "slot 03") as e:
+                    fi.check_wide_slots(dev, "FM-1_7014400", False)
+                self.assertEqual(e.exception.code, "bank")
+                self.assertTrue(link.closed)
+
+    def test_stale_sidecar_does_not_permit_a_downgrade(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'dev.fwsc')
+            with open(os.path.join(folder, 'dev.json'), 'w') as f:
+                json.dump(dict(patchBytes=7680, sha256=hashlib.sha256(b'new').hexdigest()), f)
+            self.assertTrue(fi.wide_package(path, b'new'))
+            self.assertFalse(fi.wide_package(path, b'old'))
 
     def test_which_packages(self):
         self.assertTrue(fi.small_bank_package("FM-1_7012600"))
@@ -519,6 +592,12 @@ class Usb:
         out = []
         if bytes(pkt) == fi.HS_QUERY:
             out.append(identity_packet(d["identity"]))
+        elif bytes(pkt) == fi.editor_frame(fi.C_HELLO) and not d.get("silent"):
+            version = fi.matryoshka_version(d["identity"])
+            if version == "dev":
+                out.append(fi.editor_frame(fi.R_INFO, bank_info(81, 48)))
+            elif version is not None:
+                out.append(fi.editor_frame(fi.R_INFO, bank_info(80, 48, version)))
         elif bytes(pkt[:5]) == b"\xF0" + fm1_usb.PREFIX + bytes([fm1_usb.C_PRESET_GET]) and not d["identity"].startswith("ota-"):
             out.append(preset_data(d["mark"]))
         cb = self.listening.get(i)
@@ -624,6 +703,16 @@ class RigPin(RigFakes, unittest.TestCase):
         self.assertEqual(self.installed, [(RIG, "FM-1_7000000")])
         self.assertFalse([p for loc, p in usb.sent if loc != RIG])
         self.assertIn(fm1_usb.location_text(RIG), out)
+
+    def test_no_install_without_info_even_with_force(self):
+        for identity in ("FM-1_7000000", "FM-1_7014400"):
+            with self.subTest(identity=identity):
+                usb = self.usb((RIG, identity, MARK))
+                usb.devices[0]["silent"] = True     # identity and rig mark still answer
+                code, out = self.run_rig(usb, "--force")
+                self.assertEqual(code, fi.EXIT["bank"], out)
+                self.assertEqual(self.installed, [])
+                self.assertNotIn(fi.UPGRADE, [p for _, p in usb.sent])
 
     def test_another_fm1_in_the_rigs_socket_is_refused(self):
         for mark in (None, [1, 2, 3, 4]):
@@ -741,7 +830,7 @@ class RigPin(RigFakes, unittest.TestCase):
 
     def test_dry_run_checks_everything_and_sends_only_reads(self):
         """--rig --dry-run: the right rig is named and nothing is installed; the wrong FM-1 in the rig's socket is refused
-        as without it; either way only the identity handshake and the mark's read went out"""
+        as without it; only the identity handshake and reads of the mark and bank may go out"""
         reads = lambda usb: all(p == fi.HS_QUERY or p[4] in (fm1_usb.C_PRESET_GET, fi.C_HELLO, fi.C_SLOT_INFO) for _, p in usb.sent)
         usb = self.usb((OWNER, "FM-1_7011000", None), (RIG, "FM-1_7000000", MARK))
         code, out = self.run_rig(usb, "--dry-run")

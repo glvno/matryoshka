@@ -7,7 +7,7 @@
 //                              as many since every patch shares both cores (D-1101), which made 24 fit the emulated FM-1
 //   build/emu/panel.m1p        the patch buttons
 //   build/emu/long-delay.m1p, long-delay-pp.m1p   a 700 ms Delay (its line in the pool's line area), plain and ping-pong
-//   build/emu/low-delay.m1p, low-delay-pp.m1p     a 290 ms Delay (its line in .lowram's line area), plain and ping-pong
+//   build/emu/low-delay.m1p, low-delay-pp.m1p     a 290 ms Delay (formerly placed in .lowram), plain and ping-pong
 //                              (#273, #651: the smoke checks every block of each echo against the note's own sound)
 //   build/emu/knobs.m1p        an LFO whose first page holds a 0..1 row and a switch: the knob acceleration and a switch's step
 //   build/emu/7ph.m1p          the <7PH groove-box example (editor-only since D-890, its bytes kept), encoded as the
@@ -71,7 +71,7 @@ writeFileSync(new URL('panel.m1p', out), encodePatch(panel()));
  * right, so the left is the right `ms` later. Ping-pong (feedback 0.5, mix 0.5): the note on both sides, then its echoes,
  * left (as loud), right (half), left (a quarter). The smoke test (tools/emu/src/smoke.rs long_delay) compares every
  * block of each echo with the note (#651). */
-function longDelay(name: string, ms: number, pingpong: number, area: 0 | 1): Patch {
+function longDelay(name: string, ms: number, pingpong: number): Patch {
   const p = emptyPatch(name);
   const main = addModule(p, DEFS.fm1, 0, 0);
   const osc = addModule(p, DEFS.osc, 300, 0);
@@ -85,15 +85,14 @@ function longDelay(name: string, ms: number, pingpong: number, area: 0 | 1): Pat
   const [rm, rp] = pingpong ? [d, 'r'] : [v, 'out'];   // (the right side: the Delay's, or the note itself)
   for (const [a, ap, b, bp] of [[main, 'pitch', osc, 'pitch'], [main, 'gate', env, 'gate'], [osc, 'out', v, 'in'], [env, 'env', v, 'cv'], [v, 'out', d, 'in'], [d, 'out', o, 'l'], [rm, rp, o, 'r']] as const)
     if (!connect(p, DEFS, { module: a.id, port: ap }, { module: b.id, port: bp })) throw new Error(`${name}: ${ap} -> ${bp}`);
-  // (the line's area as the FM-1 places it: 0 .lowram, 1 the pool)
-  if (linePlace([delayBytes(ms)])?.[0] !== area) throw new Error(`${name}: its line is not in area ${area}`);
+  if (linePlace([delayBytes(ms)])?.[0] !== 1) throw new Error(`${name}: its line is not in the arena`);
   return p;
 }
-for (const [file, name, ms, pp, area] of [
-  ['long-delay.m1p', 'EMU LONG DELAY', 700, 0, 1], ['long-delay-pp.m1p', 'EMU LONG PINGPONG', 700, 1, 1],
-  ['low-delay.m1p', 'EMU LOW DELAY', 290, 0, 0], ['low-delay-pp.m1p', 'EMU LOW PINGPONG', 290, 1, 0],
+for (const [file, name, ms, pp] of [
+  ['long-delay.m1p', 'EMU LONG DELAY', 700, 0], ['long-delay-pp.m1p', 'EMU LONG PINGPONG', 700, 1],
+  ['low-delay.m1p', 'EMU LOW DELAY', 290, 0], ['low-delay-pp.m1p', 'EMU LOW PINGPONG', 290, 1],
 ] as const)
-  writeFileSync(new URL(file, out), encodePatch(longDelay(name, ms, pp, area)));
+  writeFileSync(new URL(file, out), encodePatch(longDelay(name, ms, pp)));
 
 /** the knobs (#340, #405): one LFO, the home device; its first page K1..K4 = WAVE, RATE, DEPTH (0..1 in 0.01 steps, at 0)
  * and SYNC (a switch, at SYNC). The smoke test turns DEPTH for the knob acceleration and SYNC for a switch's single step */

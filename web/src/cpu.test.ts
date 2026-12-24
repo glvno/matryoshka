@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cardCosts, cardCostText, CPU, CPU_MARGIN, cpuEstimate, runCost, SAMPLER_HALF_ROW, type CpuTable } from './cpu';
+import { cardCosts, cardCostText, CPU, CPU_MARGIN, cpuEstimate, runCost, SAMPLER_HALF_ROW } from './cpu';
 import { packSample, setStoredSample } from './adpcm';
 import { allModules, assembliesOf, assemblyById, bypassAssembly, deviceModules, drawers, ownerOf, rackOf, type AssemblyInst } from './assembly';
 import { cpuChecks, looseModel } from './cpu-checks';
@@ -12,8 +12,7 @@ import { relocatedPatches } from './community-factory';
 import { withParts } from './test-poly';
 import type { Patch } from './patch';
 import { acid, twoOpFM } from './test-patches';
-import { factoryCompressorName } from './factory-compressor';
-import { removeEffect } from './fx-drawer';
+import { surveyedPreset, surveyedTable } from './cpu-survey';
 
 // The rig's recordings are of the graphs it played (the 1.14 bank), not the live factory catalogue.
 const survey = JSON.parse(readFileSync(new URL('./cpu-survey-factory-1.14.json', import.meta.url), 'utf8')) as { patches: Record<string, Patch> };
@@ -126,9 +125,14 @@ describe('CPU estimate', () => {
   it('counts a bypassed module as a copy', () => {
     const p = acid();
     const f = p.modules.find((m) => m.type === 'filter')!;
-    const on = cpuEstimate(p).cycles;
+    const on = cpuEstimate(p);
     f.bypass = true;
-    expect(cpuEstimate(p).cycles).toBeLessThan(on - 20000);
+    const off = cpuEstimate(p);
+    // Acid patches only lp24. The two parameter pins still move cutoff (log) and resonance (linear).
+    const copy = CPU.node + CPU.types.filter.cv + 2 * CPU.cv.pin + CPU.cv.log + CPU.cv.lin + CPU.bypass;
+    expect(off.modules.find((m) => m.id === f.id)!.cycles).toBe(copy);
+    expect(on.cycles - off.cycles).toBeCloseTo(on.modules.find((m) => m.id === f.id)!.cycles - copy, 9);
+    expect(off.cycles).toBeLessThan(on.cycles);
   });
 
   it('turns the oscillator FM mode on with the pm input and index, or a parameter input moving the index', () => {
@@ -157,18 +161,7 @@ describe('CPU estimate', () => {
 type Reading = { name: string } & Record<string, number[] | number>;
 const readSurvey = (f: string) => JSON.parse(readFileSync(new URL(`../../docs/measurements/${f}`, import.meta.url), 'utf8')) as Reading[];
 const median = (v: number[]): number => [...v].sort((a, b) => a - b)[(v.length - 1) >> 1];
-/** the table as the surveys' firmware (1.32.0) ran, for each change since that moves a surveyed patch: no ear guard
- * (1.36.3, D-1128, CpuTable.earGuard), and the Quantizer's kernel before #1792 (its row counted on 1.38.0: every sample
- * searched the scale; Hera 6's quantizers), and the order of the modules before D-1143 and D-1145 */
-const SURVEYED: CpuTable = {
-  ...CPU,
-  earGuard: 0,
-  readOrder: true,
-  types: {
-    ...CPU.types,
-    quant: { run: 2076, cv: 86, dims: [{ param: 'scale', values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }, { input: 'in' }], grid: [2171, 35783, 2076, 23623, 2076, 23623, 2038, 18759, 2038, 18759, 2076, 23623, 2076, 23623, 2057, 21191, 2057, 21191, 1981, 11463, 1961, 9030] },
-  },
-};
+const SURVEYED = surveyedTable();
 /** the rig's steady peak (us) of each record name over both files, the phases it played without shedding */
 function steadyPeaks(files: Reading[][]): Map<string, number> {
   const rig = new Map<string, number>();
@@ -187,7 +180,7 @@ describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-1
   it('has a figure for every patch the rig measured', () => expect(rig.size).toBe(Object.keys(measuredPatches).length));
   for (const name of Object.keys(measuredPatches))
     it.skipIf(!rig.has(name))(`reads the rig plus the margin to 6 points over that: ${name}`, () => {
-      const device = (100 * rig.get(name)!) / CPU.blockUs;
+      const device = (100 * rig.get(name)!) / SURVEYED.blockUs;
       const est = 100 * cpuEstimate(measuredPatches[name](), SURVEYED).use;
       expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);
       expect(est).toBeLessThanOrEqual(device + 100 * CPU_MARGIN + 6);
@@ -205,13 +198,11 @@ describe('CPU estimate of the poly factory patches by voices (docs/measurements/
   for (const [name, us] of rig)
     it(`reads the rig plus the margin to 4 points over that: ${name}`, () => {
       const [, base, v, fx] = /^(.*) v(\d+)( fx)?$/.exec(name)!;
-      const p = FM1_PRESETS[base]();
+      const p = surveyedPreset(base);
       const top = Math.max(...p.modules.filter((m) => m.type === 'alloc').map((m) => m.params.voices ?? 1));
       for (const m of p.modules) if (m.type === 'alloc' && (m.params.voices ?? 1) === top) m.params.voices = Number(v);
-      // (the patch as the rig played it: the factory Compressor, D-1241, joined the drawers after the survey)
-      for (const e of rackOf(p).effects) if (assemblyById(p, e.asm)!.label === factoryCompressorName(base)) removeEffect(p, e.asm);
       if (fx) for (const e of rackOf(p).effects) bypassAssembly(p, assemblyById(p, e.asm)!, false);
-      const device = (100 * us) / CPU.blockUs, est = 100 * cpuEstimate(p, SURVEYED).use;
+      const device = (100 * us) / SURVEYED.blockUs, est = 100 * cpuEstimate(p, SURVEYED).use;
       expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);
       expect(est).toBeLessThanOrEqual(device + 100 * CPU_MARGIN + 4);
     });

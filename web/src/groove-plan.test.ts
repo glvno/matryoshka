@@ -1,7 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { expect, it } from 'vitest';
-import { encodePatch } from './patchbin';
+import { beforeEach, expect, it, onTestFinished } from 'vitest';
+import { cpuSettings } from './cpu';
+import { encodePatch, setPatchCapacity } from './patchbin';
 import { newPart, patchesFor, Planner } from './groove-plan';
+
+// These splits and tight fits are for older FM-1s.
+beforeEach(() => {
+  setPatchCapacity(false);
+  return () => setPatchCapacity(true);
+});
+
+it('rechecks a four-track patch when the connected FM-1 changes capacity', () => {
+  const planner = new Planner();
+  const parts = ['Monolith D', 'Monolith D', 'Hera 6', 'Verona Drum 1'].map(newPart);
+  parts[2].minVoices = 6;
+  expect(planner.fits(parts, 1)).toBe(false);
+  setPatchCapacity(true);
+  const { warnOnly } = cpuSettings;
+  cpuSettings.warnOnly = true;
+  onTestFinished(() => { cpuSettings.warnOnly = warnOnly; });
+  expect(planner.fits(parts, 1)).toBe(true);
+  const lineup = planner.arrange(parts, 1);
+  expect(lineup.plans[0].groups).toEqual([[0, 1, 2, 3]]);
+  const [result] = patchesFor(lineup.plans[0], lineup);
+  expect(result.voices).toEqual([1, 1, 6, null]);
+  expect(result.shared).toBe(true);
+  expect(encodePatch(result.patch!, false, 0, 1).length).toBeLessThanOrEqual(7680);
+  setPatchCapacity(false);
+  expect(planner.arrange(parts, 1).plans).toEqual([]);
+});
 
 it('finds room by moving a previous pick and rejects a fourth instrument with no compatible split', () => {
   const planner = new Planner();

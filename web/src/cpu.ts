@@ -6,7 +6,7 @@
 // measured on the FM-1 itself can replace it (`source`). Every figure here is an estimate.
 import TABLE from './cpu-costs.json';
 import PLAN from './plan-costs.json';
-import { DEFS, ENVELOPE_TYPES, LFO_RANGE_K, MATRIX_N, matrixPin, STACKS, TRACK_POLY } from './modules';
+import { DEFS, ENVELOPE_TYPES, FILTER_OSC_FROM, LFO_RANGE_K, MATRIX_N, matrixPin, STACKS, TRACK_POLY } from './modules';
 import { allModules, assembliesOf, chainHelpers, deviceModules, parentOf, rackOf } from './assembly';
 import { flawOf, hasMorph, type ModuleInst, type Patch } from './patch';
 import { allocatorOf, deviceView, polyGroups } from './poly';
@@ -39,6 +39,14 @@ export interface TypeCost {
   dims?: CostDim[];
   /** run cost for every combination of the dims' values (row major, the first dim slowest) */
   grid?: number[];
+  /** A plain digital oscillator (no FM, feedback or sync): wave, pitch and the copies in combination. */
+  plainOsc?: Pick<TypeCost, 'run' | 'cv' | 'dims' | 'grid'>;
+  /** Multimode filter: rows by output kernel, each linear / driven / self-oscillating, each with
+   * neither modulation input, cutoff CV, morph, or both (in that order). */
+  filter?: Record<'lp24' | 'lp12' | 'hp' | 'hp6' | 'mix' | 'basic' | 'extended' | 'twoStage' | 'twoStageExtended', number[]> & {
+    /** filter_one with audio at its input, rather than a held level (flt_hold can take the clamp branch every sample). */
+    audio?: Record<'lp24' | 'lp12' | 'hp', number[]>;
+  };
   /** dims left out of the grid (too many combinations): cycles added per value, measured with everything else at default */
   extra?: { dim: CostDim; add: number[] }[];
   /** cycles added when the pitch input moves every sample (not just from the keyboard), per unison copy */
@@ -280,12 +288,44 @@ function place(d: CostDim, m: ModuleInst, inputs: Set<string>, outputs: Set<stri
 
 export const dimSize = (d: CostDim): number => ('values' in d ? d.values.length : 'points' in d ? d.points.length : 'exact' in d ? d.exact.length + 1 : 2);
 
-/** the run cost of one instance of `m`; `moved`: the parameters a parameter input or the morph moves (a mode that turns on
- * above a minimum counts as on then: the modulation may take it there) */
+/** engine.c m_filter / filter_run: only_output selects single-output kernels; otherwise the second stage and the
+ * extended outputs each cost one pass regardless of how many of their outputs are read. */
+function filterRow(rows: NonNullable<TypeCost['filter']>, outputs: Set<string>, audio: boolean): number[] {
+  if (outputs.size === 1) {
+    for (const port of outputs) {
+      if (port === 'lp24' || port === 'lp12' || port === 'hp') return audio && rows.audio ? rows.audio[port] : rows[port];
+      if (port === 'hp6' || port === 'mix') return rows[port];
+    }
+  }
+  const extended = outputs.has('notch') || outputs.has('peak') || outputs.has('ap') || outputs.has('hp6');
+  if (outputs.has('lp24') || outputs.has('mix')) return extended ? rows.twoStageExtended : rows.twoStage;
+  return extended ? rows.extended : rows.basic;
+}
+
+/** The spread of held notes used to count a poly patch (cpu-checks.ts), in semitones from the kit note. */
+const CHORD = [0, 4, 7, 11, 14, 17, 21, 24];
+export const voicePitchOffset = (part: number): number => CHORD[part % CHORD.length] - (part >= CHORD.length ? 12 : 0);
+
 /** an oscillator's inputs that make it sum its phase modulation (#518, engine.c osc_pm) */
 const OSC_PM_SUM = ['pm2', 'pm3', 'index'];
 
-export function runCost(m: ModuleInst, t: TypeCost, inputs: Set<string>, outputs: Set<string>, moved: Set<string> = new Set(), note = CPU.note): number {
+/** the run cost of one instance of `m`; `moved`: the parameters a parameter input or the morph moves (a mode that turns on
+ * above a minimum counts as on then: the modulation may take it there) */
+export function runCost(m: ModuleInst, t: TypeCost, inputs: Set<string>, outputs: Set<string>, moved: Set<string> = new Set(), note = CPU.note, voices = 1, audio = false): number {
+  if (t.filter) {
+    const res = moved.has('res') ? 1 : paramOf(m, 'res');
+    const over = res > FILTER_OSC_FROM && (moved.has('osc') || paramOf(m, 'osc') >= 0.5);
+    const drive = res > 0 && (moved.has('drive') || paramOf(m, 'drive') > 0);
+    const cv = inputs.has('cv') && (moved.has('cvamt') || paramOf(m, 'cvamt') > 0);
+    return filterRow(t.filter, outputs, audio)[(over ? 8 : drive ? 4 : 0) + (inputs.has('morph') ? 2 : 0) + (cv ? 1 : 0)];
+  }
+  let played = 1;
+  if (t.plainOsc && !inputs.has('sync') && !moved.has('analog') && !paramOf(m, 'analog') &&
+      !moved.has('fb') && !paramOf(m, 'fb') && (paramOf(m, 'level') || moved.has('level')) &&
+      !(inputs.has('pm') && (paramOf(m, 'pm') || moved.has('pm')))) {
+    t = t.plainOsc;
+    if (inputs.has('pitch')) played = voices;
+  }
   const shift = DEFS[m.type]?.inputs.some((i) => i.name === 'pitch') && !inputs.has('pitch') ? 60 - note : 0;
   // a choice a parameter input or the morph moves counts at its costliest value: the modulation may take it there (a
   // Phase Distortion wave a Selector moves into the resonances)
@@ -304,6 +344,16 @@ export function runCost(m: ModuleInst, t: TypeCost, inputs: Set<string>, outputs
       return s;
     };
     c = cost(0, 0);
+    // The upper notes in a chord have more edges and may cross the osc_runs limit. Average their individual
+    // costs, not their pitches: cpuEstimate multiplies this per-copy cost by the number of parts.
+    if (played > 1) {
+      const k = t.dims.findIndex((d) => 'param' in d && d.param === 'coarse');
+      for (let part = 1; part < played; part++) {
+        parts[k] = place(t.dims[k], m, inputs, outputs, moved, voicePitchOffset(part));
+        c += cost(0, 0);
+      }
+      c /= played;
+    }
   }
   for (const { dim, add } of t.extra ?? []) {
     if (worst(dim)) c += Math.max(...add);
@@ -445,8 +495,17 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     // a summed input's cost: a scaled sum (#1475, engine.c SUM_SCL: a multiply per source and sample) or a plain one (two
     // sources or more)
     let one = table.node + t.cv;
+    let filterAudio = false;
     const i = at.get(m.id)!;
-    for (const c of p.cables) if (c.to.module === m.id && !inputs.has(c.to.port)) {
+    for (const c of p.cables) if (c.to.module === m.id) {
+      if (t.filter?.audio && c.to.port === 'in' && !filterAudio) {
+        // An audio source normally keeps the integrators moving. A Shape with unblocked asymmetry or a Scale
+        // with an offset can deliver sustained DC even on silence; count the held-level path for those too.
+        const src = p.modules[at.get(c.from.module)!];
+        filterAudio = DEFS[src.type].outputs.some((o) => o.name === c.from.port && o.kind === 'audio') &&
+          !(src.type === 'shape' && src.params.sym && !src.params.dc) && !(src.type === 'scale' && src.params.offset);
+      }
+      if (inputs.has(c.to.port)) continue;
       inputs.add(c.to.port);
       const n = sourcesInto(fm, i, c.to.port);
       if (scaledSumInto(fm, i, c.to.port)) one += table.sum.scaled.port + n * table.sum.scaled.source;
@@ -488,9 +547,9 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     } else if (!m.bypass && m.type === 'osc' && OSC_PM_SUM.some((i) => inputs.has(i))) {
       // the summed phase modulation (#518, engine.c osc_pm): the FM path as with pm patched, when any patched index is above 0
       const on = (['pm', 'pm2', 'pm3'] as const).some((k) => inputs.has(k) && (paramOf(m, k) > 0 || moved.has(k)));
-      one += runCost({ ...m, params: { ...m.params, pm: on ? Math.max(1, paramOf(m, 'pm')) : 0 } }, t, new Set([...inputs, 'pm']), outputs, moved, table.note) + (on ? t.pmSum ?? 0 : 0);
+      one += runCost({ ...m, params: { ...m.params, pm: on ? Math.max(1, paramOf(m, 'pm')) : 0 } }, t, new Set([...inputs, 'pm']), outputs, moved, table.note, group?.cfg.parts) + (on ? t.pmSum ?? 0 : 0);
     } else if (!m.bypass && t.matrix) one += t.run + matrixCost(m, t.matrix, inputs, outputs, moved);
-    else one += m.bypass ? table.bypass * outputs.size : runCost(m, t, inputs, outputs, moved, table.note);
+    else one += m.bypass ? table.bypass * outputs.size : runCost(m, t, inputs, outputs, moved, table.note, group?.cfg.parts, filterAudio);
     if ((t.firstOff || t.alone) && !m.bypass && !outputs.has(def.outputs[0].name) && !(FIRST_ALSO[m.type] ?? []).some((o) => outputs.has(o))) {
       one -= (t.firstOff ?? 0) + Math.max(0, ...Object.entries(t.firstOffWith ?? {}).filter(([i]) => inputs.has(i)).map(([, v]) => v));
       if (outputs.size === 1) one -= t.alone?.[[...outputs][0]] ?? 0;

@@ -3,6 +3,7 @@
 // cpu.test.ts holds the model to those counts. Each with the notes held while counting.
 import { FACTORY } from './assemblies';
 import { insertAssembly } from './assembly';
+import { voicePitchOffset } from './cpu';
 import { DEFS } from './modules';
 import { connect, newPatch, type Patch } from './patch';
 import { deviceBudget } from './patchbin';
@@ -25,7 +26,7 @@ export function cpuChecks(note: number): { name: string; patch: Patch; notes: nu
   // estimate is the worst case, every voice playing
   const voices = (p: Patch): number[] => {
     const n = Math.max(1, ...deviceView(p, true).groups.map((g) => g.cfg.parts));
-    return Array.from({ length: n }, (_, i) => note + [0, 4, 7, 11, 14, 17, 21, 24][i % 8] - (i >= 8 ? 12 : 0));
+    return Array.from({ length: n }, (_, i) => note + voicePitchOffset(i));
   };
   // Candidate banks may contain patches that cannot be loaded. As for assemblies below, keep CPU-over-budget checks
   // but omit structural or memory failures that the counter cannot execute. A factory patch counts with the patterns it

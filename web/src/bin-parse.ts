@@ -12,7 +12,7 @@ import {
   FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, LABEL_RULES, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, NAMES_BUILT, OLD_MASKS, POLY_ROW,
   PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
   typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS, FORMAT_MOTION,
-  PACKED, PACKED_BIT, toQ16,
+  FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PACKED, PACKED_BIT, toQ16,
 } from './patchbin';
 import { COUNT_ESC, lockMotion, type SongEntry } from './track';
 import { type WaveTable } from './wt-custom';
@@ -152,6 +152,8 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   const v = r.u8();
   if (v < WRITE_FLOOR || v > VERSION) return null;
   const nmod = r.u8(), gb = r.u8(), ng = gb & ~PACKED_BIT, packed = gb !== ng, ncab = r.u16(), flags = r.u16();
+  const wideCables = v >= FORMAT_CABLE16;
+  if (bin.length > MAX_PATCH_BYTES || ncab > (wideCables ? MAX_CABLES : LEGACY_CABLES)) return null;
   if (packed && v < PACKED) return null;
   const groups: BinGroup[] = [];
   for (let g = 0; g < ng; g++) {
@@ -216,7 +218,8 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
     cableForm = 'grouped';
     const counts: number[] = [];
     for (let k = 0; k < Math.ceil(nmod / 2); k++) { const b = r.u8(); counts.push(b & 15, b >> 4); }
-    counts.forEach((n, i) => { if (n === 15) counts[i] = r.u8(); });
+    counts.forEach((n, i) => { if (n === 15) counts[i] = wideCables ? r.u16() : r.u8(); });
+    if (counts.reduce((sum, n) => sum + n, 0) !== ncab) return null;
     for (let to = 0; to < nmod; to++) for (let k = 0; k < counts[to]; k++) {
       const c = port4(r.u8(), to, r.u8());
       if (c.fromPort === 15) c.fromPort = r.u8();
@@ -233,12 +236,18 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
     for (let k = 0; k < ncab; k++) { const from = r.u8(), to = r.u8(); cables.push(port4(from, to, r.u8())); }
   } else for (let k = 0; k < ncab; k++) cables.push({ from: r.u8(), fromPort: r.u8(), to: r.u8(), toPort: r.u8() });
   if (cables.length !== ncab || cables.some((c) => c.from >= nmod || c.to >= nmod)) return null;
-  if (v >= FORMAT_1_27) for (let k = r.u8(); k > 0; k--) {
-    const at = r.u8(), b = r.u8(), side = v >= FORMAT_1_33 ? b & 3 : b;
-    if (!cables[at]) return null;
-    if (side) cables[at].side = side === 1 ? 'l' : 'r';
-    if (v >= FORMAT_1_33 && b & SIDE_GAIN) cables[at].gain = r.i32() / 65536;
-    if (v >= FORMAT_1_33 && b & SIDE_OFFSET) cables[at].offset = r.i32() / 65536;
+  if (v >= FORMAT_1_27) {
+    const count = wideCables ? r.u16() : r.u8();
+    if (count > ncab) return null;
+    let last = -1;
+    for (let k = 0; k < count; k++) {
+      const at = wideCables ? r.u16() : r.u8(), b = r.u8(), side = v >= FORMAT_1_33 ? b & 3 : b;
+      if (at <= last || at >= ncab || !b || side > 2 || (b & ~(3 | SIDE_GAIN | SIDE_OFFSET))) return null;
+      last = at;
+      if (side) cables[at].side = side === 1 ? 'l' : 'r';
+      if (v >= FORMAT_1_33 && b & SIDE_GAIN) cables[at].gain = r.i32() / 65536;
+      if (v >= FORMAT_1_33 && b & SIDE_OFFSET) cables[at].offset = r.i32() / 65536;
+    }
   }
   if (flags & FLAG_MORPH) {
     if (v < COUNTED) {

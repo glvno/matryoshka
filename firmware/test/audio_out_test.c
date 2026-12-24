@@ -32,6 +32,7 @@ static uint32_t fm1_ticks(void) { return 0; }
 static void fm1_audio_init(int32_t *b, uint32_t n, void (*isr)(void), int prio) { (void)b; (void)n; (void)isr; (void)prio; }
 static void isr_alnk0(void) {}
 static int eng_shed(void) { return 1; }
+static void eng_restore_part(void) {}
 static int32_t sig_l[128], sig_r[128];
 static void eng_render(int32_t *l, int32_t *r, uint32_t n) { memcpy(l, sig_l, n * 4u); memcpy(r, sig_r, n * 4u); }
 static void eng_clock_heard(uint32_t t) { (void)t; }

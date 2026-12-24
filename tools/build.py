@@ -892,6 +892,7 @@ def main():
         # the package's image is encrypted: its version, layout and factory region's image (web/public/firmware) go in a
         # sidecar for web/scripts/sync-firmware.mjs (x.fwsc -> x.json) and the installers
         side = json.dumps({"version": version, "product": PRODUCT, "layout": lay, "factory": factory, "size": len(pkg),
+                           "patchBytes": 7680,
                            "sha256": hashlib.sha256(pkg).hexdigest(),
                            "app_sha256": hashlib.sha256(img).hexdigest(), "font": f"{font_id:08x}",
                            "build": {"ENG_AOT": int(os.environ.get("ENG_AOT", "0")),

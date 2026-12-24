@@ -134,8 +134,8 @@ fn slot_names(flash: &[u8]) -> Vec<(u32, String)> {
         if a + 64 > flash.len() {
             break;
         }
-        if word(a) != 0x3253_314D {
-            continue; // not a record ("M1S2": magic, id, seq, len, crc, name)
+        if !matches!(word(a), 0x3253_314D | 0x4857_314D) {
+            continue; // neither an M1S2 record nor the head of a two-sector patch
         }
         let (id, seq, name_at) = (word(a + 4), word(a + 8), a + 20);
         if id >= 64 {
@@ -172,6 +172,8 @@ struct Syms {
     eng_us_max: u32,
     diag_us_peak: u32,
     eng_shed_count: u32,
+    eng_overload: Option<u32>,
+    load_end: Option<u32>,
     mt_on: u32,
     mt_sum: u32,
     mt_blocks: u32,
@@ -206,24 +208,50 @@ struct Play {
 fn bank_flash(path: &str) -> Result<Vec<u8>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let mut flash = crate::machine::installed_flash();
+    let mut used = 0;
     for (slot, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let (name, file) = line.split_once('\t').ok_or_else(|| format!("{path}: want NAME<TAB>FILE, got {line:?}"))?;
         if slot >= 48 || name.len() > 19 {
             return Err(format!("{path}: at most 48 slots, names of at most 19 bytes ({name})"));
         }
         let patch = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
-        let at = 0xA0000 + slot * 0x1000;
-        flash[at..at + 0x1000].copy_from_slice(&smoke::record(slot as u32, 1 + slot as u32, name, &patch, false));
+        let at = 0xA0000 + used * 0x1000;
+        let wide = patch.len() > 3840;
+        let sector = used + 2; // sectors 0 and 1 precede the main bank
+        used += if wide { 2 } else { 1 };
+        if patch.is_empty() || patch.len() > 7680 || used > 48 {
+            return Err(format!("{path}: {file} is empty or exceeds 7,680 bytes or the bank's 48 sectors"));
+        }
+        let id = slot as u32;
+        let bytes = if wide {
+            smoke::wide_record(id, id + 1, name, &patch, sector as u32)
+        } else {
+            smoke::record(id, id + 1, name, &patch, false)
+        };
+        flash[at..at + bytes.len()].copy_from_slice(&bytes);
     }
     Ok(flash)
 }
 
 /// One phase of the survey: (peaks every 500 ms, means of eng_us_last over each 500 ms, voices shed)
 fn phase(m: &mut Machine, s: &Syms, slot: u32, n: usize, hold: u64, run: bool) -> Result<(Vec<u32>, Vec<u32>, u32), String> {
+    // Program change is asynchronous. A successful load resets the shed count; sampling
+    // before that reset subtracts the previous patch's retirements from this patch's.
+    let previous = s.load_end.map(|addr| (addr, m.soc.read32(addr)));
     load(m, slot)?;
+    if let Some((addr, old)) = previous {
+        for _ in 0..500 {
+            m.run_for(1)?;
+            if m.soc.read32(addr) != old {
+                break;
+            }
+        }
+        if m.soc.read32(addr) == old {
+            return Err(format!("slot {slot}: load did not finish within 500 ms"));
+        }
+    }
     m.soc.write32(s.diag_us_peak, 0);
     m.soc.write32(s.eng_us_max, 0);
-    let shed0 = m.soc.read32(s.eng_shed_count);
     if run {
         m.tap(PLAY, 20, 0)?;
     }
@@ -244,7 +272,7 @@ fn phase(m: &mut Machine, s: &Syms, slot: u32, n: usize, hold: u64, run: bool) -
     if run {
         m.tap(PLAY, 20, 0)?;
     }
-    let shed = m.soc.read32(s.eng_shed_count).wrapping_sub(shed0);
+    let shed = m.soc.read32(s.eng_shed_count);
     m.run_for(100)?;
     Ok((peaks, means, shed))
 }
@@ -463,6 +491,8 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
             eng_us_max: sym("eng_us_max")?,
             diag_us_peak: sym("diag_us_peak")?,
             eng_shed_count: sym("eng_shed_count")?,
+            eng_overload: syms.get("eng_overload").copied(),
+            load_end: syms.get("ld_t").map(|addr| addr + 4 * LOAD_PHASES.len() as u32),
             mt_on: mt("mt_on")?,
             mt_sum: mt("mt_sum")?,
             mt_blocks: mt("mt_blocks")?,
@@ -561,6 +591,13 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
                     f.push(format!("\"n{n}_samples\":{}", list(&peaks)));
                     f.push(format!("\"n{n}_mean_us\":{}", list(&means)));
                     f.push(format!("\"n{n}_shed\":{shed}"));
+                    if let Some(addr) = s.eng_overload {
+                        let muted = m.soc.read8(addr);
+                        f.push(format!("\"n{n}_ovl\":{muted}"));
+                        if muted != 0 {
+                            eprintln!("slot {slot}: {n} notes: muted (reason {muted})");
+                        }
+                    }
                     eprintln!("{slot:2} {name:20} {n} notes: peak {} us, mean {} us{}", peaks.iter().max().unwrap_or(&0), means.last().unwrap_or(&0), if shed > 0 { format!(", {shed} shed") } else { String::new() });
                 }
                 f.push("\"budget_us\":2902".into());

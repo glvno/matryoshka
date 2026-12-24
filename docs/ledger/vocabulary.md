@@ -722,7 +722,7 @@ The dialog that shares a patch: link, card image, Post to Reddit, file.
 
 ### Shedding
 
-The FM-1's overload response: dropping the highest part of the busiest poly group.
+The FM-1's overload response: temporarily taking a voice out of play.
 
 ### Side layout
 

@@ -70,8 +70,14 @@ for (const src of sources) {
   if (!isMatryoshkaProduct(product)) fail(`${src}: identity ${product} is not a Matryoshka package (FM-1_7MMmmpp, or FM-1_7XY before 1.8)`);
 
   const sidecar = src.replace(/\.fwsc$/i, '') + '.json';
-  let version, fontHex, layout;
-  if (sidecar !== src && existsSync(sidecar)) ({ version, font: fontHex, layout } = JSON.parse(readFileSync(sidecar, 'utf8')));
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  let version, fontHex, layout, patchBytes;
+  if (sidecar !== src && existsSync(sidecar)) {
+    const side = JSON.parse(readFileSync(sidecar, 'utf8'));
+    ({ version, font: fontHex, layout } = side);
+    // A dev build has the same product id as earlier builds. Never carry a different build's patch limit across.
+    if (side.sha256 === sha256) patchBytes = side.patchBytes;
+  }
   layout ??= basename(src).startsWith('matryoshka-legacy') ? 'legacy' : 'modern';
   if (layout !== 'legacy' && layout !== 'modern') fail(`${sidecar}: layout ${layout} is neither legacy nor modern`);
   let font, fontBytes;
@@ -91,7 +97,7 @@ for (const src of sources) {
   const stem = layout === 'legacy' ? 'matryoshka-legacy' : 'matryoshka';
   copyFileSync(src, new URL(`${stem}.fwsc`, dir));
   if (fontBytes) writeFileSync(new URL('matryoshka-font.bin', dir), fontBytes);
-  writeFileSync(new URL(`${stem}.json`, dir), JSON.stringify({ version, product, layout, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), ...(font === undefined ? {} : { font }) }));
+  writeFileSync(new URL(`${stem}.json`, dir), JSON.stringify({ version, product, layout, size: bytes.length, sha256, patchBytes, font }));
   console.log(`public/firmware/${stem}.fwsc: ${version}, ${product}, ${layout.toUpperCase()}, ${bytes.length} bytes${fontBytes ? `; matryoshka-font.bin: font ${fontHex}, ${fontBytes.length} bytes` : ''}`);
 }
 // the packages carry three Apache-2.0 SDK files and GPL-3.0 firmware: ship both licence texts with them

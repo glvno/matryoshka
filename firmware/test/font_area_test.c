@@ -27,7 +27,7 @@ static int ldr_erase(uint32_t off) { memset(flash + off, 0xFF, 0x1000u); return 
 
 /* proto.c's and storage_hw.c's parts factory.c needs */
 #define M1_NAME 20u
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED, S_BANK };
 static uint8_t flash_ok = 1;
 static uint16_t m1_crc16(const uint8_t *p, uint32_t n)

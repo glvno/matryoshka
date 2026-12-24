@@ -6,7 +6,7 @@ import { parseBinary, type BinPatch } from './bin-parse';
 import { DEFS } from './modules';
 import { packBytes, PACK_FRAC, packRoom, packValue, unpackValue } from './pack';
 import { addModule, connect, emptyPatch, type Patch } from './patch';
-import { DEVICE, deviceBudget, encodePatch, LABEL_RULES, layout, PACKED, PACKED_BIT, toQ16 } from './patchbin';
+import { DEVICE, PATCH_HALF, deviceBudget, encodePatch, LABEL_RULES, layout, PACKED, PACKED_BIT, toQ16 } from './patchbin';
 import { FM1_PRESETS } from './presets';
 
 /** what a binary says, without its form */
@@ -93,7 +93,7 @@ describe('a packed binary (format 82)', () => {
     const p = FM1_PRESETS['909 Kit'](), out = p.modules.find((m) => m.type === 'output')!;
     while (!layout(p).packed) connect(p, DEFS, { module: constant(p, 0.5), port: 'out' }, { module: out.id, port: 'l' });
     const l = layout(p);
-    expect(l.tabled).toBeGreaterThan(DEVICE.bytes);
+    expect(l.tabled).toBeGreaterThan(PATCH_HALF);
     expect(l.need).toBeLessThanOrEqual(DEVICE.bytes);
     expect(encodePatch(p, true)[1]).toBe(PACKED);
   });

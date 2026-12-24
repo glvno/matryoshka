@@ -18,7 +18,7 @@ static int applied, stored;
 static int slot_writes, slot_erases;
 static uint32_t last_slot, last_len;
 static char last_name[32];
-static uint8_t last_data[3072];
+static uint8_t last_data[7680];
 static uint8_t replies[128][1024];                             /* (PATS answers one frame per stored pattern, the factory's too) */
 static uint32_t reply_len[128], nreplies;
 static int m1_apply(const uint8_t *p, uint32_t n)
@@ -97,12 +97,13 @@ static int m1_slot_erase(uint32_t slot)
     last_slot = slot;
     return 0;
 }
-static int m1_slot_info(uint32_t slot, char *name, uint32_t *len)
+static int m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format)
 {
     if (slot != 5u)
         return 0;
     strcpy(name, last_name);
     *len = last_len;
+    *format = last_data[1];
     return 1;
 }
 #ifndef PROTO_TEST_PATLINK                                    /* (patlink_test.c brings main.c's SLOT_GET, slot_get.h) */
@@ -1388,14 +1389,15 @@ int main(int argc, char **argv)
     if (argc == 3 && !strcmp(argv[1], "--fx"))
         return fx_test(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "--allocation")) {
-        uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[32];
+        uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[33];
         uint32_t n;
         CHECK(m1_handle(q, sizeof q) == 1 && replies[0][4] == R_INFO);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 29u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
+        CHECK(n == 33u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
               && (p[27] & 1u) && (p[27] & 4u));   /* (byte 27, feature bits 48..55, 1.36: bit 48 PRESET_LOAD, D-1698; bit 50 the
                                                     * controls layout, #552) */
         CHECK(p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4 && p[15] == 64u);
+        CHECK(p[2] == 255u && (p[29] | p[30] << 8) == M1_PATCH_MAX && (p[31] | p[32] << 8) == ENG_MAX_CABLES);
         printf("allocation rule %u advertised with unchanged format range %u..%u\n", p[13], p[7], p[8]);
         {                                                    /* #1196: feature bit 31 (INFO byte 14 bit 7) and PALETTE (0x1E) goes
                                                               * to palette.c with its payload (the ops: palette_test.c) */
@@ -1620,12 +1622,12 @@ int main(int argc, char **argv)
     }
     /* HELLO: INFO with feature bit 8 (sandbox mode, INFO byte 6) and GLO > MIDI > NOTES > MIDI OUT in flag bit 2 */
     {
-        uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[32];
+        uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[33];
         uint32_t n;
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4 && replies[0][4] == R_INFO && replies[1][4] == R_TEMPO_NOW);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 29u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
+        CHECK(n == 33u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
               && p[26] == M1_FEATURES6 && (p[26] & 2u) && (p[26] & 8u));   /* (byte 26, feature bits 40..47, 1.34: bit 41
                                                     * the drawer rebuild, bit 43 EFFECTS) */
         CHECK(p[20] == 3u && p[21] == 0x78u && p[22] == 0x56u && p[23] == 0x34u && p[24] == 0x12u);   /* #602: the font area's flags and id */
@@ -1645,7 +1647,7 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 29u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
+        CHECK(n == 33u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
         CHECK(!(p[3] & M1_INFO_MIDI_OUT));
         midi_out_on = 1;
         /* #702: EDITOR at IGNORE is flag bit 3; at ALLOW the bit is clear (as in older firmware) */
@@ -1654,14 +1656,14 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 29u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
+        CHECK(n == 33u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
         editor_ignore_on = 0;
         CHECK(!p[28]);                                        /* #1702: byte 28, both cores (not barred) */
         one_core_why = 2u;                                    /* barred: a job came back late (hal/fm1_cpu1.h FM1_C1_LATE) */
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 29u && p[28] == 2u && p[14] == M1_FEATURES4);
+        CHECK(n == 33u && p[28] == 2u && p[14] == M1_FEATURES4);
         one_core_why = 0;
         CHECK(p[14] & 4u);                                    /* #915: feature bit 26, the factory region's commands */
         CHECK(p[14] & 8u);                                    /* #1107: feature bit 27, MASTER_EQ */
@@ -1982,7 +1984,7 @@ int main(int argc, char **argv)
             uint8_t p[40];
             uint32_t n = m1_unpack7(replies[i] + 5, reply_len[i] - 6u, p, sizeof p);
             if (replies[i][4] == R_SLOT) {
-                CHECK(n >= 24u && p[0] == 5 && p[1] == 1 && (uint32_t)(p[2] | p[3] << 8) == (uint32_t)np && strcmp((char *)p + 4, "303 ACID") == 0);
+                CHECK(n >= 25u && p[24] == last_data[1] && p[0] == 5 && p[1] == 1 && (uint32_t)(p[2] | p[3] << 8) == (uint32_t)np && strcmp((char *)p + 4, "303 ACID") == 0);
                 got_info = 1;
             } else if (p[2] == S_OK) {
                 nack_ok++;

@@ -20,9 +20,11 @@ clang --version | head -1 | grep -qE " version $PIN( |$)" || echo "warning: $(cl
 OUT=build/cpu
 mkdir -p "$OUT/old"
 CC="clang --target=riscv32-unknown-elf -march=rv32imf -mabi=ilp32 -Os -ffunction-sections -fno-builtin -ffreestanding -nostdlib -Wall -Wno-unused-function -fuse-ld=lld -Wl,-T,tools/cpu/link.ld"
-$CC -Ifirmware/src -DENG_WORST=1 -DENG_AOT=0 -o "$OUT/prof.elf" tools/cpu/prof.c
-$CC -Ifirmware/src -DENG_WORST=1 -DENG_AOT=0 -DNO_PROF -o "$OUT/plain.elf" tools/cpu/prof.c
-$CC -Ifirmware/src -DENG_AOT=1 -DNO_PROF -o "$OUT/aot.elf" tools/cpu/prof.c
+# With A, clang emits a byte store for the two cores' relaxed Quantizer flag, just as on the FM-1.
+# Without it clang calls libatomic, which is not part of the freestanding counter.
+$CC -march=rv32imaf -Ifirmware/src -DENG_WORST=1 -DENG_AOT=0 -o "$OUT/prof.elf" tools/cpu/prof.c
+$CC -march=rv32imaf -Ifirmware/src -DENG_WORST=1 -DENG_AOT=0 -DNO_PROF -o "$OUT/plain.elf" tools/cpu/prof.c
+$CC -march=rv32imaf -Ifirmware/src -DENG_AOT=1 -DNO_PROF -o "$OUT/aot.elf" tools/cpu/prof.c
 for f in engine.c engine.h defs.h dsp_tables.h presets.h; do git show "b907693:firmware/src/$f" > "$OUT/old/$f"; done
 $CC -I"$OUT/old" -DNO_PROF -DOLD_PRESET -w -o "$OUT/old.elf" tools/cpu/prof.c
 $CC -o "$OUT/bench.elf" tools/cpu/bench.c

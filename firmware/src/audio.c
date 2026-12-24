@@ -111,7 +111,7 @@ static volatile uint8_t eng_overload;            /* muted after an overload (1),
                                                   * ear_guard, D-1128): until the next patch load */
 static volatile uint32_t eng_shed_count;         /* parts dropped since the last patch load (the LCD says so) */
 static ovl_guard_t ovl_g;
-static uint8_t shed_req;
+static uint8_t shed_req, retired;
 /* the guard's view, for DIAG page 119 (main.c m1_diag): halves over 85 %, halves the hardware began playing before their
  * render ended (late), the longest run of halves over 85 %, the longest gap between two ISR entries and the shortest
  * ISR (us) since the last read of that page, and the guard's mean (us) */
@@ -126,7 +126,7 @@ static void eng_overload_clear(void)
     eng_overload = 0;
     eng_shed_count = 0;
     ovl_guard_reset(&ovl_g);
-    shed_req = 0;
+    shed_req = retired = 0;
 }
 #include "pal_fade.h"                            /* the palette's fade and stop on the bar line (#1196) */
 
@@ -155,6 +155,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             shed_req = 0;
             if (eng_shed()) {
                 eng_shed_count++;
+                retired++;
             } else {
                 eng_run = 0;
                 eng_overload = 1;
@@ -242,8 +243,14 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         ovl_t_prev = t0;
         if (all / FM1_TICKS_PER_US < ovl_us_min)
             ovl_us_min = all / FM1_TICKS_PER_US;
-        if (run && !st_busy && ovl_guard_step(&ovl_g, all, OVL_HALF_TICKS, late))
-            shed_req = 1;
+        if (run && !st_busy) {
+            if (ovl_guard_step(&ovl_g, all, OVL_HALF_TICKS, late))
+                shed_req = 1;
+            else if (retired && ovl_recover(&ovl_g, all, OVL_HALF_TICKS, late)) {
+                eng_restore_part();
+                retired--;
+            }
+        }
         eng_us_last = all / FM1_TICKS_PER_US;
         if (eng_us_last > eng_us_max)
             eng_us_max = eng_us_last;

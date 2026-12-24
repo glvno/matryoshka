@@ -26,7 +26,7 @@ diag_t diag __attribute__((section(".noinit")));        /* (not static: see fm1_
 static volatile uint32_t diag_alive, diag_armed;      /* fm1_ms of the main loop's last pass; set once the loop runs */
 static struct { uint32_t p3, src, wdt; diag_t stall; fm1_crash_t crash; } diag_prev;   /* (m1_link.py diag reads it as u32s) */
 
-/* #273: the SRAM below the RAM region (app.ld .lowram: the reverb and chorus lines) and the two stacks. The boot proves
+/* #273: the SRAM below the RAM region (app.ld .lowram: the patch buffers and cable index) and the two stacks. The boot proves
  * .lowram word by word (two patterns, then zero) and paints both stacks with STACK_PAINT (on the stack it runs on, only
  * below its own frame); DIAG page 124 (tools/m1_link.py mem) reports the proof and how deep each stack has gone since boot.
  * The emulator reads the same paint (tools/emu/src/machine.rs PAINT). */
@@ -908,7 +908,7 @@ static char label_buf[M1_NAME + 1];              /* the running patch's name (it
 /* SAVE, the editor's STORE: the running patch into its slot, its patterns 2..64 into the pattern store first (patlink.c
  * pl_commit, #1202), then the entries no patch links any more go (pl_gc). 0 saved; 1 saved with some pattern left in the
  * patch (the store full: STORE_FULL), 2 saved as it was before the patterns went (the patch could not take the links:
- * PATCH FULL); -1 / -2 not saved */
+ * PATCH FULL); -1 / -2 not saved, -3 not enough free bank space */
 static int m1_store(const uint8_t *patch, uint32_t len)
 {
     uint8_t set[SET_LEN];
@@ -920,11 +920,15 @@ static int m1_store(const uint8_t *patch, uint32_t len)
     (void)len;
     if (!flash_ok || !m1_cur_len || cur_preset >= M1_SLOTS)
         return -1;
+    if (!sl_room(cur_preset, 1u))
+        return -3;
     for (i = 0; i <= M1_NAME; i++)               /* the slot keeps its name; a patch from the editor or the fallback brings its own */
         name[i] = 0;
     for (i = 0; i < M1_NAME && src[i]; i++)
         name[i] = src[i];
-    rc = pl_commit(name, cur_preset);
+    rc = pl_commit(name, sl_commit_owner(cur_preset));
+    if (!sl_room(cur_preset, m1_cur_len))
+        return -3;
     if (store_write(cur_preset, name, m1_cur, m1_cur_len))
         return -2;
     pl_gc();
@@ -955,8 +959,8 @@ static void fallback_boot(void);
  * FM-1 Live's Big Screen (#1716, D-1376: borrowed, no RAM of its own) is to queue its rows here while
  * a viewer listens and bank_buf holds nothing (no palette switch, rebuilt drawer, SLOT_GET borrow or glide under way):
  * every other user takes it back first, bank_claim and m1_glide_area dropping the queue and asking for a full repaint,
- * which a patch change needs anyway. 3,840 bytes, of the 2 to 4 KB Big Screen asks */
-static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_POOL;
+ * which a patch change needs anyway. */
+static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_LOWRAM;
 _Static_assert(ENG_GLIDE_BYTES <= M1_PATCH_MAX, "a preset load's glides fit in bank_buf");
 static void drw_unwait(void);
 static void mir_drop(void);
@@ -1263,6 +1267,8 @@ static __attribute__((noinline)) int m1_slot_write(uint32_t slot, const char *na
     int rc;
     if (slot < M1_SLOTS && (smp_mask >> slot & 1u))
         return -2;                               /* (a sample's piece: SLOT answers S_USED, D-1601) */
+    if (!sl_room(slot, len))
+        return -3;
     rc = store_write(slot, name, p, len);
     if (!rc)
         pl_gc();
@@ -1282,12 +1288,16 @@ static int m1_slot_erase(uint32_t slot)
     pal_bank_changed();
     return rc;
 }
-static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uint32_t *len)   /* (not inlined: #1452) */
+static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format)
 {
     sl_hdr_t h;
     uint32_t i, piece = slot < bank_slots && (smp_mask >> slot & 1u);
-    if (!flash_ok || !(slot_used(slot) || piece) || sl_head(slot, &h, 0))
+    if (!flash_ok || !(slot_used(slot) || piece))
         return 0;
+    if (sl_head(slot, &h, 0))
+        return 1;                                /* occupied but unreadable: never offer to replace it as empty */
+    if (!piece)
+        (void)st_read(sl_sector_addr(sl_sec[slot]) + SL_PAYLOAD + 1u, format, 1u);
     *len = h.len;
     for (i = 0; i < M1_NAME; i++)
         name[i] = h.name[i];
@@ -1511,7 +1521,7 @@ static const char *bank_patterns(const char **then)
         fm1_wdt_feed();
         if (m1_apply(bank_buf, len) || m1_set_current(bank_buf, len))
             continue;
-        full |= pl_commit(name, s) != 0;
+        full |= pl_commit(name, sl_commit_owner(s)) != 0;
         if (m1_edited && !store_write(s, name, m1_cur, m1_cur_len))
             moved = 1;
     }
@@ -1917,7 +1927,8 @@ static __attribute__((noinline)) void save_state(void)   /* (not inlined: off pa
     rc = m1_store(m1_cur, m1_cur_len);
     if (rc >= 0)
         dn_rebase();
-    ui_msg(rc < 0 ? "ERROR" : rc == 0 && msg[0] ? msg : SAVED[rc], rc > 0 || str_len(msg) > 5u ? 3000 : 1500);   /* (SAVED alone: as ever) */
+    ui_msg(rc == -3 ? MSG_PAL_BANK_FULL : rc < 0 ? "ERROR" : rc == 0 && msg[0] ? msg : SAVED[rc],
+           rc != 0 || str_len(msg) > 5u ? 3000 : 1500);
 }
 
 static void led_glow(uint32_t id, int on)           /* the HAL's dim glow (~1/30 of lit) for a button's LED */

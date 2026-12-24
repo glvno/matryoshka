@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, type Patch } from './patch';
-import { cablesGrouped, COUNTED, DEVICE, drumNamed, encodePatch, FLAG_CABLES3, FLAG_NAMES, FORMAT_1_27, FORMAT_1_33, FORMAT_RACK, GROUP_REC, layout, panelBytes, PANEL_BYTES, SLIM } from './patchbin';
+import { cablesGrouped, COUNTED, PATCH_HALF, drumNamed, encodePatch, FLAG_CABLES3, FLAG_NAMES, FORMAT_1_27, FORMAT_1_33, FORMAT_RACK, GROUP_REC, layout, panelBytes, PANEL_BYTES, SLIM } from './patchbin';
 import { assemblyById, rackOf } from './assembly';
 import { factoryCompressorName } from './factory-compressor';
 import { deviceView } from './poly';
@@ -95,7 +95,7 @@ describe("format 64's shorter layout (D-1025)", () => {
         expect(l.need, name).toBe(Math.min(l.base.bytes, l.labels, l.tabled, l.packedBytes));
         continue;
       }
-      if (l.base.bytes > DEVICE.bytes && l.counted > DEVICE.bytes) {
+      if (l.base.bytes > PATCH_HALF && l.counted > PATCH_HALF) {
         expect(l.v, name).toBe(SLIM);
         slim.push(name);
       } else expect(l.v, name).toBeLessThan(SLIM);
@@ -106,7 +106,7 @@ describe("format 64's shorter layout (D-1025)", () => {
     // format 73, which has the shorter layout too. Another one is a choice to make on purpose)
     expect(slim).toEqual([]);
     // (the room the shorter layout gives the 909 Kit holds its VELOCITY row and its FX drawer, D-1055)
-    expect(DEVICE.bytes - layout(FM1_PRESETS['909 Kit']()).need).toBeGreaterThan(50);
+    expect(PATCH_HALF - layout(FM1_PRESETS['909 Kit']()).need).toBeGreaterThan(50);
   });
 
   it('writes format 64 for a patch that fits the FM-1 in no older form', () => {
@@ -114,12 +114,12 @@ describe("format 64's shorter layout (D-1025)", () => {
     const p = FM1_PRESETS['8 Lire']();
     expect(rackOf(p).effects).toEqual([]);
     const out = p.modules.find((m) => m.type === 'output')!;
-    while (layout(p).base.bytes <= DEVICE.bytes)
+    while (layout(p).base.bytes <= PATCH_HALF)
       connect(p, DEFS, { module: addModule(p, DEFS.const, 0, 0).id, port: 'out' }, { module: out.id, port: 'l' });
     const l = layout(p);
-    expect(l.counted).toBeGreaterThan(DEVICE.bytes);
+    expect(l.counted).toBeGreaterThan(PATCH_HALF);
     expect(l.v).toBe(SLIM);
-    expect(l.need).toBeLessThanOrEqual(DEVICE.bytes);
+    expect(l.need).toBeLessThanOrEqual(PATCH_HALF);
     expect(encodePatch(p)[1]).toBe(SLIM);
   });
 });

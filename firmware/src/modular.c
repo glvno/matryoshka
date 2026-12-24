@@ -166,7 +166,7 @@ static int m1_flash_ok(void);
 static void m1_send(const uint8_t *f, uint32_t n);
 static int m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len);
 static int m1_slot_erase(uint32_t slot);
-static int m1_slot_info(uint32_t slot, char *name, uint32_t *len);
+static int m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format);
 static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len);   /* main.c: SLOT_GET (#1202 P2) */
 static void m1_slot_back(void);
 static uint32_t m1_diag(uint32_t page, uint8_t *out);          /* main.c: the DIAG command's pages */
@@ -231,6 +231,7 @@ _Static_assert(sizeof sx_frame >= 4u + (8u * M1_RX_MAX + 7u) / 7u && sizeof sx_f
 #include "font_area.c"         /* the type's larger sizes in their own flash sectors (#602) */
 #include "slotstore.c"
 #include "patstore.c"          /* the pattern store in the bank's last 4 sectors (#901; slotstore.c pt_claim hands them over) */
+_Static_assert(PT_MAX == M1_PATTERN_MAX, "PAT_PUT and the pattern store agree");
 #include "samplestore.c"       /* stored samples: pieces in the bank's slots (D-1600 .. D-1606) */
 #include "smp_link.c"          /* their link commands and the engine's table of them (D-1613, D-1614) */
 #include "patlink.c"           /* the pattern store's glue: the payloads, the running patch's links (#901) */

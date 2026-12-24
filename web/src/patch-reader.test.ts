@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFS, DEVICE_SR, PANEL_BUTTONS } from './modules';
 import { addModule, connect, newPatch, validatePatch, type ModuleInst, type Patch } from './patch';
-import { COUNTED, encodePatch, Q, SLIM, toQ16, VERSION, WRITE_FLOOR } from './patchbin';
-import { linkedIds, parseBinary, type BinPatch } from './bin-parse';
+import { COUNTED, deviceBudget, encodePatch, FORMAT_CABLE16, Q, setPatchCapacity, SLIM, toQ16, VERSION, WRITE_FLOOR, withLatestPatchCapacity } from './patchbin';
+import { linkedIds, parseBinary, sectionCuts, type BinPatch } from './bin-parse';
+import { linksOf, withLinkIds } from './bin-links';
 import { readFromFm1, readLabel, type FromFm1 } from './patch-reader';
 import { FM1_PRESETS, make } from './presets';
 import { browserLibrary, patchDefs, shippedLibrary } from './assembly-match';
@@ -50,6 +51,24 @@ const wire = (p: Patch, a: number, ap: string, b: number, bp: string): void => {
   if (!connect(p, DEFS, { module: a, port: ap }, { module: b, port: bp })) throw new Error(`bad cable ${ap} → ${bp}`);
 };
 
+/** Fourteen sources per VCA, plus one onward cable. Each VCA still has at most 15 inputs, so the cables are grouped. */
+function manyCables(count: number): Patch {
+  const p = newPatch(DEFS);
+  const out = p.modules.find((m) => m.type === 'output')!.id;
+  const main = p.modules.find((m) => m.type === 'fm1')!.id;
+  const sources = Array.from({ length: 13 }, () => add(p, 'const'));
+  let next = out;
+  for (let i = 0; i < Math.floor(count / 15); i++) {
+    const vca = add(p, 'vca');
+    wire(p, vca, 'out', next, next === out ? 'l' : 'in');
+    wire(p, main, 'gate', vca, 'cv');
+    for (const source of sources) wire(p, source, 'out', vca, 'cv');
+    next = vca;
+  }
+  for (let i = 0; i < count % 15; i++) wire(p, sources[i], 'out', out, 'r');
+  return p;
+}
+
 describe('the FM-1 reader (D-1354)', () => {
   /** the formats of the binaries read back below */
   const formats = new Set<number>();
@@ -69,6 +88,12 @@ describe('the FM-1 reader (D-1354)', () => {
   // ModuleDef.since), and each section a format added
   const byFormat: [string, () => Patch, number?][] = [
     ['46: the write floor', () => voice('plain')],
+    ['83: grouped cables with 16-bit scale indices', () => {
+      const p = manyCables(256);
+      for (const c of p.cables) c.gain = 0.5;
+      p.cables[1].offset = -0.25;
+      return p;
+    }],
     ['48: patterns and songs', () => voice('patterns', (p) => {
       add(p, 'steps', {}, { notes: [{ at: 0, len: 2, note: 60, vel: 100 }], patterns: [{ notes: [{ at: 4, len: 1, note: 62, vel: 127 }], len: 8 }] });
       p.modules[0].seq = { pattern: 1, songs: [[{ pat: 0, shift: 0 }, { pat: 1, shift: 2 }]] };
@@ -167,7 +192,85 @@ describe('the FM-1 reader (D-1354)', () => {
     expect(same(again, bin)).toBe(true);
   });
   it('covers the formats', () => {
-    expect([...formats].sort((a, b) => a - b).join(' ')).toBe('46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 70 71 72 73 74 75 78 81');
+    expect([...formats].sort((a, b) => a - b).join(' ')).toBe('46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 70 71 72 73 74 75 78 81 82 83');
+  });
+
+  it('keeps a packed fan-in count beyond a byte and the scale of the last source', () => {
+    const p = newPatch(DEFS), out = p.modules.find((m) => m.type === 'output')!.id;
+    for (let i = 0; i < 64; i++) {
+      const math = add(p, 'math');
+      for (const port of DEFS.math.outputs) wire(p, math, port.name, out, 'l');
+    }
+    p.cables[511].gain = 0.375;
+    const { bin, again } = roundTrip(p, FORMAT_CABLE16);
+    expect(bin[3] & 0x80).toBeTruthy();
+    const cables = parseBinary(bin)!.cables;
+    expect(cables).toHaveLength(512);
+    expect(cables[511]).toMatchObject({ fromPort: 7, toPort: 0, gain: 0.375 });
+    expect(same(bin, again)).toBe(true);
+  });
+
+  it('budgets scaled sums on both stereo copies even within the cable limit', () => {
+    const p = newPatch(DEFS);
+    const from = add(p, 'const'), out = p.modules.find((m) => m.type === 'output')!.id;
+    for (let i = 0; i < 65; i++) {
+      const to = add(p, 'mixer', {}, { stereo: true });
+      for (let j = 1; j <= 4; j++) wire(p, from, 'out', to, `in${j}`);
+      wire(p, to, 'out', out, 'l');
+    }
+    for (const cable of p.cables) cable.gain = 0.5;
+    const budget = deviceBudget(p, 1);
+    expect(budget.over).toContainEqual(expect.objectContaining({ key: 'sums', used: 522, max: 512 }));
+    expect(budget.over).toContainEqual(expect.objectContaining({ key: 'sources', used: 650, max: 640 }));
+    expect(budget.over.map((i) => i.key)).not.toContain('cables');
+  });
+
+  it('restores pattern links after a wide table of scaled cables', () => {
+    const p = manyCables(257);
+    for (const cable of p.cables) cable.gain = 0.5;
+    add(p, 'steps', {}, { patterns: [{ notes: [{ at: 2, len: 1, note: 67, vel: 100 }] }] });
+    p.modules[0].seq = { links: { 1: { id: 9, hash: payloadHash(p, 1) } } };
+    const bin = encodePatch(p, true);
+    expect(linksOf(bin)).toEqual([[1, 9]]);
+    const moved = withLinkIds(bin, new Map([[9, 300]]));
+    expect(linkedIds(moved)).toEqual([300]);
+    expect(parseBinary(moved)?.cables).toEqual(parseBinary(bin)?.cables);
+  });
+
+  it('uses format 83 only above 255 cables and still reads it with an older FM-1 connected', () => {
+    const old = encodePatch(manyCables(255), true);
+    expect(old[1]).toBeLessThan(FORMAT_CABLE16);
+    expect(parseBinary(old)?.cables).toHaveLength(255);
+    const p = manyCables(256), bin = encodePatch(p, true);
+    expect(bin[1]).toBe(FORMAT_CABLE16);
+    setPatchCapacity(false);
+    try {
+      expect(parseBinary(bin)?.cables).toHaveLength(256);
+      expect(withLatestPatchCapacity(() => deviceBudget(p).over.map(i => i.key))).not.toContain('cables');
+      expect(() => encodePatch(p)).toThrow(/cables 256 of 255/);
+    } finally { setPatchCapacity(true); }
+    bin[1] = 82;
+    expect(parseBinary(bin)).toBeNull();
+  });
+
+  it('keeps all 512 scaled cables and rejects a wrapped, duplicate or out-of-range side record', () => {
+    const p = manyCables(512);
+    for (const c of p.cables) c.gain = 0.5;
+    const bin = encodePatch(p, true), end = sectionCuts(bin)![0];
+    const parsed = parseBinary(bin)!;
+    expect(parsed.cableForm).toBe('grouped');
+    expect(parsed.cables).toHaveLength(512);
+    expect(parsed.cables.every(c => c.gain === 0.5)).toBe(true);
+    const sides = end - 7 * 512 - 2;
+    expect([...bin.slice(sides, sides + 4)]).toEqual([0, 2, 0, 0]);
+    expect([...bin.slice(end - 7, end - 5)]).toEqual([255, 1]);
+    for (const index of [255, 510, 512]) {
+      new DataView(bin.buffer).setUint16(end - 7, index, true);
+      expect(sectionCuts(bin)).toBeNull();
+    }
+    const over = manyCables(513);
+    expect(() => encodePatch(over)).toThrow(/cables 513 of 512/);
+    expect(parseBinary(encodePatch(over, true))).toBeNull();
   });
 
   it('takes a linked pattern from the store, keeps its link, and lists the ids to fetch', () => {

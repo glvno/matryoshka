@@ -7,8 +7,8 @@ import { linksOf } from './bin-links';
 import { planImport } from './migrate';
 import { encodePatch } from './patchbin';
 import { encodePayload, fnv, FNV0 } from './pattern-store';
-import { factoryWithPatterns } from './presets';
-import { CMD, frame, parse, parsePatEntry, parseSlotData, readSlotBinary, slotGetFrame, SLOT_INLINE, type StoredPatternEntry } from './protocol';
+import { buildFactoryBank } from './factory-bank';
+import { CMD, frame, parse, parseInfo, parsePatEntry, parseSlotData, readSlotBinary, slotGetFrame, SLOT_INLINE, type StoredPatternEntry } from './protocol';
 
 /** a Storage in memory */
 function memory(): Storage {
@@ -16,11 +16,12 @@ function memory(): Storage {
   return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k), clear: () => m.clear() };
 }
 
-const kit = factoryWithPatterns('909 Kit');   // (its patterns 2.. linked to the legacy factory ids)
+// A linked kit that still fits in a single slot on older firmware.
+const kit = buildFactoryBank().find(c => c.name === '808 Kit')!.patch;
 const stored = encodePatch(kit, true, 0, 0, 'assume');
 const links = linksOf(stored);
 const payloads = links.map(([q]) => encodePayload(kit, q));
-const onlyNew: SlotBackup = { slot: 4, name: '909 KIT', binary: stored, patterns: links.map(([, id], k) => ({ id, name: `909 KIT P${k + 2}`, payload: payloads[k] })), saved: 2 };
+const onlyNew: SlotBackup = { slot: 4, name: '808 KIT', binary: stored, patterns: links.map(([, id], k) => ({ id, name: `808 KIT P${k + 2}`, payload: payloads[k] })), saved: 2 };
 const inline: SlotBackup = { slot: 0, name: 'LEAD', binary: Uint8Array.from([0xa1, 65, 1, 2, 3]), saved: 1 };
 
 describe('the bank backup in this browser and in a file', () => {
@@ -53,6 +54,8 @@ describe('Restore FM-1 bank backup', () => {
     let next = 100;
     const link: RestoreLink = {
       connected: true, bankSlots, hasPatternStore: true, patternsStored,
+      info: parseInfo({ cmd: CMD.info, payload: [1, 254, 255, 3, 1, 0, 0, 31, 81] }),
+      readBank: async () => Array.from({ length: bankSlots }, (_, slot) => ({ slot, used: false, length: 0, name: '' })),
       listPatterns: async () => entries.map((e) => ({ ...e })),
       putPattern: async (_id, name) => (puts.push(name), next++),
       uploadSlotBin: async (slot, _name, bin) => void written.set(slot, bin),
@@ -66,7 +69,7 @@ describe('Restore FM-1 bank backup', () => {
     const { link, written, puts } = fm1(48);
     const asked: string[] = [];
     const said = await restoreBankBackup(link, (q) => (asked.push(q), true), s);
-    expect(asked[0]).toContain('01 LEAD, 05 909 KIT');
+    expect(asked[0]).toContain('01 LEAD, 05 808 KIT');
     expect(asked[0]).toContain('51 FAR: past this FM-1');
     expect([...written.keys()]).toEqual([0, 4]);
     expect(Array.from(written.get(0)!)).toEqual(Array.from(inline.binary));
@@ -75,6 +78,39 @@ describe('Restore FM-1 bank backup', () => {
     expect(linksOf(written.get(4)!).map(([, id]) => id)).toEqual([30, ...links.slice(1).map((_, k) => 100 + k)]);
     expect(said).toContain('Restored 2 slots (01, 05)');
     expect(await restoreBankBackup(link, () => false, s)).toBe('Nothing restored.');
+  });
+
+  it('does not put linked patterns or slot bytes onto a pre-83 FM-1 for either kind of larger patch', async () => {
+    const s = memory();
+    const many = stored.slice();
+    many[1] = 83;
+    const big = new Uint8Array(3841);
+    big.set(stored);
+    s.setItem(BANK_BACKUP_KEY, slotsJson([{ ...onlyNew, binary: big }, { ...onlyNew, slot: 1, binary: many }]));
+    const { link, written, puts } = fm1(48);
+    const result = await restoreBankBackup(link, () => true, s);
+    expect(result).toContain('Update the FM-1 firmware');
+    expect(written.size).toBe(0);
+    expect(puts).toEqual([]);
+  });
+
+  it('checks occupied space before writing a backup and releases room first when two patches swap sizes', async () => {
+    const s = memory();
+    const wide = { ...inline, slot: 1, name: 'BIG', binary: new Uint8Array(3841) };
+    const { link, written } = fm1(3);
+    link.info = parseInfo({ cmd: CMD.info, payload: [1, 254, 255, 3, 1, 0, 0, 31, 83, ...Array(20).fill(0), 0, 30, 0, 2] });
+    link.readBank = async () => [
+      { slot: 0, name: 'LARGE', used: true, length: 4000 },
+      { slot: 1, name: 'SMALL', used: true, length: 20 },
+      { slot: 2, name: '', used: false, length: 0 },
+    ];
+    s.setItem(BANK_BACKUP_KEY, slotsJson([wide]));
+    expect(await restoreBankBackup(link, () => true, s)).toContain('Not enough room');
+    expect(written.size).toBe(0);
+    s.setItem(BANK_BACKUP_KEY, slotsJson([wide, inline]));
+    await restoreBankBackup(link, () => true, s);
+    expect([...written.keys()]).toEqual([0, 1]);
+    expect(written.get(1)).toEqual(wide.binary);
   });
 
   it('a 1.26-only slot does not go onto older firmware', async () => {

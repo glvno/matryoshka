@@ -180,6 +180,8 @@ type SetVariant = (voices: Voice[], pattern: Pattern, compact: boolean) => Patch
 type Candidate = { set: SetVariant; budget: () => Budget; tops: (voices: Voice[]) => void };
 /** What the FM-1 cannot do. The CPU estimate is no part of it: it reads high, and the voices are the player's to risk. */
 const barred = (b: Budget) => b.over.filter(i => i.key !== 'cpu');
+// A smaller pattern or shorter label can still fix the byte count.
+const cannotPlay = (b: Budget) => b.playbackLines.wtSine || b.over.some(i => i.key !== 'bytes' && i.key !== 'cpu');
 
 /** Keep an existing factory receiver or add just that effect, never a compressor on the shared mix. */
 function receiver(p: Patch, card: AssemblyInst, output: number, name: string): ModuleInst {
@@ -339,11 +341,11 @@ function build({ parts, choices, names, labels, jobs }: Group, fx: Fx): Candidat
   // Reject a wavetable substitution in either state. Leave every switch off on return.
   function budget() {
     const saved = deviceBudget(p, 1);
-    if (!requested.length || saved.over.some(i => i.key !== 'bytes') || saved.playbackLines.wtSine) return saved;
+    if (!requested.length || cannotPlay(saved)) return saved;
     for (const m of requested) delete m.bypass;
     const active = deviceBudget(p, 1);
     for (const m of requested) m.bypass = true;
-    return active.playbackLines.wtSine || active.cpu.use > saved.cpu.use ? active : saved;
+    return cannotPlay(active) || active.cpu.use > saved.cpu.use ? active : saved;
   }
   /** After the search: each VOICES row goes as high as the FM-1's memory lets it, whatever the CPU estimate says. */
   function tops(voices: Voice[]) {
@@ -354,8 +356,7 @@ function build({ parts, choices, names, labels, jobs }: Group, fx: Fx): Candidat
       let top = most;
       for (; top > start; top--) {
         alloc.params.voices = top;
-        const b = budget();
-        if (!b.playbackLines.wtSine && !barred(b).some(item => item.key !== 'bytes')) break;
+        if (!cannotPlay(budget())) break;
       }
       alloc.params.voices = start;
       if (top < most) for (const r of rows) r.top = top;
@@ -526,8 +527,8 @@ export function canFitGroup(choices: PartChoice[]): boolean {
     const p = set(group.minimum, 'single', true);
     const { patch, groups } = deviceView(p, true);
     const over = patch.cables.length > DEVICE.cables || patch.modules.length > DEVICE.modules || groups.length > DEVICE.poly;
-    const fits = (voices: Voice[], b: Budget) => !b.playbackLines.wtSine && (!barred(b).length
-      || (!barred(b).some(i => i.key !== 'bytes') && freeBytes(set(voices, 'single', false)) >= 0));
+    const fits = (voices: Voice[], b: Budget) => !cannotPlay(b) && (!b.over.some(i => i.key === 'bytes')
+      || freeBytes(set(voices, 'single', false)) >= 0);
     const floor = over ? undefined : budget();
     if (floor && fits(group.minimum, floor)) return true;
     if (fx === treatments[0] && treatments.length > 1 && impossibleDry(group, candidate)) return false;
@@ -606,10 +607,11 @@ function solve(choices: PartChoice[], lean: boolean): PairResult {
         }
         if (balanced && !best) retry.push(fx);
       }
-      if (budget.playbackLines.wtSine || barred(budget).some(i => i.key !== 'bytes')) return false;
+      if (cannotPlay(budget)) return false;
       // Notes and labels change only storage here. Reuse this voice count's CPU and memory for all six layouts.
-      // (over 100: the nearest to it)
-      const base = balance + fx.score + (cpu <= 90 ? 200 : 0) - Math.max(0, cpu - 100) * 10;
+      // Above 90 %, prefer the requested starts, not extra voices. The estimate is a warning:
+      // keep shared sends and inserts ahead of a cheaper dry patch at the same voice count.
+      const base = fx.score + (cpu <= 90 ? 200 + balance : -balance);
       let playable = false;
       patterns: for (const pattern of ['full', 'sparse', 'single'] as const) {
         if (playable && pattern === 'single') break;
