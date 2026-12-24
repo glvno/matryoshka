@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { canFitGroup, solveGroup, type Limit, type PairResult, type PartChoice } from './groove-pair';
+import { canFitGroup, solveGroup, type PairResult, type PartChoice } from './groove-pair';
 
-export const newPart = (name: string): PartChoice => ({ name, minVoices: 1, keepFx: false });
+export const newPart = (name: string): PartChoice => ({ name, minVoices: 0, keepFx: false });
 export type Plan = { groups: number[][]; unmatched: number[] };
 export type Lineup = { plans: Plan[]; results: Record<number, PairResult>; reason?: string };
 
@@ -26,13 +26,12 @@ export const patchesFor = (plan: Plan, lineup: Lineup) => plan.groups.map(group 
 export class Planner {
   private known = new Map<string, boolean>();
   private solved = new Map<string, PairResult>();
-  constructor(readonly limit: Limit = 0) {}
 
   private possible(choices: PartChoice[]) {
     const key = JSON.stringify(choices);
     let fits = this.known.get(key);
     if (fits === undefined) {
-      fits = canFitGroup(choices, this.limit);
+      fits = canFitGroup(choices);
       this.known.set(key, fits);
     }
     return fits;
@@ -52,7 +51,7 @@ export class Planner {
       const choices = group.map(i => parts[i]);
       const key = JSON.stringify(choices);
       const result = keep.get(key) ?? this.solved.get(key) ??
-        (this.known.get(key) === false && units > 1 ? null : solveGroup(choices, this.limit));
+        (this.known.get(key) === false && units > 1 ? null : solveGroup(choices));
       if (result) {
         this.known.set(key, !!result.patch);
         if (result.patch) keep.set(key, result);
@@ -63,8 +62,8 @@ export class Planner {
     };
     function rank(plan: Plan) {
       const patches = patchesFor(plan, lineup);
-      // A working sidechain first, then avoid tight fits, spread the load and preserve voices.
-      return [plan.unmatched.length, patches.filter(p => !p.room).length, -patches.length,
+      // A working sidechain first, then no CPU estimate over 100 %, avoid tight fits, spread the load and preserve voices.
+      return [plan.unmatched.length, patches.filter(p => p.cpu > 100).length, patches.filter(p => !p.room).length, -patches.length,
         -patches.reduce((sum, p) => sum + p.voices.reduce<number>((n, v) => n + (v ?? 0), 0), 0),
         Math.max(...patches.map(p => p.cpu)), -Math.min(...patches.map(p => p.free))];
     }

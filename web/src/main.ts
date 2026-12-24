@@ -510,7 +510,7 @@ let fm1Panel: PanelState | null = null;
  *  again on connect, when the FM-1 leaves its menu, when the budget opens and when the editor's own Velocity changes */
 let fm1Vel: number | 'old' | null = null;
 cpuSettings.velLevel = null;   // (no FM-1 yet: reserved)
-cpuSettings.warnOnly = new URLSearchParams(location.search).get('cpu') === 'warn';
+cpuSettings.warnOnly = new URLSearchParams(location.search).get('cpu') !== 'limit';
 let fm1VelAsk = 0;
 /** also the FM-1's LIMITER (GLO › SOUND › OUTPUT, 1.36.3), which the editor's engines follow: the FM-1's when it reports it, else 2
  *  (-6 dB RMS); read in the same request */

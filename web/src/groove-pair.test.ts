@@ -106,7 +106,7 @@ describe('one to four tracks on one FM-1', () => {
     expect(canFitGroup(parts)).toBe(true);
     const result = solveGroup(parts);
     const p = reopen(result, [], 4);
-    expect(result.changes.join(' ')).toContain('voices reduced');
+    expect(result.changes.join(' ')).toContain('of its 8 voices');
     for (const [i, card] of cards(p).entries()) {
       const members = allModules(p, card);
       const alloc = p.modules.find(m => members.includes(m.id) && m.type === 'alloc')!;
@@ -187,7 +187,7 @@ describe('two instruments on one FM-1', () => {
     const pinned = solveGroup([choice('Hera 6', 6, true), kit, choice('Algo Four', 8)]);
     expect(pinned.patch).toBeNull();
     expect(pinned.voices).toEqual([6, null, 8]);
-    expect(pinned.reasons.join(' ')).toContain('CPU');
+    expect(pinned.reasons.join(' ')).toContain('module copies');
   });
 
   it('keeps music and every name reserve on a lineup with little room left', () => {

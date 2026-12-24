@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { expect, it } from 'vitest';
 import { encodePatch } from './patchbin';
-import { cpuSettings } from './cpu';
-import type { Limit } from './groove-pair';
 import { newPart, patchesFor, Planner } from './groove-plan';
 
 it('finds room by moving a previous pick and rejects a fourth instrument with no compatible split', () => {
@@ -17,8 +15,7 @@ it('finds room by moving a previous pick and rejects a fourth instrument with no
     expect(p.modules.filter(m => m.type === 'steps')).toHaveLength(2);
     expect(encodePatch(p, false, 0, 1).length).toBeLessThanOrEqual(3840);
   }
-  const kept = parts.map(p => ({ ...p, keepFx: true, minVoices: p.name === 'Hera 6' ? 6 : 1 }));
-  expect(planner.fits(kept, 2)).toBe(false);
+  expect(planner.fits(['909 Kit', '909 Kit', '909 Kit', '909 Kit'].map(newPart), 2)).toBe(false);
 });
 
 it('rechecks the same addition after a machine or requirement change and distinguishes duplicates', () => {
@@ -36,22 +33,15 @@ it('rechecks the same addition after a machine or requirement change and disting
   expect(planner.arrange(parts, 1).results[3].drawers[0]).toBe('own');
 });
 
-it('with CPU as a warning only, takes a lineup the estimate alone refuses, never one over another limit', () => {
+it('takes a lineup whose CPU estimate is over 100 %, never one over another limit', () => {
   const parts = ['Light Kit', 'Silver Box', 'Algo Four'].map(newPart);
-  const usual = new Planner().arrange(parts, 1).results[7];
   parts[2].minVoices = 8;
-  const tooBig = ['909 Kit', 'Monolith D', 'Algo Four'].map(newPart);
-  expect(new Planner().fits(parts, 1)).toBe(false);
-  cpuSettings.warnOnly = true;
-  try {
-    const heavy = new Planner().arrange(parts, 1).results[7];
-    expect(heavy.cpu).toBeGreaterThan(100);
-    expect(heavy.voices).toEqual([null, 1, 8]);
-    expect(encodePatch(heavy.patch!, false, 0, 1).length).toBeLessThanOrEqual(3840);
-    parts[2].minVoices = 1;
-    expect(new Planner().arrange(parts, 1).results[7].voices).toEqual(usual.voices);   // (still the lighter one unless asked)
-    expect(new Planner().fits(tooBig, 1)).toBe(false);
-  } finally { cpuSettings.warnOnly = false; }
+  expect(new Planner().fits(parts, 1)).toBe(true);
+  const heavy = new Planner().arrange(parts, 1).results[7];
+  expect(heavy.cpu).toBeGreaterThan(100);
+  expect(heavy.voices).toEqual([null, 1, 8]);
+  expect(encodePatch(heavy.patch!, true, 0, 1).length).toBeLessThanOrEqual(3840);
+  expect(new Planner().fits(['909 Kit', 'Monolith D', 'Algo Four'].map(newPart), 1)).toBe(false);
 });
 
 it('prefers a sidechain sender on the other FM-1 and considers a three plus one split', () => {
@@ -63,20 +53,19 @@ it('prefers a sidechain sender on the other FM-1 and considers a three plus one 
   expect(lineup.plans[0]).toEqual({ groups: [[0], [1, 2, 3]], unmatched: [] });
 });
 
-it('writes the voice limit into the patch: Auto is five for three instruments with a poly one, else none', () => {
-  const trio = ['808 Core', 'Shush 101', 'Algo Four'].map(newPart);
-  const written = (limit: Limit, parts = trio) => {
-    const r = new Planner(limit).arrange(parts, 1).results[(1 << parts.length) - 1];
-    expect(r.patch!.modules.find(m => m.type === 'fm1')!.params.limit).toBe(r.limit);
-    return r;
-  };
-  const free = written(0), auto = written('auto');
-  expect([free.limit, auto.limit, written(8).limit]).toEqual([0, 5, 8]);
-  expect(auto.voices[2]!).toBeGreaterThanOrEqual(free.voices[2]!);   // (the limit leaves room for more allotted voices)
-  expect(written('auto', trio.slice(1)).limit).toBe(0);
-  expect(written('auto', ['909 Core', 'Monolith D', 'Monolith D'].map(newPart)).limit).toBe(0);
-  // Eight allotted voices cost no more than the five that may sound.
-  trio[2].minVoices = 8;
-  cpuSettings.warnOnly = true;
-  try { expect(written('auto').cpu).toBeLessThan(written(0).cpu - 10); } finally { cpuSettings.warnOnly = false; }
+it('starts a poly synth with five voices, or the number asked for, and leaves its VOICES row free to go higher', () => {
+  for (const kit of ['808 Core', '909 Core', 'Verona Core'])
+    for (const [asked, voices] of [[0, 5], [3, 3], [8, 8]]) {
+      const parts = [kit, 'Shush 101', 'Algo Four'].map(newPart);
+      parts[2].minVoices = asked;
+      const r = new Planner().arrange(parts, 1).results[7], p = r.patch!;
+      expect(r.voices).toEqual([null, 1, voices]);
+      const alloc = p.modules.filter(m => m.type === 'alloc').at(-1)!;
+      const rows = p.assemblies!.flatMap(a => a.params).filter(row => row.module === alloc.id && row.param === 'voices');
+      expect(alloc.params.voices).toBe(voices);
+      expect(rows.map(row => row.top ?? 8)).toEqual([8]);
+      expect(p.modules.find(m => m.type === 'fm1')!.params.limit ?? 0).toBe(0);   // (a limit would undo a higher VOICES)
+      alloc.params.voices = 8;
+      expect(encodePatch(p, true, 0, 1).length).toBeLessThanOrEqual(3840);
+    }
 });

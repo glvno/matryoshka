@@ -20,22 +20,19 @@ import { CORE_KITS, cutKit } from './groove-kits';
 import { foldScales } from './groove-lean';
 import { addSharedEffects } from './groove-sends';
 import { DEFS, SIDE_CC, SIDE_CHANNEL } from './modules';
-import { addModule, connect, newPatch, sameEnd, validatePatch, type Cable, type ModuleInst, type Patch } from './patch';
+import { addModule, connect, MAX_PARTS, newPatch, sameEnd, validatePatch, type Cable, type ModuleInst, type Patch } from './patch';
 import { cableBytes, DEVICE, deviceBudget, layout, overText, sideRecord, VERSION, type Budget } from './patchbin';
 import { deviceView } from './poly';
 import { FM1_PRESETS } from './presets';
 import type { StepNote } from './track';
 
 type Voice = number | null;
-/** Main's voice limit (D-1144): the most voices that sound at once, 0 none, or 'auto' */
-export type Limit = number | 'auto';
 type Performance = { arp: boolean; harmony: boolean; sidechainOut: boolean; sidechainIn: boolean };
 export type Instrument = Performance & { name: string; voices: Voice; fx: boolean; drums: boolean; factory: boolean; notes: string };
+/** minVoices: the fewest voices asked for; 0: the builder's own start (startVoices) */
 export type PartChoice = Partial<Performance> & { name: string; minVoices: number; keepFx: boolean };
 export type PairResult = {
   patch: Patch | null; voices: Voice[]; effects: string; free: number; cpu: number; room: boolean;
-  /** the patch's voice limit, 0 none */
-  limit: number;
   /** what each part kept of its own effects (null: it has none), and whether they share a delay and a reverb */
   drawers: (Drawer | null)[]; shared: boolean;
   reasons: string[]; changes: string[];
@@ -171,7 +168,7 @@ const patchNames: Record<string, string> = {
 const initials = (name: string) => name.includes(' ') ? name.split(' ').map(w => /^\d+$/.test(w) ? w : w[0]).join('') : name.slice(0, 3);
 type Group = {
   parts: Spec[]; choices: PartChoice[]; names: string[]; labels: string[]; jobs: Role[];
-  stock: Voice[]; minimum: Voice[]; original: number; required: number; limit: number;
+  stock: Voice[]; minimum: Voice[]; original: number; required: number;
 };
 // One bit per part, not per instrument: identical cards can have different protected drawers. `inserts`: the parts that
 // send to the shared Delay and Reverb in place of their own and keep their other effects.
@@ -180,7 +177,9 @@ const keeps = (fx: Fx, i: number) => !!(fx.mask & (1 << i));
 const drawerFor = (fx: Fx, i: number): Drawer => keeps(fx, i) ? 'own' : fx.inserts & (1 << i) ? 'inserts' : 'dry';
 type Pattern = 'full' | 'sparse' | 'single';
 type SetVariant = (voices: Voice[], pattern: Pattern, compact: boolean) => Patch;
-type Candidate = { set: SetVariant; budget: () => Budget };
+type Candidate = { set: SetVariant; budget: () => Budget; tops: (voices: Voice[]) => void };
+/** What the FM-1 cannot do. The CPU estimate is no part of it: it reads high, and the voices are the player's to risk. */
+const barred = (b: Budget) => b.over.filter(i => i.key !== 'cpu');
 
 /** Keep an existing factory receiver or add just that effect, never a compressor on the shared mix. */
 function receiver(p: Patch, card: AssemblyInst, output: number, name: string): ModuleInst {
@@ -205,12 +204,11 @@ function receiver(p: Patch, card: AssemblyInst, output: number, name: string): M
   return p.modules.find(m => m.id === effect.modules[0])!;
 }
 
-/** Build the wiring once per effects choice. Adjust notes, labels and VOICES tops in place during the search. */
-function build({ parts, choices, names, labels, jobs, limit }: Group, fx: Fx): Candidate {
+/** Build the wiring once per effects choice. Adjust notes, labels and voices in place during the search. */
+function build({ parts, choices, names, labels, jobs }: Group, fx: Fx): Candidate {
   const p = newPatch(DEFS, parts.map(s => patchNames[s.name] ?? s.name).join(' + '));
   const [main, out] = p.modules;
   main.params.tempo = 120;
-  main.params.limit = limit;
   out.params.level = .5 / parts.length;
   out.x = 2200;
   out.y = 550;
@@ -308,18 +306,9 @@ function build({ parts, choices, names, labels, jobs, limit }: Group, fx: Fx): C
   validatePatch(p, DEFS);
   if (p.modules.length > DEVICE.modules) foldScales(p);
   const setters = refs.map(({ card, track, alloc }, i) => {
-    const rows = alloc ? assembliesOf(p).flatMap(a => a.params.filter(r => r.module === alloc.id && r.param === 'voices')
-      .map(row => ({ row, top: row.top }))) : [];
     return (voices: Voice, pattern: Pattern, shorten: boolean, role: Role, repeat: number) => {
       card.label = shorten ? labels[i] : names[i];
-      if (alloc && voices !== null) {
-        alloc.params.voices = voices;
-        for (const { row, top } of rows) {
-          if (voices !== parts[i].voices) row.top = voices;
-          else if (top === undefined) delete row.top;
-          else row.top = top;
-        }
-      }
+      if (alloc && voices !== null) alloc.params.voices = voices;
       track.name = role.toUpperCase() + (repeat ? ` ${repeat + 1}` : '');
       track.notes = groove(role, parts[i], voices, pattern !== 'full');
       if (pattern === 'single') {
@@ -356,7 +345,23 @@ function build({ parts, choices, names, labels, jobs, limit }: Group, fx: Fx): C
     for (const m of requested) m.bypass = true;
     return active.playbackLines.wtSine || active.cpu.use > saved.cpu.use ? active : saved;
   }
-  return { set, budget };
+  /** After the search: each VOICES row goes as high as the FM-1's memory lets it, whatever the CPU estimate says. */
+  function tops(voices: Voice[]) {
+    refs.forEach(({ alloc }, i) => {
+      if (!alloc) return;
+      const rows = assembliesOf(p).flatMap(a => a.params.filter(r => r.module === alloc.id && r.param === 'voices'));
+      const most = Math.min(MAX_PARTS, ...rows.map(r => r.top ?? MAX_PARTS)), start = voices[i]!;
+      let top = most;
+      for (; top > start; top--) {
+        alloc.params.voices = top;
+        const b = budget();
+        if (!b.playbackLines.wtSine && !barred(b).some(item => item.key !== 'bytes')) break;
+      }
+      alloc.params.voices = start;
+      if (top < most) for (const r of rows) r.top = top;
+    });
+  }
+  return { set, budget, tops };
 }
 
 /** The editor counts the smallest representation. The default writer may keep an older, larger one. */
@@ -427,15 +432,16 @@ function balancedVoices({ stock, minimum }: Group, visit: Visit, skip: (balance:
 
 const patternScore = { full: 100, sparse: 0, single: -100 };
 type Fit = {
-  set: SetVariant; fx: Fx; pattern: Pattern; compact: boolean; voices: Voice[];
+  set: SetVariant; tops: Candidate['tops']; fx: Fx; pattern: Pattern; compact: boolean; voices: Voice[];
   free: number; cpu: number; room: boolean; score: number;
 };
 
-/** 'auto': three or more instruments with a poly one play five voices at once */
-const limitFor = (parts: Spec[], limit: Limit): number =>
-  limit !== 'auto' ? limit : parts.length > 2 && parts.some(s => (s.voices ?? 0) > 1) ? 5 : 0;
+/** The voices a poly instrument starts with where the CPU estimate has no room for all of its own: five for the only one
+ * (a four-note chord and one note fading), three each for more. The FM-1's VOICES row still goes higher (tops). */
+const startVoices = (parts: Spec[]): number => parts.filter(s => (s.voices ?? 0) > 1).length > 1 ? 3 : 5;
 
-function prepare(choices: PartChoice[], limit: Limit): Group | string {
+/** `lean`: down to one voice where no number was asked for, for a group that does not fit the memory otherwise */
+function prepare(choices: PartChoice[], lean: boolean): Group | string {
   if (choices.length < 1 || choices.length > 4) return 'Choose one to four instruments for one FM-1.';
   instruments();
   const parts: Spec[] = [], names: string[] = [], labels: string[] = [];
@@ -464,8 +470,8 @@ function prepare(choices: PartChoice[], limit: Limit): Group | string {
     parts.push(s);
   }
   const stock = parts.map(p => p.voices);
-  const minimum = stock.map((v, i) => v === null ? null : Math.max(1, choices[i].minVoices));
-  return { parts, choices, names, labels, jobs: roles(parts), stock, minimum, original, required, limit: limitFor(parts, limit) };
+  const minimum = stock.map((v, i) => v === null ? null : choices[i].minVoices || (lean ? 1 : Math.min(v, startVoices(parts))));
+  return { parts, choices, names, labels, jobs: roles(parts), stock, minimum, original, required };
 }
 
 /** With one note per track, group records are fixed size and lowering VOICES can only add a cap.
@@ -506,8 +512,8 @@ function impossibleDry(group: Group, { set }: Candidate): boolean {
 }
 
 /** Only existence matters here. Do not rank, materialize a voice grid, or build another patch after a hit. */
-export function canFitGroup(choices: PartChoice[], limit: Limit = 0): boolean {
-  const group = prepare(choices, limit);
+export function canFitGroup(choices: PartChoice[]): boolean {
+  const group = prepare(choices, true);
   if (typeof group === 'string' || choices.filter(c => c.arp).length > DEVICE.arps
       || choices.filter(c => c.harmony).length > DEVICE.harms) return false;
   const treatments = options(group);
@@ -520,8 +526,8 @@ export function canFitGroup(choices: PartChoice[], limit: Limit = 0): boolean {
     const p = set(group.minimum, 'single', true);
     const { patch, groups } = deviceView(p, true);
     const over = patch.cables.length > DEVICE.cables || patch.modules.length > DEVICE.modules || groups.length > DEVICE.poly;
-    const fits = (voices: Voice[], b: Budget) => !b.playbackLines.wtSine && (b.fits
-      || (!b.over.some(i => i.key !== 'bytes') && freeBytes(set(voices, 'single', false)) >= 0));
+    const fits = (voices: Voice[], b: Budget) => !b.playbackLines.wtSine && (!barred(b).length
+      || (!barred(b).some(i => i.key !== 'bytes') && freeBytes(set(voices, 'single', false)) >= 0));
     const floor = over ? undefined : budget();
     if (floor && fits(group.minimum, floor)) return true;
     if (fx === treatments[0] && treatments.length > 1 && impossibleDry(group, candidate)) return false;
@@ -540,14 +546,14 @@ export function canFitGroup(choices: PartChoice[], limit: Limit = 0): boolean {
 /** The leanest build at the voice floors: what is still over the limits when nothing fits. */
 function shortfall(group: Group, { set, budget }: Candidate) {
   const p = set(group.minimum, 'single', true);
-  const { over, playbackLines, cpu } = budget(), reasons = over.map(overText);
+  const b = budget(), { playbackLines, cpu } = b, reasons = barred(b).map(overText);
   if (playbackLines.wtSine) reasons.push('The FM-1 would replace a wavetable with a sine wave.');
   return { cpu: 100 * cpu.use, free: freeBytes(p), reasons };
 }
 
 /** Why a group that canFitGroup refuses does not fit, without searching for a fit again. */
-export function whyNot(choices: PartChoice[], limit: Limit = 0): string[] {
-  const group = prepare(choices, limit);
+export function whyNot(choices: PartChoice[]): string[] {
+  const group = prepare(choices, true);
   if (typeof group === 'string') return [group];
   return shortfall(group, build(group, options(group).find(fx => !fx.shared && fx.mask === group.required)!)).reasons;
 }
@@ -556,9 +562,14 @@ export function solvePair(a: PartChoice, b: PartChoice): PairResult {
   return solveGroup([a, b]);
 }
 
-export function solveGroup(choices: PartChoice[], limit: Limit = 0): PairResult {
-  const failure: PairResult = { patch: null, voices: [], effects: '', free: 0, cpu: 0, room: false, limit: 0, drawers: [], shared: false, reasons: [], changes: [] };
-  const group = prepare(choices, limit);
+export function solveGroup(choices: PartChoice[]): PairResult {
+  const result = solve(choices, false);
+  return result.patch || choices.every(c => c.minVoices) || !canFitGroup(choices) ? result : solve(choices, true);
+}
+
+function solve(choices: PartChoice[], lean: boolean): PairResult {
+  const failure: PairResult = { patch: null, voices: [], effects: '', free: 0, cpu: 0, room: false, drawers: [], shared: false, reasons: [], changes: [] };
+  const group = prepare(choices, lean);
   if (typeof group === 'string') return { ...failure, reasons: [group] };
   const { parts, stock, minimum, names, labels } = group;
   const treatments = options(group);
@@ -595,9 +606,9 @@ export function solveGroup(choices: PartChoice[], limit: Limit = 0): PairResult 
         }
         if (balanced && !best) retry.push(fx);
       }
-      if (budget.playbackLines.wtSine || budget.over.some(i => i.key !== 'bytes')) return false;
+      if (budget.playbackLines.wtSine || barred(budget).some(i => i.key !== 'bytes')) return false;
       // Notes and labels change only storage here. Reuse this voice count's CPU and memory for all six layouts.
-      // (over 100 only with cpuSettings.warnOnly: then the nearest to it)
+      // (over 100: the nearest to it)
       const base = balance + fx.score + (cpu <= 90 ? 200 : 0) - Math.max(0, cpu - 100) * 10;
       let playable = false;
       patterns: for (const pattern of ['full', 'sparse', 'single'] as const) {
@@ -606,14 +617,14 @@ export function solveGroup(choices: PartChoice[], limit: Limit = 0): PairResult 
         if (best && best.score > score + (cpu <= 90 ? roomBonus : 0)) break;
         for (const compact of [false, true]) {
           const full = pattern === 'full' && !compact;
-          if (full && !budget.fits) continue;
+          if (full && barred(budget).length) continue;
           const free = full && stockVariant ? stockFree : freeBytes(set(voices, pattern, compact));
           if (free < 0) continue;
           playable = true;
           const room = cpu <= 90 && free >= 256;
           const rank = score + (room ? 1000 : 0) - (compact ? .1 : 0);
           if (!best || rank > best.score || (rank === best.score && (cpu < best.cpu || (cpu === best.cpu && free > best.free))))
-            best = { set, fx, pattern, compact, voices: voices.slice(), free, cpu, room, score: rank };
+            best = { set, tops: candidate.tops, fx, pattern, compact, voices: voices.slice(), free, cpu, room, score: rank };
           if (room || !roomBonus || cpu > 90) break patterns;
         }
       }
@@ -637,11 +648,13 @@ export function solveGroup(choices: PartChoice[], limit: Limit = 0): PairResult 
     ...choices.map((c, i) => c.sidechainIn ? `${names[i]}: MIDI Compressor` : ''),
   ].filter(Boolean).join(' · ') || 'No effects drawers';
   if (!best) return { ...failure, voices: minimum, effects, ...shortfall(group, candidateFor(leanFx)) };
-  const { voices, pattern, compact, free, cpu, room } = best;
-  const patch = best.set(voices, pattern, compact);
+  const { voices, pattern, compact, cpu } = best;
+  best.set(voices, pattern, compact);
+  best.tops(voices);
+  const patch = best.set(voices, pattern, compact), free = freeBytes(patch), room = cpu <= 90 && free >= 256;
   const changes: string[] = [];
   parts.forEach((s, i) => {
-    if (voices[i] !== s.voices) changes.push(`${names[i]}: voices reduced from ${s.voices} to ${voices[i]}.`);
+    if (voices[i] !== s.voices) changes.push(`${names[i]}: starts with ${voices[i]} of its ${s.voices} voices. Turn VOICES up for more, if the FM-1 keeps up.`);
     if (s.fx && drawerFor(fx, i) === 'dry') changes.push(choices[i].sidechainIn
       ? `${names[i]}: only the MIDI Compressor remains in its drawer.` : `${names[i]}: removed its effects drawer.`);
     if (drawerFor(fx, i) === 'inserts') changes.push(`${names[i]}: uses the shared delay and reverb, keeps its other effects.`);
@@ -652,5 +665,5 @@ export function solveGroup(choices: PartChoice[], limit: Limit = 0): PairResult 
   if (free > stockFree) changes.push(`Saves ${free - stockFree} patch bytes.`);
   if (stockCpu - cpu >= .05) changes.push(`Estimated CPU drops from ${stockCpu.toFixed(1)}% to ${cpu.toFixed(1)}%.`);
   const drawers = parts.map((s, i) => s.fx ? drawerFor(fx, i) : null);
-  return { patch, voices, effects, cpu, free, room, limit: group.limit, drawers, shared: fx.shared, reasons: [], changes };
+  return { patch, voices, effects, cpu, free, room, drawers, shared: fx.shared, reasons: [], changes };
 }

@@ -84,8 +84,6 @@ dialog.groove {
 .gb-rest > div { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 4px 8px; min-height: 38px; border-top: 1px solid var(--line); font-size: 13px; }
 .gb-rest span { color: var(--muted); }
 
-.gb-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 14px; }
-.gb-limit span { color: var(--muted); font-size: 13px; }
 .gb-result { display: grid; gap: 10px; }
 .gb-result:empty { display: none; }
 .gb-result[inert] { opacity: .5; }

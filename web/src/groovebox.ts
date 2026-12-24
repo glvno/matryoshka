@@ -6,7 +6,7 @@ import { DEVICE } from './patchbin';
 import type { DeviceLink } from './device';
 import { GrooveFm1s, labelOf, linkFm1s, play as playOn, refusal } from './groove-fm1s';
 import { askReplace, sendOverUnsaved } from './send-ask';
-import type { Instrument, Limit, PairResult, PartChoice } from './groove-pair';
+import type { Instrument, PairResult, PartChoice } from './groove-pair';
 import { newPart, patchesFor, type Lineup, type Plan } from './groove-plan';
 import type { Job, Reply } from './groove-worker';
 import './groovebox.css';
@@ -69,9 +69,9 @@ export interface GrooveHost {
 type Slots = (PartChoice | undefined)[];
 const fill = (names: string[]): Slots => kinds.map((_, i) => names[i] ? newPart(names[i]) : undefined);
 // Kept while the page is open, so closing the dialog loses nothing.
-let slots = fill(starts[0]), units = 1, limit: Limit = 'auto';
+let slots = fill(starts[0]), units = 1;
 /** the last choices that fit, for Undo */
-let good: { slots: Slots; units: number; limit: Limit } | undefined;
+let good: { slots: Slots; units: number } | undefined;
 /** Send sets FM-1 LINK up between two FM-1s */
 let linkThem = true;
 
@@ -118,8 +118,6 @@ export function openGroovebox(host: GrooveHost): void {
     if (!good) return;
     slots = structuredClone(good.slots);
     units = good.units;
-    limit = good.limit;
-    limits.value = String(limit);
     slots.forEach((_, i) => drawSlot(i));
     change();
     play.focus();
@@ -138,14 +136,7 @@ export function openGroovebox(host: GrooveHost): void {
   transport.append(play, status, undo, start, send1);
 
   const deck = el('div', '', 'gb-deck'), result = el('div', '', 'gb-result'), body = el('div', '', 'gb-body');
-  // Main's voice limit, for each FM-1's patch
-  const limitRow = el('label', 'Voice limit', 'gb-limit'), limits = el('select'), auto = new Option('Auto', 'auto');
-  limits.append(auto, new Option('Off', '0'), ...[3, 4, 5, 6, 7, 8, 10, 12, 16].map(n => new Option(String(n))));
-  limits.value = String(limit);
-  limits.onchange = () => { limit = limits.value === 'auto' ? 'auto' : Number(limits.value); change(); };
-  limitRow.append(limits, el('span', 'When more notes sound at once, the one that has faded longest stops first.'));
-  limitRow.hidden = true;
-  body.append(transport, deck, limitRow, result);
+  body.append(transport, deck, result);
   dialog.append(head, body);
   document.body.append(dialog);
   dialog.showModal();
@@ -171,7 +162,7 @@ export function openGroovebox(host: GrooveHost): void {
     });
   }
   const job = (choices: Slots, ask?: 'fits' | 'why', on = units): Job =>
-    ({ parts: choices.filter(p => p !== undefined), units: on, limit, cpu: { ...cpuSettings }, ask });
+    ({ parts: choices.filter(p => p !== undefined), units: on, cpu: { ...cpuSettings }, ask });
 
   // ---- hearing it: two bars in a loop, which go on through a change of instrument
   type Heard = 'all' | 0 | 1;
@@ -363,7 +354,7 @@ export function openGroovebox(host: GrooveHost): void {
       row.setAttribute('role', 'group');
       row.setAttribute('aria-label', `${p.name}: fewest voices`);
       for (let n = 1; n <= a.voices; n++) {
-        const pip = button('', () => { p.minVoices = p.minVoices === n ? 1 : n; change(); });
+        const pip = button('', () => { p.minVoices = p.minVoices === n ? 0 : n; change(); });
         pip.setAttribute('aria-label', `At least ${count(n)}`);
         pip.title = `Ask for at least ${count(n)}`;
         pips.push(pip);
@@ -390,12 +381,12 @@ export function openGroovebox(host: GrooveHost): void {
       const n = v?.voices[j] ?? 0;
       pips.forEach((pip, k) => {
         pip.classList.toggle('lit', k < n);
-        pip.classList.toggle('least', p.minVoices > 1 && k < p.minVoices);
+        pip.classList.toggle('least', k < p.minVoices);
         pip.setAttribute('aria-pressed', String(k + 1 === p.minVoices));
       });
-      const least = p.minVoices > 1 ? `, at least ${p.minVoices}` : '';
+      const least = p.minVoices ? `, at least ${p.minVoices}` : '';
       voiceText.textContent = a.voices === null ? 'Fixed voices' : a.voices === 1 ? '1 voice'
-        : v ? `${n} of ${count(a.voices)}${least}` : `At least ${count(p.minVoices)}`;
+        : v ? `${n} of ${count(a.voices)}${least}` : p.minVoices ? `At least ${count(p.minVoices)}` : `Up to ${count(a.voices)}`;
       const [text, lost] = v ? effectsLine(v, j) : ['', false];
       fx.textContent = text;
       fx.classList.toggle('lost', lost);
@@ -533,10 +524,6 @@ export function openGroovebox(host: GrooveHost): void {
   function show(lineup: Lineup, plan: Plan) {
     const solved = patchesFor(plan, lineup), dual = solved.length === 2;
     const at = slots.flatMap((p, i) => p ? [i] : []);
-    if (limit === 'auto') {
-      const each = solved.map(v => v.limit ? String(v.limit) : 'off');
-      auto.text = `Auto (${dual && each[0] !== each[1] ? `A ${each[0]}, B ${each[1]}` : each[0]})`;
-    } else auto.text = 'Auto';
     result.replaceChildren();
     hearButtons.clear();
     targetCells.length = 0;
@@ -605,7 +592,7 @@ export function openGroovebox(host: GrooveHost): void {
       : solved.every(v => v.room) ? 'It fits, with room for more notes.' : 'It fits, with little room for more notes.';
     const heavy = Math.max(...solved.map(v => v.cpu));
     status.classList.toggle('gb-warn', heavy > 100);
-    if (heavy > 100) status.textContent = `CPU estimate ${Math.round(heavy)} %: you can send it, but the FM-1 may drop voices or go silent.`;
+    if (heavy > 100) status.textContent = `CPU estimate ${Math.round(heavy)} %. The estimate reads high, so try it. If the FM-1 drops voices or goes silent, choose fewer voices.`;
     // Keep playing through a change. One FM-1's preview has no meaning once the split is gone.
     if (hearing !== undefined && !dual) hearing = 'all';
     drawHear();
@@ -617,7 +604,6 @@ export function openGroovebox(host: GrooveHost): void {
     const id = ++revision;
     machine.forEach((b, i) => b.setAttribute('aria-pressed', String(units === i + 1)));
     undo.hidden = true;
-    limitRow.hidden = !slots.some(p => p && (catalog.find(a => a.name === p.name)?.voices ?? 0) > 1);
     status.classList.remove('gb-warn');
     if (!slots.some(Boolean)) {
       patches = [];
@@ -635,7 +621,7 @@ export function openGroovebox(host: GrooveHost): void {
       deck.removeAttribute('aria-busy');
       result.inert = false;
       if (lineup.plans.length) {
-        good = structuredClone({ slots, units, limit });
+        good = structuredClone({ slots, units });
         return show(lineup, lineup.plans[0]);
       }
       patches = [];
