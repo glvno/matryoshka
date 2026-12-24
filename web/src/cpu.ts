@@ -173,8 +173,8 @@ export const masterEqUse = (bands: number, table: CpuTable = CPU): number =>
  * not known: then its cost is reserved, as if on (D-1461). The editor page sets it (main.ts readFm1Vel): what the
  * connected FM-1 reports (DEVICE_SETTINGS' longer read), else null (no FM-1 connected, or its firmware cannot report it).
  * The editor's own FM-1 & MIDI › Velocity plays only in the editor and does not count. Off as made: the scripts and
- * tests estimate a patch alone, as the rig's surveys measured it. warnOnly: an estimate over 100 % does not keep a patch
- * off the FM-1 (a development switch, `?cpu=warn` in the address: for a build whose costs are not counted yet). A patch
+ * tests estimate a patch alone, as the rig's surveys measured it. warnOnly (the editor, D-1535): an estimate over 100 % does not keep a patch
+ * off the FM-1 (`?cpu=limit` in the address: it does). A patch
  * that is really too heavy drops voices there, then goes silent until the next one loads (D-362) */
 export const cpuSettings: { velLevel: number | null; warnOnly: boolean } = { velLevel: 0, warnOnly: false };
 /** the velocity to level's cost counts: the FM-1 reports it on, or it is not known (D-1461) */
