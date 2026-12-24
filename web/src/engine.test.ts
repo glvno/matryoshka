@@ -2570,6 +2570,43 @@ describe('delay sync and ping-pong', () => {
     expect(at * 128).toBeGreaterThan(18380 - 400);
     expect(at * 128).toBeLessThan(18380 + 400);
   });
+  // the times (samples) a synced Delay (1/4) reads at from the eighth second to the twentieth; tick: MIDI clock's times
+  const echoes = (bpm: number, tick: ((k: number) => number) | null): Set<number> => {
+    const p = emptyPatch();
+    const kb = addModule(p, DEFS.fm1, 0, 0);
+    kb.params.tempo = bpm;
+    const dly = addModule(p, DEFS.delay, 0, 0);
+    Object.assign(dly.params, { sync: 1, note: 0, time: DELAY_TIME_MIN + (6 / 10) * (DELAY_SYNC_TOP - DELAY_TIME_MIN), fb: 0, mix: 1 });
+    const out = addModule(p, DEFS.output, 0, 0);
+    connect(p, DEFS, { module: kb.id, port: 'clock' }, { module: dly.id, port: 'clk' });
+    connect(p, DEFS, { module: dly.id, port: 'out' }, { module: out.id, port: 'l' });
+    const e = new Engine(SR);
+    e.load(p);
+    e.clockExternal(!!tick);
+    e.transport(true);
+    const l = new Float32Array(128), r = new Float32Array(128), got = new Set<number>();
+    let k = 0;
+    const s = (e as unknown as { nodes: Map<number, { inst: { state: { cur: number } }[] }> }).nodes.get(dly.id)!.inst[0].state;
+    for (let b = 0; b < (20 * SR) / 128; b++) {
+      if (tick) for (; tick(k) < (b + 1) * 128; k++) e.clockTick();
+      e.render(l, r);
+      if (b > (8 * SR) / 128) got.add(s.cur / 65536);
+    }
+    return got;
+  };
+  it('a synced delay comes to rest at a steady tempo, on the beat (#2144)', () => {
+    for (const bpm of [97, 120, 133]) {
+      const at = [...echoes(bpm, null)];
+      expect(at).toHaveLength(1);
+      expect(Math.abs(at[0] - (60 * SR) / bpm)).toBeLessThanOrEqual(1);
+    }
+  });
+  it('and on MIDI clock whose ticks come up to a millisecond early or late (#2144)', () => {
+    const jitter = (k: number): number => ((k * 7919) % 89) - 44;
+    const at = [...echoes(120, (k) => 200 + k * 918.75 + jitter(k))];
+    expect(at.length).toBeLessThanOrEqual(2);
+    for (const x of at) expect(Math.abs(x - 22050)).toBeLessThan(40);
+  });
   it('ping-pong uses mix and fb on both sides', () => {
     const a = run({ pingpong: 1, time: 5, fb: 0.5, mix: 0.5 }, null);
     expect(a.l[127]).toBeGreaterThan(0.4);

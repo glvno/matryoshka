@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: a Delay synced to the tempo holds its time steady** (issue #2144, [D-1142](docs/ledger/engine.md#D-1142)). Its time used to wander by up to about 25 samples while the transport ran, even at a steady tempo, so the echoes went slightly out of tune. It now settles, on the FM-1's own clock and on MIDI clock, in the editor and on the FM-1. The FM-1 also needs less CPU for a synced Delay.
+
 ## 1.45.0 — 2026-12-22
 
 - **FM-1:** Scrounge uses less processing power. Playing several keys over its pattern while recording over USB could make the patch go silent.
