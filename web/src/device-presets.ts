@@ -11,7 +11,7 @@
 import { DEFS } from './modules';
 import { topOf, validInstrumentId, type Patch } from './patch';
 import { applyPresetPattern, clearPresetPattern } from './preset-patterns';
-import { parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
+import { assembliesOf, parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
 import { currentVersion, exportInstruments, fm1Version, forgetRecord, forkRecord, identityOf, importInstruments, instrument as instrumentInfo, instrumentOf, instrumentsGeneration, instrumentsStored, isOlder, learnVersion, olderEffects, olderEffectsTag, presetInstrument, presetVersion, setFactoryInit, touchInstruments, translatePreset, versionOf, versionRows, versionsOf, type InstrumentId, type InstrumentRecord, type Translation, type VersionId } from './instrument';
 import { rowOrder, structureOf } from './structure';
 import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, effectSettings, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withChainCopies, withFactoryCompressor, type DrawerScope } from './fx-preset';
@@ -20,6 +20,7 @@ import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
 import { rebuiltRecord } from './older-drawer';
 import { devicePresetName, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
 import { deviceSection } from './patchbin';
+import { patternDriver } from './pages';
 import { deviceView } from './poly';
 
 /** an effect of an FX drawer preset, kept with it in the editor so loading can add a copy back */
@@ -376,12 +377,21 @@ export function factoryShadowed(u: Preset): Preset | undefined {
   return pool.find((f) => sameName(f.name, u.name));
 }
 
-/** each card row's range as this card plays it (its parameter's, under the row's `top`); null for a row of no parameter */
+/** A preset of one of several instruments leaves its voices as they are (D-1809): they share the FM-1's CPU, and a preset's
+ *  count was chosen for a patch of its own. Several: more than one track plays an instrument (pages_ui.c voices_kept). */
+function voicesKept(p: Patch): boolean {
+  const cards = assembliesOf(p).filter((a) => !a.drawer && !parentOf(p, a.id));
+  return cards.length > 1 && new Set(cards.map((a) => patternDriver(p, a, DEFS)).filter((t) => t !== undefined)).size > 1;
+}
+
+/** each card row's range as this card plays it (its parameter's, under the row's `top`; kept voices: their number alone);
+ *  null for a row of no parameter */
 function rowBounds(p: Patch, a: AssemblyInst, rows: { module: number; param: string }[]): ({ lo: number; hi: number } | null)[] {
   return rows.map((r) => {
     const m = p.modules.find(x => x.id === r.module);
     const pd = m && DEFS[m.type]?.params.find(d => d.name === r.param);
     if (!pd) return null;
+    if (m.type === 'alloc' && r.param === 'voices' && voicesKept(p)) return { lo: m.params.voices, hi: m.params.voices };
     const cardTop = a.params.find(x => x.module === r.module && x.param === r.param)?.top;
     return { lo: pd.min, hi: Math.min(topOf(pd), cardTop ?? Infinity) };
   });

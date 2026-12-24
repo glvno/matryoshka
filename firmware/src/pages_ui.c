@@ -3753,6 +3753,33 @@ static const uint8_t *ds_more(const dp_at_t *s, uint32_t mod, uint32_t par)
     xo = pb_page_row(s, mod, par, &found);
     return xo && xo < *s->len ? s->pb + xo : 0;
 }
+/* A preset of one of several instruments leaves its voices as they are (D-1809): they share the CPU, and a preset's count
+ * was chosen for a patch of its own. Several: more than one track plays an instrument (a card with a structure). p's
+ * extras section is at `at`, 0 none; par: the row's parameter byte (device-presets.ts voicesKept, the same rule) */
+static int voices_kept(const uint8_t *p, uint32_t at, uint32_t par)
+{
+    uint32_t n, t, was = ENG_NO_TRACK;
+    if (!at || par != (POLY_ROW | ENG_POLY_PARTS))
+        return 0;
+    for (n = p[at++]; n; n--) {
+        t = p[at] >= ENG_KEYS_UNREACHED ? ENG_NO_TRACK : p[at] & ~ENG_KEYS_UNREACHED_TRACK;
+        if (t != ENG_NO_TRACK && rd32(p + at + 1u)) {
+            if (was != ENG_NO_TRACK && was != t)
+                return 1;
+            was = t;
+        }
+        at += 6u + p[at + 5u];
+        at += 1u + 2u * p[at];
+        at += eng_members_size(p, at);
+    }
+    return 0;
+}
+static int pg_voices_kept(uint32_t par)                 /* (the running patch's) */
+{
+    uint32_t len;
+    const uint8_t *p = pages_src(&len);
+    return p && (p[6] & 32u) && (p[7] & ENG_FLAG_EXTRAS) && voices_kept(p, eng_section_at(p, len, ENG_SEC_EXTRAS), par);
+}
 /* the top of the device's poly row on module mod's setting par (dev_poly_top's) */
 static int32_t ds_poly_top(const dp_at_t *s, uint32_t mod, uint32_t par)
 {
@@ -4329,7 +4356,7 @@ static int dp_rows_same(uint32_t d, uint32_t at, uint32_t n)
         if (mod == 0xFFu)
             continue;
         if (par & POLY_ROW) {
-            if (row_ok(mod, par) && poly_value(mod, par & 0x7Fu) != clampi((v + 32768) >> 16, 0, dev_poly_top(d, mod, par)))
+            if (row_ok(mod, par) && !pg_voices_kept(par) && poly_value(mod, par & 0x7Fu) != clampi((v + 32768) >> 16, 0, dev_poly_top(d, mod, par)))
                 return 0;
         } else if (eng_type(mod) >= 0 && par < DEFS[eng_type(mod)].npar && eng_get_param(mod, par) != v)
             return 0;
@@ -4904,7 +4931,7 @@ static int dp_prepare_poly(uint32_t d, uint32_t at)
     for (i = 0; i < count; i++) {
         uint32_t m = pg_dev[d].rows[2u * i], p = pg_dev[d].rows[2u * i + 1u];
         int32_t v;
-        if (m == 0xFFu || !(p & POLY_ROW)) continue;
+        if (m == 0xFFu || !(p & POLY_ROW) || pg_voices_kept(p)) continue;
         v = clampi(pr_at[at + i] / 65536, 0, dev_poly_top(d, m, p));
         if (v == poly_value(m, p & 0x7Fu)) continue;
         if (dp_poly_set(m, p & 0x7Fu, v)) {
@@ -5020,7 +5047,7 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
         if (mod == 0xFFu)
             continue;
         if (par & POLY_ROW) {
-            if (!ds_row_ok(s, mod, par))
+            if (!ds_row_ok(s, mod, par) || (s->pb ? voices_kept(s->pb, ds_at(s, s->extras), par) : pg_voices_kept(par)))
                 continue;
             v = clampi((v + 32768) >> 16, 0, ds_poly_top(s, mod, par));   /* (a VOICES row's top: a preset of more
                                                      * voices plays the most the row offers) */

@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Voice limit for a whole patch** (issue #2066, [D-1144](docs/ledger/engine.md#D-1144)). Set LIMIT on the Main module to the most voices that may sound at once. Pads, basses and drum hits all count, and the note that has faded the longest makes room, whichever instrument plays it. Held notes are not cut by another instrument. The CPU meter counts the limit, so more instruments fit. Needs firmware with patch format 82.
+- **A preset keeps your VOICES when several instruments play** ([D-1809](docs/ledger/patches-and-presets.md#D-1809)). In a patch where more than one track plays an instrument, PRESET changes the sound and leaves the number of voices as you set it.
+- **The CPU estimate warns and no longer refuses** ([D-1535](docs/ledger/editor.md#D-1535)). You can send a patch the editor estimates at over 100 %. If the FM-1 drops voices, turn VOICES down.
 - **A heavy patch no longer loses a voice because of its start** ([D-362](docs/ledger/engine.md#D-362)). A patch is most work for the FM-1 in its first moments, and the overload guard could drop a voice there that stayed gone until the next load. For 2 seconds after a load it now lets short peaks pass, at most as a click.
 - **Silent drums and mono instruments use less CPU** (issue #2066, [D-1143](docs/ledger/engine.md#D-1143)). When a note has faded out completely, the filters and mixers behind it stop until the next one.
 - **Fixed:** Switching to a preset that turns on Chorus could cause a click while you held a note, for example on Silver Box.
