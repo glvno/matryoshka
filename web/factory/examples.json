@@ -6899,7 +6899,8 @@
      "y": 20,
      "params": {
       "morph": 0,
-      "tempo": 120
+      "tempo": 120,
+      "limit": 0
      },
      "panel": {
       "toggle": [
