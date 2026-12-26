@@ -1357,11 +1357,21 @@ async function main() {
     if (!home || st.playing || st.deviceRunning)
       console.log(`  note: ${name} starts ${home ? '' : 'off a device page (HOME did not bring one back) '}${st.playing || st.deviceRunning ? 'with the transport running' : ''}`);
   }
-  /** the sandbox scenarios after `sandbox` start in sandbox mode: if the one before left it, Hera 6 XL again */
+  // Hera 6 XL itself fits now. Keep its controls but ask for 16 voices, past the FM-1's eight regardless of CPU estimates.
+  const sandboxName = 'Hera 16 Sandbox';
+  const openSandbox = () => page.evaluate(async (name) => {
+    const { loadCommunity, openCommunity } = await import('/src/community.ts');
+    const p = openCommunity((await loadCommunity()).find(c => c.entry.title === 'Hera 6 XL'));
+    p.name = name;
+    p.modules.find(m => m.type === 'alloc').params.voices = 16;
+    window.__m1test.save(JSON.stringify(p));
+    return window.__m1test.open(name);
+  }, sandboxName);
+  /** A shard can start with any of the sandbox controls, or follow a different sandbox patch. */
   async function inSandbox() {
-    if ((await T()).sandbox && (await emu.waitSandboxPage(1000))) return;
-    console.log('  note: not in sandbox mode: Hera 6 XL opened again');
-    await open('Hera 6 XL');
+    const s = await T();
+    if (s.patch === sandboxName && s.sandbox && (await emu.waitSandboxPage(1000))) return;
+    await openSandbox();
     await until(async () => (await T()).sandbox, 4000);
     await emu.waitSandboxPage(4000);
   }
@@ -2456,7 +2466,7 @@ async function main() {
     },
     async sandbox() {
       await page.evaluate(() => window.__sent.splice(0));
-      await open('Hera 6 XL');
+      await openSandbox();
       const s = await until(async () => { const x = await T(); return x.sandbox ? x : null; });
       await check('sandbox: over budget with Live on is sandbox mode', !!s?.sandbox, `chip ${(await T()).chip}`);
       const shown = await emu.waitSandboxPage();
@@ -2577,10 +2587,10 @@ async function main() {
       await loudCheck('leave: the FM-1 sounds again', p, p > LOUD, `peak ${p}`);
     },
     async reconnect() {
-      await open('Hera 6 XL');
-      await until(async () => (await T()).sandbox);
+      await openSandbox();
+      await check('reconnect: sandbox mode before closing the tab', !!(await until(async () => (await T()).sandbox)) && await emu.waitSandboxPage());
       // (the open patch is saved for the next visit)
-      await until(() => page.evaluate(() => { try { return JSON.parse(localStorage.getItem('matryoshka.patch') ?? 'null')?.name === 'Hera 6 XL'; } catch { return false; } }), 4000);
+      await until(() => page.evaluate((name) => { try { return JSON.parse(localStorage.getItem('matryoshka.patch') ?? 'null')?.name === name; } catch { return false; } }, sandboxName), 4000);
       await emu.elapse(300);
       await page.close();   // the tab goes: the FM-1 plays its own patch again after about 5 s
       const own = await emu.waitOwnPage(9000);
@@ -2588,7 +2598,7 @@ async function main() {
       page = watch(await context.newPage());
       await load();
       const s0 = await T();
-      await check('reconnect: the editor reopens on the sandbox patch', s0.patch === 'Hera 6 XL' && !s0.fits, s0.patch);
+      await check('reconnect: the editor reopens on the sandbox patch', s0.patch === sandboxName && !s0.fits, s0.patch);
       const asked = await connect();
       await check('reconnect: connecting offers Sync', !!asked);
       const s = await until(async () => { const x = await T(); return x.sandbox ? x : null; });

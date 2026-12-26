@@ -19364,6 +19364,31 @@ static __attribute__((noinline)) void m_bypass(const node_t *nd, inst_t *it, uin
         sig_add(it->out[1], right, 0, n);
 }
 
+/* JieLi's byte jump table silently wraps targets past 255 halfwords. Keep the less common high
+ * types in a separate switch so the main dispatch cannot jump into its own table. */
+static __attribute__((noinline)) void process_extra(const node_t *nd, inst_t *it, uint32_t n)
+{
+    switch (nd->type) {
+    case T_RATEENV: m_rateenv(nd, it, n); break;
+    case T_RATIO: m_ratio(nd, it, n); break;
+    case T_ESP: m_esp(nd, it, n); break;
+    case T_SHREG: m_shreg(nd, it, n); break;
+    case T_COMP: m_comp(nd, it, n); break;
+    case T_RANGE: m_range(nd, it, n); break;
+    case T_MATRIX: m_matrix(nd, it, n); break;
+    case T_HARM: fill(it->out[HARM_O_KEYS], 0, n); break;
+    case T_LPG: m_lpg(nd, it, n); break;
+    case T_LIMIT: m_limit(nd, it, n); break;
+    case T_EUCLID: m_euclid(nd, it, n); break;
+    case T_EQ: m_eq(nd, it, n); break;
+    case T_DX7: m_dx7(nd, it, n); break;
+    case T_STUTIL: m_stutil(it, n); break;
+    case T_NOUT: m_nout(nd, it, n); break;
+    case T_SPEAK: m_speak(nd, it, n); break;
+    case T_SAMPLER: m_sampler(it, n); break;
+    }
+}
+
 /* (Every module it calls is out of line (noinline), so this is a jump and saves nothing: with one compiled in, each module's
  * run paid for the registers and the stack of the largest. A new module: noinline too.) */
 static __attribute__((noinline)) void process(const node_t *nd, inst_t *it, uint32_t n)
@@ -19372,7 +19397,6 @@ static __attribute__((noinline)) void process(const node_t *nd, inst_t *it, uint
     case T_FM1: m_fm1(nd, it, n); break;
     case T_PART: m_part(nd, it, n); break;
     case T_ARP: m_arp(nd, it, n); break;
-    case T_HARM: fill(it->out[HARM_O_KEYS], 0, n); break;
     case T_RANDOM: m_random(nd, it, n); break;
     case T_OSC: if (EF(it, OSC_P_ANALOG) > 0) m_osc_ana(nd, it, n); else m_osc(nd, it, n); break;   /* (#673) */
     case T_LFO: m_lfo(nd, it, n); break;
@@ -19390,8 +19414,6 @@ static __attribute__((noinline)) void process(const node_t *nd, inst_t *it, uint
     case T_SHAPE: m_shape(nd, it, n); break;
     case T_ENV: m_env(nd, it, n); break;
     case T_ENV8: m_env8(nd, it, n); break;
-    case T_RATEENV: m_rateenv(nd, it, n); break;
-    case T_RATIO: m_ratio(nd, it, n); break;
     case T_STRING: m_string(nd, it, n); break;
     case T_WAVETABLE: m_wavetable(nd, it, n); break;
     case T_PD: m_pd(nd, it, n); break;
@@ -19401,13 +19423,6 @@ static __attribute__((noinline)) void process(const node_t *nd, inst_t *it, uint
     case T_DRUMMAP: m_drummap(nd, it, n); break;
     case T_CLKDIV: m_clkdiv(nd, it, n); break;
     case T_SH: m_sh(nd, it, n); break;
-    case T_SHREG: m_shreg(nd, it, n); break;
-    case T_COMP: m_comp(nd, it, n); break;
-    case T_RANGE: m_range(nd, it, n); break;
-    case T_MATRIX: m_matrix(nd, it, n); break;
-    case T_LPG: m_lpg(nd, it, n); break;
-    case T_DX7: m_dx7(nd, it, n); break;
-    case T_STUTIL: m_stutil(it, n); break;
     case T_QUANT: m_quant(nd, it, n); break;
     case T_PULSE: m_pulse(nd, it, n); break;
     case T_PAN: m_pan(nd, it, n); break;
@@ -19417,13 +19432,6 @@ static __attribute__((noinline)) void process(const node_t *nd, inst_t *it, uint
     case T_PHASER: m_phaser(nd, it, n); break;
     case T_LADDER: m_ladder(nd, it, n); break;
     case T_DYN: m_dyn(nd, it, n); break;
-    case T_LIMIT: m_limit(nd, it, n); break;
-    case T_EUCLID: m_euclid(nd, it, n); break;
-    case T_EQ: m_eq(nd, it, n); break;
-    case T_NOUT: m_nout(nd, it, n); break;
-    case T_SPEAK: m_speak(nd, it, n); break;
-    case T_SAMPLER: m_sampler(it, n); break;
-    case T_ESP: m_esp(nd, it, n); break;
     case T_MATH: m_math(nd, it, n); break;
     case T_LOGIC: m_logic(nd, it, n); break;
     case T_GRAIN: m_grain(nd, it, n); break;
@@ -19431,7 +19439,9 @@ static __attribute__((noinline)) void process(const node_t *nd, inst_t *it, uint
     case T_MODAL: m_modal(nd, it, n); break;
     case T_SHIFT: m_shift(nd, it, n); break;
     case T_CRUSH: m_crush(nd, it, n); break;
-    default: break;                      /* output: read by eng_render */
+    case T_OUTPUT: break;                /* read by eng_render */
+    case T_ALLOC: break;
+    default: process_extra(nd, it, n); break;
     }
 }
 
