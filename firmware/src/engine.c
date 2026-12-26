@@ -2979,8 +2979,12 @@ int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
         side_info_t side;
         if (!eng_cables_checked(p, *len, eng_records_end(p, *len, 0), &side))
             return -1;
+        uint32_t counts = eng_records_end(p, *len, 0), escapes = 0;
+        if (eng_packed(p) && eng_cables_grouped(p))
+            for (uint32_t i = 0; i < p[2]; i++)
+                escapes += (p[counts + (i >> 1)] >> (4u * (i & 1u)) & 15u) == 15u;
         uint32_t at = side.at, n = p[at++], src = at + n + 1u;
-        if (*len + n + 1u > cap)
+        if (*len + n + 1u + escapes > cap)
             return -1;
         eng_gap(p, len, at, n + 1u);             /* move the tail once, expand the entries forwards into the gap */
         p[at++] = 0;
@@ -2991,6 +2995,14 @@ int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
             eng_copy(p + at, p + src, bytes);
             at += bytes;
             src += bytes;
+        }
+        if (escapes) {
+            at = counts + (p[2] + 1u) / 2u;
+            eng_gap(p, len, at + escapes, escapes);
+            while (escapes--) {
+                p[at + 2u * escapes] = p[at + escapes];
+                p[at + 2u * escapes + 1u] = 0;
+            }
         }
     }
     if (p[1] < v)

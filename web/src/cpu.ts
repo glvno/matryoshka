@@ -448,7 +448,9 @@ function withinVoiceLimit(source: Patch, table: CpuTable): Patch | null {
   if (!main || lim <= 0) return null;
   const free: Patch = { ...source, modules: source.modules.map((m) => (m === main ? { ...m, params: { ...m.params, limit: 0 } } : m)) };
   const all = polyGroups(source);
-  const uncuttable = new Set(all.filter((g) => source.modules.some((m) => g.modules.has(m.id) && m.type === 'dx7')).map((g) => g.alloc.id));
+  const uncuttable = new Set(all.filter((g) => g.cfg.unison || all.some((other) => other !== g && other.alloc.id === g.alloc.id)
+    || source.cables.some((c) => c.to.module === g.alloc.id && c.to.port === 'unison')
+    || source.modules.some((m) => g.modules.has(m.id) && m.type === 'dx7')).map((g) => g.alloc.id));
   const poly = all.flatMap((g) => {
     const alloc = allocatorOf(source, g.asm), parts = Math.round(alloc?.params.voices ?? 1);
     return alloc && parts > 1 && source.modules.some((m) => g.modules.has(m.id) && ENVELOPE_TYPES.has(m.type)) && !uncuttable.has(alloc.id) ? [{ alloc: alloc.id, parts, ids: g.modules }] : [];

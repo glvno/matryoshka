@@ -95,6 +95,62 @@ static void morph(fixture_t *f)
     put(f, 1, 12);                               /* B set for module 0, whose record holds no parameters */
 }
 
+static void packed_fixture(fixture_t *f, unsigned version, unsigned count)
+{
+    memset(f, 0, sizeof *f);
+    f->p[0] = 0xA1;
+    f->p[1] = version;
+    f->p[2] = 34;
+    f->p[3] = 0x80;
+    f->p[4] = 2 * count;
+    f->p[7] = ENG_FLAG_CABLES3;
+    f->len = 13;
+    for (unsigned i = 0; i < 34; i++) {
+        unsigned type = i < 2 ? T_OUTPUT : T_MATH;
+        put(f, type, 1);
+        put(f, DEFS[type].cvbase < 0 ? 0 : ENG_REC_TEMPLATE, 1);
+    }
+    f->p[f->len] = count < 15 ? count * 17 : 255;
+    f->len += 17;
+    unsigned width = version == 83 ? 2 : 1;
+    if (count >= 15) { put(f, count, width); put(f, count, width); }
+    for (unsigned dest = 0; dest < 2; dest++)
+        for (unsigned i = 0; i < count; i++) {
+            put(f, 2 + i / 8, 1);
+            put(f, (i % 8) << 4, 1);
+        }
+    put(f, 2, width);
+    for (unsigned dest = 0; dest < 2; dest++) {
+        put(f, (dest + 1) * count - 1, width);
+        put(f, ENG_SIDE_GAIN, 1);
+        put(f, (dest + 1) * ENG_ONE / 4, 4);
+    }
+    f->p[6] = 1;
+    f->p[7] |= ENG_FLAG_MORPH_MODULES;
+    put(f, 1, 5);
+}
+
+static void packed_migrations(void)
+{
+    const unsigned counts[] = {14, 15, 16, 127};
+    for (unsigned i = 0; i < sizeof counts / sizeof *counts; i++) {
+        fixture_t f, want, old;
+        packed_fixture(&f, 82, counts[i]);
+        packed_fixture(&want, 83, counts[i]);
+        assert(eng_load(f.p, f.len) == 0);
+        old = f;
+        assert(eng_raise(f.p, &f.len, want.len - 1, 83) == -1);
+        assert(f.len == old.len && !memcmp(f.p, old.p, sizeof f.p));
+        assert(eng_raise(f.p, &f.len, want.len, 83) == 0);
+        assert(f.len == want.len && !memcmp(f.p, want.p, f.len));
+        assert(eng_cables_end(f.p, f.len) == f.len && eng_load(f.p, f.len) == 0);
+        assert(eng_ncables() == (int)(2 * counts[i]));
+        uint32_t from, fp, to, tp;
+        eng_cable(2 * counts[i] - 1, &from, &fp, &to, &tp);
+        assert(from == 2 + (counts[i] - 1) / 8 && fp == (counts[i] - 1) % 8 && to == 1 && tp == 0);
+    }
+}
+
 static void migrations(void)
 {
     fixture_t f, want, old;
@@ -161,6 +217,7 @@ int main(void)
     enum { N = 4 * ENG_BLOCK };
     int32_t a[N], b[N], l[N], r[N];
     migrations();
+    packed_migrations();
     fixture(&f, 82, 2, 0, 0);
     assert(eng_load(f.p, f.len) == 0);
     eng_render(a, b, N);

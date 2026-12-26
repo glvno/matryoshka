@@ -113,6 +113,28 @@ describe('the voice limit', () => {
       if (limit === 32) expect(rejected).toEqual(cpuEstimate(unlimited, undefined, 2, () => false));
     }
   });
+  it.each([1, 2])('counts all eight voices in unison mode %i', (unison) => {
+    const p = patch(4);
+    p.modules.find((m) => m.type === 'alloc')!.params.unison = unison;
+    const r = new Rig(p);
+    r.chord([60], true); r.play(4);
+    expect(r.parts().replaceAll('H', '').length).toBe(0);
+    expect(cpuEstimate(p).modules.find((m) => m.type === 'osc')!.copies).toBe(8);
+  });
+  it('reserves all voices when a cable can enable unison', () => {
+    const p = patch(4), alloc = p.modules.find((m) => m.type === 'alloc')!;
+    const control = addModule(p, DEFS.const, 0, 0);
+    expect(connect(p, DEFS, { module: control.id, port: 'out' }, { module: alloc.id, port: 'unison' })).toBe(true);
+    expect(cpuEstimate(p).modules.find((m) => m.type === 'osc')!.copies).toBe(8);
+  });
+  it('counts both complete groups when they share an allocator', () => {
+    const p = patch(8, 2), allocs = p.modules.filter((m) => m.type === 'alloc');
+    for (const cable of p.cables) if (cable.from.module === allocs[1].id) cable.from.module = allocs[0].id;
+    const r = new Rig(p);
+    r.chord(A, true); r.play(4);
+    expect(r.parts().split('H').length - 1).toBe(8);
+    expect(cpuEstimate(p).modules.filter((m) => m.type === 'osc').map((m) => m.copies)).toEqual([8, 8]);
+  });
   it('keeps every DX7 tail even when its group also has an envelope', () => {
     const p = patch(4, 2);
     for (const m of p.modules) if (m.type === 'alloc') m.params.voices = 4;
