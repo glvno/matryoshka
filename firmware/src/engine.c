@@ -19777,9 +19777,8 @@ static void cap_build(void)
  * group goes in a line from its last sample to 0 over this block. Only emergency shedding can cut a DX7. */
 static int part_cut(uint32_t k, uint32_t v, uint32_t n, int emergency)
 {
-    esig_t *done[8];
     const render_ix_t *ix = &dummy_room.render;
-    uint32_t i, j, nd_ = 0;
+    uint32_t i, j;
     for (j = ix->env_end[k - 1u]; !emergency && j < ix->env_end[k]; j++)
         if (E.node[ix->env[j]].type == T_DX7)
             return 0;
@@ -19804,14 +19803,17 @@ static int part_cut(uint32_t k, uint32_t v, uint32_t n, int emergency)
         int32_t p = E.from_p[c], r = cab_rport(c);
         for (;; p = r, r = -1) {
             esig_t *o = inst_pool[f->inst0 + v].out[p];
-            int32_t last = o[cap_n - 1u];
-            for (i = 0; i < nd_ && done[i] != o; i++)
-                ;
-            if (i == nd_) {                      /* (once, when several cables leave from it) */
+            for (i = ix->exit_end[k - 1u]; i < j; i++) {
+                uint32_t prev = ix->exit_cab[i];
+                const inst_t *it = &inst_pool[E.node[E.from_m[prev]].inst0 + v];
+                int32_t rp = cab_rport(prev);
+                if (it->out[E.from_p[prev]] == o || (rp >= 0 && it->out[rp] == o))
+                    break;
+            }
+            if (i == j && (p == E.from_p[c] || o != inst_pool[f->inst0 + v].out[E.from_p[c]])) {
+                int32_t last = o[cap_n - 1u];
                 for (i = 0; i < n; i++)
                     o[i] = (esig_t)((int64_t)last * (int32_t)(n - 1u - i) / (int32_t)n);
-                if (nd_ < 8u)
-                    done[nd_++] = o;
             }
             if (r < 0)
                 break;

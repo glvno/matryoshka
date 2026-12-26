@@ -18,6 +18,8 @@ gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/rest
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/proto_test firmware/test/proto_test.c -lm
 gcc -O1 -Ifirmware/src -o build/wide_cables_test firmware/test/wide_cables_test.c -lm
 build/wide_cables_test
+gcc -O1 -Ifirmware/src -o build/part_cut_test firmware/test/part_cut_test.c -lm
+build/part_cut_test
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/idle_test firmware/test/idle_test.c -lm
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/ratchet_swing_test firmware/test/ratchet_swing_test.c -lm -lpthread
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/fill_latch_test firmware/test/fill_latch_test.c -lm -lpthread
