@@ -3,14 +3,12 @@
 ## Unreleased
 
 - **Larger patches** ([D-1708](docs/ledger/patch-format.md#D-1708)). A patch can have up to 512 cables and take up to 7,680 bytes. A patch over 3,840 bytes uses the space of two slots but has just one slot number. Connect your FM-1 to see its limits before sending.
-- **Before upgrading**, copy your patches from the FM-1 to the editor in Library › Patches. The FM-1 can store larger patches, but has less memory for effects during playback ([D-1141](docs/ledger/engine.md#D-1141)). An older patch with long delays or many effects may no longer load.
+- **Before upgrading**, follow the [backup guidance](README.md#install-on-the-fm-1). Larger-patch firmware has less playback memory for effects ([D-1141](docs/ledger/engine.md#D-1141)).
 
-- **Voices come back after an overload** ([D-362](docs/ledger/engine.md#D-362)). The FM-1 fades out released notes before cutting held notes. When the load eases, voices return one at a time for new notes. You don't have to reload the patch.
-
-- **Voice limit for a whole patch** (issue #2066, [D-1144](docs/ledger/engine.md#D-1144)). Set LIMIT on the Main module to the most voices that may sound at once. Pads, basses and drum hits all count, and the note that has faded the longest makes room, whichever instrument plays it. Held notes are not cut by another instrument. The CPU meter counts the limit, so more instruments fit. Needs firmware with patch format 82.
+- **Voice limit for a whole patch** (issue #2066, [D-1144](docs/ledger/engine.md#D-1144)). Main’s LIMIT lets instruments share voices by ending released notes to make room. See [Voices](README.md#voices) for its exceptions and CPU guidance. Needs firmware with patch format 82.
 - **A preset keeps your VOICES when several instruments play** ([D-1809](docs/ledger/patches-and-presets.md#D-1809)). In a patch where more than one track plays an instrument, PRESET changes the sound and leaves the number of voices as you set it.
 - **The CPU estimate warns and no longer refuses** ([D-1535](docs/ledger/editor.md#D-1535)). You can send a patch the editor estimates at over 100 %. If the FM-1 drops voices, turn VOICES down.
-- **The FM-1 recovers from an overload without reloading the patch** ([D-362](docs/ledger/engine.md#D-362)). It ignores isolated peaks just after loading. If dropping voices isn't enough, playback stops and the screen says `OVERLOAD: RECOVERING`. When the message clears, play a key or press PLAY again. Your edits stay in place. If it happens again, try fewer voices or effects.
+- **Voices return after an overload, without reloading the patch** ([D-362](docs/ledger/engine.md#D-362)). Playback recovers automatically and keeps your edits. See [Voices](README.md#voices) for what to do when `OVERLOAD: RECOVERING` appears.
 - **Silent drums and mono instruments use less CPU** (issue #2066, [D-1143](docs/ledger/engine.md#D-1143)). When a note has faded out completely, the filters and mixers behind it stop until the next one.
 - **Fixed:** Switching to a preset that turns on Chorus could cause a click while you held a note, for example on Silver Box.
 

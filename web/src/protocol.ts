@@ -267,8 +267,8 @@
 //                                                    that holds its bytes already
 //   69 SLOT_DATA  slot u8, total u16, offset u16, then the slot's binary from offset (256 bytes at most): the answer to
 //                                                    SLOT_GET. total 0xFFFF: the slot is empty, out of range or unreadable;
-//                                                    mode 1 only: 0xFFFE the patch with every pattern inside exceeds the limit
-//                                                    bytes, 0xFFFD the running patch has unsaved edits, the editor's Live
+//                                                    mode 1 only: 0xFFFE the patch with every pattern inside exceeds the patch byte limit,
+//                                                    0xFFFD the running patch has unsaved edits, the editor's Live
 //                                                    holds it or a palette switch waits, 0xFFFC the transport runs
 //   41 INFO     version, max modules, max cables, flags (bit0 flash ok, bit1 patch loaded, bit2 GLO > MIDI > NOTES > MIDI OUT on: with
 //               feature bit 8, bit3 GLO > LINK > CONNECTIONS > EDITOR at IGNORE: with feature bit 19, #702), delay lines, [features: bit1 TRANSPORT, bit2 MUTE, bit4 FOCUS / PARAM_NOW / FOCUS_NOW,
