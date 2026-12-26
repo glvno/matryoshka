@@ -3,6 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { makeAssembly } from './assembly';
 import { cpuEstimate } from './cpu';
+import { deviceView } from './poly';
+import { feedModel } from './feeds';
 import { Engine } from './engine';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, validatePatch, type ModuleInst, type Patch } from './patch';
@@ -93,4 +95,32 @@ describe('the voice limit', () => {
     expect(use(8)).toBeLessThan(use(0) - 0.02);
     expect(use(4)).toBeLessThan(use(8) - 0.01);
   });
+  it('validates the allocated schedule with both binding and nonbinding limits', () => {
+    for (const limit of [4, 32]) {
+      const p = patch(limit, 2);
+      const view = deviceView(p, true);
+      const copies = feedModel(view.patch, view.groups).copies;
+      let calls = 0;
+      const rejected = cpuEstimate(p, undefined, 2, (s) => {
+        calls++;
+        expect(s.copies).toEqual(copies);
+        return false;
+      });
+      expect(calls).toBeGreaterThan(0);
+      expect(rejected.modules.filter((m) => m.type === 'osc').reduce((n, m) => n + m.copies, 0)).toBe(limit === 4 ? 5 : 16);
+      const unlimited = structuredClone(p);
+      unlimited.modules.find((m) => m.type === 'fm1')!.params.limit = 0;
+      if (limit === 32) expect(rejected).toEqual(cpuEstimate(unlimited, undefined, 2, () => false));
+    }
+  });
+  it('keeps every DX7 tail even when its group also has an envelope', () => {
+    const p = patch(4, 2);
+    for (const m of p.modules) if (m.type === 'alloc') m.params.voices = 4;
+    const osc = p.modules.find((m) => m.type === 'osc')!;
+    osc.type = 'dx7';
+    const estimate = cpuEstimate(p);
+    expect(estimate.modules.find((m) => m.id === osc.id)!.copies).toBe(4);
+    expect(estimate.modules.find((m) => m.type === 'osc')!.copies).toBe(4);
+  });
+
 });

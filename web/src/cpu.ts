@@ -447,9 +447,11 @@ function withinVoiceLimit(source: Patch, table: CpuTable): Patch | null {
   const main = source.modules.find((m) => m.type === 'fm1'), lim = Math.round(main?.params.limit ?? 0);
   if (!main || lim <= 0) return null;
   const free: Patch = { ...source, modules: source.modules.map((m) => (m === main ? { ...m, params: { ...m.params, limit: 0 } } : m)) };
-  const poly = polyGroups(source).flatMap((g) => {
+  const all = polyGroups(source);
+  const uncuttable = new Set(all.filter((g) => source.modules.some((m) => g.modules.has(m.id) && m.type === 'dx7')).map((g) => g.alloc.id));
+  const poly = all.flatMap((g) => {
     const alloc = allocatorOf(source, g.asm), parts = Math.round(alloc?.params.voices ?? 1);
-    return alloc && parts > 1 && source.modules.some((m) => g.modules.has(m.id) && (ENVELOPE_TYPES.has(m.type) || m.type === 'dx7')) ? [{ alloc: alloc.id, parts, ids: g.modules }] : [];
+    return alloc && parts > 1 && source.modules.some((m) => g.modules.has(m.id) && ENVELOPE_TYPES.has(m.type)) && !uncuttable.has(alloc.id) ? [{ alloc: alloc.id, parts, ids: g.modules }] : [];
   });
   if (poly.reduce((n, g) => n + g.parts, 0) <= lim) return free;
   const cost = new Map(cpuEstimate(free, table, 1).modules.map((m) => [m.id, m.cycles / m.copies]));
@@ -467,14 +469,17 @@ function withinVoiceLimit(source: Patch, table: CpuTable): Patch | null {
  * and the lines fit the arena (patchbin.ts deviceBudget; else engine.c loads without the schedule); unknown: they fit */
 export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 = 2, scheduleFits?: (s: Schedule) => boolean): CpuEstimate {
   const capped = withinVoiceLimit(source, table);
-  if (capped) return cpuEstimate(capped, table, cores);
+  const runtime = capped ? deviceView(capped, true).groups : [];
   // counted on what the FM-1 runs (poly.ts deviceView): an allocator is a Part in each group it drives
   const { patch: p, groups } = deviceView(source, true);
   const groupOf = new Map<number, number>();
   groups.forEach((g, i) => g.modules.forEach((id) => groupOf.set(id, i)));
   // (copies and summed sources as eng_load takes them, feeds.ts: a stereo module's two, #1141)
   const fm = feedModel(p, groups), at = new Map(p.modules.map((m, i) => [m.id, i]));
-  const ninst = (id: number): number => fm.copies[at.get(id)!];
+  const ninst = (id: number): number => {
+    const g = groups[groupOf.get(id) ?? -1];
+    return g && capped ? runtime.find((r) => r.key.split(':')[0] === g.key.split(':')[0])?.cfg.parts ?? 1 : fm.copies[at.get(id)!];
+  };
   const morph = hasMorph(p);
   // the rig's factor of each module of a factory engine (CpuTable.rig), by its id (deviceView keeps the source's ids); a
   // module inside a poly group takes the engine's voice factor where the rig measured it at several voice counts, and
@@ -543,7 +548,8 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
       one += table.cv.morph * def.params.length;
       for (const [name, v] of Object.entries(m.paramsB ?? {})) if (v !== m.params[name]) moved.add(name);
     }
-    const group = groups[groupOf.get(m.id) ?? -1];
+    const allocatedGroup = groups[groupOf.get(m.id) ?? -1];
+    const group = allocatedGroup ? { ...allocatedGroup, cfg: { ...allocatedGroup.cfg, parts: ninst(m.id) } } : undefined;
     if (!m.bypass && m.type === 'vca' && group) {
       let work = 0;
       const pd = def.params.find((p) => p.name === 'gain')!;
@@ -596,7 +602,7 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
       splitGroups.add(groupOf.get(m.id)!);
     }
     modules.push({ id: m.id, type: m.type, copies: k, cycles: one * k + cold, ...(stereoAt(fm, i) ? { stereo: true as const } : {}) });
-    work.set(m.id, one);
+    work.set(m.id, k < fm.copies[i] ? 0 : one);
     total += one * k + cold;
   }
   modules.sort((a, b) => b.cycles - a.cycles);

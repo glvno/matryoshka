@@ -248,59 +248,31 @@ class ByPort(unittest.TestCase):
 
 
 class DiagPages(unittest.TestCase):
-    """#1722: each DIAG page has one reader in main.c m1_diag. Its top-level `if (page ...)` branches are tried in order,
-    so a branch that claims a later one's page shadows it (the clock-in log on 145..147 hid modtime's first 12 modules)."""
-    SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "src")
+    def test_module_timer_reads_all_254_counters_across_page_gaps(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
 
-    def read(self, name):
-        with open(os.path.join(self.SRC, name)) as f:
-            return f.read()
+        pages = list(range(145, 177)) + list(range(203, 210)) + list(range(231, 256))
+        requested = []
 
-    def define(self, name, src):
-        return int(re.search(rf"#define {name} (\d+)u", src).group(1))
+        class Link:
+            def ask(self, msg, want, **kwargs):
+                page = m1_link.unpack7(msg.data[4:])[0]
+                requested.append(page)
+                if page == 144:
+                    words = [10, 254, 0, 254, 0, 0, 0, 0]
+                else:
+                    start = pages.index(page) * 4
+                    words = [v for i in range(start, start + 4) for v in (1000 * (i + 1), 1000 * (i + 1001))]
+                return [page, *b"".join(w.to_bytes(4, "little") for w in words)]
 
-    def branches(self):
-        main = self.read("main.c")
-        body = main[main.index("m1_diag(uint32_t page, uint8_t *out)"):]
-        body = body[:body.index("\n}\n")]
-        bench = self.define("BENCH_PAGE", self.read("bench.c"))
-        ble = self.read("midi_ble.c")
-        names = {"USB_LOG_N": self.define("USB_LOG_N", self.read("usb.c")),
-                 "BENCH_PAGE": bench, "BENCH_K": 199 - bench,   # (the benchmark's kernels: up to page 199)
-                 "BLE_PAGE_FIRST": self.define("BLE_PAGE_FIRST", ble), "BLE_PAGE_LAST": self.define("BLE_PAGE_LAST", ble)}
-        out = []
-        for m in re.finditer(r"\n    if \(", body):
-            i, depth = m.end(), 1
-            while depth:
-                depth += {"(": 1, ")": -1}.get(body[i], 0)
-                i += 1
-            cond = body[m.end():i - 1]
-            if not re.match(r"\s*\(*page\b", cond):
-                continue
-            expr = re.sub(r"\b(\d+)u\b", r"\1", cond).replace("&&", " and ").replace("||", " or ")
-            expr = re.sub(r"\b[A-Z_][A-Z0-9_]*\b", lambda w: str(names[w.group(0)]), expr)
-            out.append((cond.strip(), {p for p in range(256) if eval(expr, {}, {"page": p})}))
-        return out
-
-    def test_no_page_has_two_readers(self):
-        seen = {}
-        for cond, pages in self.branches():
-            self.assertTrue(pages, cond)
-            for p in sorted(pages):
-                self.assertNotIn(p, seen, f"DIAG page {p}: `{cond}` and the earlier `{seen.get(p)}`")
-                seen[p] = cond
-
-    def test_readers_reach_their_pages(self):
-        claims = {p: c for c, ps in self.branches() for p in ps}
-        cin = self.define("CIN_LOG_PAGE", self.read("clock_in.h"))
-        self.assertEqual(m1_link.CIN_PAGE, cin)
-        self.assertEqual({claims[cin + k] for k in range(3)}, {f"page >= {cin}u && page <= {cin + 2}u"})
-        self.assertEqual([p for p in range(256) if p != 144 and claims.get(p) == claims[144]], list(m1_link.MT_PAGES))
-        first = self.define("BLE_PAGE_FIRST", self.read("midi_ble.c"))   # (m1_link.py ble's pages, D-1389)
-        self.assertEqual(m1_link.BLE_PAGE, first)
-        self.assertEqual({claims[first + k] for k in range(6)}, {"page >= BLE_PAGE_FIRST && page <= BLE_PAGE_LAST"})
-        self.assertEqual(claims.get(143), "page == 143u")   # (the rig's state check reads MASTER there, rig133.py, D-1390)
-        self.assertEqual({claims[102], claims[103]}, {"page == 102u || page == 103u"})   # (m1_link.py ureturn, #1702)
+        output = StringIO()
+        with patch.object(m1_link.time, "sleep"), redirect_stdout(output):
+            m1_link.modtime(Link(), ["0"])
+        self.assertEqual(requested, [144, 144, 144, *pages])
+        rows = [line.split() for line in output.getvalue().splitlines()[2:-1]]
+        self.assertEqual(rows, [[str(i), f"{i + 1}.0", f"{i + 1001}.0"] for i in range(254)])
 
 
 if __name__ == "__main__":

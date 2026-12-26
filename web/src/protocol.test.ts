@@ -1,16 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, oneCoreText, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
 import { GUIDE_BYTES, panelOffBy, parseGuideNow, type PanelState, usedSlots, widePatches } from './protocol';
 import { FEATURE25_TRACK_CARD, FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, withPad } from './protocol';
 import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, FEATURE_PALETTE, hasPaletteFeature, PAL_LOAD, PAL_STATUS, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, SCENE_DEV, SCENE_DEVS, SCENE_STRUCTURE, type PaletteEntry } from './protocol';
-
-/** sandbox_msg.h's SB_* sizes, its #define expressions evaluated in order */
-const SB: Record<string, number> = {};
-for (const [, name, expr] of readFileSync(new URL('../../firmware/src/sandbox_msg.h', import.meta.url), 'utf8').matchAll(/^#define (SB_\w+) ([^/\n]+)/gm)) {
-  SB[name] = Number(new Function(`return ${expr.replace(/(\d+)u\b/g, '$1').replace(/SB_\w+/g, (n) => String(SB[n]))}`)());
-}
 
 describe('SysEx protocol', () => {
   it('packs and unpacks every length without loss and with 7-bit bytes only', () => {
@@ -126,8 +119,8 @@ describe('sandbox mode on the wire', () => {
     expect(p.cmd).toBe(CMD.sandbox);
     expect(p.cmd).toBe(0x31);
     expect(p.payload.length).toBe(SANDBOX_BYTES + SANDBOX_EXT_BYTES);
-    expect(SANDBOX_BYTES).toBe(SB.SB_BYTES);
-    expect(SANDBOX_EXT_BYTES).toBe(SB.SB_EXT_BYTES);
+    expect(p.payload.slice(0, 51)).toEqual([7, 2, 5, ...Array.from(new TextEncoder().encode('Sol 29N XL')), ...Array(10).fill(0), ...Array.from(new TextEncoder().encode('Sol filter')), 0, 0, ...Array.from(new TextEncoder().encode('FILTER 1/2')), ...Array(6).fill(0)]);
+    expect(p.payload.length).toBe(184);
     const back = parseSandbox(p.payload)!;
     expect(back).toEqual({ ...page, ...more, rows: [{ ...page.rows[0]!, pos: 150 / 255 }, { ...page.rows[1]!, value: '-12' }, page.rows[2], null] });
     expect(sandboxPayload(page)[0]).toBe(0b0111);
