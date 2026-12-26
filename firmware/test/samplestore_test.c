@@ -11,7 +11,7 @@
 
 #define M1_NAME 20u
 #define M1_SLOTS 64u
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 #define ENG_POOL
 static uint32_t bank_slots = M1_SLOTS;          /* (proto.c's) */
 static uint8_t m1_up[M1_PATCH_MAX];             /* (proto.c's: the pattern store's scan keeps half its table there) */
@@ -327,6 +327,12 @@ static void api_tests(void)
 
     /* refusals */
     CHECK(patch_put(20, 99) == -1 && sample_ok(&a), "a patch write over a piece is refused (D-1606)");
+    CHECK(!sl_room(20, M1_PATCH_MAX) && sl_write(20, 0, p, sizeof p) && sample_ok(&a), "neither half can replace a sample");
+    CHECK(!smp_begin(3, 1), "a single-piece sample write begins");
+    len = build_piece(&(sample_t){3, 2u * SMP_AUDIO0, 3u, 1u, {0}}, 0, p);
+    p[len++] = 0;
+    p[8]++;                                      /* one more audio byte than the first piece can hold */
+    CHECK(len == SL_HALF + 1u && smp_put(11, 0, p, len) && sl_sec[11] == SL_NONE, "a sample piece never spans sectors");
     patch_seed[20] = 0;
     CHECK(smp_begin(3, 1) == 0, "a write of sample 3 begins");
     len = build_piece(&(sample_t){3, 100u, 3u, 1u, {0}}, 0, p);

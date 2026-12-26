@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Engine } from '../src/engine';
 import { withRowMute } from '../src/row-mutes';
-import { COUNTED, deviceBudget, encodePatch, FLAG_INPUTS, FLAG_LINKS, FORMAT_1_27, FORMAT_1_31, FORMAT_1_33, FORMAT_LINKS, MEMBER_WIDE, PANEL_BYTES, recordSize, SLIM, toQ16 } from '../src/patchbin';
+import { COUNTED, deviceBudget, encodePatch, FLAG_INPUTS, FLAG_LINKS, FORMAT_1_27, FORMAT_1_31, FORMAT_1_33, FORMAT_LINKS, MEMBER_WIDE, PACKED, PANEL_BYTES, recordSize, SLIM, toQ16 } from '../src/patchbin';
 import { cpuEstimate } from '../src/cpu';
 import { DEFS, DEVICE_SR } from '../src/modules';
 import { attFrame, chunkFrames, commitFrame, paramFrame, sandboxFrame, slotEraseFrame, slotFrame, slotInfoFrame } from '../src/protocol';
@@ -22,6 +22,7 @@ import { presetPattern, seedPresetPattern } from '../src/preset-patterns';
 import { allModules, bypassAssembly, exposePort, insertAssembly, makeAssembly, rowTargets } from '../src/assembly';
 import { FACTORY } from '../src/assemblies';
 import { wireEngine } from '../src/engines';
+import { addSharedEffects } from '../src/groove-sends';
 import { withParts } from '../src/test-poly';
 import { acid, cardRows } from '../src/test-patches';
 import { withFxBus } from '../src/factory-bank';
@@ -2964,6 +2965,106 @@ kit(
   },
   3,
 );
+// modules that rest while their VCA is shut (rest.ts): two drums and a bass, each a source through a filter into a VCA. The
+// notes end inside a block and long before the next, so both engines rest and wake on the same blocks. The noise's envelope
+// goes through a second VCA (a velocity), and a VCA the first one feeds shuts both
+kit('rest-drums', (add, wire) => {
+  const kb = add('fm1', 0, 0);
+  const out = add('output', 0, 0, { level: 0.8 });
+  const mix = add('mixer', 0, 0, { l1: 0.7, l2: 0.6, l3: 0.6 });
+  const env = [0.05, 0.12, 0.2].map((r) => add('adsr', 0, 0, { a: 0.001, d: r, s: 0.3, r }));
+  for (const e of env) wire(kb, 'gate', e, 'gate');
+  const osc = add('osc', 0, 0, { wave: 1, level: 0.8 }), low = add('filter', 0, 0, { cutoff: 700, res: 0.4 }), bass = add('vca', 0, 0);
+  wire(kb, 'pitch', osc, 'pitch');
+  wire(osc, 'out', low, 'in');
+  wire(low, 'lp24', bass, 'in');
+  wire(env[2], 'env', bass, 'cv');
+  const nz = add('noise', 0, 0, { level: 0.8, color: 0.3 }), hp = add('filter', 0, 0, { cutoff: 5000, res: 0.2 }), hat = add('vca', 0, 0), vel = add('vca', 0, 0);
+  wire(nz, 'out', hp, 'in');
+  wire(hp, 'hp', hat, 'in');
+  wire(env[0], 'env', vel, 'in');
+  wire(kb, 'vel', vel, 'cv');
+  wire(vel, 'out', hat, 'cv');
+  const tone = add('osc', 0, 0, { wave: 3, coarse: -12, level: 0.7 }), lad = add('ladder', 0, 0, { cutoff: 500, res: 0.6 }), first = add('vca', 0, 0), body = add('vca', 0, 0);
+  wire(kb, 'pitch', tone, 'pitch');
+  wire(tone, 'out', lad, 'in');
+  wire(lad, 'lp12', first, 'in');
+  wire(env[1], 'env', first, 'cv');
+  wire(first, 'out', body, 'in');
+  wire(env[1], 'env', body, 'cv');
+  [bass, hat, body].forEach((v, i) => wire(v, 'out', mix, `in${i + 1}`));
+  wire(mix, 'out', out, 'l');
+  wire(mix, 'out', out, 'r');
+});
+events['rest-drums'] = [0, 1, 2, 3].flatMap((k): Ev[] => [[128 * (4 + 260 * k), 'on', 45 + 5 * k], [128 * (20 + 260 * k), 'off', 45 + 5 * k]]);
+ends['rest-drums'] = 128 * 1040;
+// the voice limit (D-1144): eight parts whose long releases overlap, a bass and a drum. Limit 5: a new chord takes the parts
+// that fade, a hit takes one more; limit 3 with four keys: the fourth takes the oldest key's part
+function capKit(name: string, limit: number, r: number): void {
+  kit(name, (add, wire) => {
+    const kb = add('fm1', 0, 0, { limit });
+    const out = add('output', 0, 0, { level: 0.6 });
+    const mix = add('mixer', 0, 0, { l1: 0.5, l2: 0.6 });
+    const al = add('alloc', 0, 0, { voices: 8, assign: 0 });
+    wire(kb, 'keys', al, 'keys');
+    const osc = add('osc', 0, 0, { wave: 1, level: 0.3 }), flt = add('filter', 0, 0, { cutoff: 1800, res: 0.3 }), vca = add('vca', 0, 0), env = add('adsr', 0, 0, { a: 0.004, d: 0.2, s: 0.6, r });
+    wire(al, 'pitch', osc, 'pitch');
+    wire(al, 'gate', env, 'gate');
+    wire(osc, 'out', flt, 'in');
+    wire(flt, 'lp24', vca, 'in');
+    wire(env, 'env', vca, 'cv');
+    wire(vca, 'out', mix, 'in1');
+    const nz = add('noise', 0, 0, { level: 0.6 }), hit = add('env', 0, 0, { l1: 1, r1: 0.001, l2: 0, r2: 0.12, l3: 0, r3: 0.001, l4: 0, r4: 0.001, shot: 1 }), dv = add('vca', 0, 0);
+    wire(kb, 'gate', hit, 'gate');
+    wire(nz, 'out', dv, 'in');
+    wire(hit, 'env', dv, 'cv');
+    wire(dv, 'out', mix, 'in2');
+    wire(mix, 'out', out, 'l');
+    wire(mix, 'out', out, 'r');
+  });
+  const chords = [[57, 60, 64, 67], [55, 59, 62, 65], [53, 57, 60, 64], [52, 55, 59, 62]];
+  events[name] = chords.flatMap((c, k): Ev[] => c.flatMap((n, j): Ev[] => [[128 * (4 + 120 * k + 2 * j) + 40, 'on', n], [128 * (100 + 120 * k) + 17, 'off', n]])).sort((a, b) => a[0] - b[0]);
+  ends[name] = 128 * 560;
+  const p = tests[name], voice = p.modules.filter((m) => ['alloc', 'osc', 'filter', 'adsr'].includes(m.type)).map((m) => m.id);
+  makeAssembly(p, [...voice, p.modules.find((m) => m.type === 'vca')!.id], 'cap voices').poly = {};
+}
+capKit('voice-limit-5', 5, 1.2);
+capKit('voice-limit-3', 3, 1.2);
+capKit('voice-limit-off', 0, 1.2);
+// more module copies than a byte counts (#2139): eight voices of 42 modules each, a chain of Scales, VCAs and filters after
+// an oscillator, every stage mixed out, so a copy that took another's place is heard
+kit(
+  'copies-many',
+  (add, wire) => {
+    const kb = add('fm1', 0, 0);
+    const out = add('output', 0, 0, { level: 0.5 });
+    const env = add('adsr', 0, 0, { a: 0.004, d: 0.2, s: 0.6, r: 0.1 });
+    wire(kb, 'gate', env, 'gate');
+    let from = add('osc', 0, 0, { wave: 1, level: 0.5 });
+    wire(kb, 'pitch', from, 'pitch');
+    for (let i = 0; i < 8; i++) {
+      const gain = add('scale', 0, 0, { gain: 0.95 - 0.03 * i, offset: 0.002 * i });
+      const flt = add('filter', 0, 0, { cutoff: 400 + 350 * i, res: 0.1 + 0.05 * i });
+      const vca = add('vca', 0, 0, { gain: 0.98 });
+      const osc = add('osc', 0, 0, { wave: i % 4, coarse: i - 4, level: 0.12 });
+      const mix = add('mixer', 0, 0, { l1: 0.8, l2: 0.4 });
+      wire(kb, 'pitch', osc, 'pitch');
+      wire(from, 'out', gain, 'in');
+      wire(gain, 'out', flt, 'in');
+      wire(flt, 'lp12', vca, 'in');
+      wire(env, 'env', vca, 'cv');
+      wire(vca, 'out', mix, 'in1');
+      wire(osc, 'out', mix, 'in2');
+      from = mix;
+    }
+    const last = add('vca', 0, 0);
+    wire(from, 'out', last, 'in');
+    wire(env, 'env', last, 'cv');
+    wire(last, 'out', out, 'l');
+    wire(last, 'out', out, 'r');
+  },
+  8,
+);
 // a feedback cable inside a voice (the VCA back into the oscillator's phase) and a shared delay fed back into every voice's mixer
 kit(
   'poly-feedback',
@@ -3903,6 +4004,31 @@ tests['main-clock-run'] = make('main-clock-run', (add, wire) => {
 });
 events['main-clock-run'] = [[0, 'on', 57], [128 * 20, 'run', 0], [128 * 160, 'stop', 0], [128 * 200, 'run', 0], [128 * 250, 'off', 57]];
 ends['main-clock-run'] = 128 * 280;
+
+// a synced Delay on the Main clock at 97 bpm, then on MIDI clock at about 120 bpm whose ticks come up to 44 samples early
+// or late: its time comes to rest (#2144)
+tests['delay-sync-clock'] = make('delay-sync-clock', (add, wire) => {
+  const kb = add('fm1', 0, 0, { tempo: 97 });
+  const osc = add('osc', 0, 0, { wave: 1, level: 0.5 });
+  const vca = add('vca', 0, 0);
+  const dly = add('delay', 0, 0, { sync: 1, note: 2, fb: 0.5, mix: 0.5 });
+  const out = add('output', 0, 0);
+  wire(kb, 'pitch', osc, 'pitch');
+  wire(osc, 'out', vca, 'in');
+  wire(kb, 'gate', vca, 'cv');
+  wire(vca, 'out', dly, 'in');
+  wire(kb, 'clock', dly, 'clk');
+  wire(dly, 'out', out, 'l');
+  wire(dly, 'r', out, 'r');
+});
+{
+  const ev: Ev[] = [[0, 'run', 0]], from = 128 * 1100;
+  for (let b = 0; b < 2400; b += 150) ev.push([128 * b, 'on', 57 + ((b / 150) % 5)], [128 * (b + 40), 'off', 57 + ((b / 150) % 5)]);
+  ev.push([from, 'ext', 0]);
+  for (let k = 0; from + 200 + k * 918.75 < 128 * 2400; k++) ev.push([Math.floor((from + 200 + k * 918.75 + ((k * 7919) % 89) - 44) / 128) * 128, 'tick', 0]);
+  events['delay-sync-clock'] = ev.sort((a, b) => a[0] - b[0]);
+  ends['delay-sync-clock'] = 128 * 2400;
+}
 
 // the panel (#60): two Macros (K5 / K6 before the device pages) into an oscillator's level and fine tune, the FX button opens a VCA, the REC button (switched on
 // in the patch: the binary's on mask) a second one
@@ -5666,6 +5792,7 @@ if (process.argv.includes('--panel-fixtures')) {
       }
     }
     writeFileSync(new URL('performance.m1p', out), encodePatch(p, false, 0, 1));
+    writeFileSync(new URL('packed.m1p', out), encodePatch(p, true, PACKED));   // (its values packed, #1450: fm1_save_test)
   }
   // Panel regressions exercise the original graph/card shapes, not whichever audition ROM
   // export-defs last selected. Keep the real ROM's assembly presets and pattern tables.
@@ -5677,6 +5804,8 @@ if (process.argv.includes('--panel-fixtures')) {
     if (name === 'Scrounge') clearAllPatterns(p);
     return { name, binary: encodePatch(p, false, 0, 1) };
   });
+  mkdirSync(new URL('packed/', out), { recursive: true });   // (the factory patches with their values packed, #1450: drawer_panel_test.h)
+  for (const [name, build] of Object.entries(FM1_PRESETS)) writeFileSync(new URL(`packed/${name.toUpperCase()}.m1p`, out), encodePatch(build(), true, PACKED));
   const panelHeader = ['/* SPDX-License-Identifier: GPL-3.0-only */',
     '/* Generated panel-only source graph fixtures; never replaces firmware/src/presets.h. */',
     '#pragma once', '#undef N_PRESETS', `#define N_PRESETS ${panelPatches.length}`,
@@ -5691,6 +5820,16 @@ if (process.argv.includes('--panel-fixtures')) {
     const dx = p.modules.find((m) => m.type === 'dx7')!;
     p.assemblies!.find((a) => a.modules.includes(dx.id))!.params.push({ module: dx.id, param: 'level', label: 'level' });
     writeFileSync(new URL('dx7-poly.m1p', out), encodePatch(p, true));
+  }
+  // two instruments of one structure, their values packed (#1450), and one, not packed: a preset loaded into one (fm1_save_test)
+  for (const two of [true, false]) {
+    const p = newPatch(DEFS), [main, output] = p.modules;
+    for (const y of two ? [0, 900] : [0]) {
+      const card = insertAssembly(p, DEFS, FACTORY.find((d) => d.name === 'Monolith D')!, 900, y);
+      for (const c of card.inputs) if (c.kind !== 'mod') connect(p, DEFS, { module: main.id, port: c.port }, { module: c.module, port: c.port });
+      for (const side of ['l', 'r']) connect(p, DEFS, { module: card.outputs[0].module, port: card.outputs[0].port }, { module: output.id, port: side });
+    }
+    writeFileSync(new URL(two ? 'two-packed.m1p' : 'one-plain.m1p', out), encodePatch(p, true, two ? PACKED : SLIM));
   }
   // The FX drawer's fixtures (format 66; the master FX bus ones are frozen in firmware/test/legacy_fx_fixtures.h)
   writeFxPanelFixtures(out);
@@ -5935,6 +6074,49 @@ for (const [key, fx] of [['fx-drawers', legacyFx], ['fx-drawers-stereo', (type: 
   ends[key] = 128 * 1200;
 }
 
+// The groovebox's shared Delay and Reverb (D-1531): two parts, the second in stereo, each with its own send. EDIT switches
+// the Delay (its Crossfade with it) and LFO the Reverb: off while a note sounds, so the tail rings over the dry sound and
+// no dry sound comes back through the send, on again, and off for good.
+{
+  const key = 'fx-shared-sends';
+  const p = make(key, (add, wire) => {
+    const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.6 });
+    for (const [coarse, sides] of [[0, ['lr']], [12, ['l', 'r']]] as const) {
+      const osc = add('osc', 0, 0, { wave: 1, coarse, level: 0.4 }), env = add('adsr', 0, 0, { a: 0.004, d: 0.06, s: 0.7, r: 0.04 });
+      wire(kb, 'pitch', osc, 'pitch'); wire(kb, 'gate', env, 'gate');
+      for (const s of sides) {
+        const vca = add('vca', 0, 0);
+        wire(osc, 'out', vca, 'in'); wire(env, 'env', vca, 'cv');
+        for (const side of s) wire(vca, 'out', out, side);
+      }
+    }
+  });
+  const [main, out, ...rest] = p.modules;
+  const cards = [rest.slice(0, 3), rest.slice(3)].map((ms, i) => {
+    const card = makeAssembly(p, ms.map((m) => m.id), `Part ${i + 1}`);
+    for (const m of ms.filter((x) => x.type === 'vca')) exposePort(card, 'out', m.id, 'out');
+    return card;
+  });
+  const [delay, reverb] = addSharedEffects(p, cards.map((card) => ({ card, label: card.label })), main, out);
+  const level = (id: number, l1: number, l2: number) => Object.assign(p.modules.find((m) => m.id === id)!.params, { l1, l2 });
+  level(delay.params[0].module, 0.5, 0.2);
+  level(reverb.params[0].module, 0.1, 0.4);
+  for (const [button, effect] of [['edit', delay], ['lfo', reverb]] as const) {
+    setKind(p, button, 'bypass');
+    setTarget(p, button, { asm: effect.id });
+    setSwitches(p, button, true);
+  }
+  tests[key] = p;
+  events[key] = [
+    [0, 'on', 48],
+    [128 * 120, 'bon', 3], [128 * 160, 'bon', 4],
+    [128 * 300, 'boff', 3], [128 * 340, 'boff', 4],
+    [128 * 420, 'off', 48],
+    [128 * 460, 'on', 55], [128 * 500, 'bon', 3], [128 * 510, 'bon', 4], [128 * 560, 'off', 55],
+  ];
+  ends[key] = 128 * 1200;
+}
+
 // The Waveshaper's DC filter (`dc`, #1469), on in a Drive and an Overdrive added to a drawer: a note through the Output
 // drawer's Drive at SYM 1.00 (level 1, full scale of DC without the filter), or its Overdrive (its own SYM 0.1: 0.075),
 // then nothing for two seconds; and a Waveshaper with it on hearing a quiet note (about 100 Q16 steps) at a tiny SYM, then
@@ -6163,10 +6345,12 @@ const counted = new Set<string>();
 // the Drum map row names off their default). The same kits, and every kit with a Drum map or a panel label, again in it
 // whatever their size: tools/golden.sh checks each renders and reads the same as its counted twin (proto_test --same)
 const slim = new Set<string>();
+// #1450: the same kits again packed (format 82): each renders and reads the same as its format 64 twin
+const packedKits = new Set<string>();
 const labelled = Object.keys(tests).filter((n) => tests[n].modules.some((m) => m.type === 'drummap' || Object.values(m.panel?.labels ?? {}).some(Boolean)));
 for (const name of [...Object.keys(audioPresets), 'morph', 'morph-unassigned', 'fixed-links', 'side-input-fanout', 'oracle-morph', 'matrix-presence', 'cables-wide', ...labelled]) {
   if (!tests[name] || bins[name]) continue;
-  for (const [twin, set] of [[`${name} counted`, counted], [`${name} slim`, slim]] as const) {
+  for (const [twin, set] of [[`${name} counted`, counted], [`${name} slim`, slim], [`${name} packed`, packedKits]] as const) {
     if (tests[twin]) continue;
     tests[twin] = structuredClone(tests[name]);
     if (events[name]) events[twin] = events[name];
@@ -6341,12 +6525,13 @@ for (const [name, rows] of [['preset-shape-glide', [['const', 'value', 0.25]]], 
 // GOLDEN_PATCHES=FILE writes every kit's patch (and the layout its binary is forced to) as JSON and stops before rendering:
 // the reader's round trip (scripts/reader-roundtrip.ts) takes the kits from there
 if (process.env.GOLDEN_PATCHES) {
-  writeFileSync(process.env.GOLDEN_PATCHES, JSON.stringify(Object.entries(tests).map(([name, patch]) => ({ name, patch, events: events[name] ?? null, end: ends[name] ?? null, force: counted.has(name) ? COUNTED : slim.has(name) ? SLIM : 0, custom: !!bins[name] }))));
+  writeFileSync(process.env.GOLDEN_PATCHES, JSON.stringify(Object.entries(tests).map(([name, patch]) => ({ name, patch, events: events[name] ?? null, end: ends[name] ?? null, force: counted.has(name) ? COUNTED : slim.has(name) ? SLIM : packedKits.has(name) ? PACKED : 0, custom: !!bins[name] }))));
   process.exit(0);
 }
 for (const [name, patch] of Object.entries(tests)) {
   if (process.env.GOLDEN_ONLY && name !== process.env.GOLDEN_ONLY) continue;
   const e = new Engine(SR);
+  e.resting = name.startsWith('rest-');   // (golden.sh: the C engine the same)
   tuneQ16.fill(0);   // (the global tuning is the module's, tuning.ts: a kit before may have left one; the C engine starts each kit equal)
   e.load(withinRange(patch, DEFS));   // (as the FM-1 gets it: encodePatch puts a kit's value past its range back in it)
   const END = ends[name] ?? END_DEFAULT;
@@ -6427,7 +6612,7 @@ for (const [name, patch] of Object.entries(tests)) {
   const f = slug(name);
   const cpu = cpuEstimate(patch).use;
   if (cpu > 1) console.log(`${name}: estimated at ${Math.round(cpu * 100)} % of the FM-1's CPU (a correctness kit, not a real-time one)`);
-  writeFileSync(new URL(`${f}.m1p`, OUT), bins[name] ?? encodePatch(patch, true, counted.has(name) ? COUNTED : slim.has(name) ? SLIM : 0));
+  writeFileSync(new URL(`${f}.m1p`, OUT), bins[name] ?? encodePatch(patch, true, counted.has(name) ? COUNTED : slim.has(name) ? SLIM : packedKits.has(name) ? PACKED : 0));
   // the parameter values, signal buffers, module copies, modules and the order and Output tables' bytes the editor's budget
   // counts (patchbin.ts poolUse, linesOf), which eng_load must take exactly (host_test checks): the FM-1's memory is
   // counted from them (#649); and whether the FM-1 builds the Wavetable's tables or plays the sine (D-190, D-1475)

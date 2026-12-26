@@ -153,7 +153,7 @@ static eng_mset_t s64(uint64_t v) { eng_mset_t s = mset_none(); s.w[0] = (uint32
 static int poly_row_set(uint32_t mod, uint32_t field, int32_t v) { return host_poly_set(mod, field, v); }
 /* a row's value into the running binary, as proto.c's m1_patch_param does on the FM-1: a poly row's reload (above) then
  * keeps the rows a preset set before it (#448: Cassia 1's voices row comes after some of its rows) */
-static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
+static void m1_patch_value(uint32_t mod, uint32_t par, int32_t v)
 {
     uint32_t at = eng_records_at(pv_bin, pv_len), i;
     if (!eng_tempo_row(mod, par))                       /* (proto.c: the global tempo is no part of the patch) */
@@ -176,11 +176,14 @@ static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
     }
     if (eng_b_keep(pv_bin, &pv_len, sizeof pv_bin, mod, par))
         return;
-    at += eng_rec_head(pv_bin[1]) + 4u * par;
-    pv_bin[at] = (uint8_t)v;
-    pv_bin[at + 1u] = (uint8_t)(v >> 8);
-    pv_bin[at + 2u] = (uint8_t)(v >> 16);
-    pv_bin[at + 3u] = (uint8_t)((uint32_t)v >> 24);
+    (void)eng_rec_put(pv_bin, &pv_len, sizeof pv_bin, at, par, v);
+}
+static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
+{
+    uint32_t was = pv_len;
+    m1_patch_value(mod, par, v);
+    if (pv_len != was)
+        pages_follow();
 }
 static void m1_patch_bypass(uint32_t mod, int on)
 {
@@ -1755,7 +1758,7 @@ int main(void)
     poly_row_set(mod, 0, 4);
     check("Cassia accepts four voices in memory", eng_poly_get(0, 0) == 4);
     check("MODERN: changing voices keeps the instrument armed", mset_eq(eng_arm_mask_get(), mset_one(mod)));
-    arena_size = ENG_ARENA - arena_free();   /* (#649: the arena holds Cassia's eight voices; made as small as four take) */
+    arena_size = host_patch_bytes();
     poly_row_set(mod, 0, 5);
     check("a rejected fifth voice restores the engine and patch", eng_poly_get(0, 0) == 4 && pv_bin[8] == 4);
     check("MODERN: a rejected voice change keeps the instrument armed", mset_eq(eng_arm_mask_get(), mset_one(mod)));

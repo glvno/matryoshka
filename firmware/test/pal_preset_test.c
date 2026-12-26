@@ -26,6 +26,7 @@ uint32_t host_eng_routes_end(const uint8_t *p, uint32_t len, uint32_t at) { retu
 #define FX_POLY "fx-preset-poly"                                /* Expander S, its VOICES row's top 3, the rack (the same) */
 #define FX_DRAWER "build/panel-fixtures/fx-drawer.m1p"          /* Monolith D with three effects in its FX drawer */
 #define PLAIN "build/panel-fixtures/engine-unreached.m1p"       /* Monolith D and basic poly, no FX rack */
+#define SEVERAL "build/panel-fixtures/performance.m1p"          /* a drum kit and basic poly, each on its own track */
 
 static uint8_t fix[M1_PATCH_MAX + 16u], buf[M1_PATCH_MAX + 16u], want[M1_PATCH_MAX];
 static uint32_t fix_len, want_len;
@@ -575,9 +576,56 @@ static void scene_poly(void)
     host_ps_init();
 }
 
+/* a preset of one of several instruments, each on its own track, leaves its voices as they are (D-1809): a PRESET turn and
+ * the palette's writer alike, and the device still holds the preset */
+static void several(void)
+{
+    static int32_t vals[PS_MAXV];
+    uint8_t e[64];
+    uint32_t d, structure, voice = 0, k, mod = 0, par = 0, w, len, parts, n;
+    host_ps_init();
+    check("several: fixture loads", !fixture(SEVERAL) && !run(SEVERAL));
+    for (d = 0; d < pg_ndev; d++) {
+        for (voice = 0; voice < pg_dev[d].nrows && pg_dev[d].rows[2u * voice + 1u] != (POLY_ROW | ENG_POLY_PARTS); voice++)
+            ;
+        if (pg_dev[d].structure && voice < pg_dev[d].nrows)
+            break;
+    }
+    check("several: a VOICES row", d < pg_ndev && dp_values(d) >= pg_dev[d].nrows);
+    if (d >= pg_ndev)
+        return;
+    structure = pg_dev[d].structure;
+    memcpy(vals, pr_vals, pg_dev[d].nrows * sizeof *vals);
+    parts = (uint32_t)poly_value(pg_dev[d].rows[2u * voice], ENG_POLY_PARTS);
+    vals[voice] = (parts == 8u ? 7 : 8) * 65536;
+    for (k = 0; k < pg_dev[d].nrows; k++) {
+        mod = pg_dev[d].rows[2u * k];
+        par = pg_dev[d].rows[2u * k + 1u];
+        if (mod != 0xFFu && !(par & POLY_ROW) && row_ok(mod, par) && !DEF_FIXED((uint32_t)eng_type(mod), par)
+            && def_pmin(&DEFS[eng_type(mod)], par) < DEF_TOP(&DEFS[eng_type(mod)], par)) {
+            vals[k] = vals[k] == def_pmin(&DEFS[eng_type(mod)], par) ? DEF_TOP(&DEFS[eng_type(mod)], par) : def_pmin(&DEFS[eng_type(mod)], par);
+            break;
+        }
+    }
+    check("several: user preset stores", k < pg_dev[d].nrows && !ps_put(structure, "MORE VOICES", vals, pg_dev[d].nrows));
+    n = entry_of(e, pg_dev[d].bin, structure, structure, "more voices");
+    w = into(PLAIN, e, n, &len, M1_PATCH_MAX);
+    check("several: PRESET turn", w == 1u && !turned(SEVERAL, structure, structure, "MORE VOICES"));
+    pages_ensure();                                     /* (the preset's name moved the extras) */
+    d = dev_of(structure);
+    check("several: its voices kept", (uint32_t)poly_value(pg_dev[d].rows[2u * voice], ENG_POLY_PARTS) == parts);
+    check("several: its other value loaded", eng_get_param(mod, par) == vals[k]);
+    check("several: the writer's bytes are the PRESET turn's", same_as_turned(len));
+    check("several: the device holds the preset", dp_values(d) >= pg_dev[d].nrows && list_at(d, structure, "MORE VOICES") >= 0 && dp_rows_same(d, 0, pg_dev[d].nrows));
+    check("several: a turn of VOICES still counts", !poly_row_set(pg_dev[d].rows[2u * voice], ENG_POLY_PARTS, (int32_t)parts - 1)
+          && (uint32_t)poly_value(pg_dev[d].rows[2u * voice], ENG_POLY_PARTS) == parts - 1u);
+    host_ps_init();
+}
+
 int main(void)
 {
     plain_and_poly();
+    several();
     scoped();
     drawer();
     tempo();

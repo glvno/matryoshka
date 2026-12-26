@@ -15,7 +15,7 @@ static void dump(const char *name)
         if (sch.on)
             for (i = 0; i < sch.n[l]; i++) {
                 uint16_t x = sch.it[(l ? sch.n[0] : 0u) + i];
-                printf("%s%u/%u%s", i ? " " : "", (x & ~SCH_PUB) >> 3, x & 7u, x & SCH_PUB ? "p" : "");
+                printf("%s%u/%u%s", i ? " " : "", SCH_MODULE(x), x & 7u, x & SCH_PUB ? "p" : "");
             }
         printf("|");
         if (sch.on)

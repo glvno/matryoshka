@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { signalBuffers, type BufferAllocation } from './signal-buffers';
-import { feedModel, outputRead, scaledWords, summedInto } from './feeds';
+import { feedModel, feeds, outputRead, stereoAt } from './feeds';
+import { packRoom, packValue } from './pack';
 import { chainedHarmonizer, keyRouteError } from './key-routing';
 // Compact binary patch format, read by firmware/src/engine.c (eng_load).
 //
@@ -155,7 +156,7 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 
 import { CODED_CHOICES, DEFS, delayLine, DELAY_LENGTH_DEFAULT, DEVICE_SR, DRUM_MAP_DEFAULT, DRUM_ROWS, drumRowName, LIMIT_AHEAD, PANEL_BUTTONS, RIGHT_IN, stuLineLen } from './modules';
 import { KIND_CODE, kindOf, mainOf, switches, toggleEngaged, toggleTargets } from './buttons';
-import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, withinRange, type ModuleInst, type ParamDef, type Patch } from './patch';
+import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, isFlawless, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, withinRange, type ModuleInst, type ParamDef, type Patch } from './patch';
 import { countBytes, hasTiming, lockAtByte, lockIndexByte, noteWords, patternWords, rtByte, swingLevel, TRACK_NOTES_1_26, wordCount, type Pattern } from './track';
 import { payloadIs } from './pattern-store';
 import { lockPlan, PATCH_LOCKS_MAX } from './locks';
@@ -163,8 +164,8 @@ import { deviceView, keysInto, MAX_POLY, type DeviceGroup, VOICING_CABLE_INPUTS 
 import { devicesOf, isVoiceRow, NAME_MAX, type Device, type Page, type PageRow } from './pages';
 import { allModules, assembliesOf, assemblyById, chainHelpers, deviceModules, effectsOf, ROW_NAMES_MAX } from './assembly';
 import { structureAndRows } from './structure';
-import { CPU, cpuEstimate, planCosts, type CpuEstimate } from './cpu';
-import { schedule, type Schedule } from './schedule';
+import { CPU, cpuEstimate, cpuSettings, planCosts, type CpuEstimate } from './cpu';
+import { fittingSchedule, schedule, type Schedule } from './schedule';
 import { instIsEngine } from './engines';
 import { engineUnreached } from './arm';
 import { rackPlan, rackTargets } from './rack-plan';
@@ -181,8 +182,9 @@ export const TYPE_ORDER: string[] = Object.keys(DEFS).filter((t) => !EDITOR_ONLY
 export const GROUP_REC = 4 + 5 * MAX_PARTS + 4;
 /** bytes of the panel section before format 64 (engine.h ENG_PANEL_BYTES): two masks and the labels (since: panelBytes) */
 export const PANEL_BYTES = 4 + PANEL_LABEL_KEYS.length * PANEL_LABEL_MAX;
-export const MAX_CABLES = 255;
-export const VERSION = 81; // 81 (FORMAT_MOTION): continuous motion in the P-locks section and linked patterns (#2131).
+import { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PATCH_HALF } from './patch-limits';
+export { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PATCH_HALF };
+export const VERSION = FORMAT_CABLE16; // 83: 16-bit cable positions. 82 (PACKED): packed settings, for a patch no older form holds (#1450). 81 (FORMAT_MOTION): continuous motion in the P-locks section and linked patterns (#2131).
 /**
  * The lowest format the encoder writes: a patch that uses no parameter appended after it (ParamDef.since past it: a value
  * off its default on either morph side, a pin, macro range, input route or card row on it) is written in this format, its
@@ -198,7 +200,7 @@ export const WRITE_FLOOR = 46;
  * 63: the 1.20 module types, FORMAT_1_20; format 64: the EQ module, and the shorter panel labels, cables and Drum map row
  * names when the patch would not fit otherwise, FORMAT_1_22, SLIM; format 66: the FX rack, FORMAT_RACK; format 67: the
  * 1.27 things, FORMAT_1_27, uses127); every other format past WRITE_FLOOR appends parameters (ParamDef.since) */
-export const SECTION_FORMATS: Record<number, string> = { 48: 'patterns and songs', 50: 'notes tied across the loop point', 51: 'counted records', 52: 'the Harmonizer module', 53: 'chained Harmonizer keys routes', 54: 'factory pattern origins', 55: 'master FX stages', 56: 'the linear envelope fall', 57: 'the ADS envelope', 58: 'the oscillator start phase', 59: 'stored pattern links', 60: 'trig conditions', 61: 'note priority on a cable', 62: 'the 1.19 modules', 63: 'the 1.20 features', 64: 'the EQ module and the shorter panel labels, cables and row names', 65: 'MIDI learn mappings', 66: 'FX drawers', 67: 'more than 128 modules', 71: 'the DX7 module', 72: 'the Stereo utility module', 73: 'the Note Out module, cable gains and flams', 74: 'the Speak module', 75: 'the Sampler module', 76: 'the Quantizer\'s new and custom scales', 77: 'the shorter device page names, labels and position names', 79: 'a pattern\'s own swing and a song entry\'s repeat count', 80: 'SWING NOTE', 81: 'recorded knob motion' };
+export const SECTION_FORMATS: Record<number, string> = { 48: 'patterns and songs', 50: 'notes tied across the loop point', 51: 'counted records', 52: 'the Harmonizer module', 53: 'chained Harmonizer keys routes', 54: 'factory pattern origins', 55: 'master FX stages', 56: 'the linear envelope fall', 57: 'the ADS envelope', 58: 'the oscillator start phase', 59: 'stored pattern links', 60: 'trig conditions', 61: 'note priority on a cable', 62: 'the 1.19 modules', 63: 'the 1.20 features', 64: 'the EQ module and the shorter panel labels, cables and row names', 65: 'MIDI learn mappings', 66: 'FX drawers', 67: 'more than 128 modules', 71: 'the DX7 module', 72: 'the Stereo utility module', 73: 'the Note Out module, cable gains and flams', 74: 'the Speak module', 75: 'the Sampler module', 76: 'the Quantizer\'s new and custom scales', 77: 'the shorter device page names, labels and position names', 79: 'a pattern\'s own swing and a song entry\'s repeat count', 80: 'SWING NOTE', 81: 'recorded knob motion', 82: 'packed binaries and more than 254 module copies', 83: 'more than 255 cables' };
 /** the flag (u16 at offset 6) of the P-locks section (format 49, #524) */
 export const FLAG_LOCKS = 2048;
 
@@ -473,6 +475,45 @@ export function swing8Mask(m: ModuleInst, pats: readonly (Pattern | null)[] = m.
 export const usesSwing8 = (dev: Patch): boolean => dev.modules.some((m) => m.type === 'steps' && swing8Mask(m) !== 0n);
 /** A patch with recorded motion needs an FM-1 that reads it even if its only points live in a linked pattern. */
 export const FORMAT_MOTION = 81;
+/**
+ * The format whose binaries can be packed (#1450, engine.h ENG_PACKED): bit 7 of the poly group count (PACKED_BIT) says so, and
+ * one without it has format 81's layout, so a later format's patch can be either. Packed: a poly group's record leaves out the
+ * parts with no flaws after the last one with some (groupBytes), the group numbers take 4 bits a module, a record's parameters
+ * are a 2-bit code each and then the values they mark (pack.ts), and the cables are always grouped, a port past 14 and a count
+ * past 14 in a byte of their own (cableBytes). Written only when no older form fits the FM-1's bytes.
+ */
+export const PACKED = 82, PACKED_BIT = 0x80;
+/** the most module copies firmware before format 82 holds */
+const COPIES_1_45 = 254;
+const flawParts = (cfg: DeviceGroup['cfg']): number => {
+  let n = MAX_PARTS;
+  while (n && isFlawless(flawOf(cfg, n - 1))) n--;
+  return n;
+};
+/** bytes of the poly groups' records and the modules' group numbers (`packed`: the group's settings, its note source, channel
+ * and keys, u8 the parts whose flaws follow, theirs; then the numbers, an even module's in the low 4 bits) */
+const groupBytes = (dg: DeviceGroup[], modules: number, packed: boolean): number =>
+  !dg.length ? 0 : packed ? dg.reduce((n, g) => n + 9 + 5 * flawParts(g.cfg), 0) + Math.ceil(modules / 2) : GROUP_REC * dg.length + modules;
+/** a packed record's parameters: their codes, four to a byte from the lowest bits, then the values' bytes */
+function packParams(m: ModuleInst, ps: ParamDef[]): number[] {
+  const codes: number[] = new Array(Math.ceil(ps.length / 4)).fill(0), out: number[] = [];
+  ps.forEach((pd, j) => {
+    const { code, bytes } = packValue(toQ16(m.params[pd.name] ?? pd.default), toQ16(pd.default));
+    codes[j >> 2] |= code << 2 * (j & 3);
+    out.push(...bytes);
+  });
+  return [...codes, ...out];
+}
+/** the bytes the budget keeps in a packed binary for the values the FM-1 can change (`edits`: fm1Edits): each can grow to
+ * its parameter's most bytes there (pack.ts packRoom), so a knob or a preset on the FM-1 never finds the patch full */
+function packedRoom(p: Patch, edits: Map<number, Set<number>>): number {
+  let n = 0;
+  for (const m of p.modules) for (const j of edits.get(m.id) ?? []) {
+    const pd = DEFS[m.type].params[j];
+    n += Math.max(0, packRoom(pd) - packValue(toQ16(m.params[pd.name] ?? pd.default), toQ16(pd.default)).bytes.length);
+  }
+  return n;
+}
 export const usesMotion = (source: Patch): boolean => source.modules.some((m) => m.type === 'steps' &&
   (m.locks?.some((l) => l.motion !== undefined) || m.patterns?.some((p) => p?.locks?.some((l) => l.motion !== undefined))));
 /** the first format with the label rules (engine.h ENG_LABELS): every binary of it has rules P, T and C; the text table
@@ -576,25 +617,31 @@ export function uses127(source: Patch, dev: Patch, groups: readonly DeviceGroup[
 }
 /** the cables in the binary's order (`p`: the device form): grouped by the module they go into (cablesGrouped), else the
  *  patch's order */
-const cableOrder = (p: Patch, v: number): Patch['cables'] =>
-  cablesGrouped(p, v) ? p.modules.flatMap((m) => p.cables.filter((c) => c.to.module === m.id)) : p.cables;
+const cableOrder = (p: Patch, v: number, packed: boolean): Patch['cables'] =>
+  packed || cablesGrouped(p, v) ? p.modules.flatMap((m) => p.cables.filter((c) => c.to.module === m.id)) : p.cables;
 /** format 67's side section (#1141), right after the cables, in every binary of the format: u8 n, then per listed cable in
  *  the binary's cable order u8 its place there, u8 its side (1 L, 2 R); a side between two mono modules is left out (it
  *  means nothing there). Format 73 (#1475) lists a scaled cable too (cableScaled): side 0 when it has none, bit 2 of that
  *  byte (SIDE_GAIN) with its gain and bit 3 (SIDE_OFFSET) with its offset, each an i32 LE (Q16.16) after it, gain first.
- *  [] before format 67 (`p`: the device form) */
-export function sideRecord(p: Patch, groups: readonly DeviceGroup[], v: number): number[] {
+ *  Format 83 widens the count and each index to u16 LE. [] before format 67 (`p`: the device form) */
+export function sideRecord(p: Patch, groups: readonly DeviceGroup[], v: number, packed = false): number[] {
   if (v < FORMAT_1_27) return [];
   const st = new Set(p.modules.filter((m) => stereoIn(m, groups)).map((m) => m.id));
-  const out = [0];
+  const wide = v >= FORMAT_CABLE16;
+  const out = wide ? [0, 0] : [0];
+  let count = 0;
   const q32 = (x: number): number[] => { const q = toQ16(x); return [q & 255, q >> 8 & 255, q >> 16 & 255, q >>> 24]; };
-  cableOrder(p, v).forEach((c, i) => {
+  cableOrder(p, v, packed).forEach((c, i) => {
     const side = c.side && (st.has(c.from.module) || st.has(c.to.module)) ? (c.side === 'l' ? 1 : 2) : 0;
     const g = v >= FORMAT_1_33 && (c.gain ?? 1) !== 1, o = v >= FORMAT_1_33 && (c.offset ?? 0) !== 0;
     if (!side && !g && !o) return;
-    out[0]++;
-    out.push(i, side | (g ? SIDE_GAIN : 0) | (o ? SIDE_OFFSET : 0), ...(g ? q32(c.gain!) : []), ...(o ? q32(c.offset!) : []));
+    count++;
+    out.push(i & 255);
+    if (wide) out.push(i >>> 8);
+    out.push(side | (g ? SIDE_GAIN : 0) | (o ? SIDE_OFFSET : 0), ...(g ? q32(c.gain!) : []), ...(o ? q32(c.offset!) : []));
   });
+  out[0] = count & 255;
+  if (wide) out[1] = count >>> 8;
   return out;
 }
 /**
@@ -689,7 +736,10 @@ export function cabledSince(dev: Patch): number {
 /** the lowest format that holds what this patch uses: VERSION, or WRITE_FLOOR when it uses nothing appended since (`dev`: its device form) */
 export function baseFormat(source: Patch, dev: Patch = deviceView(source, true).patch, groups: readonly DeviceGroup[] = deviceView(source, true).groups): number {
   const late = (type: string): ParamDef[] => DEFS[type].params.filter((q) => (q.since ?? 0) > WRITE_FLOOR || (q.grew?.since ?? 0) > WRITE_FLOOR);
-  const floor = Math.max(usesMotion(source) ? FORMAT_MOTION : usesSwing8(dev) ? FORMAT_1_44 : usesSwingRepeat(source, dev) ? FORMAT_1_43 : 0, cabledSince(dev), typesSince(dev), usesScales(dev) ? FORMAT_1_39 : 0, dev.cables.some(cableScaled) || usesWavetables(dev) || usesFlam(dev) ? FORMAT_1_33 : 0, uses127(source, dev, groups) ? FORMAT_1_27 : rackPlan(source, { patch: dev, groups: [] }) ? FORMAT_RACK : source.midiLearn?.length ? FORMAT_1_23 : uses122(dev) ? FORMAT_1_22 : uses120(dev) ? FORMAT_1_20 : uses119(dev) ? FORMAT_1_19 : usesPriorityCable(dev) ? FORMAT_PRIORITY_CABLE : usesConds(dev) ? FORMAT_CONDS : harmonyLfo(source, dev) ? 55 : originRecord(dev).length ? 54 : chainedHarmonizer(source) ? 53 : uses112(dev) ? FORMAT_1_12 : uses111(source, dev) ? FORMAT_1_11 : uses110(dev) ? FORMAT_1_10 : uses19(source, dev) ? FORMAT_1_9 : patternRecord(source, dev).length ? 48 : WRITE_FLOOR);
+  const count = copiesOf(dev, [...groups]);
+  // (more copies than a byte counts, #2139: firmware before format 82 would refuse it at the load, so it is told to update)
+  if (dev.cables.length > LEGACY_CABLES) return FORMAT_CABLE16;
+  const floor = Math.max(dev.modules.reduce((n, m) => n + count(m.id), 0) > COPIES_1_45 ? PACKED : usesMotion(source) ? FORMAT_MOTION : usesSwing8(dev) ? FORMAT_1_44 : usesSwingRepeat(source, dev) ? FORMAT_1_43 : 0, cabledSince(dev), typesSince(dev), usesScales(dev) ? FORMAT_1_39 : 0, dev.cables.some(cableScaled) || usesWavetables(dev) || usesFlam(dev) ? FORMAT_1_33 : 0, uses127(source, dev, groups) ? FORMAT_1_27 : rackPlan(source, { patch: dev, groups: [] }) ? FORMAT_RACK : source.midiLearn?.length ? FORMAT_1_23 : uses122(dev) ? FORMAT_1_22 : uses120(dev) ? FORMAT_1_20 : uses119(dev) ? FORMAT_1_19 : usesPriorityCable(dev) ? FORMAT_PRIORITY_CABLE : usesConds(dev) ? FORMAT_CONDS : harmonyLfo(source, dev) ? 55 : originRecord(dev).length ? 54 : chainedHarmonizer(source) ? 53 : uses112(dev) ? FORMAT_1_12 : uses111(source, dev) ? FORMAT_1_11 : uses110(dev) ? FORMAT_1_10 : uses19(source, dev) ? FORMAT_1_9 : patternRecord(source, dev).length ? 48 : WRITE_FLOOR);
   if (!dev.modules.some((m) => late(m.type).length)) return floor;
   let v = floor;
   const rows = new Set<string>();
@@ -767,8 +817,8 @@ const recordExtra = (m: ModuleInst, v: number): number => {
   return n + (pres ? 1 + presenceBytes(m.type, pres) : 0);
 };
 /** bytes of module `m`'s record in a binary of format `v` (`morph`: the patch has a B set; `keep`: storedParams) */
-export const moduleRecordSize = (m: ModuleInst, v: number, morph: boolean, keep = 0): number =>
-  1 + (v >= COUNTED ? 1 : 0) + 4 * storedParams(m, v, morph, keep).length + recordExtra(m, v);
+export const moduleRecordSize = (m: ModuleInst, v: number, morph: boolean, keep = 0, packed = false): number =>
+  1 + (v >= COUNTED ? 1 : 0) + (packed ? packParams(m, storedParams(m, v, morph, keep)).length : 4 * storedParams(m, v, morph, keep).length) + recordExtra(m, v);
 /** the parameters (indices into `ps`, the ones the record holds) whose morph B value a format 51 binary writes: those
  * that differ from the A value (as written, Q16.16); the others take the A value (D-1004) */
 export const morphDiff = (m: ModuleInst, ps: ParamDef[]): number[] =>
@@ -811,10 +861,9 @@ export function morphRoom(p: Patch, v: number, edits: Map<number, Set<number>>, 
  * preset. `dev`: the device form; `devs`: its device pages (deviceSection).
  */
 export function fm1Rows(source: Patch, dev: Patch, devs: Device[]): Map<number, number> {
-  const out = new Map<number, number>();
-  for (const [id, e] of fm1Edits(source, dev, devs)) out.set(id, e.size ? Math.max(...e) + 1 : 0);
-  return out;
+  return rowsOf(fm1Edits(source, dev, devs));
 }
+const rowsOf = (edits: Map<number, Set<number>>): Map<number, number> => new Map([...edits].map(([id, e]) => [id, e.size ? Math.max(...e) + 1 : 0]));
 /** per module id, the parameters (indices) the FM-1 can change in its copy of the patch that its record keeps (fm1Rows:
  * up to the last of them) */
 export function fm1Edits(source: Patch, dev: Patch, devs: Device[]): Map<number, Set<number>> {
@@ -947,9 +996,27 @@ export function cablesGrouped(p: Patch, v: number): boolean {
   for (const c of p.cables) into.set(c.to.module, (into.get(c.to.module) ?? 0) + 1);
   return Math.max(...into.values()) <= 15;
 }
+const cablePorts = (p: Patch): (c: Patch['cables'][number]) => [number, number] => {
+  const type = new Map(p.modules.map((m) => [m.id, DEFS[m.type]]));
+  return (c) => [type.get(c.from.module)!.outputs.findIndex((o) => o.name === c.from.port), type.get(c.to.module)!.inputs.findIndex((i) => i.name === c.to.port)];
+};
+/** a packed binary's cables (PACKED; `p`: the device form): a 4-bit count per module of the cables into it, the counts past 14
+ * as 15 and then, in module order, each in a byte (two in format 83); then per module those cables in the patch's order: u8 from module, u8 from
+ * output << 4 | to input, a port past 14 as 15 with a byte after it (the output's first) */
+function packCables(p: Patch, v: number): number[] {
+  const index = new Map(p.modules.map((m, i) => [m.id, i])), ports = cablePorts(p);
+  const into: number[][][] = p.modules.map(() => []);
+  for (const c of p.cables) {
+    const [fp, tp] = ports(c);
+    into[index.get(c.to.module)!].push([index.get(c.from.module)!, Math.min(fp, 15) << 4 | Math.min(tp, 15), ...(fp > 14 ? [fp] : []), ...(tp > 14 ? [tp] : [])]);
+  }
+  const counts: number[] = new Array(Math.ceil(p.modules.length / 2)).fill(0);
+  into.forEach((l, i) => { counts[i >> 1] |= Math.min(l.length, 15) << 4 * (i & 1); });
+  return [...counts, ...into.filter((l) => l.length > 14).flatMap((l) => v >= FORMAT_CABLE16 ? [l.length & 255, l.length >>> 8] : [l.length]), ...into.flat(2)];
+}
 /** bytes of the patch's cables in a binary of format `v` (`p`: the device form) */
-export const cableBytes = (p: Patch, v: number): number =>
-  cablesGrouped(p, v) ? Math.ceil(p.modules.length / 2) + 2 * p.cables.length : (cables3(p, v) ? 3 : 4) * p.cables.length;
+export const cableBytes = (p: Patch, v: number, packed = false): number =>
+  packed ? packCables(p, v).length : cablesGrouped(p, v) ? Math.ceil(p.modules.length / 2) + 2 * p.cables.length : (cables3(p, v) ? 3 : 4) * p.cables.length;
 /** bit 7 of the device extras' member count (format 51, D-1003): the members are one unbroken run, u8 first follows and
  * the count is the low 7 bits (127 at most; Main is never a member) */
 export const MEMBER_RUN = 0x80;
@@ -1179,14 +1246,15 @@ const devicesSize = (devs: Device[], p: Patch, v: number, source?: Patch, names?
  * device section that sizeOf does not count (the button kinds). `table`: the binary has the text table (layout's TABLE
  * form, deviceRecord).
  */
-export function presetNames(source: Patch, p: Patch, dg: DeviceGroup[], devs: Device[], tail: number, v = formatOf(source), keep = fm1Rows(source, p, devs), table = false): { names: string[]; reserve: number } {
+export function presetNames(source: Patch, p: Patch, dg: DeviceGroup[], devs: Device[], tail: number, v = formatOf(source), keep = fm1Rows(source, p, devs), table = false, packed = false): { names: string[]; reserve: number } {
   const asm = devs.map((d) => (d.asm === undefined ? undefined : assemblyById(source, d.asm)));
   const kept = asm.map((a) => !!a && instIsEngine(source, a));
   const full = asm.map((a) => deviceText(a?.preset ?? ''));
   const names = full.map((n, i) => (kept[i] ? n : ''));
   const reserve = names.reduce((k, n, i) => k + (kept[i] ? NAME_MAX - n.length : 0), 0);
   if (full.every((n, i) => kept[i] || !n)) return { names, reserve };
-  let room = DEVICE.bytes - sizeOf(p, dg, devs, v, keep, source, names, table) - tail - reserve;
+  const used = sizeOf(p, dg, devs, v, keep, source, names, table, packed) + tail + reserve;
+  let room = (used <= PATCH_HALF ? PATCH_HALF : DEVICE.bytes) - used;
   full.forEach((n, i) => {
     if (kept[i] || !n || n.length > room) return;
     names[i] = n;
@@ -1337,11 +1405,11 @@ export const encodedSize = (source: Patch): number => layout(source).size;
  * How a patch is written (`view`: its device form): its format `v`, the lowest of these that fits the FM-1's bytes with
  * the room kept (#667, D-1025, D-1707): the lowest that holds it (baseFormat), then COUNTED (counted records), then SLIM
  * (also the shorter panel labels, cables and row names), then LABEL_RULES (format 77's label rules P, T and C), then that form
- * with the text table (`table`, rule D); when none fits, the smallest. Also
+ * with the text table (`table`, rule D), then that packed (PACKED, #1450); when none fits, the smallest. Also
  * the preset names the device extras carry and the room kept for them (presetNames), the binary's `size` and the device
  * pages and button kinds it holds. `need`: the bytes the budget counts, the smallest of the forms with the room kept, so
  * the room the newer forms free shows in every patch while a patch that fits an older format is still written in it.
- * `force`: the layout of this format whatever the size (COUNTED, SLIM or LABEL_RULES, which is the TABLE form: tests and golden
+ * `force`: the layout of this format whatever the size (COUNTED, SLIM, LABEL_RULES, which is the TABLE form, or PACKED: tests and golden
  * kits; 0 none). `store`: the
  * pattern store it is written for (linkPlan): `p` leaves out the linked patterns the store holds as they are, and
  * `links` is the links section; with `spill` pattern 1 goes to the store too (`one`) when the patch cannot hold it (#1292),
@@ -1359,7 +1427,9 @@ export function layout(source: Patch, view: ReturnType<typeof deviceView> = devi
 }
 function layoutOf(source: Patch, view: ReturnType<typeof deviceView>, force: number, store: LinkStore) {
   const w = layoutWith(source, view, force, store, false);
-  return store === 'spill' && w.need > DEVICE.bytes && patternOneHasContent(view.patch) ? layoutWith(source, view, force, store, true) : w;
+  if (store !== 'spill' || w.need <= PATCH_HALF || !patternOneHasContent(view.patch)) return w;
+  const linked = layoutWith(source, view, force, store, true);
+  return linked.need <= PATCH_HALF || w.need > DEVICE.bytes ? linked : w;
 }
 function layoutWith(source: Patch, view: ReturnType<typeof deviceView>, force: number, store: LinkStore, one: boolean) {
   const plan = linkPlan(source, view.patch, store, one);
@@ -1367,37 +1437,36 @@ function layoutWith(source: Patch, view: ReturnType<typeof deviceView>, force: n
   const { groups } = view, p = plan.refs.length ? withoutPatterns(view.patch, plan.refs) : view.patch;
   const devs = deviceSection(source, p);
   const kinds = buttonRecord(source, p);
-  const keep = fm1Rows(source, p, devs);
-  const edits = hasMorph(p) ? fm1Edits(source, p, devs) : new Map<number, Set<number>>();
-  const at = (v: number, table = false) => {
-    const room = morphRoom(p, v, edits, keep);
-    const named = presetNames(source, p, groups, devs, kinds.length + room, v, keep, table);
-    const size = sizeOf(p, groups, devs, v, keep, source, named.names, table) + kinds.length + links.length;
-    return { v, table, names: named.names, reserve: named.reserve + room, size, bytes: size + named.reserve + room };
+  const edits = fm1Edits(source, p, devs), keep = rowsOf(edits);
+  const at = (v: number, table = false, packed = false) => {
+    const room = morphRoom(p, v, edits, keep) + (packed ? packedRoom(p, edits) : 0);
+    const named = presetNames(source, p, groups, devs, kinds.length + links.length + room, v, keep, table, packed);
+    const size = sizeOf(p, groups, devs, v, keep, source, named.names, table, packed) + kinds.length + links.length;
+    return { v, table, packed, names: named.names, reserve: named.reserve + room, size, bytes: size + named.reserve + room };
   };
   const base = at(Math.max(links.length ? FORMAT_LINKS : 0, plan.entries.some(([q]) => q === 0) ? FORMAT_1_27 : 0, baseFormat(source, p, groups)));
   const counted = base.v < COUNTED ? at(COUNTED) : base;
   const slim = base.v < SLIM ? at(SLIM) : base;
   const labels = base.v < LABEL_RULES ? at(LABEL_RULES) : base;
   const table = devs.length ? at(labels.v, true) : labels;
-  const forms = [base, counted, slim, labels, table];
+  const packed = at(Math.max(PACKED, base.v), devs.length > 0, true);
+  const forms = [base, counted, slim, labels, table, packed];
   const need = Math.min(...forms.map((f) => f.bytes));
-  const w = force >= LABEL_RULES ? table : force >= SLIM ? slim : force ? counted
-    : forms.find((f) => f.bytes <= DEVICE.bytes) ?? forms.find((f) => f.bytes === need)!;
-  return { p, groups, devs, kinds, keep, links, ...w, need, base: { v: base.v, bytes: base.bytes }, counted: counted.bytes, slim: slim.bytes, labels: labels.bytes, tabled: table.bytes, one: plan.refs.includes(0) };
+  const w = force >= PACKED ? packed : force >= LABEL_RULES ? table : force >= SLIM ? slim : force ? counted
+    : forms.find((f) => f.bytes <= PATCH_HALF) ?? forms.find((f) => f.bytes === need)!;
+  return { p, groups, devs, kinds, keep, links, ...w, need, base: { v: base.v, bytes: base.bytes }, counted: counted.bytes, slim: slim.bytes, labels: labels.bytes, tabled: table.bytes, packedBytes: packed.bytes, one: plan.refs.includes(0) };
 }
 /** a patch sent to an FM-1 that spills pattern 1 (LinkStore 'spill', #1292) puts its pattern 1 into the store: the patch
  *  cannot hold it */
 export const patternOneSpills = (source: Patch): boolean => layout(source, undefined, 0, 'spill').one;
 
-function sizeOf(p: Patch, dg: DeviceGroup[], devs: Device[], v: number, keep: Map<number, number>, source?: Patch, names?: string[], table = false): number {
-  const groups = dg.length;
+function sizeOf(p: Patch, dg: DeviceGroup[], devs: Device[], v: number, keep: Map<number, number>, source?: Patch, names?: string[], table = false, packed = false): number {
   const routes = routesOf(p);
   const ranges = rangeList(p).length;
   const morph = hasMorph(p);
-  let size = 8 + GROUP_REC * groups + (groups ? p.modules.length : 0) + panelBytes(p, v);
-  for (const m of p.modules) size += moduleRecordSize(m, v, morph, keep.get(m.id));
-  size += cableBytes(p, v) + sideRecord(p, dg, v).length;
+  let size = 8 + groupBytes(dg, p.modules.length, packed) + panelBytes(p, v);
+  for (const m of p.modules) size += moduleRecordSize(m, v, morph, keep.get(m.id), packed);
+  size += cableBytes(p, v, packed) + sideRecord(p, dg, v, packed).length;
   if (morph) size += morphBytes(p, v, keep);
   size += tablesRecord(p, v).length;
   if (routes.length) size += 1 + routes.reduce((n, r) => n + 2 + r.bytes, 0);
@@ -1428,7 +1497,7 @@ export function encodePatch(given: Patch, anyway = false, force = 0, allocation:
   if (routingError) throw new Error(routingError);
   const budget = deviceBudget(source, allocation, store === 'every' || store === 'spill' ? store : 'assume');
   if (!budget.fits && !anyway) throw new Error(`over the FM-1 budget: ${budget.over.map((i) => (i.key === 'browser' ? i.label : `${i.label} ${i.used} of ${i.max}`)).join(', ')}`);
-  const { p, groups, devs, kinds, keep, names, size, need, links, v: ver, table } = layout(source, undefined, force, store);
+  const { p, groups, devs, kinds, keep, names, size, need, links, v: ver, table, packed } = layout(source, undefined, force, store);
   if (!anyway && need > DEVICE.bytes) throw new Error(`over the FM-1 budget: ${LABELS.bytes} ${need} of ${DEVICE.bytes} (its linked patterns go whole: the FM-1's pattern store has not got them)`);
   const index = new Map(p.modules.map((m, i) => [m.id, i]));
   const morph = hasMorph(p);
@@ -1441,28 +1510,36 @@ export function encodePatch(given: Patch, anyway = false, force = 0, allocation:
   const rack = rackRecord(source, p, devs, groups);
   // an effect's helpers are never written bypassed: its switch leaves them running (D-1100, fx-drawer.ts chainHelpers)
   const helpers = chainHelpers(source);
-  const grouped = cablesGrouped(p, ver), short = cables3(p, ver);
+  const grouped = packed || cablesGrouped(p, ver), short = cables3(p, ver);
   const out = new Uint8Array(size);
   const dv = new DataView(out.buffer);
   out[0] = 0xa1;
   out[1] = ver;
   out[2] = p.modules.length;
-  out[3] = groups.length;
+  out[3] = groups.length | (packed ? PACKED_BIT : 0);
   dv.setUint16(4, p.cables.length, true);
   const waves = tablesRecord(p, ver);
   dv.setUint16(6, (short || grouped ? FLAG_CABLES3 : 0) | (morph ? FLAG_MORPH | FLAG_MORPH_MODULES : 0) | (ranges.length ? FLAG_RANGE : 0) | (routes.length ? FLAG_INPUT_MAP : 0) | (valued.length ? FLAG_NOTES : 0) | (devs.length ? FLAG_DEVICES | FLAG_EXTRAS : 0) | (kinds.length ? FLAG_BUTTONS : 0) | (drumMaps(p).length ? FLAG_NAMES : 0) | (pats.length ? FLAG_PATTERNS : 0) | (locks.length ? FLAG_LOCKS : 0) | (links.length ? FLAG_LINKS : 0) | (origins.length ? FLAG_PATTERN_ORIGINS : 0) | (rack.length ? FLAG_RACK : 0) | (waves.length ? FLAG_WAVETABLES : 0), true);
   let at = 8;
   for (const { cfg, src } of groups) {
     out.set([cfg.parts | (Math.min(MAX_PARTS, cfg.unisonParts ?? 0) << 4), cfg.assign, cfg.legato | (cfg.unison ? 0x80 : 0) | (cfg.unisonShare ? 0x40 : 0), cfg.priority | (cfg.steal === false ? 0x80 : 0)], at);
-    for (let v = 0; v < MAX_PARTS; v++) {
+    const n = packed ? flawParts(cfg) : MAX_PARTS, flaws = at + (packed ? 9 : 4), after = packed ? at + 4 : at + 4 + 5 * MAX_PARTS;
+    for (let v = 0; v < n; v++) {
       const f = flawOf(cfg, v);
-      out.set([f.detune & 0xff, f.drift, f.bright & 0xff, f.env & 0xff, f.level], at + 4 + 5 * v);
+      out.set([f.detune & 0xff, f.drift, f.bright & 0xff, f.env & 0xff, f.level], flaws + 5 * v);
     }
-    out[at + 4 + 5 * MAX_PARTS] = src === undefined ? 0 : index.get(src)! + 1;
-    out.set([cfg.channel ?? 0, cfg.low ?? 0, cfg.high ?? 127], at + 5 + 5 * MAX_PARTS);
-    at += GROUP_REC;
+    out.set([src === undefined ? 0 : index.get(src)! + 1, cfg.channel ?? 0, cfg.low ?? 0, cfg.high ?? 127], after);
+    if (packed) out[at + 8] = n;
+    at += packed ? 9 + 5 * n : GROUP_REC;
   }
-  if (groups.length) for (const m of p.modules) out[at++] = groups.findIndex((g) => g.modules.has(m.id)) + 1;
+  if (groups.length) {
+    p.modules.forEach((m, i) => {
+      const g = groups.findIndex((x) => x.modules.has(m.id)) + 1;
+      if (packed) out[at + (i >> 1)] |= g << 4 * (i & 1);
+      else out[at + i] = g;
+    });
+    at += packed ? Math.ceil(p.modules.length / 2) : p.modules.length;
+  }
   {   // the panel: what the patch makes of the FM-1's buttons, the labels of its knobs and buttons
     const panel = p.modules.find((m) => m.type === 'fm1')?.panel;
     const mask = (on: (b: string) => boolean): number => PANEL_BUTTONS.reduce((k, b, i) => (on(b) ? k | (1 << i) : k), 0);
@@ -1487,7 +1564,11 @@ export function encodePatch(given: Patch, anyway = false, force = 0, allocation:
     const ps = storedParams(m, ver, morph, keep.get(m.id));
     const pres = def.paramInputs && ver >= COUNTED ? presenceOf(m) : 0;
     if (ver >= COUNTED) out[at++] = ps.length | (def.paramInputs && !pres ? REC_TEMPLATE : 0) | (stereoIn(m, groups) ? REC_STEREO : 0);
-    for (const pd of ps) {
+    if (packed) {
+      const vals = packParams(m, ps);
+      out.set(vals, at);
+      at += vals.length;
+    } else for (const pd of ps) {
       dv.setInt32(at, toQ16(m.params[pd.name] ?? pd.default), true);
       at += 4;
     }
@@ -1526,10 +1607,12 @@ export function encodePatch(given: Patch, anyway = false, force = 0, allocation:
     if (m.type === 'speak') out.set(speakBytes(m.phrase).bytes, at);   // (its phoneme string, speak.ts)
     at += def.data ?? 0;
   }
-  const ports = (c: Patch['cables'][number]): [number, number] => [
-    DEFS[p.modules[index.get(c.from.module)!].type].outputs.findIndex((o) => o.name === c.from.port),
-    DEFS[p.modules[index.get(c.to.module)!].type].inputs.findIndex((i) => i.name === c.to.port)];
-  if (grouped) {   // (format 64: a 4-bit count per module, then per module the cables into it, in the patch's order)
+  const ports = cablePorts(p);
+  if (packed) {
+    const cables = packCables(p, ver);
+    out.set(cables, at);
+    at += cables.length;
+  } else if (grouped) {   // (format 64: a 4-bit count per module, then per module the cables into it, in the patch's order)
     for (const c of p.cables) out[at + (index.get(c.to.module)! >> 1)] += index.get(c.to.module)! & 1 ? 16 : 1;
     at += Math.ceil(p.modules.length / 2);
     for (const m of p.modules)
@@ -1543,7 +1626,7 @@ export function encodePatch(given: Patch, anyway = false, force = 0, allocation:
     else out.set([index.get(c.from.module)!, fp, index.get(c.to.module)!, tp], (at += 4) - 4);
   }
   {   // format 67's side section (#1141)
-    const sides = sideRecord(p, groups, ver);
+    const sides = sideRecord(p, groups, ver, packed);
     out.set(sides, at);
     at += sides.length;
   }
@@ -1673,22 +1756,43 @@ export const TABLE_BYTES_128 = 2 * 128;
  * lines and a granular line, D-375, and the spare copy: every patch that fitted before fits), and since #721 the table of
  * 64 modules (NODE_BYTES each) it took over: a patch's modules come from it, and since 1.27 the order and Output tables
  * (TABLE_BYTES_128). Modules, their tables, module copies (and the spare copy the
- * FM-1 keeps), signal buffers and parameter values take their bytes first; the lines go into what is left or into `LINE_LOW`, the area in the RAM below the RAM
- * region (.lowram, D-373: what the reverb and chorus lines took there and 8 KiB more). A line goes whole into one area
- * (linePlace).
+ * FM-1 keeps), signal buffers and parameter values take their bytes first. The lines go into what is left.
+ * Firmware through format 82 has a second line area in low RAM, now occupied by patch buffers and the cable index.
  */
-export const ARENA = delayBytes(DELAY_LENGTH_DEFAULT) + 8 * LINES.string + LINES.grain + 255 * BUF_BYTES + 129 * INST_BYTES + 1536 * PAR_BYTES + 64 * NODE_BYTES
+const LEGACY_ARENA = delayBytes(DELAY_LENGTH_DEFAULT) + 8 * LINES.string + LINES.grain + 255 * BUF_BYTES + 129 * INST_BYTES + 1536 * PAR_BYTES + 64 * NODE_BYTES
   + TABLE_BYTES_128;
-export const LINE_LOW = lineBytes(2 * 8074) + LINES.chorus + 8192;   /* (engine.c LINE_LOW: the reverb's lines before its ring) */
+const WIDE_ARENA = LEGACY_ARENA + 1916; // engine.c WIDE_GAIN
+export let ARENA = WIDE_ARENA;
+const LEGACY_LOW = lineBytes(2 * 8074) + LINES.chorus + 8192;
+export let LINE_LOW = 0;
 /** the FM-1's limits (firmware/src/engine.c: ENG_MAX_MODULES, ENG_MAX_CABLES, POLY_MAX_GROUPS, POLY_MAX_PARTS, ENG_MAX_ARPS, ENG_MAX_HARMS,
  * ENG_MAX_TRACKS, ENG_MAX_NOTES; proto.c M1_PATCH_MAX). `memory`: the arena and the low line area, bytes (memoryBudget):
  * the module copies, signal buffers, parameter values and lines share it. `instances` and `buffers` are sanity caps
  * (ENG_MAX_INST, ENG_NBUF): the memory is the real limit.
  */
 export const DEVICE = {
-  modules: MAX_MODULES, cables: MAX_CABLES, poly: MAX_POLY, parts: MAX_PARTS, instances: 254, buffers: 1023,
-  memory: ARENA + LINE_LOW, arps: 2, harms: 2, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: 3840,
-} as const;
+  modules: MAX_MODULES, cables: MAX_CABLES, poly: MAX_POLY, parts: MAX_PARTS, instances: 383, buffers: 1023,
+  sums: 512, sources: 640, // engine.c MAX_SUM, MAX_SRC
+  memory: ARENA + LINE_LOW, arps: 2, harms: 2, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: MAX_PATCH_BYTES,
+};
+/** Budget for the connected FM-1; use the latest limits when disconnected. */
+export function setPatchCapacity(wide: boolean, packed = true): void {
+  DEVICE.instances = packed ? 383 : COPIES_1_45;
+  ARENA = wide ? WIDE_ARENA : LEGACY_ARENA;
+  LINE_LOW = wide ? 0 : LEGACY_LOW;
+  DEVICE.memory = ARENA + LINE_LOW;
+  DEVICE.cables = wide ? MAX_CABLES : LEGACY_CABLES;
+  DEVICE.sums = wide ? 512 : 160;
+  DEVICE.sources = wide ? 640 : 320;
+  DEVICE.bytes = wide ? MAX_PATCH_BYTES : PATCH_HALF;
+}
+/** Count or encode for another FM-1 or the offline bank. Never hold that budget across a MIDI wait. */
+export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true): T {
+  const wasWide = DEVICE.bytes === MAX_PATCH_BYTES, wasPacked = DEVICE.instances > COPIES_1_45;
+  if (wide === wasWide && packed === wasPacked) return read();
+  setPatchCapacity(wide, packed);
+  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked); }
+}
 
 export type BudgetKey = keyof typeof DEVICE;
 /** one line of the budget: what the patch uses of one FM-1 limit (`cpu`: the estimated load in percent of 100; `browser`: a
@@ -1715,6 +1819,7 @@ export const stutilBytes = (params: Record<string, number>): number => lineBytes
  * each line (0 low, 1 what the arena has left: `pool` bytes), or null when one does not fit.
  */
 export function linePlace(sizes: number[], pool: number = ARENA): (0 | 1)[] | null {
+  if (!LINE_LOW) return sizes.reduce((sum, n) => sum + n, 0) <= pool ? Array(sizes.length).fill(1) : null;
   const free = [LINE_LOW, pool];
   const out: (0 | 1)[] = new Array(sizes.length);
   const order = sizes.map((b, i) => i).sort((x, y) => sizes[y] - sizes[x] || x - y);
@@ -1738,7 +1843,7 @@ export interface LineUse { id: number; type: string; copies: number; bytes: numb
  * one source per part), parameter values (per module its type's, twice that with a morph B side, and per copy their
  * effective values) and the scaled cables' bytes (#1475, `scaled`: engine.c E.scab, 12 a cable, and E.sclw, 4 a word of
  * each scaled sum, feeds.ts scaledWords) */
-export interface PoolUse { instances: number; buffers: number; params: number; physicalBuffers?: number; scaled: number }
+export interface PoolUse { instances: number; buffers: number; params: number; physicalBuffers?: number; scaled: number; sums: number; sources: number }
 /** the memory a patch takes on the FM-1 (#649): each line-type module's lines, the module copies, signal buffers and
  * parameter values; `used` the total bytes of the arena and the low line area, `max` theirs, and whether the lines fit
  * what the others leave (`fits`, linePlace) */
@@ -1775,37 +1880,53 @@ function copiesOf(p: Patch, groups: DeviceGroup[]): (id: number) => number {
 export function poolUse(p: Patch, groups: DeviceGroup[], allocation: BufferAllocation = 0): PoolUse {
   const x = feedModel(p, groups);
   let instances = 0, buffers = 0, words = 0;
+  let sums = 0, sources = 0, temporary = 0;
   const nscab = x.cables.filter((c) => c.scaled).length;
   p.modules.forEach((m, i) => {
     instances += x.copies[i];
     for (const port of DEFS[m.type].outputs) if (outputRead(x, i, port.name)) buffers += x.copies[i];
-    for (const port of DEFS[m.type].inputs) {
-      if (summedInto(x, i, port.name)) buffers += x.copies[i];
-      for (let v = 0; nscab && v < x.copies[i]; v++) words += scaledWords(x, i, port.name, v);
+    // The two stereo copies can sum different inputs; poly parts have the same source counts.
+    const sides = stereoAt(x, i) ? 2 : 1, copies = x.copies[i] / sides;
+    let summed = 0;
+    for (let v = 0; v < sides; v++) {
+      DEFS[m.type].inputs.forEach((port, j) => {
+        const fs = feeds(x, i, port.name, v);
+        if (!fs.length) return;
+        const scaled = nscab && fs.some((f) => x.cables[f.cable].scaled);
+        // eng_load appends then discards a lone direct source, so the final one needs a free entry.
+        temporary = fs.length === 1 && !scaled ? 1 : 0;
+        if (temporary) return;
+        sums += copies;
+        sources += copies * fs.length;
+        if (scaled) words += copies * (1 + fs.length);
+        if (!(summed & (1 << j))) buffers += x.copies[i];
+        summed |= 1 << j;
+      });
     }
   });
   let params = 0; // engine.c par_take: a node's values (and morph B side), each instance's effective values
   const morph = hasMorph(p);
   p.modules.forEach((m, i) => { params += DEFS[m.type].params.length * ((morph ? 2 : 1) + x.copies[i]); });
-  return { instances, buffers, params, scaled: 12 * nscab + 4 * words, ...(allocation === 1 ? { physicalBuffers: signalBuffers(p, groups).physical } : {}) };
+  return { instances, buffers, params, sums, sources: sources + temporary, scaled: 12 * nscab + 4 * words,
+    ...(allocation === 1 ? { physicalBuffers: signalBuffers(p, groups).physical } : {}) };
 }
 /** the memory of a patch's device form (what eng_load takes, a copy per part as it counts them) */
 export function lineBudget(source: Patch, allocation: BufferAllocation = 0): LineBudget {
   const { patch: p, groups } = deviceView(source, true);
   return linesOf(p, copiesOf(p, groups), poolUse(p, groups, allocation));
 }
-/** does a two-core schedule's allocation fit (#802, engine.c eng_load): its buffers (the lanes' own) and the lines, beside
- * the copies and values of allocation rule 1. Input: deviceView(source, true) */
-export function scheduleFits(p: Patch, groups: DeviceGroup[], s: Schedule): boolean {
-  return linesOf(p, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical }).fits;
+/** the memory a two-core schedule takes (#802, engine.c eng_load): its buffers (the lanes' own) and the lines, beside the
+ * copies and values of allocation rule 1; the wavetables are built in what remains. Input: deviceView(source, true) */
+function scheduledLines(p: Patch, groups: DeviceGroup[], s: Schedule): LineBudget {
+  return linesOf(p, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical });
 }
 /** the physical signal buffers engine.c allocates (rule 1): its two-core schedule's while they fit, else the one-core
  * allocation's */
 export function deviceBuffers(source: Patch): number {
   const { patch: p, groups } = deviceView(source, true);
   const { rig, table } = planCosts(CPU);
-  const s = schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source));
-  return signalBuffers(p, groups, false, s.on && scheduleFits(p, groups, s) ? s : undefined).physical;
+  const s = fittingSchedule((plain) => schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source), plain), (q) => scheduledLines(p, groups, q).fits);
+  return signalBuffers(p, groups, false, s.on ? s : undefined).physical;
 }
 export const KEY_ROUTING_BYTES = 8040;
 function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBudget {
@@ -1829,9 +1950,13 @@ function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBu
   const scalesBytes = scaleArenaBytes(p.scales);
   const scaledBytes = pool.scaled;   // (#1475: engine.c E.scab and E.sclw)
   const taken = copiesBytes + buffersBytes + paramsBytes + nodesBytes + tablesBytes + keyBytes + wavesBytes + scalesBytes + scaledBytes;
-  const placed = taken <= ARENA && sizes.length <= MAX_LINES ? linePlace(sizes, ARENA - taken) : null;
-  const fits = placed !== null;
-  const arenaLeft = placed ? ARENA - taken - sizes.reduce((n, b, i) => n + (placed[i] ? b : 0), 0) : 0;
+  let arenaLeft = ARENA - taken - lines;
+  if (LINE_LOW && taken <= ARENA) {
+    const placed = linePlace(sizes, ARENA - taken);
+    arenaLeft = placed ? ARENA - taken - sizes.reduce((n, b, i) => n + (placed[i] ? b : 0), 0) : -1;
+  }
+  const fits = arenaLeft >= 0 && sizes.length <= MAX_LINES;
+  if (!fits) arenaLeft = 0;
   const wavetable = fits && p.modules.some((m) => m.type === 'wavetable');
   const wtTablesBytes = wavetable && arenaLeft >= WT_TABLE_BYTES ? WT_TABLE_BYTES : 0;
   return { modules, pool, used: taken + lines + wtTablesBytes, max: DEVICE.memory, fits, lines, copiesBytes, buffersBytes, paramsBytes, nodes, nodesBytes, keyBytes, tablesBytes, wavesBytes, scalesBytes, scaledBytes,
@@ -1905,9 +2030,10 @@ export function browserOnly(p: Patch): string[] {
 }
 
 /** the limits that are sanity caps (#649): the memory is the real limit, so they show only when exceeded */
-export const SANITY_CAPS: ReadonlySet<string> = new Set<BudgetKey>(['instances', 'buffers']);
+export const SANITY_CAPS: ReadonlySet<string> = new Set<BudgetKey>(['instances', 'buffers', 'sums', 'sources']);
 const LABELS: Record<BudgetKey, string> = {
   modules: 'modules', cables: 'cables', poly: 'poly assemblies', parts: 'parts', instances: 'module copies', buffers: 'signal buffers',
+  sums: 'summed inputs', sources: 'sum sources',
   memory: 'memory', arps: 'arpeggiators', harms: 'harmonizers', tracks: 'step tracks', notes: 'step notes', locks: 'P-locks', bytes: 'patch bytes',
 };
 
@@ -1938,6 +2064,8 @@ export interface Budget {
   use: number;
   /** the memory: what takes it (lineBudget) */
   lines: LineBudget;
+  /** the memory while the patch plays on both cores: what the wavetables really get (`lines` when it plays on one) */
+  playbackLines: LineBudget;
 }
 
 /** the patch bytes the budget counts: the binary's, plus the room kept for the engine devices' preset names (presetNames) */
@@ -1960,6 +2088,7 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
   const lines = linesOf(p, ninst, pool);
   const used: Record<BudgetKey, number> = {
     modules: p.modules.length, cables: p.cables.length, poly: groups.length, parts: Math.max(1, ...groups.map((g) => g.cfg.parts)),
+    sums: pool.sums, sources: pool.sources,
     instances, buffers, memory: lines.used, arps: count('arp'), harms: count('harm'), tracks: count('steps'), notes: p.modules.reduce((n, m) => n + (m.type === 'steps' ? wordCount(m.notes) + (m.patterns ?? []).reduce((k, x) => k + wordCount(x?.notes), 0) : 0), 0),
     locks: p.modules.reduce((n, m) => n + (m.type === 'steps' ? (m.locks?.length ?? 0) + (m.patterns ?? []).reduce((k, x) => k + (x?.locks?.length ?? 0), 0) : 0), 0), bytes: bytesOf(source, view, store),
   };
@@ -1971,9 +2100,14 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
   const counted = items.filter((i) => (i.max > 2 && !SANITY_CAPS.has(i.key)) || i.used > i.max);
   const fullest = counted.reduce<BudgetItem | undefined>((a, i) => (!a || i.used / i.max > a.used / a.max ? i : a), undefined);
   const memory = fullest ? fullest.used / fullest.max : 0;
-  const cpu = cpuEstimate(source, CPU, 2, (s) => scheduleFits(p, groups, s));
-  if (cpu.use > 1) over.push({ key: 'cpu', label: 'CPU (estimate)', used: Math.round(cpu.use * 100), max: 100 });
+  let playbackLines = lines;
+  const cpu = cpuEstimate(source, CPU, 2, (s) => {
+    const scheduled = scheduledLines(p, groups, s);
+    if (scheduled.fits) playbackLines = scheduled;
+    return scheduled.fits;
+  });
+  if (cpu.use > 1 && !cpuSettings.warnOnly) over.push({ key: 'cpu', label: 'CPU (estimate)', used: Math.round(cpu.use * 100), max: 100 });
   for (const label of browserOnly(source)) over.push({ key: 'browser', label, used: 1, max: 0 });
-  return { buffers, instances, params, fits: !over.length, items, over, memory, fullest, cpu, use: Math.max(memory, cpu.use), lines };
+  return { buffers, instances, params, fits: !over.length, items, over, memory, fullest, cpu, use: Math.max(memory, cpu.use), lines, playbackLines };
 }
 

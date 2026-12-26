@@ -11,8 +11,15 @@ CF=""
 rm -rf build/golden                          # (kits that are gone must not be compared from an old run)
 (cd web && npx vite-node scripts/golden.ts)
 mkdir -p build
-gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/host_test firmware/test/host_test.c -lm -lpthread
+# (nothing rests, engine.c unheard, but in the rest- kits: an envelope can finish a block apart in the two engines, and a sound
+# source then goes on from another place in its wave, which nobody hears and a comparison sample for sample does)
+gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -DENG_REST=0 -o build/host_test firmware/test/host_test.c -lm -lpthread
+gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/rest_test firmware/test/host_test.c -lm -lpthread
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/proto_test firmware/test/proto_test.c -lm
+gcc -O1 -Ifirmware/src -o build/wide_cables_test firmware/test/wide_cables_test.c -lm
+build/wide_cables_test
+gcc -O1 -Ifirmware/src -o build/part_cut_test firmware/test/part_cut_test.c -lm
+build/part_cut_test
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/idle_test firmware/test/idle_test.c -lm
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/ratchet_swing_test firmware/test/ratchet_swing_test.c -lm -lpthread
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/fill_latch_test firmware/test/fill_latch_test.c -lm -lpthread
@@ -23,7 +30,7 @@ build/fill_latch_test build/golden/steps-fill-latch-trig.m1p || fail=1   # (#190
 build/countin_early_test build/golden/steps-countin-early.m1p || fail=1   # (#1918) a note just before a count-in's downbeat
 build/idle_test build/golden/idle-stagger.m1p build/golden/idle-stagger.ev || fail=1
 build/proto_test build/golden/acid.m1p build/golden/proto.syx $(cat build/golden/proto.args) build/golden/proto-slot.syx build/golden/steps-kit.m1p build/golden/proto-sandbox.syx build/golden/steps-patterns.m1p build/golden/steps-song.m1p build/golden/steps-locks.m1p || fail=1
-build/proto_test --grow build/golden/*-counted.m1p build/golden/*-slim.m1p build/golden/arm-wide*.m1p || fail=1   # (the FM-1's edits of a counted copy, format 51 and 64, and of format 67's wide member counts: grown in place, D-1005)
+build/proto_test --grow build/golden/*-counted.m1p build/golden/*-slim.m1p build/golden/*-packed.m1p build/golden/arm-wide*.m1p || fail=1   # (the FM-1's edits of a counted copy, format 51 and 64, and of format 67's wide member counts: grown in place, D-1005)
 build/proto_test --maps build/golden/midi-learn.m1p build/golden/acid.m1p || fail=1   # (#1067: the MIDI mapping section, the FM-1's edits of it)
 build/proto_test --param-range build/golden/lines-full.m1p || fail=1   # (#1453: PARAM frames the patch cannot take are dropped)
 # (D-1025) each format 64 twin in its shorter layout against its counted twin: the same cables per module in the same order,
@@ -35,6 +42,15 @@ for s in build/golden/*-slim.m1p; do
   HOST_TEST_DUMP=build/golden-slim.a build/host_test "$c" "${c%.m1p}.ev" "${c%.m1p}.f32" > /dev/null 2>&1 || true
   HOST_TEST_DUMP=build/golden-slim.b build/host_test "$s" "${c%.m1p}.ev" "${c%.m1p}.f32" > /dev/null 2>&1 || true
   if [ ! -s build/golden-slim.a ] || ! cmp -s build/golden-slim.a build/golden-slim.b; then echo "FAIL $(basename "$s"): renders differently from its counted twin"; fail=1; fi
+  rm -f build/golden-slim.a build/golden-slim.b
+done
+# (#1450) and each packed twin (format 82) against that one
+for s in build/golden/*-packed.m1p; do
+  c="${s%-packed.m1p}-slim.m1p"
+  pairs="$pairs $c $s"
+  HOST_TEST_DUMP=build/golden-slim.a build/host_test "$c" "${c%.m1p}.ev" "${c%.m1p}.f32" > /dev/null 2>&1 || true
+  HOST_TEST_DUMP=build/golden-slim.b build/host_test "$s" "${c%.m1p}.ev" "${c%.m1p}.f32" > /dev/null 2>&1 || true
+  if [ ! -s build/golden-slim.a ] || ! cmp -s build/golden-slim.a build/golden-slim.b; then echo "FAIL $(basename "$s"): renders differently from its plain twin"; fail=1; fi
   rm -f build/golden-slim.a build/golden-slim.b
 done
 # shellcheck disable=SC2086
@@ -66,7 +82,8 @@ rm -f build/golden-st.a build/golden-st.b
 for p in build/golden/*.m1p; do
   n="${p%.m1p}"
   par=""; [ -f "$n.par" ] && par="$n.par"
-  out="$(build/host_test "$p" "$n.ev" "$n.f32" $par)" || { echo "FAIL $(basename "$n"): $out"; fail=1; continue; }
+  case "$(basename "$n")" in rest-*) t=build/rest_test ;; *) t=build/host_test ;; esac
+  out="$($t "$p" "$n.ev" "$n.f32" $par)" || { echo "FAIL $(basename "$n"): $out"; fail=1; continue; }
   err="$(echo "$out" | sed 's/.*rel_rms \([0-9.]*\).*/\1/')"
   if awk "BEGIN{exit !($err > $TOL)}"; then echo "FAIL $(basename "$n"): $out"; fail=1; else echo "ok   $(basename "$n"): $out"; fi
 done

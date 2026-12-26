@@ -82,6 +82,7 @@ static char pg_pname[PG_DEVS][17] UI_POOL;             /* the preset each device
 static uint32_t pg_pstructure[PG_DEVS] UI_POOL;        /* remembered namespace; 0: infer a saved name from its values */
 static ppage_t pg_page[PG_PAGES] UI_POOL;
 static uint32_t pg_ndev, pg_npage, pg_built_gen = 0xFFFFFFFFu, pg_built_at;
+static uint8_t pg_built_ver;                            /* the binary's format then */
 static uint32_t pg_cur_dev, pg_cur_page;                /* the focus: the device and its page K1..K4 turn */
 static uint8_t home_count, home_index, home_mod;        /* HOME held on STEPS: the armed devices, this one's index and driver */
 static int home_view(void) { return ctl_modern && home_count; }
@@ -268,7 +269,7 @@ static uint8_t dp_ph;
  * sets the others itself */
 static void more_set(const uint8_t *x, int32_t v)
 {
-    uint32_t i;
+    uint32_t i, was;
     for (i = 0; x && i < x[0]; i++) {
         uint32_t m = x[1u + 2u * i], j = x[2u + 2u * i];
         const def_t *d;
@@ -277,8 +278,11 @@ static void more_set(const uint8_t *x, int32_t v)
         d = &DEFS[eng_type(m)];
         if (dp_ph != DP_PH_BIN)
             eng_preset_param(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j)));   /* (eng_set_param's, unless a preset loads: #1545) */
-        if (dp_ph != DP_PH_ENG)
+        if (dp_ph != DP_PH_ENG) {
+            was = pg_built_at;
             m1_patch_param(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j)));
+            x += (int32_t)(pg_built_at - was);          /* (the binary moved under x: pages_follow) */
+        }
     }
 }
 
@@ -662,6 +666,7 @@ static void pages_build(void)
     pg_ndev = pg_npage = 0;
     pg_built_gen = pages_gen();
     pg_built_at = at = p ? pages_at(p, len) : 0;
+    pg_built_ver = p ? p[1] : 0u;
     pg_strip_dirty = 1;
     lag_clear();
     if (!at || !eng_devices_end(p, len, at))
@@ -848,6 +853,46 @@ static int32_t eff_now(uint32_t m, uint32_t j, const def_t *d, int32_t v)
 }
 
 /* the model, current with the running patch */
+/* An edit made a module's record in the running binary longer or shorter (proto.c m1_patch_param): what stands after the
+ * records, the device pages and the extras among it, has moved with it. The places kept here follow at once: a preset's
+ * walk (ds_walk) and a row's further parameters read the next module and parameter through them between two edits, and a
+ * stale one sends the values to other modules (Main's tempo went to 20). A raise to another format: all read again */
+static uint32_t pg_at_moved;                            /* pages_follow's: how far */
+static const uint8_t *pg_follow(const uint8_t *q, const uint8_t *p, uint32_t len)
+{
+    return q >= p + pg_built_at && q < p + (uint32_t)(len - pg_at_moved) ? q + (int32_t)pg_at_moved : q;   /* (a name may stand in DEFS instead) */
+}
+static __attribute__((noinline)) void pages_follow(void)
+{
+    uint32_t len, at, d, k;
+    const uint8_t *p = pages_src(&len);
+    if (pg_built_gen != pages_gen() || !pg_built_at || pg_built_at == 0xFFFFFFFFu || !p)
+        return;                                         /* (not read yet, or to be read again: pages_ensure) */
+    if (p[1] != pg_built_ver) {
+        pages_build();
+        return;
+    }
+    at = pages_at(p, len);
+    if (!(pg_at_moved = at - pg_built_at))
+        return;
+    for (d = 0; d < pg_ndev; d++) {
+        pdev_t *x = &pg_dev[d];
+        x->name = (const char *)pg_follow((const uint8_t *)x->name, p, len);
+        x->rows = pg_follow(x->rows, p, len);
+        x->mem = pg_follow(x->mem, p, len);
+    }
+    for (d = 0; d < pg_npage; d++) {
+        ppage_t *g = &pg_page[d];
+        g->name = (const char *)pg_follow((const uint8_t *)g->name, p, len);
+        for (k = 0; k < g->nrows; k++) {
+            g->lab[k] = (const char *)pg_follow((const uint8_t *)g->lab[k], p, len);
+            if (g->xo[k] && g->mod[k] != VOICE_ROW)     /* (a voice row's xo is its module) */
+                g->xo[k] = (uint16_t)(g->xo[k] + pg_at_moved);
+        }
+    }
+    pg_built_at = at;
+}
+
 static void pages_ensure(void)
 {
     uint32_t len;
@@ -3596,33 +3641,16 @@ static uint32_t ds_ncables(const dp_at_t *s) { return s->pb ? ((uint32_t)s->pb[4
 static void ds_cable(const dp_at_t *s, uint32_t i, uint32_t *f, uint32_t *fp, uint32_t *t, uint32_t *tp)
 {
     const uint8_t *p = s->pb;
-    uint32_t at, g, n = 0, c;
     if (!p) {
         eng_cable(i, f, fp, t, tp);
         return;
     }
-    at = eng_records_end(p, *s->len, 0);                /* (the cables follow the records: dp_pb_open checked them) */
-    if (eng_cables_grouped(p)) {                        /* (the counts first: the module they go into) */
-        for (g = 0; g < p[2] && i >= n + (c = p[at + (g >> 1)] >> (4u * (g & 1u)) & 15u); g++)
-            n += c;
-        at += (p[2] + 1u) / 2u + 2u * i;
-        *f = p[at];
-        *t = g;
-        *fp = p[at + 1u] >> 4;
-        *tp = p[at + 1u] & 15u;
-    } else if (eng_cable_bytes(p) == 3u) {
-        at += 3u * i;
-        *f = p[at];
-        *t = p[at + 1u];
-        *fp = p[at + 2u] >> 4;
-        *tp = p[at + 2u] & 15u;
-    } else {
-        at += 4u * i;
-        *f = p[at];
-        *fp = p[at + 1u];
-        *t = p[at + 2u];
-        *tp = p[at + 3u];
-    }
+    uint8_t c[4];
+    eng_cable_get(p, eng_records_end(p, *s->len, 0), i, c);   /* (the cables follow the records: dp_pb_open checked them) */
+    *f = c[0];
+    *fp = c[1];
+    *t = c[2];
+    *tp = c[3];
 }
 /* where pb's extras entry of device k starts, 0 none */
 static uint32_t pb_extra(const dp_at_t *s, uint32_t k)
@@ -3725,6 +3753,33 @@ static const uint8_t *ds_more(const dp_at_t *s, uint32_t mod, uint32_t par)
     xo = pb_page_row(s, mod, par, &found);
     return xo && xo < *s->len ? s->pb + xo : 0;
 }
+/* A preset of one of several instruments leaves its voices as they are (D-1809): they share the CPU, and a preset's count
+ * was chosen for a patch of its own. Several: more than one track plays an instrument (a card with a structure). p's
+ * extras section is at `at`, 0 none; par: the row's parameter byte (device-presets.ts voicesKept, the same rule) */
+static int voices_kept(const uint8_t *p, uint32_t at, uint32_t par)
+{
+    uint32_t n, t, was = ENG_NO_TRACK;
+    if (!at || par != (POLY_ROW | ENG_POLY_PARTS))
+        return 0;
+    for (n = p[at++]; n; n--) {
+        t = p[at] >= ENG_KEYS_UNREACHED ? ENG_NO_TRACK : p[at] & ~ENG_KEYS_UNREACHED_TRACK;
+        if (t != ENG_NO_TRACK && rd32(p + at + 1u)) {
+            if (was != ENG_NO_TRACK && was != t)
+                return 1;
+            was = t;
+        }
+        at += 6u + p[at + 5u];
+        at += 1u + 2u * p[at];
+        at += eng_members_size(p, at);
+    }
+    return 0;
+}
+static int pg_voices_kept(uint32_t par)                 /* (the running patch's) */
+{
+    uint32_t len;
+    const uint8_t *p = pages_src(&len);
+    return p && (p[6] & 32u) && (p[7] & ENG_FLAG_EXTRAS) && voices_kept(p, eng_section_at(p, len, ENG_SEC_EXTRAS), par);
+}
 /* the top of the device's poly row on module mod's setting par (dev_poly_top's) */
 static int32_t ds_poly_top(const dp_at_t *s, uint32_t mod, uint32_t par)
 {
@@ -3764,11 +3819,7 @@ static void pb_put(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
         return;                                         /* (a raise to SLIM's layout moves the record: found again) */
     if (eng_b_keep(p, s->len, s->cap, mod, par))
         return;
-    at += eng_rec_head(p[1]) + 4u * par;
-    p[at] = (uint8_t)v;
-    p[at + 1u] = (uint8_t)((uint32_t)v >> 8);
-    p[at + 2u] = (uint8_t)((uint32_t)v >> 16);
-    p[at + 3u] = (uint8_t)((uint32_t)v >> 24);
+    (void)eng_rec_put(p, s->len, s->cap, at, par, v);
 }
 static void pb_param(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
 {
@@ -3854,8 +3905,8 @@ static int dp_pb_open(dp_at_t *s, uint8_t *buf, uint32_t *len, uint32_t cap, uin
         return -1;
     s->nmod = buf[2];
     for (i = 0; i < s->nmod; i++) {
-        s->grp[i] = buf[3] ? buf[8u + ENG_GROUP_REC * buf[3] + i] : 0u;   /* (eng_records_at: the membership bytes are there) */
-        if (!eng_rec_ok(buf, n, at) || s->grp[i] > buf[3])
+        s->grp[i] = (uint8_t)eng_member(buf, n, i);   /* (eng_records_at: the membership bytes are there) */
+        if (!eng_rec_ok(buf, n, at) || s->grp[i] > eng_ngrp(buf))
             return -1;
         s->type[i] = buf[at] & 0x7Fu;
         if (s->type[i] == T_FM1 && s->main < 0)
@@ -4305,7 +4356,7 @@ static int dp_rows_same(uint32_t d, uint32_t at, uint32_t n)
         if (mod == 0xFFu)
             continue;
         if (par & POLY_ROW) {
-            if (row_ok(mod, par) && poly_value(mod, par & 0x7Fu) != clampi((v + 32768) >> 16, 0, dev_poly_top(d, mod, par)))
+            if (row_ok(mod, par) && !pg_voices_kept(par) && poly_value(mod, par & 0x7Fu) != clampi((v + 32768) >> 16, 0, dev_poly_top(d, mod, par)))
                 return 0;
         } else if (eng_type(mod) >= 0 && par < DEFS[eng_type(mod)].npar && eng_get_param(mod, par) != v)
             return 0;
@@ -4780,7 +4831,17 @@ static __attribute__((noinline)) int dp_room(uint32_t d, const char *name, int f
             for (j = 0; j < 32u; j++) if ((written[m] >> j & 1u) && want <= j) want = j + 1u;
             bm = eng_b_at(bin, len, m, &bad);
             if (bad) return 0;
-            total += 4u * (want - held);
+            if (!eng_packed(bin))
+                total += 4u * (want - held);
+            else {                                       /* (each value at its longest, #1450) */
+                total += (want + 3u) / 4u - (held + 3u) / 4u;
+                for (j = 0; j < want; j++)
+                    if (written[m] >> j & 1u) {
+                        uint32_t had = j < held ? eng_val_at(bin, len, at, j + 1u) - eng_val_at(bin, len, at, j) : 0u;
+                        uint32_t top = eng_val_room(&DEFS[bin[at] & 0x7Fu], j);
+                        total += top > had ? top - had : 0u;
+                    }
+            }
             if (bm) {
                 total += (want + 7u) / 8u - (held + 7u) / 8u;
                 for (j = 0; j < want; j++)
@@ -4870,7 +4931,7 @@ static int dp_prepare_poly(uint32_t d, uint32_t at)
     for (i = 0; i < count; i++) {
         uint32_t m = pg_dev[d].rows[2u * i], p = pg_dev[d].rows[2u * i + 1u];
         int32_t v;
-        if (m == 0xFFu || !(p & POLY_ROW)) continue;
+        if (m == 0xFFu || !(p & POLY_ROW) || pg_voices_kept(p)) continue;
         v = clampi(pr_at[at + i] / 65536, 0, dev_poly_top(d, m, p));
         if (v == poly_value(m, p & 0x7Fu)) continue;
         if (dp_poly_set(m, p & 0x7Fu, v)) {
@@ -4986,7 +5047,7 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
         if (mod == 0xFFu)
             continue;
         if (par & POLY_ROW) {
-            if (!ds_row_ok(s, mod, par))
+            if (!ds_row_ok(s, mod, par) || (s->pb ? voices_kept(s->pb, ds_at(s, s->extras), par) : pg_voices_kept(par)))
                 continue;
             v = clampi((v + 32768) >> 16, 0, ds_poly_top(s, mod, par));   /* (a VOICES row's top: a preset of more
                                                      * voices plays the most the row offers) */
@@ -5467,13 +5528,13 @@ static __attribute__((unused)) int32_t pal_tempo_of(const uint8_t *p, uint32_t l
     uint32_t mod, at = pal_main_at(p, len, &mod);
     if (!at || FM1_P_TEMPO >= eng_rec_npar(p, at))
         return 0;
-    return (int32_t)rd32(p + at + eng_rec_head(p[1]) + 4u * FM1_P_TEMPO);
+    return eng_rec_get(p, at, FM1_P_TEMPO);
 }
 /* v into Main's TEMPO row of the binary buf (*len bytes, room for cap) before it loads (m1_patch_param's way: a counted
  * record that leaves it out grows, a B side keeps its value); no Main, or no room: left as it was */
 static __attribute__((unused)) void pal_tempo_into(uint8_t *buf, uint32_t *len, uint32_t cap, int32_t v)
 {
-    uint32_t mod, at = pal_main_at(buf, *len, &mod), k;
+    uint32_t mod, at = pal_main_at(buf, *len, &mod);
     if (!at)
         return;
     if (FM1_P_TEMPO >= eng_rec_npar(buf, at) && (buf[1] < ENG_COUNTED || eng_rec_grow(buf, len, cap, mod, FM1_P_TEMPO + 1u)
@@ -5481,9 +5542,7 @@ static __attribute__((unused)) void pal_tempo_into(uint8_t *buf, uint32_t *len, 
         return;
     if (eng_b_keep(buf, len, cap, mod, FM1_P_TEMPO))
         return;
-    at += eng_rec_head(buf[1]) + 4u * FM1_P_TEMPO;
-    for (k = 0; k < 4u; k++)
-        buf[at + k] = (uint8_t)((uint32_t)v >> (8u * k));
+    (void)eng_rec_put(buf, len, cap, at, FM1_P_TEMPO, v);
 }
 
 /* device d's values now into pr_vals, as a preset of its namespace (dp_structure) holds them: its rows in canonical

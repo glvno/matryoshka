@@ -70,25 +70,25 @@ const VEL_LEVEL = {
   partUs: 4,
   survey: 'test rig 2026-11-28, #1419 CI runs 46208626627 and 46210665857 (docs/measurements/2026-11-28-rig-vel-level.md): Algo Four v8 (+fx) +3.2..+4.9 points, Oracle V v5 (+fx) -0.3..+1.2 stopped',
 };
-/** scripts/cpu-rig-fit.ts fits the highest steady time across both layouts, stopped and running.
- * Poly engines have a slope and a fixed time per block. The effects factor comes from 21 off/on pairs.
- * Only the measured, cheaper 808 structure takes its lower factor. Other versions keep the higher one.
- * Engines outside the survey retain their 2026-11-09 calibration. */
+/** scripts/cpu-rig-fit.ts --current on both 2026-12-24 surveys. Keep that fit as a floor: with the later
+ * kernel grids and schedule, covering the same steady peaks requires raising Canvas (0.83), Elvira 2 (0.86)
+ * and Monolith D (0.68). These editor estimates are not a bound on first attacks. One factory voice
+ * count per instrument can't identify a new slope and intercept independently: retain November's blockUs,
+ * FX factor and factors for engines outside the measured bank. */
 const RIG = {
   engines: {
-    '8 Lire': 0.62, '808 kit': 1, '909 kit': 0.78, 'Algo Four': 0.51, 'Briefcase 3': 0.72,
-    'Canvas': 0.78, 'Cassia 1': 0.57, 'Elvira 2': 0.93, 'Expander S': 0.56,
-    'Hera 4': 0.49, 'Io 4': 0.4, 'Meridian 8': 0.83, 'Monolith D': 0.8,
-    'Oracle V': 0.58, 'Perun 4': 0.84, 'Sallen 20': 0.98, 'Scrounge': 0.83, 'Shush 101': 1.17,
-    'Silver Box': 1, 'Spokes 6': 0.83, 'Vernon 100': 0.67, 'Verona Drum 1': 0.85,
-    'Wanderer': 1.09, 'basic poly': 0.92, 'drift poly': 0.92, 'mono lead': 1.28,
+    '8 Lire': 0.52, '808 kit': 0.62, '909 kit': 0.47, 'Algo Four': 0.45, 'Briefcase 3': 0.68,
+    'Canvas': 0.86, 'Cassia 1': 0.48, 'Elvira 2': 0.88, 'Expander S': 0.47,
+    'Hera 4': 0.30, 'Io 4': 0.27, 'Meridian 8': 0.68, 'Monolith D': 0.69,
+    'Oracle V': 0.46, 'Perun 4': 0.73, 'Sallen 20': 0.82, 'Scrounge': 0.60, 'Shush 101': 1.15,
+    'Silver Box': 1.07, 'Spokes 6': 0.71, 'Vernon 100': 0.59, 'Verona Drum 1': 0.59,
+    'Wanderer': 0.83, 'basic poly': 0.92, 'drift poly': 0.92, 'mono lead': 1.28,
     'supersaw stack': 0.88,
   } as Record<string, number>,
-  structures: { '808 kit': { '63a8df70': 0.78 } },
-  voices: { 'Algo Four': 0.51, 'Cassia 1': 0.57, 'Expander S': 0.56, 'Hera 4': 0.49, 'Io 4': 0.4, 'Oracle V': 0.58 } as Record<string, number>,
-  blockUs: { 'Algo Four': 92, 'Cassia 1': 141, 'Expander S': 282, 'Hera 4': 404, 'Io 4': 494, 'Oracle V': 281 } as Record<string, number>,
-  fx: 0.63,
-  survey: 'web/src/cpu-survey-1.45.json: 1.45.0, 8ead3f1e0, release run 51269526601. Both layouts stopped and running, 1.14 and current factory patches, poly voice counts and effects.',
+  voices: { 'Algo Four': 0.45, 'Cassia 1': 0.48, 'Expander S': 0.47, 'Hera 4': 0.30, 'Io 4': 0.27, 'Oracle V': 0.46 } as Record<string, number>,
+  blockUs: { 'Algo Four': 178.5, 'Cassia 1': 279, 'Expander S': 306, 'Hera 4': 330, 'Io 4': 484, 'Oracle V': 364 } as Record<string, number>,
+  fx: 0.54,
+  survey: 'docs/measurements/cpu-survey-2026-12-24-elastic.json and -run.json (rig A, MODERN app 48c611e2204f, 21 factory patches, 0/1/4/8 held keys, 2 seconds per phase). Block and effects terms from 2026-11-30.',
 };
 const BLOCKS = 24;
 const SKIP = 3; // blocks before the maximum is taken for a module kit (the first notes, envelopes starting)
@@ -114,8 +114,13 @@ const peak = (xs: number[]): number => Math.max(...xs.slice(SKIP));
 /** the cost of one hook (the cycles a stage counts when it does nothing) */
 let HOOK = 0;
 /** module `index`'s stages, part 0, each its maximum over the blocks, less the hook */
-const stages = (r: Run, index: number, part = 0): Stage => {
-  const pick = (k: keyof Stage): number => peak(r.nodes.map((n) => n.get(`${index}/${part}`)?.[k] ?? 0)) - HOOK;
+const stages = (r: Run, index: number, runFrom = SKIP): Stage => {
+  const key = `${index}/0`;
+  const pick = (k: keyof Stage): number => {
+    let max = 0;
+    for (let i = k === 'run' ? runFrom : SKIP; i < r.nodes.length; i++) max = Math.max(max, r.nodes[i].get(key)?.[k] ?? 0);
+    return max - HOOK;
+  };
   return { sum: Math.max(0, pick('sum')), cv: Math.max(0, pick('cv')), run: Math.max(0, pick('run')) };
 };
 
@@ -127,8 +132,8 @@ interface KitCfg {
   outputs?: string[];
   /** the output that goes to the Output module (default: the first one) */
   primary?: string;
-  /** what feeds the inputs: an oscillator (edges every few samples) or the Main gate (high for whole blocks) */
-  feed?: 'osc' | 'gate';
+  /** what feeds the inputs: a normal or quiet oscillator, or the Main gate (high for whole blocks) */
+  feed?: 'osc' | 'gate' | 'quiet';
   /** an LFO adds to the pitch input: it moves every sample (the oscillator works out its increments only when the pitch moves) */
   moving?: boolean;
   /** an LFO into p1, the pin set on this parameter (a delay's time that keeps moving: its read position glides) */
@@ -156,6 +161,7 @@ function kit(type: string, cfg: KitCfg = {}): { p: Patch; m: ModuleInst } {
     if ((name === 'gate' || cfg.feed === 'gate') && m !== main) connect(p, DEFS, { module: main.id, port: 'gate' }, { module: m.id, port: name });
     else {
       src ??= addModule(p, DEFS.osc, 0, 300);
+      if (cfg.feed === 'quiet') src.params.level = 0.01;
       connect(p, DEFS, { module: src.id, port: 'out' }, { module: m.id, port: name });
     }
   }
@@ -177,17 +183,23 @@ const measureFed = (type: string, cfg: KitCfg): Promise<Stage> => {
   let r = cache.get(key);
   if (!r) {
     const { p, m } = kit(type, cfg);
-    r = run(ELF.prof, p).then((x) => stages(x, p.modules.indexOf(m)));
+    // A String makes its excitation burst on the gate edge; it can be over before the usual warm-up ends.
+    r = run(ELF.prof, p).then((x) => stages(x, p.modules.indexOf(m), type === 'string' ? 0 : SKIP));
     cache.set(key, r);
   }
   return r;
 };
-/** the module's stages in a kit (each configuration counted once): with inputs patched, the worse of the two feeds (a clock
- * divider works hardest while its clock is high, an oscillator's sync on many edges) */
+/** the module's stages in a kit (each configuration counted once): with inputs patched, the worst feed (a clock
+ * divider works hardest while its clock is high, an oscillator's sync on many edges). A Shape's soft clip computes
+ * a cubic only inside the rails: also count quiet audio that stays there even with high drive. */
 const measure = async (type: string, cfg: KitCfg = {}): Promise<Stage> => {
   if (!cfg.inputs?.length) return measureFed(type, cfg);
-  const [a, b] = await Promise.all([measureFed(type, { ...cfg, feed: 'osc' }), measureFed(type, { ...cfg, feed: 'gate' })]);
-  return { sum: Math.max(a.sum, b.sum), cv: Math.max(a.cv, b.cv), run: Math.max(a.run, b.run) };
+  const [a, b, quiet] = await Promise.all([
+    measureFed(type, { ...cfg, feed: 'osc' }),
+    measureFed(type, { ...cfg, feed: 'gate' }),
+    type === 'shape' && !cfg.params?.mode ? measureFed(type, { ...cfg, feed: 'quiet' }) : undefined,
+  ]);
+  return { sum: Math.max(a.sum, b.sum), cv: Math.max(a.cv, b.cv), run: Math.max(a.run, b.run, quiet?.run ?? 0) };
 };
 const runs = (type: string, cfgs: KitCfg[]): Promise<number[]> => Promise.all(cfgs.map((c) => measure(type, c).then((x) => x.run)));
 
@@ -265,8 +277,52 @@ async function matrixCost(): Promise<TypeCost> {
   return { run: Math.round(base.run), cv: Math.round(base.cv), matrix: { out, pins } };
 }
 
+/** A filter kit must not implicitly patch LP24 alongside the output under test: it enables a second stage and
+ * disables the single-output kernels. Count one representative of each routing in cpu.ts filterRow. */
+async function filterCost(): Promise<TypeCost> {
+  const base = await measure('filter');
+  const modes: Record<string, number>[] = [{}, { drive: 1 }, { osc: 1, res: 1, drive: 1 }];
+  const row = (primary: string, outputs: string[] = [], audio = false): Promise<number[]> => {
+    const cells: KitCfg[] = [];
+    for (const params of modes)
+      for (const inputs of [['in'], ['in', 'cv'], ['in', 'morph'], ['in', 'cv', 'morph']])
+        cells.push({ primary, outputs, params, inputs });
+    // The integrator guard in filter_one can send both states to the clamps for every sample on a held gate.
+    // Keep its worst case for control signals, but also measure moving audio separately.
+    if (audio) return Promise.all(cells.map(async (cfg) => Math.round((await measureFed('filter', { ...cfg, feed: 'osc' })).run)));
+    return runs('filter', cells).then((values) => values.map(Math.round));
+  };
+  const [lp24, lp12, hp, hp6, mix, basic, extended, twoStage, twoStageExtended, audio24, audio12, audioHp] = await Promise.all([
+    row('lp24'), row('lp12'), row('hp'), row('hp6'), row('mix'), row('bp'), row('notch'), row('lp24', ['bp']), row('lp24', ['notch']),
+    row('lp24', [], true), row('lp12', [], true), row('hp', [], true),
+  ]);
+  const audio = { lp24: audio24, lp12: audio12, hp: audioHp };
+  return { run: Math.round(base.run), cv: Math.round(base.cv), filter: { lp24, lp12, hp, hp6, mix, basic, extended, twoStage, twoStageExtended, audio } };
+}
+
+/** The FM/feedback grid pushes wave into an additive adjustment at one pitch and one copy. That cannot represent
+ * osc_runs: a saw or square processes each copy in runs between edges up to 1/16 of the sample rate. Sample more
+ * closely in the high octaves, where a stacked interval can take the whole oscillator out of that loop. */
+async function plainOscCost(): Promise<TypeCost> {
+  const base = await measure('osc');
+  const values = (name: string) => tries('osc', DEFS.osc.params.find((p) => p.name === name)!).values;
+  const waves = values('wave'), copies = values('unison'), stacks = values('stack');
+  // At C5 the run limit is between +28 and +29 semitones. A detuned copy
+  // can cross it earlier. Don't spread that cost jump across six semitones.
+  const pitch = [-48, -24, -12, 0, 6, 12, 18, 24, 27, 28, 29, 30, 36, 42, 48];
+  const cells: KitCfg[] = [];
+  for (const wave of waves) for (const unison of copies) for (const stack of stacks)
+    for (const coarse of pitch) cells.push({ params: { wave, unison, stack, coarse } });
+  return {
+    run: Math.round(base.run), cv: Math.round(base.cv),
+    dims: [{ param: 'wave', values: waves }, { param: 'unison', values: copies }, { param: 'stack', values: stacks }, { param: 'coarse', points: pitch }],
+    grid: (await runs('osc', cells)).map(Math.round),
+  };
+}
+
 async function typeCost(type: string): Promise<TypeCost> {
   if (type === 'matrix') return matrixCost();
+  if (type === 'filter') return filterCost();
   const def = DEFS[type];
   const base = await measure(type);
   const thr = Math.max(0.03 * base.run, 100);
@@ -346,6 +402,7 @@ async function typeCost(type: string): Promise<TypeCost> {
   // the oscillator's summed phase modulation: all three pm inputs and the index patched against pm alone, the worse of the
   // sine operator path and the general one (a square)
   if (type === 'osc') {
+    out.plainOsc = await plainOscCost();
     const sum = await Promise.all([0, 3].map(async (wave) => {
       const [all, one] = await Promise.all([
         measure(type, { params: { wave, pm: 1, pm2: 1, pm3: 1 }, inputs: ['pm', 'pm2', 'pm3', 'index'] }),
@@ -600,7 +657,7 @@ types.steps.thru = thru;
 console.log(`steps thru ${thru} per key; the ear guard ${guard} a block`);
 const { cyclesPerUs, fixedUs } = SURVEY;
 const table: CpuTable = {
-  source: 'estimate: the FM-1 engine counted on an rv32imf model (tools/cpu), calibrated on the factory patches measured on the test rig (2026-11-09)',
+  source: 'estimate: the FM-1 engine counted on an rv32imaf model (tools/cpu), factory factors fitted to the test rig (2026-12-24)',
   cyclesPerUs,
   fixedUs,
   cores: CORES,

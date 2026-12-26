@@ -130,18 +130,15 @@ static int fs_factory(const uint8_t *s, uint32_t n, const char *name, uint8_t *s
     return 0;
 }
 
-/* the running patch's Main TEMPO into buf's (len bytes, a binary of its structure): the patch tempo never makes a patch
- * (Q11a) */
-static void fs_tempo_into(uint8_t *buf, uint32_t len)
+/* the running patch's Main TEMPO into buf's (*len bytes, room for cap, a binary of its structure): the patch tempo never
+ * makes a patch (Q11a). A slot whose record leaves TEMPO out at its default grows to hold it, as the running one did */
+static void fs_tempo_into(uint8_t *buf, uint32_t *len, uint32_t cap)
 {
-    uint32_t n, at, bt, hd;
+    uint32_t n;
     const uint8_t *p = pages_src(&n);
-    int m = eng_find(T_FM1);
-    if (!p || m < 0 || p[1] != buf[1] || !(at = eng_rec_at(p, n, (uint32_t)m)) || !(bt = eng_rec_at(buf, len, (uint32_t)m))
-        || FM1_P_TEMPO >= eng_rec_npar(p, at) || FM1_P_TEMPO >= eng_rec_npar(buf, bt))
-        return;
-    hd = eng_rec_head(p[1]) + 4u * FM1_P_TEMPO;
-    memcpy(buf + bt + hd, p + at + hd, 4);
+    int32_t v = p ? pal_tempo_of(p, n) : 0;
+    if (v)
+        pal_tempo_into(buf, len, cap, v);
 }
 /* into buf (the slot's bytes, *len, room for cap): every running device's values as its preset holds them (dp_values,
  * through the row walker, dp_rows) and its preset's name, and the patch tempo: what SAVE keeps without the slot */
@@ -158,7 +155,7 @@ static void fs_canon(uint8_t *buf, uint32_t *len, uint32_t cap)
         if (!dp_pb_open(&s, buf, len, cap, pg_dev[d].bin, pg_dev[d].structure))
             pb_name(&s, pg_pname[d]);
     }
-    fs_tempo_into(buf, *len);
+    fs_tempo_into(buf, len, cap);
 }
 
 /* the user presets that take the place of the factory presets (D-1235) a factory slot's devices name, into its bytes (buf,

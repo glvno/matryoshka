@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Larger patches** ([D-1708](docs/ledger/patch-format.md#D-1708)). A patch can have up to 512 cables and take up to 7,680 bytes. A patch over 3,840 bytes uses the space of two slots but has just one slot number. Connect your FM-1 to see its limits before sending.
+- **Before upgrading**, follow the [backup guidance](README.md#install-on-the-fm-1). Larger-patch firmware has less playback memory for effects ([D-1141](docs/ledger/engine.md#D-1141)).
+
+- **Voice limit for a whole patch** (issue #2066, [D-1144](docs/ledger/engine.md#D-1144)). Main’s LIMIT lets instruments share voices by ending released notes to make room. See [Voices](README.md#voices) for its exceptions and CPU guidance. Needs firmware with patch format 82.
+- **A preset keeps your VOICES when several instruments play** ([D-1809](docs/ledger/patches-and-presets.md#D-1809)). In a patch where more than one track plays an instrument, PRESET changes the sound and leaves the number of voices as you set it.
+- **The CPU estimate warns and no longer refuses** ([D-1535](docs/ledger/editor.md#D-1535)). You can send a patch the editor estimates at over 100 %. If the FM-1 drops voices, turn VOICES down.
+- **Voices return after an overload, without reloading the patch** ([D-362](docs/ledger/engine.md#D-362)). Playback recovers automatically and keeps your edits. See [Voices](README.md#voices) for what to do when `OVERLOAD: RECOVERING` appears.
+- **Silent drums and mono instruments use less CPU** (issue #2066, [D-1143](docs/ledger/engine.md#D-1143)). When a note has faded out completely, the filters and mixers behind it stop until the next one.
+- **Fixed:** Switching to a preset that turns on Chorus could cause a click while you held a note, for example on Silver Box.
+
+- **Fixed: a Delay synced to the tempo holds its time steady** (issue #2144, [D-1142](docs/ledger/engine.md#D-1142)). Its time used to wander by up to about 25 samples while the transport ran, even at a steady tempo, so the echoes went slightly out of tune. It now settles, on the FM-1's own clock and on MIDI clock, in the editor and on the FM-1. The FM-1 also needs less CPU for a synced Delay.
+
 ## 1.45.0 — 2026-12-22
 
 - **FM-1:** Scrounge uses less processing power. Playing several keys over its pattern while recording over USB could make the patch go silent.

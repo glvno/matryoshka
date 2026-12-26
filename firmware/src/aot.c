@@ -121,8 +121,8 @@ static asig_t aot_gsum(inst_t *it, uint32_t p, uint32_t n)
     uint32_t s, q, i;
     for (s = it->sum0; s < (uint32_t)it->sum0 + it->nsum; s++) {
         const sum_t *sm = &E.sum[s];
-        esig_t *dst = sm->dst;
-        if (dst != it->in[p])
+        esig_t *dst = (esig_t *)it->in[p];
+        if (sm->input != p)
             continue;
         for (i = 0; i < n; i++)
             dst[i] = 0;
@@ -409,8 +409,7 @@ static asig_t aot_sel_out(inst_t *it, asig_t x, int32_t k, uint32_t n)      /* t
 /* apply_cv and a part's flaws (render_mods' steps), their one call here (both are inlined where they are called) */
 static __attribute__((noinline)) void aot_cv(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, int32_t *means, int flaws)
 {
-    apply_cv(nd, it, n, prev, means);
-    if (flaws)
+    if (apply_cv(nd, it, n, prev, means) && flaws)
         apply_flaws(nd, it, IT_V(nd, it));
 }
 /* the parameters of member L, once a block */

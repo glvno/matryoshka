@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { bufferAllocation, type BufferAllocation } from './signal-buffers';
+import { MAX_CABLES, MAX_PATCH_BYTES, PATCH_HALF } from './patch-limits';
 import { FEATURE_PATTERN_ORIGINS, PatternOrigins, type OriginUpdate } from './pattern-origin';
 // The FM-1 as a Web MIDI SysEx peer: patch upload, store, live parameters (wire format: protocol.ts).
 import { DEFS } from './modules';
 import { safeValue, type Patch, type Range } from './patch';
 import { patternName, READ_ONLY_ID, type SongEntry, type StepNote } from './track';
-import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_MOTION, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, usesMotion, VERSION, type BudgetStore, type LinkStore } from './patchbin';
+import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_CABLE16, LEGACY_CABLES, PACKED, setPatchCapacity, withPatchCapacity, FORMAT_MOTION, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, usesMotion, VERSION, type BudgetStore, type LinkStore } from './patchbin';
 import { FNV0, fnv, PAYLOAD_MAX, PAYLOAD_MOTION, storePlan, withLinks } from './pattern-store';
 import { deviceView } from './poly';
 import type { HostMsg } from './worklet';
@@ -23,6 +24,7 @@ export function deviceLayoutKey(patch: Patch): string {
 import { FEATURE_DEVICE_SETTINGS, deviceSettingsFrame, parseDeviceSettings, deviceSettingsMoreFrame, parseDeviceSettingsMore, type DeviceSettings, FEATURE_MASTER_EQ, MASTER_EQ, masterEqFrame, parseMasterEq, type MasterEq, armsFrame, parseArmsNow, FEATURE_WIDE_ARMS, editorSkips, FEATURE_ARMS, FEATURE_LONG_PRESETS, FEATURE_PANEL_REPORT, parseKeysNow, parseGuideNow, type KeysNow, type PanelState, PRESET_VALUES_MAX, PRESET_VALUES_OLD, FEATURE_TEMPO, parseTempoNow, tempoFrame, RIG_STRUCTURE, sandboxFrame, FEATURE_SANDBOX, type SandboxPage, devicePresetName, parsePresetData, parsePresetEntry, parsePresetStored, presetDelFrame, presetGetFrame, presetPutFrame, presetsFrame, type DevicePresetEntry, muteFrame, trackFrames, parseTrack, parseLocksNow, type RawLock, patternFrame, songFrame, parsePatternNow, parseSongNow, focusFrame, liveFrame, transportFrame, attFrame, bypassFrame, chunkFrames, CMD, parseSlot, rangeFrame, slotEraseFrame, slotFrame, slotInfoFrame, slotCount, type SlotInfo, commitFrame, helloFrame, paramFrame, parse, parseAck, parseInfo, STATUS_TEXT, storeFrame, type Ack, type Info } from './protocol';
 import { FEATURE_PATTERN_STORE, FEATURE25_PATTERNS_STORED, FEATURE25_TRACK_CARD, parseLinkNow, parsePatEntry, parsePatStored, PAT_FULL, PAT_MISSING, PAT_OK, PAT_RANGE, PAT_STATUS, PAT_USED, patDelFrame, patPutFrames, patsFrame, readStoredPattern, type PatListItem, type StoredPatternEntry } from './protocol';
 import { deviceSettingsLimiterFrame, parseDeviceSettingsLimiter, deviceSettingsAskFrame, parseDeviceSettingsAsk } from './protocol';
+import { deviceSettingsLinkFrame, parseDeviceSettingsLink, type Fm1LinkNow, type Fm1LinkRole } from './protocol';
 import type { LayoutKey } from './controls';
 import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
@@ -31,7 +33,7 @@ import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFr
 import { FEATURE26_PRESET_SMOOTH, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
 import type { DrawerPickPlan } from './preset-live';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
-import { STATUS_SWITCH_WAITS, SWITCH_WAITS } from './protocol';
+import { STATUS_BANK_FULL, STATUS_SWITCH_WAITS, SWITCH_WAITS, widePatches } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
 import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_MAC_OLD, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
@@ -111,11 +113,14 @@ export const transportOf = (data: ArrayLike<number> | null | undefined): boolean
 /** Last legacy format capability bit: firmware with bit 15 reads formats 31..39. New firmware reports the range
  *  directly in INFO, so later format changes need no additional feature bits. Keep this bit for older editors. */
 export const FEATURE_SYNC = 32768;
+/** The smaller budget excludes every patch that needs the new cable indices, so its writer still tops out at 82. */
+const syncFormat = (info: Info): number => widePatches(info) ? VERSION : PACKED;
 /** the FM-1 can play the editor's patches (an FM-1 not heard from yet is not held back) */
 export const syncsWith = (info: Info | null): boolean => {
   if (!info) return true;
   const range = info.patchFormats ?? { min: 31, max: info.features & FEATURE_SYNC ? 39 : 0 };
-  return range.min <= VERSION && VERSION <= range.max;
+  const version = syncFormat(info);
+  return range.min <= version && version <= range.max;
 };
 export const UPDATE_TO_SYNC = 'This FM-1 runs older Matryoshka firmware that cannot play the editor\'s patches: update it to sync.';
 /** the FM-1 a patch goes to (its pattern store as `store`) has every factory entry the patch links (#923): firmware
@@ -142,7 +147,7 @@ export const storeFullText = (name: string, inline: readonly number[]): string =
 export class PatchRefused extends Error {}
 /** The remedy for an incompatible peer: a writer below the readable range needs a newer editor. */
 export const syncUpdateNotice = (info: Info | null): { message: string; label: string; target: 'editor' | 'firmware' } =>
-  info?.patchFormats && VERSION < info.patchFormats.min
+  info?.patchFormats && syncFormat(info) < info.patchFormats.min
     ? { message: 'This editor is older than the firmware on your FM-1. Open the current editor to sync.', label: 'Open current editor', target: 'editor' }
     : { message: UPDATE_TO_SYNC, label: 'Update the FM-1', target: 'firmware' };
 /** the hover of the chip in sandbox mode */
@@ -417,6 +422,12 @@ export class DeviceLink {
   /** the FM-1 linked now, told apart from any other (D-965): its name, serial, the rig's mark, how many FM-1s answered;
    *  null while not connected */
   identity: Fm1Id | null = null;
+  /** Only Connect FM-1 controls the editor's budget. The builder's other links have identities too. */
+  private selected = false;
+  private get packed(): boolean { return !this.info || (this.info.patchFormats?.max ?? 0) >= PACKED; }
+  withCapacity<T>(read: () => T): T {
+    return withPatchCapacity(widePatches(this.info), read, this.packed);
+  }
   /** asks the user which FM-1 to link when several answered and none is remembered (main.ts's chooser): the index chosen,
    *  or null for none. Without it Connect links none of them. `first`: the one to offer first */
   choose: ((found: Fm1Id[], first: number) => Promise<number | null>) | null = null;
@@ -445,7 +456,7 @@ export class DeviceLink {
       throw new Error(sysexRefused(e));
     }
     access.onstatechange = () => {
-      if (this.out && !this.connected) { this.info = null; this.origins.reset(); this.onStatus('FM-1 disconnected'); }
+      if (this.out && !this.connected) { this.detach(); this.onStatus('FM-1 disconnected'); }
     };
     const inputs = [...access.inputs.values()], outputs = [...access.outputs.values()];
     // the ports named like an FM-1 first; then, as macOS may show it under another name (#187), every other in / out pair
@@ -508,8 +519,38 @@ export class DeviceLink {
       throw new Error(ignoredFound(1));
     }
     this.identity = ids[pick] ?? await this.identify(0, 1);
+    this.selected = true;
+    setPatchCapacity(widePatches(this.info), this.packed);
     if (this.hasPads) this.post(padsReadFrame());   // (the FM-1 does not send its map after HELLO: read it; a 'pads' event)
     return info;
+  }
+
+  /** Every other FM-1 on USB beside the one `linked` holds, each with a link of its own (Build a groovebox sends to two).
+   *  Only ports named like an FM-1 are asked, and one set to ignore the editor is left alone (#702). The caller lets go of
+   *  them (`close`) */
+  static async others(linked: DeviceLink): Promise<DeviceLink[]> {
+    const access = await navigator.requestMIDIAccess({ sysex: true });
+    const pairs = linkCandidates(access.inputs.values(), access.outputs.values(), emulatorsLinkable(false))
+      .filter((c) => c.named && c.inp.id !== linked.inp?.id);
+    const asked = await Promise.all(pairs.map(async (c) => {
+      const link = new DeviceLink();
+      link.attach(c.inp, c.out);
+      try {
+        if (!editorSkips(await link.hello())) return link;
+      } catch {
+        /* no answer: not a Matryoshka */
+      }
+      link.detach();
+      return null;
+    }));
+    const found = asked.filter((l) => l !== null);
+    await Promise.all(found.map(async (l, i) => { l.identity = await l.identify(i + 1, found.length + 1); }));
+    return found;
+  }
+
+  /** let go of the ports */
+  close(): void {
+    this.detach();
   }
 
   /** what tells the attached FM-1 apart (D-965, fm1-choice.ts readFm1Id), with its place among the FM-1s that answered */
@@ -521,6 +562,8 @@ export class DeviceLink {
 
   /** let go of the ports (an FM-1 set to ignore the editor, #702): nothing more is sent or heard */
   private detach(): void {
+    if (this.selected) setPatchCapacity(true);
+    this.selected = false;
     if (this.inp) this.inp.onmidimessage = null;
     this.out = this.inp = null;
     this.info = null;
@@ -629,7 +672,10 @@ export class DeviceLink {
       if (pat && this.collectingPatterns) return this.collectingPatterns(pat);
       const entry = p && this.collecting ? parsePresetEntry(p) : null;
       if (entry && this.collecting) return this.collecting(entry);
-      if (p?.cmd === CMD.info) this.info = parseInfo(p);
+      if (p?.cmd === CMD.info) {
+        this.info = parseInfo(p);
+        if (this.selected && this.info) setPatchCapacity(widePatches(this.info), this.packed);
+      }
       if (p && this.waiter?.match(p)) {
         if (p.cmd === CMD.ack && p.payload[0] === CMD.commit && p.payload[2] === 0) this.origins.resume();
         const w = this.waiter;
@@ -637,11 +683,7 @@ export class DeviceLink {
         w.done(p);
         return;
       }
-      const info = p?.cmd === CMD.info ? parseInfo(p) : null;
-      if (info) {   // unasked (sandbox mode's MIDI OUT flag)
-        this.info = info;
-        this.onEvent({ kind: 'info' });
-      }
+      if (p?.cmd === CMD.info && this.info) this.onEvent({ kind: 'info' });
       if (p?.cmd === CMD.ack && p.payload[2] === STATUS_SWITCH_WAITS) return this.switchWaits();
       // (an answer to this link's own COMMIT arrives within its tries: a second answer to a resent one is not another's)
       if (p?.cmd === CMD.ack && p.payload[0] === CMD.commit && p.payload[2] === 0 && performance.now() - this.ownCommit > ACK_TIMEOUT * (TRIES + 1))
@@ -732,8 +774,7 @@ export class DeviceLink {
     this.info = null;
     this.v2Keys.clear();   // (another FM-1, or the same after an update)
     this.effectsHeld = null;
-    const p = await this.request(helloFrame(), (x) => x?.cmd === CMD.info, ACK_TIMEOUT, tries);
-    this.info = parseInfo(p);
+    await this.request(helloFrame(), (x) => x?.cmd === CMD.info, ACK_TIMEOUT, tries);
     if (!this.info) throw new Error('unexpected answer to HELLO');
     return this.info;
   }
@@ -741,6 +782,8 @@ export class DeviceLink {
   private async ackFor(frame: Uint8Array, cmd: number, seq?: number, timeout = ACK_TIMEOUT, texts: Readonly<Record<number, string>> = STATUS_TEXT, most = TRIES): Promise<Ack> {
     const p = await this.request(frame, (x) => x?.cmd === CMD.ack && x.payload[0] === cmd && (seq === undefined || x.payload[1] === seq), timeout, most);
     const a = parseAck(p)!;
+    if (a.status === STATUS_BANK_FULL && (cmd === CMD.slot || cmd === CMD.store))
+      throw Object.assign(new PatchRefused('Not enough room in the FM-1 bank for this patch. Free a slot and try again.'), { status: a.status });
     if (a.status) throw Object.assign(new Error(`FM-1: ${texts[a.status] ?? `error ${a.status}`}${a.aux ? ` (${a.aux})` : ''}`), { status: a.status });
     return a;
   }
@@ -749,14 +792,16 @@ export class DeviceLink {
    *  a patch that changed since is refused). To an FM-1 that stores every pattern 2..64 its patterns go into the store
    *  first (storeFirst). What was sent. Calls are serialised. */
   upload(patch: Patch, encoded?: Uint8Array): Promise<Sent> {
-    const submitted = structuredClone(patch), bytes = encoded?.slice(), store = this.linkStore;
+    const submitted = structuredClone(patch), bytes = encoded?.slice();
     this.invalidateOrigins();
     const run = async (): Promise<Sent> => {
+      if (!this.info) await this.hello();   // (its USB went and came back: what it plays is not known until it is asked again)
       // Recheck inside the serial queue: the device may have changed after a caller encoded it.
       if (!takesTrackCards(this.info, submitted)) throw new Error(UPDATE_FOR_TRACK_CARD);
       const sent = this.patternsStored ? await this.storeFirst(submitted, submitted.name) : null;
+      const store = this.linkStore;
       if (!sent && !holdsFactoryLinks(submitted, store)) throw new Error(UPDATE_TO_SYNC);
-      const checked = sent?.bin ?? encodePatch(submitted, false, 0, this.bufferAllocation, store);
+      const checked = sent?.bin ?? this.withCapacity(() => encodePatch(submitted, false, 0, this.bufferAllocation, store));
       if (bytes && !sameBinary(bytes, checked)) throw new Error('Patch changed before upload: send it again');
       await this.transfer(async () => {
         await this.sendChunks(checked);
@@ -772,6 +817,10 @@ export class DeviceLink {
    *  after an upload of it (upload-gate.ts). To an FM-1 that stores every pattern, a pattern no entry holds yet is written
    *  inside it, so the binary differs from the one its upload sends. Throws as encodePatch */
   encodeFor(patch: Patch): Uint8Array {
+    return this.withCapacity(() => this.encodeForTarget(patch));
+  }
+
+  private encodeForTarget(patch: Patch): Uint8Array {
     if (!this.patternsStored) return encodePatch(patch, false, 0, this.bufferAllocation, this.linkStore);
     const known = [...(this.stored ?? [])].flatMap(([id, hash]) => {
       const len = this.storedLen.get(id);
@@ -791,7 +840,9 @@ export class DeviceLink {
   private async storeFirst(patch: Patch, name: string): Promise<Sent> {
     // A later sendChunks refusal would leave the patch's earlier patterns in the store.
     if ((this.info?.patchFormats?.max ?? 0) < FORMAT_MOTION && usesMotion(patch)) throw new Error(UPDATE_TO_SYNC);
-    const plan = storePlan(patch, await this.readPatterns(), name, this.spillsPatternOne && patternOneSpills(patch));
+    const projected = this.withCapacity(() => layout(patch, undefined, 0, this.budgetStore));
+    this.checkCapacity(projected.need, projected.p.cables.length, projected.v);
+    const plan = storePlan(patch, await this.readPatterns(), name, projected.one);
     const links = { ...plan.links };
     const inline: number[] = [];
     for (const e of plan.put) {
@@ -805,9 +856,11 @@ export class DeviceLink {
     }
     inline.sort((a, b) => a - b);
     const linked = withLinks(patch, links);
-    if (inline.length && layout(linked, undefined, 0, this.linkStore).need > DEVICE.bytes)
-      throw new PatchRefused(`${storeFullText(name, inline)} With ${inline.length === 1 ? 'it' : 'them'} inside, "${name}" takes more than the FM-1's ${DEVICE.bytes} patch bytes, so it was not sent: delete stored patterns in Library > Patterns, or empty patterns of this patch.`);
-    return { bin: encodePatch(linked, false, 0, this.bufferAllocation, this.linkStore), inline };
+    return this.withCapacity(() => {
+      if (inline.length && layout(linked, undefined, 0, this.linkStore).need > DEVICE.bytes)
+        throw new PatchRefused(`${storeFullText(name, inline)} With ${inline.length === 1 ? 'it' : 'them'} inside, "${name}" takes more than the FM-1's ${DEVICE.bytes} patch bytes, so it was not sent: delete stored patterns in Library > Patterns, or empty patterns of this patch.`);
+      return { bin: encodePatch(linked, false, 0, this.bufferAllocation, this.linkStore), inline };
+    });
   }
 
   /** the firmware takes the TRANSPORT command (INFO feature bit 1) */
@@ -852,7 +905,18 @@ export class DeviceLink {
     this.running = run;
   }
 
+  /** Before writing patterns, count reserved room too. For a raw slot restore only the binary itself is available. */
+  private checkCapacity(bytes: number, cables: number, format: number): void {
+    const wide = widePatches(this.info);
+    const maxBytes = Math.min(wide ? MAX_PATCH_BYTES : PATCH_HALF, this.info?.maxPatchBytes ?? DEVICE.bytes);
+    const maxCables = Math.min(wide && format >= FORMAT_CABLE16 ? MAX_CABLES : LEGACY_CABLES, this.info?.maxCables ?? DEVICE.cables);
+    if (bytes > maxBytes) throw new PatchRefused(`This patch needs ${bytes} bytes. This FM-1 takes up to ${maxBytes} bytes per patch.`);
+    if (cables > maxCables) throw new PatchRefused(`This patch has ${cables} cables. This FM-1 takes up to ${maxCables} cables in this patch format.`);
+    if ((format >= FORMAT_CABLE16 && !wide) || (format >= PACKED && !this.packed)) throw new PatchRefused(UPDATE_TO_SYNC);
+  }
+
   private async sendChunks(bin: Uint8Array): Promise<void> {
+    this.checkCapacity(bin.length, bin[4] | bin[5] << 8, bin[1]);
     const flags = bin[6] | bin[7] << 8;
     if ((flags & FLAG_RACK) && bin[1] >= FORMAT_RACK && (!this.info?.patchFormats || this.info.patchFormats.max < FORMAT_RACK))
       throw new Error('This patch has FX drawers or effects. Update the FM-1 firmware before sending it.');
@@ -872,10 +936,11 @@ export class DeviceLink {
   uploadSlot(slot: number, name: string, patch: Patch): Promise<Sent> {
     const submitted = structuredClone(patch);
     return this.serial(async () => {
+      if (!this.info) await this.hello();   // (as in upload)
       if (!takesTrackCards(this.info, submitted)) throw new Error(UPDATE_FOR_TRACK_CARD);
       const sent = this.patternsStored ? await this.storeFirst(submitted, name) : null;
       if (!sent && !holdsFactoryLinks(submitted, this.linkStore)) throw new Error(UPDATE_TO_SYNC);
-      const bin = sent?.bin ?? encodePatch(submitted, false, 0, this.bufferAllocation, this.linkStore);
+      const bin = sent?.bin ?? this.withCapacity(() => encodePatch(submitted, false, 0, this.bufferAllocation, this.linkStore));
       await this.transfer(async () => {
         await this.sendChunks(bin);
         await this.ackFor(slotFrame(slot, name, bin), CMD.slot, slot, FLASH_TIMEOUT);
@@ -1126,6 +1191,16 @@ export class DeviceLink {
     });
   }
 
+  /** the FM-1's FM-1 LINK (GLO › LINK › CONNECTIONS, D-1870), set first when `role` is given; null: its firmware cannot
+   *  say or be told, so it is set on the FM-1 */
+  fm1Link(role?: Fm1LinkRole): Promise<Fm1LinkNow | null> {
+    return this.serial(async () => {
+      if (!this.connected) throw new Error('the FM-1 is not connected');
+      if (!this.takesDeviceSettings) return null;
+      return parseDeviceSettingsLink(await this.request(deviceSettingsLinkFrame(role), (x) => x?.cmd === CMD.deviceSettingsReply, FLASH_TIMEOUT));
+    });
+  }
+
   /** the FM-1 has the master EQ over the link (GLO › SOUND › EQ, #1107) */
   get takesMasterEq(): boolean { return !!(this.info && this.info.features & FEATURE_MASTER_EQ); }
 
@@ -1139,7 +1214,7 @@ export class DeviceLink {
 
   store(): Promise<void> {
     return this.serial(async () => {
-      await this.ackFor(storeFrame(), CMD.store);
+      await this.ackFor(storeFrame(), CMD.store, undefined, FLASH_TIMEOUT);
     });
   }
 

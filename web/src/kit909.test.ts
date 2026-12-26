@@ -43,8 +43,9 @@ const setRow = (p: Patch, head: string, label: string, v: number): void => {
 };
 
 /** render `secs` after these key events ([seconds, note, velocity 0..1]), the left channel */
-function play(p: Patch, events: [number, number, number][], secs: number): Float32Array {
+function play(p: Patch, events: [number, number, number][], secs: number, mode?: 'continuous'): Float32Array {
   const e = new Engine(SR);
+  if (mode === 'continuous') e.resting = false;
   e.load(p);
   const out = new Float32Array(Math.round(SR * secs));
   const BLOCK = 128;
@@ -137,11 +138,13 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
 
   it('plays what 909 Kit XL plays: every key plain and with ACCENT, and with TOTAL ACCENT', () => {
     const cases: [number, number, number][][] = VOICES.flatMap((k) => [[[0, k, 0.79]], [[0, k, 1]], [[0, k, 0.79], [0, AC, 0.79]]] as [number, number, number][][]);
-    for (const ev of cases) expect(differ(play(xl(), ev, 0.5), play(kit(), ev, 0.5)), JSON.stringify(ev)).toBeLessThan(1e-6);
+    // Compare the designs with all sources running: the kit shares one Noise where the XL's can rest independently.
+    const hit = (p: Patch, ev: [number, number, number][]) => play(p, ev, 0.5, 'continuous');
+    for (const ev of cases) expect(differ(hit(xl(), ev), hit(kit(), ev)), JSON.stringify(ev)).toBeLessThan(1e-6);
     const a = xl(), b = kit();
     for (const q of [a, b]) setRow(q, 'accent flam', 'total accent', 1);
     const ev: [number, number, number][] = [[0, SD, 0.79], [0, AC, 0.79]];
-    expect(differ(play(a, ev, 0.5), play(b, ev, 0.5))).toBeLessThan(1e-6);
+    expect(differ(hit(a, ev), hit(b, ev))).toBeLessThan(1e-6);
   });
 
   it('a flam on DRUMS plays its drum twice, FLAM apart (the XL\'s FLAM range, 10 to 38 ms), and FLAM on the card sets it', () => {

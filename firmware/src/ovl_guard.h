@@ -15,7 +15,10 @@
  *   on five voices with four notes held ran about 80 % but every 32nd block (the idle fifth voice's check, D-360) up
  *   to 2,921 us, late about once a second (the test rig, issue #458). One late half alone (a note start) is a click,
  *   not a reason to drop a part. A render far over its half is late every time: a part goes every second half, as
- *   before. The first OVL_GRACE halves after a patch load do not count (its first render is the dearest).
+ *   before.
+ * For OVL_GRACE halves after a patch load the mean may reach a whole half. Ignore isolated misses, not a run
+ * of them: let the first few renders find idle parts, then count consecutive late halves. Otherwise starting
+ * the transport during grace can cause dozens of misses before the mean catches up.
  * After a drop the mean starts again below the limit and the late halves are forgotten, so the next part goes only if
  * the overload goes on. */
 #pragma once
@@ -24,12 +27,14 @@
 #define OVL_AVG_SHIFT 3u           /* the mean's weight: each half moves it by 1/8 of the difference */
 #define OVL_AVG_PCT 90u            /* the mean's limit, % of a half */
 #define OVL_LATE_SPAN 688u         /* two late halves this close (halves: 2 s) drop a part */
-#define OVL_GRACE 2u               /* halves after a patch load whose lateness does not count */
+#define OVL_GRACE 688u             /* tolerate isolated misses for 2 s */
+#define OVL_WARMUP 8u              /* let the first idle checks run (23 ms) */
 
 typedef struct {
     uint32_t avg;                  /* the mean ISR time, ticks << OVL_AVG_SHIFT */
     uint16_t since;                /* halves since the last late one (OVL_LATE_SPAN: none that counts) */
-    uint8_t grace;                 /* halves left whose lateness does not count */
+    uint16_t grace;                /* halves left whose lateness does not count */
+    uint16_t cool;                 /* consecutive halves with headroom for a returning part */
 } ovl_guard_t;
 
 static inline void ovl_guard_reset(ovl_guard_t *g)
@@ -37,6 +42,7 @@ static inline void ovl_guard_reset(ovl_guard_t *g)
     g->avg = 0;
     g->since = OVL_LATE_SPAN;
     g->grace = OVL_GRACE;
+    g->cool = 0;
 }
 
 /* the mean ISR time in ticks */
@@ -49,18 +55,35 @@ static inline int ovl_guard_step(ovl_guard_t *g, uint32_t ticks, uint32_t half, 
     int again = 0;
     g->avg = g->avg - (g->avg >> OVL_AVG_SHIFT) + ticks;
     if (g->grace) {
-        g->grace--;
-        late = 0;
+        if (g->grace > OVL_GRACE - OVL_WARMUP)
+            late = 0;
+        lim = half;
     }
     if (late) {
-        again = g->since < OVL_LATE_SPAN;
+        again = g->grace ? g->since == 0 : g->since < OVL_LATE_SPAN;
         g->since = 0;
     } else if (g->since < OVL_LATE_SPAN) {
         g->since++;
     }
+    if (g->grace && !--g->grace)             /* an isolated miss in grace does not carry into normal play */
+        g->since = OVL_LATE_SPAN;
     if (again || ovl_guard_mean(g) > lim) {
         g->avg = (lim - lim / 8u) << OVL_AVG_SHIFT;   /* a fresh start below the limit: a part more only if it goes on */
+        g->cool = 0;
         g->since = OVL_LATE_SPAN;
+        return 1;
+    }
+    return 0;
+}
+
+/* Only while parts are retired. Leave 15 points between shedding and recovery. A late or hot
+ * half breaks the streak even if the average hides it. Restore at most one part per two seconds. */
+static inline int ovl_recover(ovl_guard_t *g, uint32_t ticks, uint32_t half, int late)
+{
+    if (late || ticks > half / 100u * 85u || ovl_guard_mean(g) > half / 100u * 75u)
+        g->cool = 0;
+    else if (++g->cool == OVL_LATE_SPAN) {
+        g->cool = 0;
         return 1;
     }
     return 0;

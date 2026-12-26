@@ -18,20 +18,18 @@ int main(int argc, char **argv)
     size_t n = fread(data, 1, sizeof data, f);
     if (ferror(f) || !feof(f)) { fclose(f); return 2; }
     fclose(f);
+#if ENG_AOT && !ENG_BUF_REUSE
+    aot_enabled = 0;  /* independent interpreter reference in the compiled build's non-resting order */
+#endif
     int rc = eng_load(data, (uint32_t)n);
     if (rc) { fprintf(stderr, "eng_load %s failed: %d\n", argv[1], rc); return 1; }
     printf("{\"values\":%u,\"physical\":%u,\"arenaBeforeLines\":%u,\"compiledGuard\":%d",
            E.nbuf, E.nphys, arena_free(), aot_buffer_guard(data, (uint32_t)n));
     printf(",\"allocationRule\":%u", ENG_BUFFER_ALLOCATION);
 #if ENG_AOT
-    uint32_t sizes[ENG_MAX_LINES], offsets[ENG_MAX_LINES], count = 0, lines = 0;
-    uint8_t regions[ENG_MAX_LINES];
-    for (uint32_t m = 0; m < E.nmod; m++) {
-        uint32_t bytes = line_bytes(E.node[m].type, E.node[m].par);
-        for (uint32_t v = 0; bytes && v < E.node[m].ninst; v++) sizes[count++] = bytes;
-    }
-    if (line_place(sizes, count, regions, offsets)) return 3;
-    for (uint32_t i = 0; i < count; i++) if (regions[i]) lines += sizes[i];
+    uint32_t lines = 0;
+    for (uint32_t m = 0; m < E.nmod; m++)
+        lines += line_bytes(E.node[m].type, E.node[m].par) * E.node[m].ninst;
     uint32_t tables = eng_wt ? WT_BYTES : 0u;   /* (the Wavetable's tables after the lines, D-190; the compiled state after them) */
     uint32_t scratch = aot_m ? (uint32_t)sizeof(aot_mem_t) : 0;
     uint32_t offset = aot_m ? (uint32_t)((uint8_t *)aot_m - ((uint8_t *)eng_arena + ar_lo)) : 0;

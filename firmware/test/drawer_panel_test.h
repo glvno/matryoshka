@@ -90,7 +90,7 @@ static int drt_kept(const uint8_t *src, uint32_t ls, const uint8_t *a, uint32_t 
             if (a[ra] != src[rb] || (a[1] == src[1] && na != nb))
                 return 0;
             for (q = 0; q < na && q < nb; q++)
-                if (rd32(a + ra + eng_rec_head(a[1]) + 4u * q) != rd32(src + rb + eng_rec_head(src[1]) + 4u * q))
+                if (eng_rec_get(a, ra, q) != eng_rec_get(src, rb, q))
                     return 0;
         }
     }
@@ -129,12 +129,33 @@ static int drt_wiring(const uint8_t *p, uint32_t len, uint32_t own, uint64_t *ou
         drw_cable(p, len, k, c);
         s = drw_side_of(p, len, k);
         out[k] = (uint64_t)name[c[0]] << 40 | (uint64_t)c[1] << 32 | (uint64_t)name[c[2]] << 16 | (uint64_t)c[3] << 8
-                 | (s ? p[s + 1u] & 3u : 0u);
+                 | (s ? p[s] & 3u : 0u);
     }
     drt_sort(out, n);
     return (int)n;
 }
 
+/* factory patch i into buf: as the firmware has it, or with drt_packed its packed form (#1450: values at their codes' places) */
+static int drt_packed;
+static uint32_t drt_npacked;
+static int32_t drt_patch(uint32_t i, uint8_t *buf, uint32_t cap)
+{
+    char nm[M1_NAME + 1u], path[96];
+    FILE *f;
+    int32_t n;
+    if (!drt_packed)
+        return fc_patch(i, buf, cap);
+    memset(nm, 0, sizeof nm);
+    if (fc_patch_info(i, nm, 0, 0))
+        return -1;
+    snprintf(path, sizeof path, "build/panel-fixtures/packed/%s.m1p", nm);
+    if (!(f = fopen(path, "rb")))
+        return -1;
+    n = (int32_t)fread(buf, 1, cap, f);
+    fclose(f);
+    drt_npacked += eng_packed(buf) != 0;
+    return n;
+}
 /* the factory set's drawers: every distinct chain, every instrument that owns a non-empty drawer */
 static void drt_gather(void)
 {
@@ -144,7 +165,7 @@ static void drt_gather(void)
     drt_nchains = drt_ntgt = 0;
     for (i = 0; i < fc_npatches(); i++) {
         uint32_t at, e, nd;
-        if ((len = fc_patch(i, drt_src, sizeof drt_src)) <= 0 || !(at = eng_section_at(drt_src, (uint32_t)len, ENG_SEC_FX))
+        if ((len = drt_patch(i, drt_src, sizeof drt_src)) <= 0 || !(at = eng_section_at(drt_src, (uint32_t)len, ENG_SEC_FX))
             || !(drt_src[7] & (ENG_FLAG_FX_BUS >> 8)))
             continue;
         for (k = 0, e = at + 1u; k < drt_src[at]; k++)
@@ -189,11 +210,12 @@ static void drt_splice_all(void)
     check("drawer rebuild: the factory set has drawers to splice (chains, instruments)", drt_nchains >= 4u && drt_ntgt >= 4u);
     for (t = 0; t < drt_ntgt; t++) {
         const uint32_t *home = drt_chain[drt_tgt_chain[t]], nh = drt_chain_n[drt_tgt_chain[t]];
-        if ((ls = fc_patch(drt_tgt_patch[t], drt_src, sizeof drt_src)) <= 0 || fc_patch_info(drt_tgt_patch[t], nm, 0, 0))
+        if ((ls = drt_patch(drt_tgt_patch[t], drt_src, sizeof drt_src)) <= 0 || fc_patch_info(drt_tgt_patch[t], nm, 0, 0))
             continue;
         cassia |= !strcmp(nm, "CASSIA 1");
         na = drt_wiring(drt_src, (uint32_t)ls, drt_tgt_own[t], drt_ca, tya);
-        for (c = 0; c < drt_nchains; c++) {
+        for (c = 0; c < drt_nchains; c += drt_packed ? 3u : 1u) {   /* (packed: every third chain; all 864 splices passed
+                                                         * when the form was new, and take as long as the rest of the suite) */
             const char *why = 0;
             if (c == drt_tgt_chain[t])
                 continue;
@@ -521,7 +543,7 @@ static int drt_refuse_walk(uint32_t sec, uint32_t fb, uint32_t flag, uint32_t of
             || !drt_a[at + off - 1u])
             continue;
         k = (uint32_t)ls;
-        if (drw_cab_take(drt_a, &k))
+        if ((drt_a[1] < ENG_SIDES && eng_raise(drt_a, &k, sizeof drt_a, ENG_SIDES)) || drw_cab_take(drt_a, &k, sizeof drt_a))
             continue;
         for (at = eng_section_at(drt_a, k, sec), ls = 0; ls < 256; ls++)
             drw_mm[ls] = (uint8_t)ls;
@@ -685,8 +707,80 @@ static void drt_older_rebuild(void)
     }
 }
 
+/* Fill every Mixer input from a Constant, in reverse destination order. Each cable has its own gain and offset:
+ * a misplaced side entry, including one crossing index 255 on a regroup, changes the values at that input. */
+static int drt_wide_values(const uint8_t *p, uint32_t len, uint32_t n)
+{
+    uint32_t i, s, key;
+    uint8_t c[4];
+    if (drw_ncab(p) != n || p[1] != (n > 255u ? ENG_CABLE16 : ENG_CABLE16 - 1u) || !eng_cables_grouped(p) || eng_load(p, len))
+        return 0;
+    for (i = 0; i < n; i++) {
+        drw_cable(p, len, i, c);
+        key = 6u * (c[2] - 1u) + c[3];
+        s = drw_side_of(p, len, i);
+        if (key >= ENG_MAX_CABLES || !s || p[s] != (ENG_SIDE_GAIN | ENG_SIDE_OFFSET)
+            || rd32(p + s + 1u) != (int32_t)(ENG_ONE - key) || rd32(p + s + 5u) != (int32_t)key)
+            return 0;
+    }
+    return 1;
+}
+
+static void drt_wide(void)
+{
+    uint8_t *p = drt_a, c[4] = {0}, x[8];
+    uint32_t i, len = 13u, cap = sizeof drt_a, key;
+    memset(p, 0, len);
+    p[0] = 0xA1;
+    p[1] = ENG_CABLE16 - 1u;
+    p[2] = 1u + (ENG_MAX_CABLES + 5u) / 6u;
+    for (i = 0; i < p[2]; i++) {
+        uint32_t ty = i ? T_MIXER : T_CONST;
+        p[len++] = (uint8_t)ty;
+        p[len++] = DEFS[ty].cvbase < 0 ? 0 : ENG_REC_TEMPLATE;
+    }
+    p[len++] = 0;                                    /* empty side section */
+    drw_claim();
+    check("drawer cables: the empty table opens", !drw_cab_take(p, &len, cap));
+    for (i = 0; i < ENG_MAX_CABLES; i++) {
+        key = ENG_MAX_CABLES - 1u - i;
+        c[2] = (uint8_t)(1u + key / 6u);
+        c[3] = (uint8_t)(key % 6u);
+        for (uint32_t b = 0; b < 4u; b++) {
+            x[b] = (uint8_t)((ENG_ONE - key) >> (8u * b));
+            x[4u + b] = (uint8_t)(key >> (8u * b));
+        }
+        if (drw_cab_add(c, ENG_SIDE_GAIN | ENG_SIDE_OFFSET, x, cap - len)) {
+            check("drawer cables: all scaled cables fit", 0);
+            return;
+        }
+        if (i == 254u) {
+            check("drawer cables: 255 scaled cables keep byte indices and their values",
+                  !drw_cab_put(p, &len, cap) && drt_wide_values(p, len, 255u));
+            check("drawer cables: a narrow grouped table reopens", !drw_cab_take(p, &len, cap));
+        }
+    }
+    check("drawer cables: refusing the 513th leaves all 512 scaled cables in place across a format raise",
+          drw_cab_add(c, 0, 0, cap - len) && !drw_cab_put(p, &len, cap) && drt_wide_values(p, len, ENG_MAX_CABLES));
+    if (drw_cab_take(p, &len, cap)) {
+        check("drawer cables: the wide grouped table reopens", 0);
+        return;
+    }
+    for (i = ENG_MAX_CABLES; i > 255u; i--)
+        drw_cab_del(i / 2u);
+    check("drawer cables: removing middle entries restores byte indices without shifting any retained gain or offset",
+          !drw_cab_put(p, &len, cap) && drt_wide_values(p, len, 255u));
+}
+
 static void drawer_suite(void)
 {
+    drt_wide();
+    drt_packed = 1;                                     /* (first the packed patches, then the rest as the firmware has them) */
+    drt_npacked = 0;
+    printf("      (the factory patches packed:)\n");
+    drt_splice_all();
+    check("drawer rebuild: the patches were packed", drt_npacked > 2u * drt_ntgt - 1u);
+    drt_packed = 0;
     drt_splice_all();
     drt_preset_load();
     drt_older_rebuild();

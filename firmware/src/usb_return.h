@@ -111,6 +111,25 @@ static int32_t ur_clip(int32_t x)
  * The gain glides sample by sample from the last call's to this one's, so
  * turning MASTER is no step (#1466); a stream starts at its gain. */
 static int32_t ur_gain;
+/* Only a primed stream needs the sample loop. Keep it out of the SRAM
+ * interrupt path used while the USB return is closed. */
+static __attribute__((noinline)) void ur_samples(int32_t *out, uint32_t n, uint32_t epoch, uint32_t r,
+                                                 int32_t g0, int32_t g1)
+{
+    /* the glide in 1/256 steps: exact at the last sample for an n that divides 256 (the ISR's 128) */
+    int32_t acc = g0 * 256, step = (g1 - g0) * 256 / (int32_t)n;
+    for (uint32_t i = 0; i < n; i++) {
+        int32_t gain = (acc += step) >> 8;
+        if (ur_epoch != epoch || !ur_alt) { ur_playing = 0; ur_r = ur_w; return; }
+        if (r == ur_w) { ur_playing = 0; ur_underruns++; break; }
+        uint32_t s = ur_ring[r & (UR_N-1u)];
+        out[2*i] = ur_clip(out[2*i] + (((int16_t)s * gain) >> 6));
+        out[2*i+1] = ur_clip(out[2*i+1] + (((int16_t)(s>>16) * gain) >> 6));
+        r++;
+        RING_PUBLISH();
+        ur_r = r;
+    }
+}
 static void ur_mix(int32_t *out, uint32_t n)
 {
     uint32_t epoch = ur_epoch, r = ur_r;
@@ -126,17 +145,5 @@ static void ur_mix(int32_t *out, uint32_t n)
         ur_playing = 1;
         g0 = g1;
     }
-    /* the glide in 1/256 steps: exact at the last sample for an n that divides 256 (the ISR's 128) */
-    int32_t acc = g0 * 256, step = (g1 - g0) * 256 / (int32_t)n;
-    for (uint32_t i = 0; i < n; i++) {
-        int32_t gain = (acc += step) >> 8;
-        if (ur_epoch != epoch || !ur_alt) { ur_playing = 0; ur_r = ur_w; return; }
-        if (r == ur_w) { ur_playing = 0; ur_underruns++; break; }
-        uint32_t s = ur_ring[r & (UR_N-1u)];
-        out[2*i] = ur_clip(out[2*i] + (((int16_t)s * gain) >> 6));
-        out[2*i+1] = ur_clip(out[2*i+1] + (((int16_t)(s>>16) * gain) >> 6));
-        r++;
-        RING_PUBLISH();
-        ur_r = r;
-    }
+    ur_samples(out, n, epoch, r, g0, g1);
 }

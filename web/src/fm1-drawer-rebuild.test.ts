@@ -21,7 +21,7 @@ import { drawerScope, effectSettings, rebuildDrawer, resolveEffects, type KnownE
 import { drawerPresetInfo, drawerPresetValues, splitDrawerValues } from './fx-preset-format';
 import { DEFS } from './modules';
 import { topOf, type Patch } from './patch';
-import { binaryPage, DEV_TABLE, DEVICE, encodePatch, LABEL_RULES, layout, toQ16 } from './patchbin';
+import { binaryPage, COUNTED, DEV_TABLE, DEVICE, encodePatch, LABEL_RULES, layout, toQ16 } from './patchbin';
 import { encodePresetV2, type EffectSettings } from './preset-v2';
 import { drawerPickPlan } from './preset-live';
 import { PRESETS } from './presets';
@@ -242,7 +242,7 @@ describe('#1738: a user drawer preset of another factory instrument\'s chain, it
   }
 });
 
-describe('#1735: the FM-1 rebuilds a drawer exactly when the editor counts the rebuilt patch within 3,840 B, its preset name kept (D-284, D-1807)', () => {
+describe('#1735: the FM-1 rebuilds a drawer exactly when the editor counts the rebuilt patch within 7,680 B, its preset name kept (D-284, D-1807)', () => {
   // (Cassia 1 as the editor sends it (format 73, no text table), Monolith D's chain picked on the FM-1 as its PRESET turn
   // picks it; each MIDI map adds 5 B, so the rebuilt patch walks across the edge. The editor counts 12 B for the
   // instrument's preset name whatever its length; the FM-1 used to rebuild a copy that fitted only without the name and
@@ -259,13 +259,18 @@ describe('#1735: the FM-1 rebuilds a drawer exactly when the editor counts the r
     const words = encodePresetV2({ values: preset.values, drawer: fx.map((e) => e.structure), settings: preset.settings });
     const rows = layout(probe).devs.find((d) => d.asm === id)!.pages.flatMap((pg) => pg.rows);
     const diffs: string[] = [];
+    // Fill exactly the extra sector: 6 header bytes, 2 empty patterns, 4 × 3 pattern bytes and 955 four-byte notes.
+    const patterns = [null, null, ...[238, 239, 239, 239].map(length => ({
+      notes: Array.from({ length }, (_, i) => ({ at: i >> 4, len: 1, note: 48 + (i & 15), vel: 90 })),
+    }))];
     let fits = 0, over = 0;
     for (let k = 0; k <= 8; k++) {
       const before = make();
+      before.modules.find((m) => m.type === 'steps')!.patterns = patterns;
       before.midiLearn = rows.slice(0, k).map((r, i) => ({ src: i + 1, module: r.module, param: r.param }));
       const ed = structuredClone(before);
       expect(applyPreset(ed, ed.assemblies!.find((x) => x.id === id)!, preset, true)).toBe(true);
-      const held = encodePatch(before), { base } = layout(ed), takes = base.bytes <= DEVICE.bytes;
+      const held = encodePatch(before, false, COUNTED), { base } = layout(ed), takes = base.bytes <= DEVICE.bytes;
       expect(base.v).toBe(held[1]);
       const ui = await Fm1Ui.create(bytes);
       expect(ui.load(held, 'CASSIA 1')).toBe(0);
@@ -276,7 +281,7 @@ describe('#1735: the FM-1 rebuilds a drawer exactly when the editor counts the r
       else over++;
       if (rebuilt !== takes) diffs.push(`${k} maps: the editor counts ${base.bytes} B, the FM-1 ${rebuilt ? `rebuilt it (${r.bin.length} B)` : 'did not rebuild it'}`);
       else if (rebuilt && !parseBinary(r.bin)?.extras.some((e) => e.preset === preset.name)) diffs.push(`${k} maps: the FM-1 left the preset name out`);
-      else if (rebuilt && r.bin.length !== encodePatch(ed).length) diffs.push(`${k} maps: the FM-1's copy is ${r.bin.length} B, the editor's ${encodePatch(ed).length} B`);
+      else if (rebuilt && r.bin.length !== encodePatch(ed, false, COUNTED, 1).length) diffs.push(`${k} maps: the FM-1's copy is ${r.bin.length} B, the editor's ${encodePatch(ed, false, COUNTED, 1).length} B`);
     }
     expect(diffs).toEqual([]);
     expect(fits).toBeGreaterThan(0);

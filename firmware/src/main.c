@@ -26,7 +26,7 @@ diag_t diag __attribute__((section(".noinit")));        /* (not static: see fm1_
 static volatile uint32_t diag_alive, diag_armed;      /* fm1_ms of the main loop's last pass; set once the loop runs */
 static struct { uint32_t p3, src, wdt; diag_t stall; fm1_crash_t crash; } diag_prev;   /* (m1_link.py diag reads it as u32s) */
 
-/* #273: the SRAM below the RAM region (app.ld .lowram: the reverb and chorus lines) and the two stacks. The boot proves
+/* #273: the SRAM below the RAM region (app.ld .lowram: the patch buffers and cable index) and the two stacks. The boot proves
  * .lowram word by word (two patterns, then zero) and paints both stacks with STACK_PAINT (on the stack it runs on, only
  * below its own frame); DIAG page 124 (tools/m1_link.py mem) reports the proof and how deep each stack has gone since boot.
  * The emulator reads the same paint (tools/emu/src/machine.rs PAINT). */
@@ -357,14 +357,14 @@ static uint32_t batt_us;                        /* the last battery read's time,
  *        shortest step between two (ns), the steps longer than 1 us with no audio ISR in them (TIMER5's interrupts),
  *        their total (ns), TIMER5's C bodies over the same time (ns) and their count, the audio ISRs that fell in it, the
  *        longest of those steps (ns);
- * pages 144..176 each module's time a half buffer (#802; modular.c mt_sum; m1_link.py modtime), read only:
+ * pages 144..176, 203..209 and 231..255: module times (#802; modular.c MT_SUM; m1_link.py modtime):
  *   144: starts a window (clears the sums) when none runs, else ends it; answers the halves counted, the patch's
- *        modules, 1 while a window runs
- *   145..176: four modules each (page 145 modules 0..3): the mean time a half of its copies on core 0's lane and on
+ *        modules, 1 while a window runs, module capacity
+ *   145..176, 203..209, 231..255: four modules each (starting at 0, 128, 156): mean time on core 0 and on
  *        core 1's, ns, over the last window
  * (page 177, TIMER5's parts, went in 1.38 for Bluetooth's flash: D-1378, D-1390) */
 static void settings_store(void);
-static bt_acc_t bt_last BT_POOL;                        /* the window DIAG page 132 took (pages 133..138 report it) */
+static bt_acc_t bt_last ENG_NOINIT;                     /* the window DIAG page 132 took (pages 133..138 report it) */
 static uint32_t bt_t5_in_n0 BT_POOL, bt_t5_out_n0 BT_POOL;      /* TIMER5's counts when the running window began */
 
 static uint32_t bt_ns(uint32_t sum, uint32_t n)        /* ticks (24 MHz) in total over n, in ns each */
@@ -672,24 +672,26 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         fm1_irq_on();
         return diag_words(out, v, 8);
     }
-    if (page >= 144u && page <= 176u) {         /* #802: each module's time a half (modular.c mt_sum) */
+    if ((page >= 144u && page <= 176u) || (page >= 203u && page <= 209u) || page >= 231u) {
         uint32_t v[8], k;
         if (page == 144u) {
             if (!mt_on) {
-                for (k = 0; k < MT_MODULES; k++)
-                    mt_sum[0][k] = mt_sum[1][k] = 0;
+                for (k = 0; k < MT_BANK; k++)
+                    mt_sum[0][k] = mt_sum[1][k] = mt_high[0][k] = mt_high[1][k] = 0;
                 mt_blocks = 0;
             }
             mt_on = (uint8_t)!mt_on;
             v[0] = mt_blocks;
             v[1] = E.nmod;
             v[2] = mt_on;
-            v[3] = v[4] = v[5] = v[6] = v[7] = 0;
+            v[3] = ENG_MAX_MODULES;
+            v[4] = v[5] = v[6] = v[7] = 0;
         } else
             for (k = 0; k < 4u; k++) {
-                uint32_t q = 4u * (page - 145u) + k;
-                v[2u * k] = mt_on ? 0u : bt_ns(mt_sum[0][q], mt_blocks);
-                v[2u * k + 1u] = mt_on ? 0u : bt_ns(mt_sum[1][q], mt_blocks);
+                uint32_t q = k + (page < 203u ? 4u * (page - 145u) :
+                                  page < 231u ? 128u + 4u * (page - 203u) : 156u + 4u * (page - 231u));
+                v[2u * k] = mt_on ? 0u : bt_ns(MT_SUM(0, q), mt_blocks);
+                v[2u * k + 1u] = mt_on ? 0u : bt_ns(MT_SUM(1, q), mt_blocks);
             }
         return diag_words(out, v, 8);
     }
@@ -908,7 +910,7 @@ static char label_buf[M1_NAME + 1];              /* the running patch's name (it
 /* SAVE, the editor's STORE: the running patch into its slot, its patterns 2..64 into the pattern store first (patlink.c
  * pl_commit, #1202), then the entries no patch links any more go (pl_gc). 0 saved; 1 saved with some pattern left in the
  * patch (the store full: STORE_FULL), 2 saved as it was before the patterns went (the patch could not take the links:
- * PATCH FULL); -1 / -2 not saved */
+ * PATCH FULL); -1 / -2 not saved, -3 not enough free bank space */
 static int m1_store(const uint8_t *patch, uint32_t len)
 {
     uint8_t set[SET_LEN];
@@ -920,11 +922,15 @@ static int m1_store(const uint8_t *patch, uint32_t len)
     (void)len;
     if (!flash_ok || !m1_cur_len || cur_preset >= M1_SLOTS)
         return -1;
+    if (!sl_room(cur_preset, 1u))
+        return -3;
     for (i = 0; i <= M1_NAME; i++)               /* the slot keeps its name; a patch from the editor or the fallback brings its own */
         name[i] = 0;
     for (i = 0; i < M1_NAME && src[i]; i++)
         name[i] = src[i];
-    rc = pl_commit(name, cur_preset);
+    rc = pl_commit(name, sl_commit_owner(cur_preset));
+    if (!sl_room(cur_preset, m1_cur_len))
+        return -3;
     if (store_write(cur_preset, name, m1_cur, m1_cur_len))
         return -2;
     pl_gc();
@@ -955,8 +961,8 @@ static void fallback_boot(void);
  * FM-1 Live's Big Screen (#1716, D-1376: borrowed, no RAM of its own) is to queue its rows here while
  * a viewer listens and bank_buf holds nothing (no palette switch, rebuilt drawer, SLOT_GET borrow or glide under way):
  * every other user takes it back first, bank_claim and m1_glide_area dropping the queue and asking for a full repaint,
- * which a patch change needs anyway. 3,840 bytes, of the 2 to 4 KB Big Screen asks */
-static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_POOL;
+ * which a patch change needs anyway. */
+static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_LOWRAM;
 _Static_assert(ENG_GLIDE_BYTES <= M1_PATCH_MAX, "a preset load's glides fit in bank_buf");
 static void drw_unwait(void);
 static void mir_drop(void);
@@ -1263,6 +1269,8 @@ static __attribute__((noinline)) int m1_slot_write(uint32_t slot, const char *na
     int rc;
     if (slot < M1_SLOTS && (smp_mask >> slot & 1u))
         return -2;                               /* (a sample's piece: SLOT answers S_USED, D-1601) */
+    if (!sl_room(slot, len))
+        return -3;
     rc = store_write(slot, name, p, len);
     if (!rc)
         pl_gc();
@@ -1282,12 +1290,16 @@ static int m1_slot_erase(uint32_t slot)
     pal_bank_changed();
     return rc;
 }
-static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uint32_t *len)   /* (not inlined: #1452) */
+static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format)
 {
     sl_hdr_t h;
     uint32_t i, piece = slot < bank_slots && (smp_mask >> slot & 1u);
-    if (!flash_ok || !(slot_used(slot) || piece) || sl_head(slot, &h, 0))
+    if (!flash_ok || !(slot_used(slot) || piece))
         return 0;
+    if (sl_head(slot, &h, 0))
+        return 1;                                /* occupied but unreadable: never offer to replace it as empty */
+    if (!piece)
+        (void)st_read(sl_sector_addr(sl_sec[slot]) + SL_PAYLOAD + 1u, format, 1u);
     *len = h.len;
     for (i = 0; i < M1_NAME; i++)
         name[i] = h.name[i];
@@ -1511,7 +1523,7 @@ static const char *bank_patterns(const char **then)
         fm1_wdt_feed();
         if (m1_apply(bank_buf, len) || m1_set_current(bank_buf, len))
             continue;
-        full |= pl_commit(name, s) != 0;
+        full |= pl_commit(name, sl_commit_owner(s)) != 0;
         if (m1_edited && !store_write(s, name, m1_cur, m1_cur_len))
             moved = 1;
     }
@@ -1917,7 +1929,8 @@ static __attribute__((noinline)) void save_state(void)   /* (not inlined: off pa
     rc = m1_store(m1_cur, m1_cur_len);
     if (rc >= 0)
         dn_rebase();
-    ui_msg(rc < 0 ? "ERROR" : rc == 0 && msg[0] ? msg : SAVED[rc], rc > 0 || str_len(msg) > 5u ? 3000 : 1500);   /* (SAVED alone: as ever) */
+    ui_msg(rc == -3 ? MSG_PAL_BANK_FULL : rc < 0 ? "ERROR" : rc == 0 && msg[0] ? msg : SAVED[rc],
+           rc != 0 || str_len(msg) > 5u ? 3000 : 1500);
 }
 
 static void led_glow(uint32_t id, int on)           /* the HAL's dim glow (~1/30 of lit) for a button's LED */
@@ -2233,6 +2246,14 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         panel_scan_status(fm1_in.pressed);
         pal_switch_poll();                              /* (a palette switch whose bar line came: the load, #1196) */
         drw_poll();                                     /* (a drawer rebuild whose bar line came: its switch, #1544) */
+        if (eng_overload == 1u && !eng_run && !pal_fade_stopped() && !eng_limiter_muted()) {
+            if (eng_transport_running())
+                midi_send_play(0xFCu, 0);
+            if (seq_rec)
+                seq_rec_off();
+            overload_retry();
+            leds_play();
+        }
         midi_drain();
         keys_poll();
         keys_report();
@@ -2299,6 +2320,7 @@ void fm1_cstart(void)
         *d = *s++;                               /* hot engine code (build.py FAST_TEXT, app.ld .fast_text) */
     for (d = _pool_start; d < _pool_end; d++)
         *d = 0;
+    zero_words(&bt_last, sizeof bt_last);       /* pages 133..138 can be read before the first snapshot */
     fm1_mailbox_clear();
     if (!update)                                /* the stock V15 supply setup (#735, Melodee's): interrupts off, the second
                                                  * core held, the RAM set up, before the peripherals. Update mode keeps the

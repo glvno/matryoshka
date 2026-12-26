@@ -4,7 +4,7 @@
 //! - the survey (tools/rig_cpu_survey.py): for each factory slot and each count of held notes, the slot loaded again
 //!   (TRS MIDI program change), the notes held for `--hold` ms, and every 500 ms the longest audio interrupt since the
 //!   last sample (DIAG page 127: `diag_us_peak` / `eng_us_max`) and the mean of `eng_us_last` over those 500 ms;
-//! - with `--modtime`, each module's time a half buffer (`m1_link.py modtime`, DIAG pages 144..176: `mt_on`, `mt_sum`,
+//! - with `--modtime`, each module's time a half buffer (`m1_link.py modtime`, DIAG 144: `mt_on`, `mt_sum`, `mt_high`,
 //!   `mt_blocks`): eight notes held for 1 s, then a window of `--window` ms;
 //! - with `--onset`, the blocks right after a chord one by one (#1773): each one's audio interrupt and module times.
 //!
@@ -19,7 +19,7 @@ use crate::smoke;
 
 const NOTES: [u8; 8] = [60, 64, 67, 71, 72, 76, 79, 83];
 const PLAY: u8 = 12;
-const MT_MODULES: u32 = 128;
+const MT_BANK: u32 = 128;
 
 /// The local and global symbols of a 32-bit little-endian ELF file: name -> address (a name defined twice with two
 /// addresses is left out).
@@ -134,8 +134,8 @@ fn slot_names(flash: &[u8]) -> Vec<(u32, String)> {
         if a + 64 > flash.len() {
             break;
         }
-        if word(a) != 0x3253_314D {
-            continue; // not a record ("M1S2": magic, id, seq, len, crc, name)
+        if !matches!(word(a), 0x3253_314D | 0x4857_314D) {
+            continue; // neither an M1S2 record nor the head of a two-sector patch
         }
         let (id, seq, name_at) = (word(a + 4), word(a + 8), a + 20);
         if id >= 64 {
@@ -172,9 +172,33 @@ struct Syms {
     eng_us_max: u32,
     diag_us_peak: u32,
     eng_shed_count: u32,
+    eng_overload: Option<u32>,
+    load_end: Option<u32>,
     mt_on: u32,
     mt_sum: u32,
+    mt_high: Option<u32>,
+    mt_count: Option<u32>,
     mt_blocks: u32,
+}
+
+impl Syms {
+    fn modules(&self) -> u32 {
+        if self.mt_high.is_some() { 2 * MT_BANK } else { MT_BANK }
+    }
+
+    fn counter(&self, lane: u32, q: u32) -> u32 {
+        let bank = if q < MT_BANK { self.mt_sum } else { self.mt_high.unwrap() };
+        bank + 4 * (lane * MT_BANK + q % MT_BANK)
+    }
+
+    fn clear_mt(&self, m: &mut Machine) {
+        for lane in 0..2 {
+            for q in 0..self.modules() {
+                m.soc.write32(self.counter(lane, q), 0);
+            }
+        }
+        m.soc.write32(self.mt_blocks, 0);
+    }
 }
 
 fn load(m: &mut Machine, slot: u32) -> Result<(), String> {
@@ -206,24 +230,50 @@ struct Play {
 fn bank_flash(path: &str) -> Result<Vec<u8>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let mut flash = crate::machine::installed_flash();
+    let mut used = 0;
     for (slot, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let (name, file) = line.split_once('\t').ok_or_else(|| format!("{path}: want NAME<TAB>FILE, got {line:?}"))?;
         if slot >= 48 || name.len() > 19 {
             return Err(format!("{path}: at most 48 slots, names of at most 19 bytes ({name})"));
         }
         let patch = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
-        let at = 0xA0000 + slot * 0x1000;
-        flash[at..at + 0x1000].copy_from_slice(&smoke::record(slot as u32, 1 + slot as u32, name, &patch, false));
+        let at = 0xA0000 + used * 0x1000;
+        let wide = patch.len() > 3840;
+        let sector = used + 2; // sectors 0 and 1 precede the main bank
+        used += if wide { 2 } else { 1 };
+        if patch.is_empty() || patch.len() > 7680 || used > 48 {
+            return Err(format!("{path}: {file} is empty or exceeds 7,680 bytes or the bank's 48 sectors"));
+        }
+        let id = slot as u32;
+        let bytes = if wide {
+            smoke::wide_record(id, id + 1, name, &patch, sector as u32)
+        } else {
+            smoke::record(id, id + 1, name, &patch, false)
+        };
+        flash[at..at + bytes.len()].copy_from_slice(&bytes);
     }
     Ok(flash)
 }
 
 /// One phase of the survey: (peaks every 500 ms, means of eng_us_last over each 500 ms, voices shed)
 fn phase(m: &mut Machine, s: &Syms, slot: u32, n: usize, hold: u64, run: bool) -> Result<(Vec<u32>, Vec<u32>, u32), String> {
+    // Program change is asynchronous. A successful load resets the shed count; sampling
+    // before that reset subtracts the previous patch's retirements from this patch's.
+    let previous = s.load_end.map(|addr| (addr, m.soc.read32(addr)));
     load(m, slot)?;
+    if let Some((addr, old)) = previous {
+        for _ in 0..500 {
+            m.run_for(1)?;
+            if m.soc.read32(addr) != old {
+                break;
+            }
+        }
+        if m.soc.read32(addr) == old {
+            return Err(format!("slot {slot}: load did not finish within 500 ms"));
+        }
+    }
     m.soc.write32(s.diag_us_peak, 0);
     m.soc.write32(s.eng_us_max, 0);
-    let shed0 = m.soc.read32(s.eng_shed_count);
     if run {
         m.tap(PLAY, 20, 0)?;
     }
@@ -244,7 +294,7 @@ fn phase(m: &mut Machine, s: &Syms, slot: u32, n: usize, hold: u64, run: bool) -
     if run {
         m.tap(PLAY, 20, 0)?;
     }
-    let shed = m.soc.read32(s.eng_shed_count).wrapping_sub(shed0);
+    let shed = m.soc.read32(s.eng_shed_count);
     m.run_for(100)?;
     Ok((peaks, means, shed))
 }
@@ -271,10 +321,7 @@ fn modtime(m: &mut Machine, s: &Syms, slot: u32, play: &Play) -> Result<(u32, Ve
         }
         t.prof_on = true;
     }
-    for k in 0..2 * MT_MODULES {
-        m.soc.write32(s.mt_sum + 4 * k, 0);
-    }
-    m.soc.write32(s.mt_blocks, 0);
+    s.clear_mt(m);
     let mut isr = 0u64;
     for _ in 0..window {
         m.run_for(1)?;
@@ -286,15 +333,19 @@ fn modtime(m: &mut Machine, s: &Syms, slot: u32, play: &Play) -> Result<(u32, Ve
     }
     let blocks = m.soc.read32(s.mt_blocks);
     let mut rows: Vec<[u64; 2]> = Vec::new();
-    for q in 0..MT_MODULES {
+    for q in 0..s.modules() {
         let mut ns = |lane: u32| {
-            let sum = m.soc.read32(s.mt_sum + 4 * (lane * MT_MODULES + q)) as u64;
+            let sum = m.soc.read32(s.counter(lane, q)) as u64;
             if blocks == 0 { 0 } else { sum * 125 / (3 * blocks as u64) } // main.c bt_ns: 24 MHz ticks
         };
         rows.push([ns(0), ns(1)]);
     }
-    while rows.last().is_some_and(|r| r[0] == 0 && r[1] == 0) {
-        rows.pop();
+    if let Some(addr) = s.mt_count {
+        rows.truncate(m.soc.read8(addr) as usize);
+    } else {
+        while rows.last() == Some(&[0, 0]) {
+            rows.pop();
+        }
     }
     keys(m, &play.keys, false)?;
     if play.run {
@@ -318,7 +369,7 @@ struct Blocks {
 
 impl Blocks {
     fn sums(m: &mut Machine, s: &Syms) -> Vec<u32> {
-        (0..2 * MT_MODULES).map(|k| m.soc.read32(s.mt_sum + 4 * k)).collect()
+        (0..s.modules()).flat_map(|q| [m.soc.read32(s.counter(0, q)), m.soc.read32(s.counter(1, q))]).collect()
     }
 
     /// one ms on; a block row when a block ended in it
@@ -330,9 +381,13 @@ impl Blocks {
         }
         let now = Self::sums(m, s);
         let ns = |k: usize| now[k].wrapping_sub(self.sums[k]) as u64 * 125 / 3; // 24 MHz ticks
-        let mut mods: Vec<String> = (0..MT_MODULES as usize).map(|q| format!("[{},{}]", ns(q), ns(MT_MODULES as usize + q))).collect();
-        while mods.last().is_some_and(|c| c == "[0,0]") {
-            mods.pop();
+        let mut mods: Vec<String> = (0..now.len()).step_by(2).map(|q| format!("[{},{}]", ns(q), ns(q + 1))).collect();
+        if let Some(addr) = s.mt_count {
+            mods.truncate(m.soc.read8(addr) as usize);
+        } else {
+            while mods.last().is_some_and(|c| c == "[0,0]") {
+                mods.pop();
+            }
         }
         self.rows.push(format!("{{\"ms\":{at},\"blocks\":{},\"isr_us\":{},\"modules_ns\":[{}]}}", b - self.b, m.soc.read32(s.eng_us_last), mods.join(",")));
         self.b = b;
@@ -367,10 +422,7 @@ fn onset(m: &mut Machine, s: &Syms, funcs: &[(u32, u32, String)], slot: u32, nam
     m.run_for(play.settle)?;
     m.soc.write8(s.mt_on, 1);
     m.run_for(5)?; // (as modtime: clear once every span in progress has ended)
-    for k in 0..2 * MT_MODULES {
-        m.soc.write32(s.mt_sum + 4 * k, 0);
-    }
-    m.soc.write32(s.mt_blocks, 0);
+    s.clear_mt(m);
     let mut bl = Blocks { b: 0, sums: Blocks::sums(m, s), rows: Vec::new() };
     bl.blocks(m, s, 2, -100)?;
     bl.rows.clear();
@@ -463,8 +515,12 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
             eng_us_max: sym("eng_us_max")?,
             diag_us_peak: sym("diag_us_peak")?,
             eng_shed_count: sym("eng_shed_count")?,
+            eng_overload: syms.get("eng_overload").copied(),
+            load_end: syms.get("ld_t").map(|addr| addr + 4 * LOAD_PHASES.len() as u32),
             mt_on: mt("mt_on")?,
             mt_sum: mt("mt_sum")?,
+            mt_high: syms.get("mt_high").copied(),
+            mt_count: syms.get("mt_count").copied(),
             mt_blocks: mt("mt_blocks")?,
         })
     })() {
@@ -561,6 +617,13 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
                     f.push(format!("\"n{n}_samples\":{}", list(&peaks)));
                     f.push(format!("\"n{n}_mean_us\":{}", list(&means)));
                     f.push(format!("\"n{n}_shed\":{shed}"));
+                    if let Some(addr) = s.eng_overload {
+                        let muted = m.soc.read8(addr);
+                        f.push(format!("\"n{n}_ovl\":{muted}"));
+                        if muted != 0 {
+                            eprintln!("slot {slot}: {n} notes: muted (reason {muted})");
+                        }
+                    }
                     eprintln!("{slot:2} {name:20} {n} notes: peak {} us, mean {} us{}", peaks.iter().max().unwrap_or(&0), means.last().unwrap_or(&0), if shed > 0 { format!(", {shed} shed") } else { String::new() });
                 }
                 f.push("\"budget_us\":2902".into());

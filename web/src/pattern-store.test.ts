@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, validatePatch, type ModuleInst, type Patch } from './patch';
-import { DEVICE, deviceBudget, encodePatch, FLAG_LINKS, FLAG_PATTERNS, FORMAT_1_27, FORMAT_LINKS, layout, linkPlan, linkRecord, lockRecord, patternOneSpills, patternRecord, SECTION_FORMATS, VERSION, type LinkStore } from './patchbin';
+import { PATCH_HALF, deviceBudget, encodePatch, FLAG_LINKS, FLAG_PATTERNS, FORMAT_1_27, FORMAT_LINKS, layout, linkPlan, linkRecord, lockRecord, patternOneSpills, patternRecord, SECTION_FORMATS, VERSION, type LinkStore } from './patchbin';
 import { buildFactoryBank } from './factory-bank';
 import { applyPayload, autoName, decodePayload, encodePayload, entryName, fnv, FNV0, fromHex, layoutOf, legacyFactoryStore, loadedLength, patternFile, payloadHash, payloadIs, portablePatch, readPatternFile, storedName, storePlan, withLinks } from './pattern-store';
 import LEGACY_FACTORY_PATTERNS from './factory-store.json';
@@ -356,15 +356,15 @@ describe('format 59: stored pattern links', () => {
     });
     [a, b, ...more].forEach((m, i) => { m.notes = Array.from({ length: 256 }, (_, j) => n(j >> 4, 1, 20 + 16 * i + (j & 15))); });   // (4 x 256 words)
     const bytes = (store: 'every' | 'spill'): number => deviceBudget(p, 0, store).items.find((i) => i.key === 'bytes')!.used;
-    expect(bytes('every')).toBeGreaterThan(DEVICE.bytes);
-    expect(bytes('spill')).toBeLessThanOrEqual(DEVICE.bytes);
+    expect(bytes('every')).toBeGreaterThan(PATCH_HALF);
+    expect(bytes('spill')).toBeLessThanOrEqual(PATCH_HALF);
     expect(patternOneSpills(p)).toBe(true);
     expect(storePlan(p, [], p.name, false).put.flatMap((e) => e.ps)).not.toContain(0);
     expect(storePlan(p, [], p.name, true).put.flatMap((e) => e.ps)).toContain(0);
     const bin = encodePatch(p, false, 0, 0, 'spill');
     expect(bin[1]).toBe(FORMAT_1_27);
     expect(flags(bin) & FLAG_LINKS).toBe(FLAG_LINKS);
-    expect(bin.length).toBeLessThanOrEqual(DEVICE.bytes);
+    expect(bin.length).toBeLessThanOrEqual(PATCH_HALF);
   });
 
   it('a send reuses an entry of the same payload (hash and length), else makes one named after the patch', () => {

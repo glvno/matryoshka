@@ -93,6 +93,7 @@ interface ListRule {
   what: (n: number) => string;
 }
 const byName = (e: Entry): string => String(e.name ?? '');
+const backupSlot = (e: Entry): string => `${e.slot}\n${e.name}\n${e.binary}\n${JSON.stringify(e.patterns ?? [])}`;
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
 /** the lists merged entry by entry; any other key is a value of its own */
 const LISTS: Record<string, ListRule> = {
@@ -106,7 +107,7 @@ const LISTS: Record<string, ListRule> = {
   'matryoshka.bank-over': { id: byName, what: (n) => plural(n, 'browser-only bank patch', 'browser-only bank patches') },
   'matryoshka.tutorial.variations': { id: (e) => String(e.id ?? ''), what: (n) => plural(n, 'tutorial variation') },
   // the FM-1 bank backup's slots and kept pattern copies (bank-backup.ts): an identical one is not added twice
-  'matryoshka.bank-backup': { id: (e) => `${e.slot}\n${e.name}\n${e.binary}`, body: (e) => `${e.slot}\n${e.name}\n${e.binary}`, what: (n) => plural(n, 'FM-1 bank backup slot') },
+  'matryoshka.bank-backup': { id: backupSlot, body: backupSlot, what: (n) => plural(n, 'FM-1 bank backup slot') },
   'matryoshka.kept-patterns': { id: (e) => `${e.name}\n${e.payload}`, what: (n) => plural(n, 'kept pattern copy', 'kept pattern copies') },
 };
 /** the values with a name of their own in the summary; the rest are settings */

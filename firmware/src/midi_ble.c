@@ -496,11 +496,23 @@ static int ble_tables(void)
     return 0;
 }
 
+/* this FM-1's address, the same from the first read on, the radio started or not (device_settings.c tells it to the editor) */
+static void ble_addr_make(void)
+{
+    uint32_t i, k, h = 0x811C9DC5u;
+    for (i = 0; i < 6u; i++) {          /* FNV-1a over the flash's unique ID, then a step per octet */
+        for (k = 0; k < 16u; k++)
+            h = (h ^ fl_uid[k] ^ (i << 4)) * 0x01000193u;
+        ble_addr[i] = (uint8_t)(h >> 24);
+    }
+    ble_addr[5] |= 0xC0u;               /* random static (Core Vol 6 Part B 1.3.2.1) */
+}
+
 /* the first start of this boot (main loop, after the boot is up; D-1383): what the previous run's start left, the VM
  * read, the address, the two vectors attached masked */
 static void ble_arm(void)
 {
-    uint32_t i, h = 0x811C9DC5u, ie, step;
+    uint32_t ie, step;
     struct ble_vm_info seen;
     fm1_ble_crumb_boot();               /* (the crumb survives a warm reset: the previous run's last step -> prev) */
     step = fm1_ble_bc.prev >> 16 & 0xFFu;
@@ -513,13 +525,7 @@ static void ble_arm(void)
         ble_trims = sdk;
         fm1_rf_cal_on = 1;
     }
-    for (i = 0; i < 6u; i++) {          /* FNV-1a over the flash's unique ID, then a step per octet */
-        uint32_t k;
-        for (k = 0; k < 16u; k++)
-            h = (h ^ fl_uid[k] ^ (i << 4)) * 0x01000193u;
-        ble_addr[i] = (uint8_t)(h >> 24);
-    }
-    ble_addr[5] |= 0xC0u;               /* random static (Core Vol 6 Part B 1.3.2.1) */
+    ble_addr_make();
     ie = fm1_icfg();
     fm1_irq_off();
     if (fm1_guard_top_locked()) {       /* the vector table is in the top of RAM fm1_main locked: a write there faults */

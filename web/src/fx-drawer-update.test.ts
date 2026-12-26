@@ -143,6 +143,21 @@ describe('Update FX drawer: which drawers, the line, the refusal, the Library', 
     expect(catchUpOffer(p)?.kind).not.toBe('drawer');
     expect(updateFxDrawer(p, asm)).toBeNull();
   });
+  it("recognises Cassia 1's 1.32 slot without its Scope and with mod vib still on the vibrato page", async () => {
+    const p = FM1_PRESETS['Cassia 1']();
+    const a = p.assemblies!.find((x) => drawerScope(p, x))!;
+    const d = todayDrawer(p, a)!;
+    olderForm(p, a.id, olderDrawers(d.base, d.effects).find((f) => f.compressor)!);
+    const rows = a.params;
+    const mod = rows.find((r) => r.label === 'mod vib')!;
+    rows.splice(rows.indexOf(mod), 1);
+    rows.splice(rows.findIndex((r) => r.label === 'glide'), 0, mod);
+    const read = await readFm1Bin({ getPattern: async () => null }, encodePatch(p), 'CASSIA 1');
+    const before = read!.patch;
+    const result = updateFxDrawersIn(before)!;
+    expect(result.updated.map((u) => u.added)).toEqual([[factoryCompressorName('Cassia 1')]]);
+    expect(changed(before, result.patch, result.updated[0])).toBeNull();
+  });
   it('updateFxDrawersIn leaves its patch as it was', () => {
     const { p } = hera(), before = text(p);
     expect(updateFxDrawersIn(p)?.updated).toHaveLength(1);

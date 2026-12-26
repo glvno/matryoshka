@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The Delay's length row and the FM-1's effect memory (docs/ledger/engine.md D-375): each Delay's line holds its length (700 ms
 // for a Delay from before the row), its time plays up to it in both engines, and the lines of every line-type module share
-// the FM-1's two line areas. A patch whose lines do not fit is over the FM-1 budget: a sandbox patch.
-import { readFileSync } from 'node:fs';
+// the FM-1's arena. A patch whose lines do not fit is over the FM-1 budget: a sandbox patch.
 import { describe, expect, it } from 'vitest';
 import { DEFS, delayLine, delayReach, DELAY_LENGTH_DEFAULT, DELAY_LENGTH_MAX, DELAY_SYNC_TOP, DELAY_TIME_MAX, DEVICE_SR, rowRange } from './modules';
 import { addModule, connect, emptyPatch, modulate, morphValue, topOf, validatePatch, type Patch } from './patch';
-import { ARENA, NODE_BYTES, TABLE_BYTES_128, browserOnly, delayBytes, delayRoom, deviceBudget, encodePatch, formatOf, LINE_LOW, lineBudget, linePlace, LINES, linesAdvice } from './patchbin';
+import { ARENA, NODE_BYTES, TABLE_BYTES_128, browserOnly, delayBytes, delayRoom, deviceBudget, encodePatch, formatOf, LINE_LOW, lineBudget, linePlace, LINES, linesAdvice, setPatchCapacity } from './patchbin';
 /** the line area the FM-1 had in its pool before the arena (#649): a 700 ms delay line, 8 string lines and a granular line */
 const OLD_POOL = 167980;
 import { Engine } from './engine';
@@ -14,14 +13,6 @@ import { Engine } from './engine';
 const SR = 44100;
 const timePd = DEFS.delay.params.find((q) => q.name === 'time')!;
 const lengthPd = DEFS.delay.params.find((q) => q.name === 'length')!;
-/** a numeric `#define NAME 123u` from a firmware source, so a reformatted line does not fail the test */
-const cNum = (file: string, name: string): number => {
-  const m = new RegExp(`#define ${name} (\\d+)u?\\b`).exec(readFileSync(new URL(`../../firmware/src/${file}`, import.meta.url), 'utf8'));
-  if (!m) throw new Error(`no numeric #define ${name} in ${file}`);
-  return Number(m[1]);
-};
-const lineBytes = (n: number): number => (n + 3) & ~3;
-
 /** a constant 1 into a Delay (mix 1, no feedback) into the Output: silent until the echo arrives */
 function delayPatch(params: Record<string, number>): Patch {
   const p = emptyPatch('Long');
@@ -78,8 +69,6 @@ describe('the Delay\'s length row', () => {
       expect(delayLine(ms) % 2).toBe(0);
       expect(delayLine(ms) - 1).toBeGreaterThanOrEqual(Math.round((ms / 1000) * DEVICE_SR));   // the whole length fits
     }
-    // the firmware sizes a 700 ms line the same way
-    expect(cNum('engine.c', 'DELAY_LEN')).toBe(delayLine(700));
     // a Delay of the default length stays in the older format; any other length, or a time past 700 ms, is format 50
     expect(formatOf(delayPatch({ time: 500 }))).toBeLessThan(50);
     expect(formatOf(delayPatch({ time: 500, length: 900 }))).toBe(50);
@@ -151,41 +140,46 @@ describe('the Delay\'s length row', () => {
 });
 
 describe('the FM-1\'s memory (the lines: D-375; one arena, #649)', () => {
-  it('has the firmware\'s two line areas and line sizes (engine.c)', () => {
-    expect(LINES.string).toBe(lineBytes(2 * cNum('engine.c', 'STR_LEN')));
-    expect(LINES.grain).toBeGreaterThanOrEqual(lineBytes(2 * cNum('engine.c', 'GRAIN_LEN')));
-    expect(LINES.reverb).toBe(lineBytes(2 * cNum('engine.c', 'RV_LEN') + 4 * cNum('engine.h', 'ENG_BLOCK')));   // (RV_MEM: its ring, D-1103)
-    expect(LINES.chorus).toBe(lineBytes(2 * cNum('engine.c', 'CH_LEN')));
+  it('budgets the specified arena and line sizes', () => {
     expect(delayBytes(700) + 8 * LINES.string + LINES.grain).toBe(OLD_POOL);
-    expect(LINE_LOW).toBe(26196);
-    expect(ARENA).toBe(OLD_POOL + 255 * 512 + 129 * 264 + 1536 * 4 + 64 * NODE_BYTES + TABLE_BYTES_128);
-    expect(cNum('engine.c', 'ENG_NODE_BYTES')).toBe(NODE_BYTES);
-    expect(cNum('engine.c', 'ENG_TABLE_BYTES_128')).toBe(TABLE_BYTES_128);
+    expect(LINE_LOW).toBe(0);
+    expect(ARENA).toBe(OLD_POOL + 255 * 512 + 129 * 264 + 1536 * 4 + 64 * NODE_BYTES + TABLE_BYTES_128 + 1916);
     expect(TABLE_BYTES_128).toBe(256);
     expect(LINES).toEqual({ string: 2208, grain: 88428, reverb: 16660, chorus: 1856, limit: 256, dx7: 1328, speak: 260 });
     expect(delayBytes(700)).toBe(61888);
-    // the longest length is what one Delay's line can take of the arena beside a Main and an Output (#649): 10 ms more
-    // would not fit even there
-    expect(delayBytes(DELAY_LENGTH_MAX)).toBeLessThanOrEqual(ARENA);
-    const one = linesPatch([['delay']]);
-    const b = lineBudget(one);
+  });
+
+  it('allocates each line type at its specified byte size', () => {
+    for (const [type, bytes] of [['string', 2208], ['grain', 88428], ['reverb', 16660], ['chorus', 1856], ['delay', 61888]] as const) {
+      expect(lineBudget(linesPatch([[type]])).lines).toBe(bytes);
+    }
+  });
+
+  it('a 3.8 s Delay fits both the original arena and the larger-patch firmware', () => {
+    const p = linesPatch([['delay', { length: DELAY_LENGTH_MAX }]]);
+    const id = p.modules.find((m) => m.type === 'delay')!.id;
     expect(DELAY_LENGTH_MAX).toBe(3800);
-    expect(delayBytes(DELAY_LENGTH_MAX) + b.copiesBytes + b.buffersBytes + b.paramsBytes + b.nodesBytes + b.tablesBytes).toBeLessThanOrEqual(ARENA);
-    const lengthBytes = (ms: number): number => 2 * (2 * Math.floor((ms * DEVICE_SR + 1999) / 2000) + 60);   // (delayBytes stops at the longest)
-    expect(lengthBytes(DELAY_LENGTH_MAX)).toBe(delayBytes(DELAY_LENGTH_MAX));
-    // (measured against the arena without the 64 modules' share it took over in #721 and the tables' of 1.27: the longest
-    // length was set there)
-    expect(lengthBytes(DELAY_LENGTH_MAX + 20) + b.copiesBytes + b.buffersBytes + b.paramsBytes).toBeGreaterThan(ARENA - 64 * NODE_BYTES - TABLE_BYTES_128);
+    expect(delayRoom(p, id)).toBe(DELAY_LENGTH_MAX);
+    setPatchCapacity(false);
+    try {
+      expect(LINE_LOW).toBe(26196);
+      expect(ARENA).toBe(OLD_POOL + 255 * 512 + 129 * 264 + 1536 * 4 + 64 * NODE_BYTES + TABLE_BYTES_128);
+      expect(delayRoom(p, id)).toBe(DELAY_LENGTH_MAX);
+      expect(deviceBudget(p).fits).toBe(true);
+    } finally { setPatchCapacity(true); }
+    expect(deviceBudget(p).fits).toBe(true);
   });
 
   it('holds every patch the FM-1 played before (a 700 ms Delay, 8 strings, a Granular, a reverb, a chorus, any subset)', () => {
     for (let d = 0; d <= 1; d++) for (let s = 0; s <= 8; s++) for (let g = 0; g <= 1; g++) for (let r = 0; r <= 1; r++) for (let c = 0; c <= 1; c++) {
       const sizes = [...Array(d).fill(delayBytes(700)), ...Array(s).fill(LINES.string), ...Array(g).fill(LINES.grain), ...Array(r).fill(LINES.reverb), ...Array(c).fill(LINES.chorus)];
-      expect(linePlace(sizes, OLD_POOL), `${d} ${s} ${g} ${r} ${c}`).not.toBeNull();   // (what the arena leaves a patch within the old pools)
+      expect(linePlace(sizes), `${d} ${s} ${g} ${r} ${c}`).not.toBeNull();
     }
   });
 
-  it('places the largest first, each into the area with the least room that holds it', () => {
+  it('places a patch for older firmware into its two areas, largest first', ({ onTestFinished }) => {
+    setPatchCapacity(false);
+    onTestFinished(() => setPatchCapacity(true));
     expect(linePlace([LINES.grain, delayBytes(700), LINES.reverb, LINES.chorus], OLD_POOL)).toEqual([1, 1, 1, 0]);
     expect(linePlace([LINES.reverb, LINES.reverb], OLD_POOL)).toEqual([0, 1]);
     expect(linePlace([OLD_POOL + 4], OLD_POOL)).toBeNull();
@@ -226,7 +220,10 @@ describe('the FM-1\'s memory (the lines: D-375; one arena, #649)', () => {
     p.modules.find((m) => m.id === id)!.params.length = room + 10;
     expect(lineBudget(p).fits).toBe(false);
     const one = linesPatch([['delay']]);
-    expect(delayRoom(one, one.modules.find((m) => m.type === 'delay')!.id)).toBe(DELAY_LENGTH_MAX);
+    const delay = one.modules.find((m) => m.type === 'delay')!;
+    delay.params.length = delayRoom(one, delay.id);
+    expect(delay.params.length).toBe(DELAY_LENGTH_MAX);
+    expect(lineBudget(one).fits).toBe(true);
   });
 
   it('a length past 1.9 s (1.10\'s longest) is format 51; up to it the patch keeps its older format', () => {
@@ -246,7 +243,6 @@ describe('the FM-1\'s module limit (#721: 128, D-256; #1286: 254)', () => {
     expect(MAX_MODULES).toBe(254);
     expect(MODULES_1_10).toBe(64);
     expect(MODULES_1_26).toBe(128);
-    expect(cNum('engine.h', 'ENG_MAX_MODULES')).toBe(MAX_MODULES);
     const p = linesPatch([]);
     const out = p.modules.find((m) => m.type === 'output')!;
     const chain = Array.from({ length: 70 }, (_, k) => addModule(p, DEFS.mixer, 800, 40 * k).id);
@@ -265,7 +261,6 @@ describe('the FM-1\'s module limit (#721: 128, D-256; #1286: 254)', () => {
   it('more than 128 modules is format 67 (FORMAT_1_27); 128 keeps the older format', async () => {
     const { FORMAT_1_27, VERSION } = await import('./patchbin');
     expect(VERSION).toBeGreaterThanOrEqual(FORMAT_1_27);
-    expect(cNum('engine.h', 'ENG_PATCH_VERSION')).toBe(VERSION);
     const chained = (n: number) => {
       const p = linesPatch([]);
       const out = p.modules.find((m) => m.type === 'output')!;

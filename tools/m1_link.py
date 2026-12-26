@@ -83,7 +83,7 @@
                                            the same span (MIDI Start, then Stop); --json: the raw values too. Reads
                                            only, except that page 139 holds the main loop 5 ms)
   tools/m1_link.py modtime [SECONDS] [--notes N] [--patch NAME] [--run] [--json FILE]
-                                          (#802, DIAG pages 144..176: each module's time a half buffer on the FM-1 over
+                                          (#802, DIAG 144: each module's time a half buffer on the FM-1 over
                                            SECONDS (default 3), on core 0's lane and on core 1's; --patch, --notes and
                                            --run as blocktime; --json: the raw values. Reads only. On firmware 1.22..1.37
                                            the first 12 modules read the MIDI clock-in log's bytes instead, #1722)
@@ -586,7 +586,7 @@ def bank_command(link, a, ask=input, out=print):
         for slot in range(slots):
             p = link.ask(frame(0x15, [slot]), (0x42, slot))
             if p[1]:
-                used += 1
+                used += 2 if p[1] == 1 and (p[2] | p[3] << 8) > 3840 else 1
                 name = bytes(x for x in p[4:24] if 32 <= x < 127).decode()
                 out(f"slot {slot + 1:02d}  {name}  ({p[2] | p[3] << 8} bytes)")
         out(f"{used} of {slots} slots used" + ("" if used else ": the next boot writes the factory patches again"))
@@ -721,7 +721,8 @@ def main():
         sys.exit(__doc__)
     if a[0] == "info":
         p = link.ask(frame(0x01), (0x41,))
-        print(f"protocol {p[0]}, max modules {p[1]}, max cables {p[2]}, flash {'ok' if p[3] & 1 else 'no'}, "
+        capacity, cables = (p[29] | p[30] << 8, p[31] | p[32] << 8) if len(p) >= 33 else (3840, p[2])
+        print(f"protocol {p[0]}, max modules {p[1]}, max cables {cables}, max patch bytes {capacity}, flash {'ok' if p[3] & 1 else 'no'}, "
               f"patch {'loaded' if p[3] & 2 else 'none'}, delays {p[4]}"
               + (", editor IGNORE" if p[3] & 8 else "")     # (INFO flags bit 3, #702, D-484: GLO > LINK > CONNECTIONS > EDITOR)
               # (feature bit 50, byte 27 bit 2: INFO flags bit 4 says the image's controls layout, D-1962)
@@ -729,9 +730,7 @@ def main():
               + (f", firmware {p[9]}.{p[10]}.{p[11]}{' (a dev or CI build)' if not any(p[9:12]) else ''}" if len(p) >= 12 else ""))
     elif a[0] == "upload":
         data = open(a[1], "rb").read()
-        for seq, off in enumerate(range(0, len(data), 384)):
-            part = data[off:off + 384]
-            link.ack(frame(0x10, [seq & 0x7F, off & 0xFF, off >> 8, len(data) & 0xFF, len(data) >> 8, *part]), 0x10)
+        upload_chunks(link, data)
         c = crc16(data)
         link.ack(frame(0x11, [len(data) & 0xFF, len(data) >> 8, c & 0xFF, c >> 8]), 0x11)
         print(f"uploaded {len(data)} bytes")
@@ -1392,8 +1391,12 @@ def fpubench(link, a):
         print(f"raw values: {a[a.index('--json') + 1]}")
 
 
+# Four modules per page. Keep the benchmark, palette and Bluetooth diagnostics out of the readout.
+MT_PAGES = (*range(145, 177), *range(203, 210), *range(231, 256))
+
+
 def modtime(link, a):
-    """DIAG pages 144..176 (main.c m1_diag, modular.c mt_sum): each module's mean time a half over one window of SECONDS,
+    """DIAG 144 (main.c m1_diag, modular.c MT_SUM): each module's mean time a half over one window of SECONDS,
     on core 0's lane and on core 1's, optionally on a factory patch with notes held"""
     import json
     secs, held, patch, out, run = window_args(a)
@@ -1411,10 +1414,16 @@ def modtime(link, a):
         page(144)                                      # the window starts here
         time.sleep(secs)
         w = page(144)
+        if len(w) < 8:
+            sys.exit("incomplete module timer header")
         nmod = w[1]
         rows = []
-        for pg in range(145, 145 + (nmod + 3) // 4):
+        if nmod > min(w[3] or 128, 4 * len(MT_PAGES)):
+            sys.exit(f"module timer cannot cover all {nmod} modules on this firmware")
+        for pg in MT_PAGES[:(nmod + 3) // 4]:
             x = page(pg)
+            if len(x) < 8:
+                sys.exit(f"incomplete module timer page {pg}")
             rows += [(x[2 * i], x[2 * i + 1]) for i in range(4)]
         rows = rows[:nmod]
     finally:

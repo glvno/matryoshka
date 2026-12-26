@@ -24,8 +24,8 @@
 #define M1_NAME 20u
 #define M1_SLOTS 64u
 static uint32_t bank_slots = M1_SLOTS;  /* (proto.c's) */
-static uint8_t m1_up[3840];             /* (proto.c's: the store's scan keeps half its table there) */
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
+static uint8_t m1_up[M1_PATCH_MAX];
 #define ENG_POOL
 #include "../src/device_identity.h"
 static uint8_t flash[0x100000];
@@ -253,6 +253,7 @@ static void cur_boot(void)               /* main.c: device_identity_boot, then p
 {
     sl_hdr_t h;
     memset(di_name, 0, sizeof di_name); di_level = 50;
+    sl_next = 0;                        /* a real boot starts with a zeroed wear cursor, independent of earlier cases */
     sl_scan();
     if (!sl_head(SL_SETTINGS, &h, 0)) (void)di_unpack((const uint8_t *)h.name);
     pt_claim();
@@ -352,6 +353,7 @@ int main(void)
         char nm[17];
         wipe();
         cur_boot();
+        sl_layout(&SL_L60);
         for (uint32_t id = 0; id < 49u; id++) {       /* (each its own: two alike past slot 48 count once, sl_twin) */
             patch[1] = (uint8_t)id;
             assert(!sl_write(id, "P", patch, sizeof patch));

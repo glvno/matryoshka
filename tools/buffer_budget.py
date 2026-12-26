@@ -33,6 +33,7 @@ def main():
         'recovered-sched': [],
         'recovered-sched-poison': ['-DENG_POISON'],
         'compiled': ['-DENG_AOT=1'],
+        'compiled-reference': ['-DENG_AOT=1', '-DENG_BUF_REUSE=0'],
         'reference': ['-DENG_ARENA_EXTRA=65536u', '-DENG_BUF_REUSE=0', '-DENG_SCHED=0'],
     }
     for name, flags in variants.items():
@@ -58,7 +59,12 @@ def main():
                     continue
                 assert got.returncode == 0, (fixture['name'], name, got.stderr)
                 result = json.loads(got.stdout)
-                expected_physical = fixture['values'] if variant in ('separate', 'reference') or result['compiledGuard'] else fixture['physical']
+                if variant in ('separate', 'reference', 'compiled-reference') or result['compiledGuard']:
+                    expected_physical = fixture['values']
+                elif variant == 'compiled':
+                    expected_physical = fixture['compiledPhysical']
+                else:
+                    expected_physical = fixture['physical']
                 assert result['values'] == fixture['values'], (fixture['name'], name, 'values')
                 free = fixture['sharedArenaBeforeLines'] if variant.startswith('recovered') else fixture['arenaBeforeLines']
                 if variant == 'reference':
@@ -79,8 +85,12 @@ def main():
                 runs[name] = result
         if fixture['name'] == 'compiled-fallback':
             assert runs['compiled-0']['compiledGuard'] == 1 and runs['compiled-0']['compiledInstances'] == 0, runs
-        comparisons = [r['audioHash'] for k, r in runs.items() if 'audioHash' in r]
-        assert len(set(comparisons)) == 1, (fixture['name'], 'audio mismatch', runs)
+        # Compiled assemblies never rest. Compare each execution mode with its own
+        # separate-buffer interpreter: after silence the two modes can legitimately differ.
+        for key, result in runs.items():
+            if 'audioHash' in result:
+                oracle = 'compiled-reference-0' if key.startswith('compiled-') else 'reference-0'
+                assert result['audioHash'] == runs[oracle]['audioHash'], (fixture['name'], key, 'audio mismatch', runs)
         if fixture['name'] == 'recovered-lines':
             assert fixture['sharedLinesFit'] and fixture['over'] == ['memory'], fixture
             assert runs['recovered-0']['peak'] > 0, 'Recovered fixture must sound'

@@ -11,6 +11,62 @@
 
 static int32_t l[ENG_BLOCK], r[ENG_BLOCK];
 
+/* The two eight-part groups of idle-stagger play the same chord. Release a middle
+ * note on the second instrument only. No held key should disappear with that tail. */
+static int elastic(const uint8_t *patch, uint32_t len)
+{
+    for (unsigned mode = 0; mode < 4; mode++) {
+        if (eng_load(patch, len) || E.ngrp != 2)
+            return 1;
+        grp_t *a = &E.grp[1], *b = &E.grp[2];
+        b->assign = (uint8_t)mode;
+        for (unsigned i = 0; i < 8; i++) {
+            group_on(a, 60 + i, ENG_ONE);
+            group_on(b, 60 + i, ENG_ONE);
+        }
+        for (int i = 0; i < 10; i++)
+            eng_render(l, r, ENG_BLOCK);
+        group_off(b, 63);
+        eng_render(l, r, ENG_BLOCK);
+        if (!eng_shed())
+            return 1;
+        eng_render(l, r, ENG_BLOCK);
+        pv_t *tail = &E.pv[b->pv0 + 3];
+        if (a->shed || b->shed != 8 || !tail->skip || tail->on)
+            return 1;
+        for (unsigned i = 0; i < 40; i++) {
+            group_on(b, 70 + i, ENG_ONE);
+            eng_render(l, r, ENG_BLOCK);
+            if (tail->on || !tail->skip)
+                return 1;
+        }
+        eng_restore_part();
+        eng_render(l, r, ENG_BLOCK);
+        if (tail->on || b->shed)
+            return 1;
+        group_on(b, 115, ENG_ONE);
+        eng_render(l, r, ENG_BLOCK);
+        if (!tail->on || tail->note != 115 || tail->skip)
+            return 1;
+        for (int i = 0; i < 14; i++) {
+            if (!eng_shed())
+                return 1;
+            eng_render(l, r, ENG_BLOCK);
+        }
+        if (eng_shed() || a->available != 1 || b->available != 1)
+            return 1;
+        for (unsigned u = 1; u <= 2; u++) {
+            unison_switch(b, u);
+            group_on(b, 120, ENG_ONE);
+            eng_render(l, r, ENG_BLOCK);
+            for (unsigned j = 0; j < b->parts; j++)
+                if (!!E.pv[b->pv0 + j].on == !!(b->shed >> j & 1u))
+                    return 1;
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     FILE *f;
@@ -95,5 +151,11 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("ok   idle checks: %ld in %ld blocks, at most %ld in a block\n", checks, blk, worst);
+    if (elastic(patch, (uint32_t)np)) {
+        puts("FAIL elastic polyphony: tail selection, temporary capacity, recovery or unison");
+        return 1;
+    }
+    puts("ok   elastic polyphony: four allocation modes, both unison modes and one voice left per group");
+    free(patch);
     return 0;
 }

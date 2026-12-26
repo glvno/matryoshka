@@ -41,7 +41,7 @@ static uint8_t *host_fr(uint32_t off, uint32_t n)
 #ifdef HOST_FR_STANDALONE
 #define HOST_FR_ST
 #define M1_NAME 20u
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED };
 static uint16_t m1_crc16(const uint8_t *p, uint32_t n)
 {

@@ -10,7 +10,7 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 // shared output gets that one buffer.
 
 import { CLICK_ACCENT_HZ, CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_HZ, CLICK_MS, CLICK_OFF, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsLead, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
-import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, lockAllowed, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, processingOrder, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
+import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, lockAllowed, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
 import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
 import { kindOf, switches, toggleTargets } from './buttons';
@@ -25,6 +25,7 @@ import { voiceBytes } from './dx7-voice';
 import { speakBytes, type SpeakState } from './speak';
 import { rackPlan } from './rack-plan';
 import { cableFeeds, feedModel } from './feeds';
+import { restOrder } from './rest';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { adapt, adaptTable, adFind, adSlew, adStep, AD_HOLD, tuneQ16 } from './tuning';
 
@@ -130,6 +131,10 @@ interface Node {
   /** the P-locks on it now (#524): per parameter the value a track's step locks it to, in place of `params` (null: none) */
   lock: Record<string, number | undefined> | null;
   fx: { effect: FxEffect; run: FxRun } | null;
+  /** the VCA it rests with (rest.ts): while that one's cv is 0, nobody hears this module and it does not run (unheard) */
+  closer: Node | null;
+  /** a VCA others rest with: the envelope or gate source that shuts it (rest.ts) */
+  root: Node | null;
 }
 
 /** Live recording replaces one row in a pattern, without reloading the sound or interrupting held notes. `locks` is
@@ -166,6 +171,8 @@ interface VoiceState extends Voice {
   /** released and silent (partQuiet): its modules are skipped; skip: this block */
   idle?: boolean;
   skip?: boolean;
+  /** the voice limit took it in this block (voiceCap): its outputs play their line to 0 */
+  cut?: boolean;
   /** the drift's random walk (driftSeed), stepped every block */
   walk: Walk;
   /** MPE (#1404, mpe): the member channel of its note (0 none), and its channel's bend (-8192..8191), pressure and timbre
@@ -274,6 +281,14 @@ export class Engine {
   /** the clock: 24 ppqn ticks so far (from the Main module's tempo, or MIDI clock while it comes in), the internal
    * clock's remainder (in 1 / (60 sr) of a tick), MIDI clock ticks not yet counted, and the transport */
   private ticks = 0;
+  /** modules nobody hears rest (rest.ts). Off only in tests that compare the engines sample for sample (scripts/golden.ts):
+   * an envelope can finish a block apart in them, and a filter then goes on from another moment */
+  resting = true;
+  /** what shuts the drums' and mono instruments' VCAs, once each (voiceCap; engine.c cap_root) */
+  private capRoots: Node[] = [];
+  /** the samples of the last block (voiceCap) */
+  private capLast = BLOCK;
+  private capBusy = false;
   /** blocks mod IDLE_CHECK (never reset, engine.c idle_blk): which idle parts run their check */
   private idleBlk = 0;
   /** the samples since the patch loaded (engine.c E.frames): each block's start goes to Voice.frames */
@@ -615,6 +630,8 @@ export class Engine {
             flawParams: FLAW_KEYS3.flatMap((key) => (FLAW_TARGETS[key][m.type] ?? []).map((name) => ({ key, pd: impl.def.params.find((q) => q.name === name)! }))),
             lock: null,
             fx: null,
+            closer: null,
+            root: null,
           };
       node.lock = null;
       node.group = group;
@@ -706,8 +723,11 @@ export class Engine {
         }
       });
     });
-    const { order } = processingOrder(patch);
-    this.order = order.map((id) => next.get(id)!);
+    const { order, closer, root } = restOrder(fm);
+    this.order = order.map((m) => next.get(patch.modules[m].id)!);
+    const at = (m: number): Node | null => (m >= 0 ? next.get(patch.modules[m].id)! : null);
+    patch.modules.forEach((m, i) => { const node = next.get(m.id)!; node.closer = at(closer[i]); node.root = at(root[i]); });
+    this.capRoots = [...new Set([...next.values()].flatMap((x) => (x.root && x.group < 0 && ENVELOPE_TYPES.has(x.root.type) ? [x.root] : [])))];
     this.outputs = this.order.filter((n) => n.type === 'output');
     this.velBuild();
     this.modeParts = this.order.filter((n) => n.type === 'part' && n.group >= 0 && VOICING_CABLE_INPUTS.some((port) => n.connected[port])).sort((a, b) => a.group - b.group);
@@ -1904,7 +1924,9 @@ export class Engine {
     let v = vs.findIndex((x) => x.on && x.note === note && x.ch === ch);
     if (v < 0) {
       const free = vs.map((x, i) => (x.on ? -1 : i)).filter((i) => i >= 0);
-      if (free.length) {
+      const full = free.length > 0 && free.length < n && this.capFull();   // (the voice limit: the group's own oldest gives way)
+      if (free.length && !full) v = this.capReuse(g);
+      if (v >= 0) { /* (its part that fades the longest) */ } else if (free.length && !full) {
         const mode = g.cfg.assign;
         if (mode === 0 || mode === 3) {
           for (let k = 0; k < n && v < 0; k++) if (!vs[(g.rot + k) % n].on) v = (g.rot + k) % n;
@@ -1914,8 +1936,9 @@ export class Engine {
       } else {
         if (g.cfg.steal === false) return;
         const pr = g.cfg.priority;
-        v = 0;
-        for (let i = 1; i < n; i++) {
+        v = vs.findIndex((x) => x.on); // (0 but at the voice limit, with parts free)
+        for (let i = v + 1; i < n; i++) {
+          if (!vs[i].on) continue;
           const better = pr === 1 ? vs[i].note > vs[v].note : pr === 2 ? vs[i].note < vs[v].note : vs[i].onStamp < vs[v].onStamp;
           if (better) v = i;
         }
@@ -2455,6 +2478,17 @@ export class Engine {
   }
 
   /** Render `left.length` frames (any length; processed in blocks of up to BLOCK). */
+  /** is copy v of a module that rests heard by nobody this block: the envelope that shuts its VCA is finished, and that VCA's
+   * cv is 0 (under one step of Q16) for the whole block and it is not bypassed (engine.c unheard, the same rule) */
+  private unheard(node: Node, v: number, n: number): boolean {
+    if (!this.resting) return false;
+    const c = node.closer!;
+    const e = c.root!;
+    if (c.bypass || (ENVELOPE_TYPES.has(e.type) && (e.inst[e.group >= 0 ? v : 0].state as { stage: number }).stage !== 0)) return false;
+    const cv = c.inst[c.group >= 0 ? v : 0].feeds.find((f) => f.port === 'cv')!.src;
+    for (let i = 0; i < n; i++) if (Math.abs(cv[i]) >= 1 / 65536) return false;
+    return true;
+  }
   /**
    * Is part v of poly group g idle (engine.c part_quiet, the same rule)? Its envelopes (ADSR / level envelope, at least one)
    * have all finished (ENVELOPE_TYPES) and every output leaving the group stayed within IDLE (6 in Q16) for the whole block.
@@ -2476,6 +2510,76 @@ export class Engine {
         if (loud(out[s.fromPort]) || (s.rport && loud(out[s.rport]))) return false;
       }
     }
+    return true;
+  }
+
+  /** Main's voice limit, 0 none */
+  private get voiceLimit(): number {
+    return Math.round(this.order.find((x) => x.type === 'fm1')?.params.limit ?? 0);
+  }
+  /** the voices that sound (engine.c cap_count): not a group with no envelope in it, whose modules run once, a mono
+   * instrument's: its envelope counts */
+  private capCount(): number {
+    const poly = this.groups.map((_, gi) => this.order.some((x) => x.group === gi && (ENVELOPE_TYPES.has(x.type) || x.type === 'dx7')));
+    return this.capRoots.filter((r) => (r.inst[0].state as { stage: number }).stage !== 0).length
+      + this.groups.reduce((n, g, gi) => n + (poly[gi] ? g.parts.filter((x) => !x.idle || x.gate > 0 || x.retrig).length : 0), 0);
+  }
+  /** with the voice limit reached, the part of g that fades the longest, for a new note to take (engine.c cap_reuse); -1 none */
+  private capReuse(g: Group): number {
+    const lim = this.voiceLimit;
+    if (!lim || this.capCount() < lim) return -1;
+    return g.parts.reduce((a, x, i) => (!x.on && !x.idle && !(x.gate > 0) && (a < 0 || x.offStamp < g.parts[a].offStamp) ? i : a), -1);
+  }
+  /** do the notes held on the poly groups reach the voice limit (engine.c cap_full)? */
+  private capFull(): boolean {
+    const lim = this.voiceLimit;
+    return lim > 0 && this.groups.reduce((n, g) => n + g.parts.filter((x) => x.on).length, 0) >= lim;
+  }
+  /**
+   * The voice limit (D-1144; engine.c voice_cap, the same rule): with more than that many voices sounding, the poly part
+   * that fades the longest gives way, whichever group it is in, until they fit. A voice is a part of a poly group that is
+   * not idle, or a drum or mono instrument outside the groups whose envelope is not finished (what shuts the VCAs modules
+   * rest with). A held note never gives way to another instrument's.
+   */
+  private voiceCap(n: number): void {
+    this.groups.forEach((g, gi) => g.parts.forEach((x, v) => { if (x.cut) this.partSilence(gi, v); x.cut = false; }));
+    const lim = this.voiceLimit;
+    this.capBusy = false;
+    if (lim) {
+      let sounding = this.capCount();
+      const fading: { gi: number; v: number; at: number }[] = [];
+      this.groups.forEach((g, gi) => {
+        if (!this.order.some((x) => x.group === gi && (ENVELOPE_TYPES.has(x.type) || x.type === 'dx7'))) return;
+        g.parts.forEach((x, v) => { if (!x.idle && !(x.gate > 0) && !x.retrig && !x.on) fading.push({ gi, v, at: x.offStamp }); });
+      });
+      for (const f of fading.sort((a, b) => a.at - b.at || a.gi - b.gi || a.v - b.v)) {
+        if (sounding <= lim) break;
+        if (this.partCut(f.gi, f.v, n)) sounding--;
+      }
+      this.capBusy = sounding >= lim;   // (an idle part's check waits)
+    }
+    this.capLast = n;
+  }
+  /** part v of group g lets go at once (engine.c part_cut): idle from its next block, its outputs in a line to 0 over this one */
+  private partCut(g: number, v: number, n: number): boolean {
+    const mine = this.order.filter((x) => x.group === g);
+    if (mine.some((x) => x.type === 'dx7')) return false;
+    for (const x of mine) if (ENVELOPE_TYPES.has(x.type)) {
+      const st = x.inst[v].state as { stage: number; v?: number; prev?: number; att?: number };
+      st.stage = 0;
+      if (x.type === 'rateenv') st.att = 1023;
+      else st.v = st.prev = 0;
+    }
+    const done = new Set<Float32Array>();
+    for (const node of this.order) if (node.group !== g) for (const s of node.sources) if (s.from.group === g)
+      for (const port of s.rport ? [s.fromPort, s.rport] : [s.fromPort]) {
+        const o = s.from.inst[v].out[port], last = o[this.capLast - 1];
+        if (done.has(o)) continue;
+        for (let i = 0; i < n; i++) o[i] = (last * (n - 1 - i)) / n;
+        done.add(o);
+      }
+    const x = this.groups[g].parts[v];
+    x.idle = x.cut = true;
     return true;
   }
 
@@ -2646,6 +2750,7 @@ export class Engine {
           x.tickSkip = tickSkip;
           x.ff = ff;
           x.tickLen = tickLen;
+          x.tickExt = this.extLen > 0;
           x.run = run;
           x.buttons = this.buttons;
           x.bend = this.ctl.bend;
@@ -2688,11 +2793,12 @@ export class Engine {
       // play once (D-820): where the switch ends the last pass or song entry (-1 not here); a shorter track loops on until then
       const onceAt = this.once === 2 && sg.lead >= 0 && this.conds.tracks[sg.lead].once === 2 ? sg.at : -1;
       for (const node of this.tracks) (node.inst[0].state as StepsState).onceAt = onceAt;
+      this.voiceCap(n);
       // idle parts (partQuiet): woken by a note, else run every IDLE_CHECK-th block, each part in its own (staggered, #434)
       this.groups.forEach((g, gi) =>
         g.parts.forEach((x, v) => {
           if (x.idle && (x.gate > 0 || x.retrig)) x.idle = false;
-          x.skip = !!x.idle && (this.idleBlk + gi * MAX_PARTS + v) % IDLE_CHECK !== 0;
+          x.skip = !!x.idle && (this.capBusy || (this.idleBlk + gi * MAX_PARTS + v) % IDLE_CHECK !== 0 || !!x.cut);
         }),
       );
       this.idleBlk = (this.idleBlk + 1) % IDLE_CHECK;
@@ -2703,6 +2809,10 @@ export class Engine {
         for (let v = 0; v < node.inst.length; v++) {
           if (parts?.[v].skip) continue;
           const inst = node.inst[v];
+          if (node.closer && node.type !== 'osc' && this.unheard(node, v, n)) {   // (an oscillator's phases turn on: rest.ts)
+            for (const port in inst.out) inst.out[port].fill(0); // (a scope on it shows silence)
+            continue;
+          }
           this.gather(inst, n);
           this.applyCv(node, inst, n);
           if (parts && node.flawParams.length) this.applyFlaws(node, inst, flawOf(this.groups[node.group].cfg, v));

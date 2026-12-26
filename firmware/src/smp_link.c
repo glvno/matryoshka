@@ -54,7 +54,7 @@ static uint32_t smp_cmd_put(const uint8_t *d, uint32_t len)
     uint32_t num = d[0], index = d[1], count = d[2], slot = d[3], i;
     char name[M1_NAME];
     if (len < 4u + M1_NAME || !m1_up_total || m1_up_got != m1_up_total || num < 1u || num > SMP_MAX || !count
-        || index >= count || slot >= bank_slots
+        || index >= count || slot >= bank_slots || m1_up_total > SL_HALF
         || (index == 0u && (m1_up[sizeof(smp_piece_t) + 21u] & ~SMP_FLAGS)))   /* (smp_info_t flags, D-1623) */
         return S_RANGE;
     if (!m1_flash_ok())

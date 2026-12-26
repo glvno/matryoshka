@@ -2664,10 +2664,11 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
     }
     if (eng_overload != ovl_seen) {                 /* audio.c's overload guard: muted, or a part fewer */
         ovl_seen = eng_overload;
+        shed_seen = eng_shed_count;               /* don't cover the mute with an earlier voice drop */
         header_draw();
     } else if (eng_shed_count != shed_seen) {
         shed_seen = eng_shed_count;
-        if (shed_seen)
+        if (shed_seen && !eng_overload)
             ui_msg("OVERLOAD: A PART LESS", 1500);
     }
     if (dev_like() && pages_expired())            /* PRESET's toast ended: the page comes back */
