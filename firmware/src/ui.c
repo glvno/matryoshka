@@ -620,9 +620,8 @@ static void header_draw_now(void)
         msg_until = 0;
         return;
     }
-    if (eng_overload) {                     /* audio.c: the patch was too heavy (1) or too loud (2: the ear guard, D-1128) and is
-                                             * muted until another one loads */
-        bar_text(eng_overload == 2u ? "TOO LOUD: CHANGE PATCH" : "OVERLOAD: CHANGE PATCH", C_RED);
+    if (eng_overload) {                     /* Only a CPU overload retries automatically. */
+        bar_text(eng_overload == 2u ? "TOO LOUD: CHANGE PATCH" : "OVERLOAD: RECOVERING", C_RED);
     } else if (load_err) {
         char b[24], num[12], *p = b;
         p = put(p, "LOAD ERR ");

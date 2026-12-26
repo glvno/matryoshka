@@ -31,7 +31,11 @@ static void fm1_audio_ack_half(void) {}
 static uint32_t fm1_ticks(void) { return 0; }
 static void fm1_audio_init(int32_t *b, uint32_t n, void (*isr)(void), int prio) { (void)b; (void)n; (void)isr; (void)prio; }
 static void isr_alnk0(void) {}
-static int eng_shed(void) { return 1; }
+static int can_shed = 1, playing, held;
+static int eng_shed(void) { return can_shed; }
+static void eng_transport(int on) { playing = on; }
+static void eng_all_notes_off(void) { held = 0; }
+static void eng_restore_part(void) {}
 static int32_t sig_l[128], sig_r[128];
 static void eng_render(int32_t *l, int32_t *r, uint32_t n) { memcpy(l, sig_l, n * 4u); memcpy(r, sig_r, n * 4u); }
 static void eng_clock_heard(uint32_t t) { (void)t; }
@@ -486,6 +490,44 @@ int main(void)
         fm1_alnk0_irq();
         CHECK(memcmp(abuf, usb, sizeof usb) == 0 && usb[0] == usb[2u * 127u] && usb[0] > 0, "palette resume: then the half as before");
         master_q12 = 2048;
+    }
+    {
+        can_shed = 0;
+        held = playing = 1;
+        shed_req = 1;
+        fm1_alnk0_irq();
+        CHECK(!eng_run && eng_overload == 1 && silent(usb) && silent(abuf), "no voices left to shed: mute both outputs");
+        overload_retry();
+        CHECK(!playing && !held, "recovery releases the keys and stops the sequencer");
+        int quiet = 1, renders = 0;
+        click_on = usb_fixed = 1;
+        for (int k = 0; k < 126; k++) {
+            fm1_alnk0_irq();
+            quiet &= silent(usb) && silent(abuf);
+            renders += clk_rendered;
+        }
+        CHECK(eng_overload == 1 && quiet && renders == 63, "silent probes leave every other half free, even with click and fixed USB level");
+        overload_watch(OVL_HALF_TICKS, 1);
+        CHECK(eng_overload == 1 && !ovl_g.cool, "a late probe resets recovery");
+        for (int k = 0; k < 100; k++)
+            overload_watch(OVL_HALF_TICKS * 95u / 100u, 0);
+        CHECK(eng_overload == 1 && !ovl_g.cool, "a patch still near overload stays muted");
+        click_on = usb_fixed = 0;
+        eng_halves = 1;
+        for (int k = 0; k < 128; k++)
+            fm1_alnk0_irq();
+        CHECK(!eng_overload && eng_run && silent(usb) && silent(abuf), "64 clean probes rearm without playing the probe");
+        fm1_alnk0_irq();
+        CHECK(usb[0] >= 0 && usb[0] < usb[254] / 64 && abuf[0] == usb[0] && abuf[254] == usb[254], "first recovered half fades in on both outputs");
+        eng_run = 0;
+        eng_overload = 2;
+        eng_resume();
+        for (int k = 0; k < 150; k++)
+            fm1_alnk0_irq();
+        CHECK(!eng_run && eng_overload == 2 && silent(usb) && silent(abuf), "ear guard never auto-recovers");
+        eng_overload_clear();
+        eng_resume();
+        can_shed = 1;
     }
     usb_fixed_test();
     crackle_test();

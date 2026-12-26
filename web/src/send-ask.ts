@@ -52,7 +52,7 @@ export function askReplace(text: string, anchor?: HTMLElement | null): Promise<b
     };
     actions.append(cancel, replace);
     box.append(p, actions);
-    document.body.append(box);
+    (anchor?.closest('dialog[open]') ?? document.body).append(box);   // (outside an open dialog nothing takes a press)
     openFloat(box, { owner: box, anchor: anchor ?? null, back: anchor ?? undefined, onClose: () => resolve(answer) });
     const r = box.getBoundingClientRect();
     const a = anchor?.isConnected ? anchor.getBoundingClientRect() : null;

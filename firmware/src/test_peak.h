@@ -21,17 +21,19 @@ static volatile uint32_t tp_acc[2];                /* the loudest sample since t
 /* audio ISR: one rendered half (Q16 +-1.0 per side), `mr` = the gain MASTER's default would give (Q12 * patch level) */
 static void tp_block(const int32_t *l, const int32_t *r, uint32_t n, int32_t mr)
 {
-    uint32_t i, k = tp_cur, pk = tp_acc[k], a, b;
+    uint32_t i, k = tp_cur, pk = tp_acc[k], a, b, peak = 0;
     for (i = 0; i < n; i++) {
         a = (uint32_t)(l[i] < 0 ? -l[i] : l[i]);
         b = (uint32_t)(r[i] < 0 ? -r[i] : r[i]);
         if (b > a)
             a = b;
-        a = (uint32_t)(((uint64_t)a * (uint32_t)mr) >> 14);   /* the output's 16-bit scale: (x m >> 12 << 6) >> 8 */
-        if (a > pk)
-            pk = a;
+        if (a > peak)
+            peak = a;
     }
-    tp_acc[k] = pk;
+    /* One nonnegative gain for the whole half. Scale only its maximum,
+     * before comparing with earlier halves that may have another gain. */
+    peak = (uint32_t)(((uint64_t)peak * (uint32_t)mr) >> 14);
+    tp_acc[k] = peak > pk ? peak : pk;
 }
 
 /* main loop: the peak since the last call, and a new window starts */

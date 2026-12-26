@@ -9,7 +9,7 @@
  *   static int  m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len);   preset bank: 0 = ok,
  *                                                               -2 = the slot holds a stored sample's piece
  *   static int  m1_slot_erase(uint32_t slot);
- *   static int  m1_slot_info(uint32_t slot, char *name, uint32_t *len);                          1 = the slot holds a preset,
+ *   static int  m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format);         1 = the slot holds a patch,
  *                                                               2 = a stored sample's piece (D-1601), 0 = empty
  *   static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len);   SLOT_GET: the slot's
  *                                                               patch binary (mode 0 as stored, mode 1 with every pattern
@@ -116,7 +116,8 @@
 #include "dev_text.h"
 #include "crc16.h"
 
-#define M1_PATCH_MAX 3840u                                   /* a bank slot is one 4 KB sector: 256 B of header, the patch */
+#define M1_PATCH_MAX 7680u                                   /* up to two sectors, each with 256 B of header */
+#define M1_PATTERN_MAX 2048u                                 /* PAT_PUT: a pattern stays one store entry (PT_MAX) */
 #define M1_VERSION 1
 
 enum { C_HELLO = 0x01, C_CHUNK = 0x10, C_COMMIT = 0x11, C_STORE = 0x12, C_PARAM = 0x20, C_ATT = 0x21, C_BYPASS = 0x22, C_RANGE = 0x23, C_TRANSPORT = 0x25, C_MUTE = 0x27, C_FOCUS = 0x29, C_TRACK = 0x2A, C_DIAG = 0x2B, C_LIVE = 0x2C, C_PRESETS = 0x2D, C_PRESET_GET = 0x2E, C_PRESET_PUT = 0x2F, C_PRESET_DEL = 0x30, C_SANDBOX = 0x31, C_TEST_KEY = 0x32, C_TEST_TURN = 0x33, C_TEST_SCREEN = 0x34, C_TEST_PEAK = 0x35, C_PATTERN = 0x36, C_SONG = 0x37, C_TEMPO = 0x38, C_ARMS = 0x39, C_DEVICE_SETTINGS = 0x3A, C_PATS = 0x3B, C_PAT_GET = 0x3C, C_PAT_PUT = 0x3D, C_PAT_DEL = 0x3E, C_SLOT = 0x13, C_SLOT_ERASE = 0x14, C_SLOT_INFO = 0x15, R_ACK = 0x40, R_INFO = 0x41, R_SLOT = 0x42, R_SLOT_NOW = 0x43, R_MUTE = 0x45, R_PARAM_NOW = 0x47, R_FOCUS_NOW = 0x48, R_TRACK = 0x49, R_DIAG = 0x4B, R_PRESET = 0x4C, R_PRESET_DATA = 0x4D, R_PRESET_STORED = 0x4E, R_SCREEN = 0x50, R_PEAK = 0x51, R_PATTERN_NOW = 0x52, R_SONG_NOW = 0x53, R_ARMS_NOW = 0x54, R_TEMPO_NOW = 0x55, R_LOCKS_NOW = 0x56, R_KEYS_NOW = 0x57, R_GUIDE_NOW = 0x58, R_DEVICE_SETTINGS = 0x59, R_PATTERN_ORIGIN = 0x5A, R_PAT = 0x5B, R_PAT_DATA = 0x5C, R_PAT_STORED = 0x5D, R_PAT_LINK_NOW = 0x5E };
@@ -233,8 +234,8 @@ enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, 
 static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len);   /* smp_link.c: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET (0x08 .. 0x0B) */
 #endif
 
-static uint8_t m1_up[M1_PATCH_MAX] ENG_POOL __attribute__((aligned(4)));      /* also pl_copy's rollback words */
-static uint8_t m1_cur[M1_PATCH_MAX] ENG_POOL;                                  /* the patch as it runs (parameter edits included) */
+static uint8_t m1_up[M1_PATCH_MAX] ENG_LOWRAM __attribute__((aligned(4)));      /* also pl_copy's rollback words */
+static uint8_t m1_cur[M1_PATCH_MAX] ENG_LOWRAM;                                  /* the patch as it runs (parameter edits included) */
 static uint32_t m1_up_got, m1_up_total, m1_cur_len;
 
 static uint16_t m1_crc16(const uint8_t *d, uint32_t n) { return (uint16_t)crc16_from(0xFFFFu, d, n); }   /* (crc16.h) */
@@ -320,13 +321,13 @@ static void m1_slot_now(uint32_t slot, const char *name)
  * carry the drum row mutes, #1510). Byte 26: feature bits 40..47 (M1_FEATURES6, 1.34). Byte 27: feature bits 48..55
  * (M1_FEATURES7, 1.36). Byte 28 (#1702): why the second core is barred until power-off (hal/fm1_cpu1.h FM1_C1_*: 1 a job
  * refused, 2 a job late, 4 a wrong self-test answer, 5 a crash beside it), 0 when it is not. Older firmware ends at byte
- * 19 and has its type compiled in. */
+ * 19 and has its type compiled in. Bytes 29..32: patch bytes and cable limit, u16 LE each. */
 static void m1_info(void)
 {
-    uint8_t p[29] = { 0 };
+    uint8_t p[33] = { 0 };
     p[0] = M1_VERSION;
     p[1] = ENG_MAX_MODULES;
-    p[2] = ENG_MAX_CABLES;
+    p[2] = 255;                              /* older editors read only this byte */
     p[3] = (uint8_t)((m1_flash_ok() ? 1u : 0u) | (m1_cur_len ? 2u : 0u) | (m1_midi_out() ? M1_INFO_MIDI_OUT : 0u)
                      | m1_panel_flags());
     p[4] = 255u;                                             /* (was the delay count: any number since 1.10, the effect memory holds their lines) */
@@ -344,6 +345,10 @@ static void m1_info(void)
     p[26] = M1_FEATURES6;
     p[27] = M1_FEATURES7;
     p[28] = (uint8_t)m1_one_core();
+    p[29] = (uint8_t)M1_PATCH_MAX;
+    p[30] = M1_PATCH_MAX >> 8;
+    p[31] = (uint8_t)ENG_MAX_CABLES;
+    p[32] = ENG_MAX_CABLES >> 8;
     m1_pat_info(p + 14);
     m1_font_info(p + 20);
     m1_reply(R_INFO, p, sizeof p);
@@ -444,8 +449,9 @@ static void m1_put32(uint32_t at, int32_t v)
     m1_cur[at + 3] = (uint8_t)((uint32_t)v >> 24);
 }
 
+static void pages_follow(void);                              /* pages_ui.c: the device pages' places in m1_cur follow */
 /* the stored copy follows live edits: write the value into the binary patch */
-static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
+static void m1_patch_value(uint32_t mod, uint32_t par, int32_t v)
 {
     uint32_t at = m1_record(mod);
     if (eng_tempo_row(mod, par))                             /* the global tempo moved, not the patch's own (D-907) */
@@ -464,8 +470,18 @@ static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
     if (eng_b_keep(m1_cur, &m1_cur_len, M1_PATCH_MAX, mod, par))   /* (a module with a B side whose B set leaves this
                                                               * parameter out: its B value goes in first, D-1005) */
         return;
-    m1_put32(at + eng_rec_head(m1_cur[1]) + 4u * par, v);
+    if (eng_rec_put(m1_cur, &m1_cur_len, M1_PATCH_MAX, at, par, v))   /* (no room for a longer packed value, #1450: the budget keeps
+                                                              * it for every row, patchbin.ts packedRoom) */
+        return;
     m1_edited = 1;
+}
+static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
+{
+    uint32_t was = m1_cur_len;
+    m1_patch_value(mod, par, v);
+    if (m1_cur_len != was)                                   /* (a longer or shorter packed value, a record that grew: all
+                                                              * that comes after the records has moved) */
+        pages_follow();
 }
 
 /* the panel section of the running patch (engine.h eng_panel_at), 0 without one */
@@ -700,14 +716,14 @@ static uint32_t m1_ranges_at(const uint8_t *p, uint32_t len)
 static int m1_valid(const uint8_t *p, uint32_t len)
 {
     uint32_t at = eng_records_at(p, len);
-    if (!at || p[0] != 0xA1 || (p[1] > ENG_PATCH_VERSION || p[1] < ENG_PATCH_COMPAT_VERSION) || p[3] > POLY_MAX_GROUPS)
+    if (!at || p[0] != 0xA1 || (p[1] > ENG_PATCH_VERSION || p[1] < ENG_PATCH_COMPAT_VERSION) || eng_ngrp(p) > POLY_MAX_GROUPS)
         return 0;
     if (!eng_flags_ok(p))
         return 0;
     if (p[2] > ENG_MAX_MODULES || ((uint32_t)p[4] | (uint32_t)p[5] << 8) > ENG_MAX_CABLES)
         return 0;
-    for (uint32_t g = 0; g < p[3]; g++)
-        if (!eng_group_valid(p + 8u + ENG_GROUP_REC * g, p[1])) return 0;
+    for (uint32_t g = 0; g < eng_ngrp(p); g++)
+        if (!eng_group_valid(p + eng_group_at(p, len, g), p[1])) return 0;
     if (!(at = eng_maps_at(p, len)))                           /* the sections up to the master FX bus, past it the macro ranges */
         return 0;
     if (at < len && (!p[at] || p[at] > ENG_MAPS_MAX))          /* then the MIDI mappings (#1067), last */
@@ -1011,19 +1027,17 @@ static int m1_track_fit(uint32_t mod, int npar)
     const uint32_t *w, *now;
     int32_t v = eng_get_param(mod, STEPS_P_LEN);
     int n = eng_pattern_notes(mod, 0, &w), i;
-    uint32_t at, sec, cnt, k, b = 1, c = 0;
+    uint32_t at, sec, cnt, b = 1, c = 0;
     m1_patch_track(mod);
     m1_patch_param(mod, STEPS_P_LEN, v);
     at = m1_record(mod);
-    if (npar >= 0 && at && m1_cur[1] >= ENG_COUNTED && !(m1_cur[6] & 1u) && (k = eng_rec_npar(m1_cur, at)) > (uint32_t)npar) {   /* (no morph B set) */
-        m1_splice(at + 2u + 4u * (uint32_t)npar, 4u * (k - (uint32_t)npar), 0);
-        m1_cur[at + 1u] = (uint8_t)((m1_cur[at + 1u] & ~ENG_REC_COUNT) | (uint32_t)npar);
+    if (npar >= 0 && at && m1_cur[1] >= ENG_COUNTED && !(m1_cur[6] & 1u) && eng_rec_npar(m1_cur, at) > (uint32_t)npar) {   /* (no morph B set) */
+        eng_rec_shrink(m1_cur, &m1_cur_len, at, (uint32_t)npar);
         return 1;
     }
     if (n < 0 || !at || STEPS_P_LEN >= eng_rec_npar(m1_cur, at))
         return 0;
-    at += eng_rec_head(m1_cur[1]) + 4u * STEPS_P_LEN;
-    if (((uint32_t)m1_cur[at] | (uint32_t)m1_cur[at + 1u] << 8 | (uint32_t)m1_cur[at + 2u] << 16 | (uint32_t)m1_cur[at + 3u] << 24) != (uint32_t)v)
+    if (eng_rec_get(m1_cur, at, STEPS_P_LEN) != v)
         return 0;
     if (!(m1_cur[6] & 16u) && (m1_pat_clean() & 1u))  /* (pattern 1 a clean link, #1292: the store holds the engine's words,
                                                       * unless the edit went back) */
@@ -1446,10 +1460,10 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         return 1;
     switch (f[3]) {
     case C_DEVICE_SETTINGS: {
-        uint8_t out[37];                                     /* ASK TO SAVE: 37 bytes pack to 43, plus 6 for the frame */
-        _Static_assert(6u + (8u * sizeof out + 6u) / 7u <= sizeof m1_tx, "DEVICE_SETTINGS must fit a long reply");
-        uint32_t count = (uint32_t)m1_device_settings(d, len, out);
-        m1_reply_long(R_DEVICE_SETTINGS, out, count);
+        uint8_t out[45];                                     /* (45: the read 5's, D-1460, D-1128, D-908, D-1870) */
+        _Static_assert(6u + (8u * sizeof out + 6u) / 7u <= sizeof m1_tx, "the longest reply fits m1_tx");
+        uint32_t count=(uint32_t)m1_device_settings(d,len,out);
+        m1_reply_long(R_DEVICE_SETTINGS,out,count);          /* (past m1_reply's 48 bytes: the read 5 overwrote its return address) */
         break;
     }
     case C_MASTER_EQ: {                                      /* #1107: -> MASTER_EQ (main.c m1_master_eq) */
@@ -1550,8 +1564,10 @@ static int m1_handle(const uint8_t *f, uint32_t n)
     case C_STORE:
         if (!m1_cur_len)
             m1_ack(C_STORE, 0, S_NONE, 0);
-        else
-            m1_ack(C_STORE, 0, m1_store(m1_cur, m1_cur_len) < 0 ? S_FLASH : S_OK, 0);
+        else {
+            int rc = m1_store(m1_cur, m1_cur_len);
+            m1_ack(C_STORE, 0, rc == -3 ? S_FULL : rc < 0 ? S_FLASH : S_OK, 0);
+        }
         break;
     case C_PARAM:
         if (len >= 6u) {
@@ -1606,7 +1622,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             break;
         }
         i = (uint32_t)m1_slot_write(slot, name, m1_up, total);
-        m1_ack(C_SLOT, slot, i == (uint32_t)-2 ? S_USED : i ? S_FLASH : S_OK, 0);   /* (S_USED: a sample's piece, D-1601) */
+        m1_ack(C_SLOT, slot, i == (uint32_t)-2 ? S_USED : i == (uint32_t)-3 ? S_FULL : i ? S_FLASH : S_OK, 0);
         m1_up_got = m1_up_total = 0;
         break;
     }
@@ -1617,7 +1633,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             m1_ack(C_SLOT_ERASE, d[0], m1_slot_erase(d[0]) ? S_FLASH : S_OK, 0);
         break;
     case C_SLOT_INFO: {
-        uint8_t r[4 + M1_NAME];
+        uint8_t r[5 + M1_NAME];
         char name[M1_NAME + 1];
         uint32_t n = 0, i, ok;
         if (len < 1u || d[0] >= bank_slots) {
@@ -1626,7 +1642,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         }
         for (i = 0; i <= M1_NAME; i++)
             name[i] = 0;
-        ok = (uint32_t)m1_slot_info(d[0], name, &n);
+        r[4 + M1_NAME] = 0;                 /* patch format for downgrade checks, 0 for samples and empty slots */
+        ok = (uint32_t)m1_slot_info(d[0], name, &n, r + 4 + M1_NAME);
         r[0] = d[0];
         r[1] = (uint8_t)ok;
         r[2] = (uint8_t)n;
@@ -1909,7 +1926,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         total &= 0x7FFFu;
         off = (uint32_t)d[4] | (uint32_t)d[5] << 8;
         data = len - 6u - M1_PNAME;
-        if (!total || total > M1_PATCH_MAX || data > 256u || off + data > total || (off && (total != m1_up_total || off != m1_up_got))) {
+        if (!total || total > M1_PATTERN_MAX || data > 256u || off + data > total || (off && (total != m1_up_total || off != m1_up_got))) {
             m1_pat_stored(id, S_RANGE, 0);
             break;
         }

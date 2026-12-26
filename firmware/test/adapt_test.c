@@ -99,6 +99,7 @@ static void reset(uint32_t mode)
     memset(tun_q, 0, sizeof tun_q);
     ad.cur = ad.cand = 0;
     ad.mask = 0;
+    ad_want = 0;
     ad.mode = (uint8_t)mode;
     tonic_moved = 0;
 }
@@ -262,7 +263,7 @@ int main(void)
         static const int16_t zero[12];
         check("adapt off and no adapt scale: no analysis, the table stays as set", !ad.cur && !memcmp(tun_q, zero, sizeof zero));
         for (k = 0; k < settle; k++) {           /* (an adapt scale runs each block: the analysis runs, the table stays) */
-            ad.mask |= AD_WANT;
+            ENG_FLAG_SET(ad_want);
             ad_block();
         }
         check("  an adapt scale running: the chord is found, the table still as set", ad.cur == CH(2, 1) && !memcmp(tun_q, zero, sizeof zero));

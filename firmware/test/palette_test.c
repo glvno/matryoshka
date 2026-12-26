@@ -64,7 +64,7 @@ static uint16_t m1_crc16(const uint8_t *d, uint32_t n)         /* proto.c's */
     return (uint16_t)c;
 }
 #define M1_NAME 20u
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 /* proto.c's names */
 #define M1_SLOTS 64u
 enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED };
@@ -132,6 +132,7 @@ static int sl_read(uint32_t id, uint8_t *dst, uint32_t *len, char *name)
     dst[7] = ENG_FLAG_PATTERNS;
     dst[40] = 5;                                   /* (the patterns section at 40: pattern 6, song 2) */
     dst[41] = 2;
+    dst[bank_len[id] - 1u] = 0xA7;               /* end marker, including the last byte of a second sector */
     *len = bank_len[id];
     memcpy(name, bank_name[id], M1_NAME);
     name[M1_NAME] = 0;
@@ -208,7 +209,15 @@ static int pal_fade_stopped(void) { return fade_stopped; }
 static void pal_fade_resume(void) { fade_resumes++; fade_stopped = 0; pal_fade_st = 0; fade_due = -1; eng_run = 1; }
 static int32_t pal_fade_due(void) { return fade_due; }
 static uint8_t loaded_slot;
-static int m1_engine_load(const uint8_t *p, uint32_t len) { (void)len; loads++; eng_run = 0; loaded_slot = p[0]; return 0; }
+static uint32_t loaded_len;
+static int m1_engine_load(const uint8_t *p, uint32_t len)
+{
+    loads++;
+    eng_run = 0;
+    loaded_slot = p[0];
+    loaded_len = len;
+    return len && p[len - 1u] == 0xA7 ? 0 : -1;
+}
 static uint8_t cur_pattern_sel, cur_song;
 static int m1_set_current(const uint8_t *p, uint32_t len) { (void)len; cur_pattern_sel = p[40]; cur_song = p[41]; return 0; }
 static void fallback_boot(void) {}
@@ -218,11 +227,14 @@ static void ui_msg(const char *s, uint32_t ms) { (void)ms; snprintf(last_msg, si
 static int ui_changes;
 static void pal_ui_changed(void) { ui_changes++; }
 static int stores;
+static uint32_t store_room = M1_PATCH_MAX;
 static int m1_store(const uint8_t *p, uint32_t n)
 {
-    (void)p; (void)n;
+    (void)p;
+    if (n > store_room)
+        return -3;
     stores++;
-    put_slot(cur_preset, label_buf, m1_cur_len);
+    put_slot(cur_preset, label_buf, n);
     m1_edited = 0;
     return 0;
 }
@@ -518,7 +530,7 @@ int main(void)
         g[1] = 0;
         link(g, 2);
         CHECK(acked(0, 0, S_MISSING, 0) && pal_next == PAL_NONE);
-        put_slot(16, "808 KIT", 3700);
+        put_slot(16, "808 KIT", M1_PATCH_MAX);
         (void)pal_check();
         sb_on = 1;
         link(g, 2);
@@ -536,6 +548,7 @@ int main(void)
         ntx = 0;
         pal_switch_poll();
         CHECK(loads == 1 && loaded_slot == 16u && fade_resumes == 1 && cur_preset == 16u && pal_cur == 0u && pal_next == PAL_NONE);
+        CHECK(loaded_len == M1_PATCH_MAX && pal_ix[0].len == loaded_len);
         {
             uint8_t dg[32];
             CHECK(pal_diag(dg) == 32u && dg[0] == 0xFFu && dg[4] == 96u && dg[8] == 1u && dg[12] == 0u);   /* (stopped: -1) */
@@ -627,7 +640,15 @@ int main(void)
         CHECK(ntx == 0u && !strcmp(pal_live_name, "MY PAD"));
         cur_from_editor = 1;
         m1_edited = 1;
+        /* A slot number is free but the bank cannot fit the second sector. Nothing is saved until the retry. */
+        m1_cur_len = M1_PATCH_MAX;
+        store_room = 3840;
+        n = pal_seq;
         pal_save(6);
+        CHECK(nudged(MSG_PAL_BANK_FULL) && pal_seq == n && slot_free(1) && cur_from_editor && m1_edited);
+        store_room = M1_PATCH_MAX;
+        pal_save(6);
+        CHECK(pal_ix[6].len == M1_PATCH_MAX);
         CHECK(stores == 2 && cur_preset == 1u && !strcmp(bank_name[1], "MY PAD") && pal_ix[6].slot == 1u &&
               pal_ix[6].state == PAL_OK && !cur_from_editor && nudged(MSG_PAL_SAVED_SLOT "2" MSG_PAL_SAVED_AND "7"));
         pal_live_name[0] = 0;

@@ -79,7 +79,8 @@ static void bt_c1_job(uint32_t arg)             /* (on the second core) */
     bt_c1_busy += fm1_ticks() - t0;
 }
 
-static inline void bt_span(uint32_t k, uint32_t d)
+/* Share the accumulator across all spans in the SRAM audio interrupt. */
+static __attribute__((noinline)) void bt_span(uint32_t k, uint32_t d)
 {
     bt.sum[k] += d;
     if (d > bt.max[k])

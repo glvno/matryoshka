@@ -23,7 +23,7 @@ import { Fm1Bridge } from './fm1-engine-host';
 import { drawerScope, legacyEffects } from './fx-preset';
 import { drawerPresetInfo, drawerPresetValues } from './fx-preset-format';
 import type { Patch } from './patch';
-import { DEVICE, deviceBudget, encodePatch, FORMAT_1_33, LABEL_RULES } from './patchbin';
+import { DEVICE, deviceBudget, encodePatch, FORMAT_1_33, LABEL_RULES, PACKED } from './patchbin';
 import { drawerPresetStructure } from './structure';
 
 const SR = 48000;
@@ -111,8 +111,8 @@ describe('SC OUT in the factory drum machines (D-1241)', () => {
     for (const m of before.modules.filter((x) => x.type !== 'fm1')) expect(p.modules.find((x) => x.id === m.id), `${m.type}#${m.id}`).toEqual({ ...m, x: expect.any(Number), y: expect.any(Number) });
     for (const c of before.cables) expect(p.cables, JSON.stringify(c)).toContainEqual(c);
     expect(p.cables.length).toBe(before.cables.length + 2);
-    // (with their patterns the 909 Kit and Scrounge fit only with format 77's label rules, D-1707)
-    expect(encodePatch(p, true)[1]).toBe(name === '909 Kit' || name === 'Scrounge' ? LABEL_RULES : FORMAT_1_33);
+    // Keeping the patterns needs packed records for the 909 Kit, label rules for Scrounge.
+    expect(encodePatch(p, true)[1]).toBe(name === '909 Kit' ? PACKED : name === 'Scrounge' ? LABEL_RULES : FORMAT_1_33);
   });
 
   // what SC OUT reads at the kick's rising gate, in the browser engine: the level the kick plays at on that hit (a plain
@@ -161,14 +161,10 @@ describe('SC OUT in the factory drum machines (D-1241)', () => {
     expect(same(a, b)).toBe(true);
   }, SLOW_MS);
 
-  it.each(KITS)('%s fits the FM-1 as it ships, and with its patterns if it did before, SC OUT off and on', (name) => {
-    // (the 909 Kit never fitted with the patterns of bank.json: 4,078 bytes before SC OUT, 3,985 with format 77's label
-    // rules, D-1707; Scrounge's 3,925 bytes with its POKE latches, D-1056 amended, fit with them. Both ship without the
-    // patterns, as every kit of UNSHIPPED_PATTERNS does)
-    const withPatterns = deviceBudget(patchOf(plain, name)).over.length === 0;
-    expect(withPatterns).toBe(name !== '909 Kit');
+  it.each(KITS)('%s fits the FM-1 as it ships and with its patterns, SC OUT off and on', (name) => {
+    expect(deviceBudget(patchOf(plain, name)).over).toEqual([]);
     const shipped = buildSelectedFactoryBank();
-    const forms = [...(withPatterns ? [withSc] : []), shipped].flatMap((bank) => [patchOf(bank, name), patchOf(bank, name)]);
+    const forms = [withSc, shipped].flatMap((bank) => [patchOf(bank, name), patchOf(bank, name)]);
     for (let i = 1; i < forms.length; i += 2) scOut(forms[i]).bypass = false;
     for (const p of forms) {
       const b = deviceBudget(p);

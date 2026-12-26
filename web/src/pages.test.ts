@@ -230,7 +230,7 @@ describe('knob migration', () => {
     const p = validatePatch(old, DEFS);
     fixAssemblies(p, DEFS);
     const main = p.modules.find((m) => m.type === 'fm1')!;
-    expect(Object.keys(main.params).sort()).toEqual(['morph', 'tempo']);
+    expect(main.params).toEqual({ limit: 0, morph: 0, tempo: 120 });
     expect(main.panel).toEqual({ labels: { fx: 'HOLD' } });
     const macro = p.modules.find((m) => m.type === 'macro')!;
     expect(macro.params.value).toBe(0.25);

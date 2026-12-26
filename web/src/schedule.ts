@@ -3,10 +3,11 @@ import { DEFS, RIGHT_IN, STACKS } from './modules';
 import type { ModuleInst, Patch } from './patch';
 import type { DeviceGroup } from './poly';
 import { cableFeeds, cableReaders, feedModel } from './feeds';
+import { restOrder } from './rest';
 
 /** engine.c SCH_SYNC and SCH_FORK: a wait across the cores, and handing the job over, in schedule cost units (64 cycles) */
-export const SCH_SYNC = 6;
-export const SCH_FORK = 24;
+export const SCH_SYNC = 10;
+export const SCH_FORK = 28;
 /** engine.c SCH_KMAX, SCH_RV_MIX, ENG_MAX_INST (D-1103): Reverb kernels with an item of their own; a Reverb's own turn once
  * its kernel has one (the mix), in schedule cost units; the module copies (sch.it holds one more item) */
 export const SCH_KMAX = 4;
@@ -14,9 +15,12 @@ export const SCH_RV_MIX = 16;
 /** engine.c SCH_ITEM, SCH_GAIN: what the rig's plan adds for each item (rendering an item beyond its module's own time,
  * measured on the test rig); the CPU table's plan stays unless the rig's ends sooner by 1 / SCH_GAIN, both counted at the
  * rig's costs (#1073) */
-export const SCH_ITEM = 4;
+export const SCH_ITEM = 6;
+export const PLAN_OVERHEAD = { sync: SCH_SYNC, fork: SCH_FORK, item: SCH_ITEM };
 export const SCH_GAIN = 25;
-const MAX_INST = 254;
+/** engine.c SCH_SOON: the order by longest chain is kept when it ends sooner by 1 / SCH_SOON (#2066) */
+export const SCH_SOON = 100;
+const MAX_INST = 383;
 
 /** one copy's cost in the plan's units (64 cycles) by module type (engine.c DEF_COST or DEF_TCOST), and a module's that is
  * bypassed when the patch loads (DEF_COST_BYPASS or DEF_TCOST_BYPASS, D-1104: a master FX stage's targets as saved) */
@@ -37,6 +41,8 @@ export function oscVoices(m: ModuleInst): number {
  * false: no schedule, `lane` the poly segments' odd parts (the lanes signal-buffers.ts counts by default). */
 export interface Schedule {
   on: boolean;
+  /** `order` goes by the longest chain of work (engine.c sch.moved) */
+  moved: boolean;
   order: number[];
   copies: number[];
   lane: number[][];
@@ -63,25 +69,21 @@ export function scheduleWork(s: Schedule, work: (m: number) => number): (m: numb
  * waits for copy 0 (#1141: it ramps from where copy 0 started, engine.c m_fx). Two plans, each item in E.order where it would end first: one at the table's
  * costs, one at the rig's (an oscillator's cost times its voices, SCH_ITEM more an item). The rig's plan is kept when, at
  * the rig's costs, it ends sooner than the table's by 1 / SCH_GAIN (#1073): where the two are closer, the costs' own error
- * decides which ends first on the FM-1, and the table's plan is the one the FM-1 played before */
-export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table: PlanCosts, helpers: Set<number>, fxTargets: ReadonlySet<number> = new Set()): Schedule {
+ * decides which ends first on the FM-1, and the table's plan is the one the FM-1 played before. Both are made in two orders:
+ * restOrder's, and the modules by the longest chain of work that starts with each (engine.c sch_order), kept when it ends
+ * sooner by 1 / SCH_SOON; `plain`: restOrder's alone (its values live shorter: engine.c's next try when the buffers do not
+ * fit, fittingSchedule); `rests` false: as firmware before D-1143 (restOrder) */
+export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table: PlanCosts, helpers: Set<number>, fxTargets: ReadonlySet<number> = new Set(), plain = false, rests = true, overhead = PLAN_OVERHEAD): Schedule {
   const x = feedModel(p, groups);
   const { group, copies, cables } = x;
-  const visited = new Set<number>(), order: number[] = [];
-  function visit(m: number): void {
-    visited.add(m);
-    // (a cable into a Part orders nothing: engine.c visit, patch.ts processingOrder)
-    for (const c of cables) if (c.to === m && !visited.has(c.from) && p.modules[m].type !== 'part') visit(c.from);
-    order.push(m);
-  }
-  p.modules.forEach((_, m) => { if (!visited.has(m)) visit(m); });
+  const { order: first, closedBy } = restOrder(x, rests);
   const pos: number[] = [];
-  order.forEach((m, k) => { pos[m] = k; });
+  first.forEach((m, k) => { pos[m] = k; });
   const steps = (m: number): boolean => p.modules[m].type === 'steps';
   const split = (m: number): boolean => group[m] >= 0 && copies[m] >= 2 && !steps(m);
   const parity = (): number[][] => copies.map((n, m) => Array.from({ length: n }, (_, v) => (split(m) ? v & 1 : 0)));
   const deps = new Map<string, [number, number][]>();
-  for (const m of order)
+  for (const m of first)
     for (let v = 0; v < copies[m]; v++) {
       const d: [number, number][] = [];
       for (const [ci, { from: f, to: t, input }] of cables.entries()) {
@@ -97,14 +99,15 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
         }
       }
       if (v === 1 && group[m] < 0 && fxTargets.has(p.modules[m].id)) d.push([m, 0]);
-      for (const o of order)
+      if (closedBy[m] >= 0) d.push([closedBy[m], group[closedBy[m]] >= 0 ? v : 0]);   // (a module that rests: what opens its VCA)
+      for (const o of first)
         if (pos[o] < pos[m] && (steps(m) || steps(o))) for (let w = 0; w < copies[o]; w++) d.push([o, w]);
       deps.set(`${m}/${v}`, d);
     }
   // D-1103: each Reverb's kernel first (copy 1), waiting for nothing, where it would end first; its Reverb waits for it
   const total0 = copies.reduce((a, b) => a + b, 0);
   const kernels: number[] = [];
-  for (const m of order)
+  for (const m of first)
     if (p.modules[m].type === 'reverb' && kernels.length < SCH_KMAX && total0 + kernels.length < MAX_INST + 1) kernels.push(m);
   for (const m of kernels) {
     deps.set(`${m}/1`, []);
@@ -114,10 +117,10 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
   const off = (m: number): boolean => !!p.modules[m].bypass && !helpers.has(p.modules[m].id) && p.modules[m].type !== 'fm1' && p.modules[m].type !== 'output';
   // one plan at costs `c` (a copy of module m) and `kc` (a kernel): where each item ends first, or with `fixed` lanes when
   // the block ends with them
-  const plan = (c: (m: number) => number, kc: (m: number) => number, fixed?: number[][]): { lane: number[][]; end: number; total: number; n1: number } => {
+  const plan = (order: number[], c: (m: number) => number, kc: (m: number) => number, fixed?: number[][]): { lane: number[][]; end: number; total: number; n1: number } => {
     const lane = fixed ?? parity();
     const fin = copies.map((n) => new Array<number>(n).fill(0));
-    const end = [0, SCH_FORK];
+    const end = [0, overhead.fork];
     let n1 = 0, total = 0;
     for (const m of kernels) {
       const k = kc(m);
@@ -129,11 +132,13 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
     }
     for (const m of order) {
       const k = c(m);
+      // sch_plan pins both to core 0, but only Steps orders all other modules around it.
+      const coreZero = steps(m) || p.modules[m].type === 'nout';
       for (let v = 0; v < copies[m]; v++) {
         let best = -1, bestFin = 0;
-        for (const l of fixed ? [fixed[m][v]] : steps(m) ? [0] : [0, 1]) {
+        for (const l of fixed ? [fixed[m][v]] : coreZero ? [0] : [0, 1]) {
           let t = end[l];
-          for (const [f, w] of deps.get(`${m}/${v}`)!) t = Math.max(t, fin[f][w] + (lane[f][w] !== l ? SCH_SYNC : 0));
+          for (const [f, w] of deps.get(`${m}/${v}`)!) t = Math.max(t, fin[f][w] + (lane[f][w] !== l ? overhead.sync : 0));
           if (best < 0 || t + k < bestFin) [bestFin, best] = [t + k, l];
         }
         lane[m][v] = best;
@@ -146,17 +151,53 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
   };
   const tc = (m: number): number => (off(m) ? table.bypass : kernels.includes(m) ? SCH_RV_MIX : table.cost(p.modules[m].type));
   const tk = (m: number): number => (off(m) ? 0 : table.cost('reverb'));
-  const rc = (m: number): number => SCH_ITEM + (off(m) ? rig.bypass : kernels.includes(m) ? SCH_RV_MIX : rig.cost(p.modules[m].type) * (p.modules[m].type === 'osc' ? oscVoices(p.modules[m]) : 1));
-  const rk = (m: number): number => SCH_ITEM + (off(m) ? 0 : rig.cost('reverb'));
-  const on = (x: { end: number; total: number; n1: number }): boolean => x.n1 > 0 && x.end + SCH_FORK < x.total;
-  const a = plan(tc, tk), b = plan(rc, rk);
-  const aAtRig = on(a) ? plan(rc, rk, a.lane).end : b.total;
-  const lane = on(b) && b.end * SCH_GAIN < aAtRig * (SCH_GAIN - 1) ? b.lane : on(a) ? a.lane : undefined;
+  const rc = (m: number): number => overhead.item + (off(m) ? rig.bypass : kernels.includes(m) ? SCH_RV_MIX : rig.cost(p.modules[m].type) * (p.modules[m].type === 'osc' ? oscVoices(p.modules[m]) : 1));
+  const rk = (m: number): number => overhead.item + (off(m) ? 0 : rig.cost('reverb'));
+  const on = (x: { end: number; total: number; n1: number }): boolean => x.n1 > 0 && x.end + overhead.fork < x.total;
+  // the better of the two plans of an order (engine.c sch_best), and when it would end at the rig's costs
+  const best = (order: number[]): { lane?: number[][]; end: number } => {
+    const a = plan(order, tc, tk), b = plan(order, rc, rk);
+    const aAtRig = on(a) ? plan(order, rc, rk, a.lane).end : b.total;
+    if (on(b) && b.end * SCH_GAIN < aAtRig * (SCH_GAIN - 1)) return { lane: b.lane, end: b.end };
+    return on(a) ? { lane: a.lane, end: aAtRig } : { end: b.end };
+  };
+  // the modules by the longest chain of work that starts with each (engine.c sch_order): longer than the chain of any module
+  // that waits for it, so each stays after what it waited for
+  const byChain = (): number[] => {
+    const chain = new Array<number>(first.length).fill(0);
+    for (let k = first.length - 1; k >= 0; k--) {
+      const m = first[k], c = (chain[m] += rc(m));
+      const waits = (o: number): void => { if (pos[o] < k) chain[o] = Math.max(chain[o], c); };
+      for (const { from, to } of cables) {
+        if (to === m) waits(from);
+        if (from === m) waits(to);
+      }
+      if (closedBy[m] >= 0) waits(closedBy[m]);
+      for (const o of first) if (steps(m) || steps(o)) waits(o);
+    }
+    return first.slice().sort((a, b) => chain[b] - chain[a] || pos[a] - pos[b]);
+  };
+  let order = first, plans = best(first), moved = false;
+  if (plans.lane && !plain) {
+    const o = byChain(), q = best(o);
+    if (q.lane && q.end * SCH_SOON < plans.end * (SCH_SOON - 1)) [order, plans, moved] = [o, q, true];
+  }
+  const lane = plans.lane;
   const items: [number, number][][] = [[], []];
-  if (!lane) return { on: false, order, copies, lane: parity(), items, deps, kernels: [] };
+  if (!lane) return { on: false, moved: false, order: first, copies, lane: parity(), items, deps, kernels: [] };
   for (const m of kernels) items[lane[m][1]].push([m, 1]);
   for (const m of order) for (let v = 0; v < copies[m]; v++) items[lane[m][v]].push([m, v]);
-  return { on: true, order, copies, lane, items, deps, kernels };
+  // (engine.c holds a lane's places in a byte)
+  if (items[0].length > 255 || items[1].length > 255) return { on: false, moved: false, order: first, copies, lane: parity(), items: [[], []], deps, kernels: [] };
+  return { on: true, moved, order, copies, lane, items, deps, kernels };
+}
+/** the schedule the FM-1 plays, `make(plain)` a schedule() of the patch: the first whose buffers fit (engine.c eng_load); on
+ * false: neither */
+export function fittingSchedule(make: (plain: boolean) => Schedule, fits: (s: Schedule) => boolean): Schedule {
+  const s = make(false);
+  if (!s.on || fits(s)) return s;
+  const q = s.moved ? make(true) : s;
+  return s.moved && q.on && fits(q) ? q : { ...q, on: false };
 }
 
 /** When the scheduled render of one block ends on core 0, `work(m, v)` the cycles of each item; each lane renders its

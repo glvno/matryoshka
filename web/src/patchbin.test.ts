@@ -15,7 +15,7 @@ import { subtractiveSaw, wobble } from './test-patches';
 import { structureOf } from './structure';
 import { DX7_INIT_VOICE, voiceHex } from './dx7-voice';
 import { readFromFm1 } from './patch-reader';
-import { FORMAT_1_30, FORMAT_1_31, FORMAT_1_41, LABEL_RULES } from './patchbin';
+import { FORMAT_1_30, FORMAT_1_31, FORMAT_1_41, LABEL_RULES, PACKED } from './patchbin';
 
 describe('binary patch format', () => {
   it('marks exactly the modules with a morph B side, including modules after the first mask byte', () => {
@@ -95,7 +95,7 @@ describe('binary patch format', () => {
 
   it('marks the parameters appended since format 34 (`since`), which the FM-1 reads an older binary without', () => {
     // format 34's types and their parameter counts where they grew (firmware/src/defs.h at v1.4.1)
-    const v34: Record<string, number> = { osc: 11, lfo: 6, adsr: 4, delay: 5, reverb: 5, pulse: 1, drummap: 8, alloc: 8, steps: 4, filter: 5, ladder: 5, glide: 2, env: 9, arp: 5, shift: 3, shape: 6, dyn: 5, quant: 2 };
+    const v34: Record<string, number> = { osc: 11, lfo: 6, adsr: 4, delay: 5, reverb: 5, pulse: 1, drummap: 8, alloc: 8, steps: 4, filter: 5, ladder: 5, glide: 2, env: 9, arp: 5, shift: 3, shape: 6, dyn: 5, quant: 2, fm1: 2 };
     const nTypes34 = TYPE_ORDER.indexOf('pd'); // pd, env8, select came with format 35
     for (const t of TYPE_ORDER.slice(0, nTypes34)) {
       const ps = DEFS[t].params;
@@ -405,7 +405,7 @@ describe('binary patch format', () => {
     const p = subtractiveSaw();
     const b = encodePatch(p);
     // module 0 is the FM-1 panel (type byte + 4 parameters); module 1 osc starts right after
-    const osc = 8 + PANEL_BYTES + 1 + 4 * DEFS.fm1.params.length;
+    const osc = 8 + PANEL_BYTES + 1 + 4 * paramsAt('fm1', b[1]).length;
     expect(b[8 + PANEL_BYTES]).toBe(TYPE_ORDER.indexOf('fm1'));
     expect(b[osc]).toBe(TYPE_ORDER.indexOf('osc'));
     const dv = new DataView(b.buffer);
@@ -422,7 +422,7 @@ describe('binary patch format', () => {
     const p = subtractiveSaw();
     const b = deviceBudget(p);
     expect(b.items.map((i) => i.key)).toEqual(Object.keys(DEVICE));
-    expect(b.items.find((i) => i.key === 'bytes')!.used).toBe(Math.min(encodePatch(p).length, encodePatch(p, false, COUNTED).length, encodePatch(p, false, SLIM).length, encodePatch(p, false, LABEL_RULES).length));   // (the smallest form, #667, D-1025)
+    expect(b.items.find((i) => i.key === 'bytes')!.used).toBe(Math.min(encodePatch(p).length, encodePatch(p, false, COUNTED).length, encodePatch(p, false, SLIM).length, encodePatch(p, false, LABEL_RULES).length, layout(p).packedBytes));   // (the smallest form, #667, D-1025, #1450)
     expect(b.use).toBeGreaterThan(0);
     expect(b.use).toBeLessThanOrEqual(1);
     const out = p.modules.find((m) => m.type === 'output')!;
@@ -459,8 +459,11 @@ describe('the budget counts what the FM-1 receives', () => {
       const used = deviceBudget(p).items.find((i) => i.key === 'bytes')!.used;
       const engines = devicesOf(p, DEFS).filter((d) => d.asm !== undefined && instIsEngine(p, assemblyById(p, d.asm)!));
       const kept = engines.reduce((n, d) => n + NAME_MAX - deviceText(assemblyById(p, d.asm!)!.preset ?? '').length, 0);
-      // (the smallest of the forms: the lowest older format's, counted records, #667, or format 64's, D-1025)
-      expect(used, name).toBe(Math.min(encodePatch(p).length, encodePatch(p, false, COUNTED).length, encodePatch(p, false, SLIM).length, encodePatch(p, false, LABEL_RULES).length) + kept);
+      // (the smallest of the forms: the lowest older format's, counted records, #667, format 64's, D-1025, or the packed one,
+      // which also keeps room for longer values, #1450)
+      const packed = layout(p).packedBytes;
+      expect(used, name).toBe(Math.min(Math.min(encodePatch(p).length, encodePatch(p, false, COUNTED).length, encodePatch(p, false, SLIM).length, encodePatch(p, false, LABEL_RULES).length) + kept, packed));
+      expect(packed, name).toBeGreaterThanOrEqual(encodePatch(p, false, PACKED).length + kept);
     }
   });
 });

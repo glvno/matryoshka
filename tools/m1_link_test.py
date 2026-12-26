@@ -275,7 +275,7 @@ class DiagPages(unittest.TestCase):
                 depth += {"(": 1, ")": -1}.get(body[i], 0)
                 i += 1
             cond = body[m.end():i - 1]
-            if not re.match(r"\s*page\b", cond):
+            if not re.match(r"\s*\(*page\b", cond):
                 continue
             expr = re.sub(r"\b(\d+)u\b", r"\1", cond).replace("&&", " and ").replace("||", " or ")
             expr = re.sub(r"\b[A-Z_][A-Z0-9_]*\b", lambda w: str(names[w.group(0)]), expr)
@@ -295,7 +295,7 @@ class DiagPages(unittest.TestCase):
         cin = self.define("CIN_LOG_PAGE", self.read("clock_in.h"))
         self.assertEqual(m1_link.CIN_PAGE, cin)
         self.assertEqual({claims[cin + k] for k in range(3)}, {f"page >= {cin}u && page <= {cin + 2}u"})
-        self.assertEqual({claims[p] for p in range(144, 177)}, {"page >= 144u && page <= 176u"})   # (modtime's pages)
+        self.assertEqual([p for p in range(256) if p != 144 and claims.get(p) == claims[144]], list(m1_link.MT_PAGES))
         first = self.define("BLE_PAGE_FIRST", self.read("midi_ble.c"))   # (m1_link.py ble's pages, D-1389)
         self.assertEqual(m1_link.BLE_PAGE, first)
         self.assertEqual({claims[first + k] for k in range(6)}, {"page >= BLE_PAGE_FIRST && page <= BLE_PAGE_LAST"})

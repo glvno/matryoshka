@@ -7,6 +7,7 @@
 // (the factory assemblies the FM-1 runs compiled, scripts/gen-aot.ts), firmware/test/choice_names.h (every choice
 // parameter's names, for panel_test.c).
 // Run from web/: npx vite-node scripts/export-defs.ts
+import { PACK_FRAC } from '../src/pack';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ADSR_LONG, ANALOG_CURVE, ANALOG_DIP, ANALOG_DIP_S, ANALOG_PWO, ANALOG_SKEW, ANALOG_TOL, ASSIGN_MODES, DEFS, ESP_ATTACK, FILTER_OSC_CLIP, FILTER_OSC_FROM, FILTER_OSC_GAIN, FILTER_OSC_K, FILTER_OSC_SEED, FILTER_DRIVE_KNEE, FILTER_DRIVE_TOP, DIODE_W180, DIODE_KCRIT, ESP_CLIP, ESP_FLOOR, ESP_GLIDE_SHIFT, ESP_MAX_PERIOD, ESP_MIN_PERIOD, ESP_PEAK_SHIFT, ESP_RELEASE, DELAY_DIVS, DELAY_CLK_PPQN, DELAY_LENGTH_MAX, DELAY_REACH_MAX, DELAY_RATES, DELAY_TAIL, delayAaCoefs, DEVICE_SR, DELAY_TAPE_LP, DELAY_TAPE_HP, delayTapePole, DELAY_WOW_HZ, DELAY_FLUTTER_HZ, DELAY_WOW_MS, DELAY_FLUTTER_MS, turnInc, delayDepth8, DELAY_HEADS, DELAY_HEAD_MASK, DELAY_HEAD_GAIN, DELAY_LENGTH_MIN, DELAY_NOTES, DELAY_SYNC_TOP, DELAY_SWELL_DEN, DELAY_SWELL_NUM, LEGATO_MODES, LFO_MULTS, LFO_RANGE_K, LFO_TEMPO, RATIO_OCT, RATIO_DETUNE_OCT, PRIORITIES, RANGE_T_MAX, SHREG_FLIP_SEED, SHREG_PAT_SEED, SHREG_PAT_ZERO, SHREG_STAGES, TRACK_POLY, METERS, METER_DEFAULT, CLICK_MS, CLICK_LEVEL_Q16, CLICK_HZ, CLICK_ACCENT_HZ } from '../src/modules';
 import { LPG_ATTACK, LPG_CLIP, LPG_RES_K, RIGHT_IN, RIGHT_OUT, SHAPE_DC_LIM, shapeDcA } from '../src/modules';
@@ -406,6 +407,8 @@ if (kindRows.length > 256) throw new Error('def_t pkind numbers the parameter ki
 if (values.size > 256) throw new Error('Parameter kinds number their fixed-point values in 8 bits');
 w('/* One row per distinct parameter kind. The first six fields index DEF_VALS (Q16.16), the last indexes DEF_UNITS. */');
 w(`static const int32_t DEF_VALS[${values.size}] = {${[...values.keys()].join(', ')}};`);
+w('/* the fractions a packed setting names in one byte, Q16 (format 82, web/src/pack.ts PACK_FRAC; one more, 0, that nothing names) */');
+w(`static const uint16_t PACK_FRAC[${PACK_FRAC.length + 1}] = {${PACK_FRAC.join(', ')}, 0};`);
 w('typedef struct { uint8_t lo, hi, top, initial, inc, step, curve, unit; } par_kind_t;');
 w(`static const par_kind_t PAR_KINDS[${kindRows.length}] = {`);
 for (const row of kindRows) w(`    {${row.join(', ')}},`);

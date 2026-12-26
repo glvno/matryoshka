@@ -82,6 +82,7 @@ const report = fixtures.map(([name, p], i) => {
   writeFileSync(new URL(file, out), bin);
   return { name, file, bytes: bin.length, sha256: createHash('sha256').update(bin).digest('hex'), ...count,
     scheduledPhysical: deviceBuffers(p),   // (the default firmware's: the two-core schedule's while it fits, #802)
+    compiledPhysical: signalBuffers(patch, groups, false, undefined, false).physical, // ENG_AOT omits rest_build
     recoverableBytes: (count.values - count.physical) * BUF_BYTES,
     lineArenaBytes: (() => {
       const sizes = memory.modules.flatMap((m) => Array(m.copies).fill(m.bytes / m.copies));

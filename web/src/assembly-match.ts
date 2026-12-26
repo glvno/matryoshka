@@ -14,6 +14,8 @@ import {
   type NestedDef, type ParamRef, type PortRef, type Target,
 } from './assembly';
 import { savedPatches } from './saved';
+import { CORE_KITS, factorySource, lightKit } from './groove-kits';
+import { foldScales } from './groove-lean';
 import { EXAMPLE_PRESETS, FM1_PRESETS } from './presets';
 import { catalogEffectDef, EFFECT_CATALOG } from './fx-drawer';
 import { SEND_MIXER_INPUTS, SEND_OUTPUT, SENDS_HEAD, sendSources } from './fx-sends';
@@ -37,7 +39,17 @@ let shipped: AssemblyDef[] | null = null;
  *  them), and the assemblies inside the factory and example patches, the user's saved patches and `more` (the bank's own
  *  copies) */
 export function browserLibrary(more: Patch[] = []): AssemblyDef[] {
-  shipped ??= Object.values({ ...FM1_PRESETS, ...EXAMPLE_PRESETS }).flatMap((make) => patchDefs(make()));
+  if (!shipped) {
+    shipped = Object.values(EXAMPLE_PRESETS).flatMap(make => patchDefs(make()));
+    shipped.push(lightKit());
+    for (const name of [...Object.keys(FM1_PRESETS), ...Object.keys(CORE_KITS)]) {
+      const { patch, card } = factorySource(name);
+      shipped.push(...patchDefs(patch));
+      // Folding unnamed Scales into cables changes an instrument's fingerprint
+      // and canonical preset row order, even though it keeps every card control.
+      if (patch.modules.some(m => m.type === 'scale') && foldScales(patch)) shipped.push(toDef(patch, card));
+    }
+  }
   return [...shippedLibrary(), ...loadLibrary(), ...[...savedPatches().map((s) => s.patch), ...more].flatMap(patchDefs), ...shipped];
 }
 
@@ -97,7 +109,20 @@ export function fitDefinition(p: Patch, members: number[], rows: { module: numbe
   if (members.length > base.modules.length) return null;
   const typeOf = new Map(p.modules.map((m) => [m.id, m.type]));
   const mset = new Set(members);
-  const full = members.length === base.modules.length;
+  // The device omits editor-only modules such as Scope. When every missing type is
+  // absent altogether, refine the graph the device actually holds. Otherwise old
+  // page orders can anchor two same-type modules to each other's rows.
+  let visible = base.modules, cables = base.cables;
+  if (members.length < visible.length) {
+    const types = new Set(members.map((id) => typeOf.get(id)));
+    visible = visible.filter((m) => types.has(m.type));
+    if (members.length > visible.length) return null;
+    if (members.length === visible.length) {
+      const ids = new Set(visible.map((m) => m.id));
+      cables = cables.filter((c) => ids.has(c.from.module) && ids.has(c.to.module));
+    }
+  }
+  const full = members.length === visible.length;
   const pc = p.cables.filter((c) => mset.has(c.from.module) && mset.has(c.to.module));
   const key = (a: number, ap: string, b: number, bp: string): string => `${a}.${ap}>${b}.${bp}`;
   const patchCables = new Map<string, number>();
@@ -105,7 +130,7 @@ export function fitDefinition(p: Patch, members: number[], rows: { module: numbe
   const defCables = new Map<string, number>();
   for (const c of base.cables) defCables.set(key(c.from.module, c.from.port, c.to.module, c.to.port), (defCables.get(key(c.from.module, c.from.port, c.to.module, c.to.port)) ?? 0) + 1);
   const nbr = (cs: Cable[], id: number): Cable[] => cs.filter((c) => c.from.module === id || c.to.module === id);
-  // colors: type, then refined by the cables (both sides alike), used only when every module of the definition is there
+  // colors: type, then refined by the cables (both sides alike), used only for a complete visible graph
   const refine = (ids: number[], type: (id: number) => string, cs: Cable[]): Map<number, string> => {
     let col = new Map(ids.map((id) => [id, type(id)]));
     for (let k = 0; k < 4; k++) {
@@ -117,7 +142,7 @@ export function fitDefinition(p: Patch, members: number[], rows: { module: numbe
   };
   const defType = new Map(base.modules.map((m) => [m.id, m.type]));
   const pCol = full ? refine(members, (id) => typeOf.get(id)!, pc) : new Map(members.map((id) => [id, typeOf.get(id)!]));
-  const dCol = full ? refine(base.modules.map((m) => m.id), (id) => defType.get(id)!, base.cables) : new Map(base.modules.map((m) => [m.id, m.type]));
+  const dCol = full ? refine(visible.map((m) => m.id), (id) => defType.get(id)!, cables) : defType;
   const f = new Map<number, number>();   // patch id → def id
   const used = new Set<number>();
   // anchors: the definition's card rows in page order against the device's page rows
@@ -382,11 +407,18 @@ export function rebuildRack(p: Patch, keys: string[], b: BinPatch): void {
   if (!b.rack) return;
   const card = (k: number): AssemblyInst | undefined => (keys[k]?.[0] === 'a' ? assemblyById(p, Number(keys[k].slice(1))) : undefined);
   const effects = b.rack.effects.map((e) => card(e.device));
-  for (const e of effects) {
+  for (const [i, e] of effects.entries()) {
     if (!e || e.chain) continue;
     const ins = audioRefs(p, e.inputs, 'in'), outs = audioRefs(p, e.outputs, 'out');
     if (!ins.length || !outs.length) continue;
     e.chain = { ins: [ins[0], ins[1] ?? ins[0]], outs: [outs[0], outs[1] ?? outs[0]] };
+    // A nonempty target list says exactly what switches. The other members (e.g. a
+    // shared effect's send mixer) keep running. Empty means ordinary bypass instead.
+    const targets = b.rack.effects[i].targets;
+    if (targets.length) {
+      const helpers = deviceModules(p, e).filter(id => !targets.includes(id - 1));
+      if (helpers.length) e.chain.helpers = helpers;
+    }
   }
   let next = Math.max(0, ...assembliesOf(p).map((a) => a.id)) + 1;
   const output = p.modules.find((m) => m.type === 'output');

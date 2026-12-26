@@ -28,7 +28,7 @@
 
 #define M1_NAME 20u
 #define M1_SLOTS 64u
-#define M1_PATCH_MAX 3840u
+#define M1_PATCH_MAX 7680u
 #define ENG_POOL
 enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, S_USED };
 static uint32_t bank_slots = M1_SLOTS;          /* (proto.c's) */
@@ -170,7 +170,7 @@ static int factory_index(const char *name)
 static uint8_t today[2][M1_PATCH_MAX], old[2][M1_PATCH_MAX], edited[M1_PATCH_MAX], mine[M1_PATCH_MAX];
 static uint32_t today_len[2], old_len[2];
 static uint32_t own[2];                         /* each case's own slot (FACTORY RESET's) */
-enum { S_EDITED = 30, S_RENAMED, S_CROSS, S_TODAY, S_MINE };
+enum { S_EDITED = 30, S_RENAMED, S_CROSS, S_TODAY, S_MINE, S_WIDE };
 
 /* slot s holds len bytes p under name: its sequence number, else -1 */
 static long holds(uint32_t s, const char *name, const uint8_t *p, uint32_t len)
@@ -473,11 +473,12 @@ int main(int argc, char **argv)
     }
     memcpy(edited, old[0], old_len[0]);
     edited[old_len[0] - 1u] ^= 1u;
-    for (i = 0; i < old_len[1]; i++)
+    for (i = 0; i < sizeof mine; i++)
         mine[i] = (uint8_t)(i * 37u + 11u);
 
     printf("an update with the factory region\n");
     old_bank();
+    check("  a two-sector owner patch under the factory name fits", !sl_write(S_WIDE, nm(RELEASED_CASES[0].name), mine, sizeof mine));
     seq[0] = holds(S_TODAY, RELEASED_CASES[1].name, today[1], today_len[1]);
     up = bu_run(buf, sizeof buf);
     for (c = 0; c < 2u; c++)
@@ -488,6 +489,8 @@ int main(int argc, char **argv)
     check("  today's patch is not written again", holds(S_TODAY, RELEASED_CASES[1].name, today[1], today_len[1]) == seq[0]);
     check("  the run says which slots it rewrote", up == ((uint64_t)1 << own[0] | (uint64_t)1 << own[1]));
     boot();
+    check("  both sectors of the owner's patch survive the upgrade and reboot",
+          holds(S_WIDE, RELEASED_CASES[0].name, mine, sizeof mine) >= 0);
     programmed = 0;
     check("  a second run writes nothing", !bu_run(buf, sizeof buf) && !programmed);
 

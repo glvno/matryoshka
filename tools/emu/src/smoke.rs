@@ -726,13 +726,7 @@ fn heavy_bank(presets: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
 /// A record of the bank (firmware/src/slotstore.c): header ("M1S2", id, sequence number, length, CRC, name) at the start
 /// of a sector, the data from +256. `torn`: the data without the header (a write cut before its commit).
 pub(crate) fn record(id: u32, seq: u32, name: &str, data: &[u8], torn: bool) -> Vec<u8> {
-    let mut crc = 0xffffu32;
-    for &b in data {
-        crc ^= (b as u32) << 8;
-        for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 { ((crc << 1) ^ 0x1021) & 0xffff } else { (crc << 1) & 0xffff };
-        }
-    }
+    let crc = u32::from(crc16(data));
     let mut s = vec![0xffu8; 0x1000];
     if !torn {
         let mut h = Vec::new();
@@ -749,6 +743,24 @@ pub(crate) fn record(id: u32, seq: u32, name: &str, data: &[u8], torn: bool) -> 
     }
     s[256..256 + data.len()].copy_from_slice(data);
     s
+}
+
+/// Two consecutive sectors for the CPU survey. The settings and checksum cover both halves;
+/// only the magic differs between their headers (slotstore.c: sl_check, sl_meta_crc).
+pub(crate) fn wide_record(id: u32, seq: u32, name: &str, data: &[u8], sector: u32) -> Vec<u8> {
+    let (first, rest) = data.split_at(3840);
+    let mut pair = record(id, seq, name, first, false);
+    pair[..4].copy_from_slice(b"M1WH");
+    pair[12..16].copy_from_slice(&(data.len() as u32).to_le_bytes());
+    pair[16..20].copy_from_slice(&u32::from(crc16(data)).to_le_bytes());
+    pair[40..44].copy_from_slice(&((sector << 8) | (sector + 1)).to_le_bytes());
+    let check = u32::from(crc16(&pair[4..44]));
+    pair[44..48].copy_from_slice(&check.to_le_bytes());
+    pair.resize(8192, 0xff);
+    pair.copy_within(..48, 4096);
+    pair[4096..4100].copy_from_slice(b"M1WT");
+    pair[4352..4352 + rest.len()].copy_from_slice(rest);
+    pair
 }
 
 /// The first boot writes the factory patches. (The bank's power-loss rules, #74, are the host's: patstore_test.c and
@@ -1933,7 +1945,7 @@ fn safety(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u
     m.midi(&[0xB0, 123, 0], 300)?;
     t.patch_turn(&mut m, 1, 0)?;              // the heavy mono patch: it is over the budget before any key
     m.midi(&[0x90, 60, 100], 0)?;
-    let muted = wait_text(&mut m, "OVERLOAD: CHANGE PATCH", 4000)?;
+    let muted = wait_text(&mut m, "OVERLOAD: RECOVERING", 4000)?;
     t.snap(&m, "overload-muted");
     t.check("overload: a patch with nothing to drop is muted (OVERLOAD)", muted, format!("at {} ms", m.ms()));
     let mk = m.mark();

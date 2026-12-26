@@ -8,6 +8,7 @@ import { connect, newPatch, validatePatch } from './patch';
 import { defStructure, rowOrder, structureOf } from './structure';
 import { buildSelectedFactoryBank } from './factory-bank';
 import type { Preset } from './device-presets';
+import { newPart, Planner } from './groove-plan';
 
 const mem = new Map<string, string>();
 beforeEach(() => {
@@ -78,6 +79,30 @@ describe('presets (#192)', () => {
     expect(applyPreset(p, a, stored)).toBe(true);
     expect(allocator.params.voices).toBe(7);
     expect(matchesPreset(p, a)).toBe(true);
+  });
+  it('leaves the voices of one of several instruments as they are (D-1809)', () => {
+    const p = new Planner().arrange(['808 Core', 'Shush 101', 'Algo Four'].map(newPart), 1).results[7].patch!;
+    const a = p.assemblies!.find(a => a.label === 'Algo Four')!;
+    const rows = rowOrder(p, a), at = rows.findIndex(r => r.param === 'voices'), other = rows.findIndex(r => r.param === 'gain');
+    const allocator = p.modules.find(m => m.id === rows[at].module)!;
+    const stored: Preset = { name: 'Eight', structure: structureOf(p, a), values: currentValues(p, a), factory: true };
+    stored.values[at] = 8;
+    stored.values[other] = stored.values[other] === 1 ? 0.5 : 1;
+    setFactoryPresets([stored]);
+    expect(allocator.params.voices).toBe(5);
+    expect(applyPreset(p, a, stored)).toBe(true);
+    expect(allocator.params.voices).toBe(5);
+    expect(currentValues(p, a)[other]).toBe(stored.values[other]);
+    expect(matchesPreset(p, a)).toBe(true);
+    allocator.params.voices = 7;   // (turned up by hand: the next preset keeps that)
+    expect(applyPreset(p, a, stored)).toBe(true);
+    expect(allocator.params.voices).toBe(7);
+    // alone in its patch, a preset sets its voices as before
+    const alone = new Planner().arrange([newPart('Algo Four')], 1).results[1].patch!;
+    const b = alone.assemblies!.find(x => x.label === 'Algo Four')!;
+    stored.values[at] = 4;
+    expect(applyPreset(alone, b, { ...stored, structure: structureOf(alone, b) })).toBe(true);
+    expect(alone.modules.find(m => m.id === rowOrder(alone, b)[at].module)!.params.voices).toBe(4);
   });
   it('store on one copy, load on another (one structure), and the patch remembers the name', () => {
     const p = newPatch(DEFS);

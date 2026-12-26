@@ -4,6 +4,7 @@ import type { Patch } from './patch';
 import type { DeviceGroup } from './poly';
 import type { Schedule } from './schedule';
 import { cableReaders, feedModel, outputRead, summedInto } from './feeds';
+import { restOrder } from './rest';
 
 /** Unknown rules and disconnected devices always use separate charging. */
 export type BufferAllocation = 0 | 1;
@@ -13,21 +14,14 @@ export const bufferAllocation = (rule?: number): BufferAllocation => rule === 1 
  * `separate` models ENG_BUF_REUSE=0 or a compiled candidate. Current encoders never emit legacy disabled-input masks.
  * `sched`: a two-core schedule's lanes (schedule.ts, #802), where a value read across the lanes keeps its buffer.
  * Who reads which copy: feeds.ts (stereo copies, jack pairs and side cables, #1141; engine.c cab_reads). */
-export function signalBuffers(p: Patch, groups: DeviceGroup[], separate = false, sched?: Schedule): { values: number; physical: number } {
+export function signalBuffers(p: Patch, groups: DeviceGroup[], separate = false, sched?: Schedule, rests = true): { values: number; physical: number } {
   const x = feedModel(p, groups);
   const { group, copies, cables } = x;
   const split = (m: number): boolean => group[m] >= 0 && copies[m] >= 2 && p.modules[m].type !== 'steps';
   const scheduled = sched?.on ? sched : undefined;
   const lane = (m: number, v: number): number => scheduled ? scheduled.lane[m][v] : split(m) ? v & 1 : 0;
   const late = (m: number): boolean => ['output', 'fm1', 'arp', 'part'].includes(p.modules[m].type);
-  const visited = new Set<number>(), order: number[] = [];
-  function visit(m: number): void {
-    visited.add(m);
-    // (a cable into a Part orders nothing: engine.c visit, patch.ts processingOrder)
-    for (const c of cables) if (c.to === m && !visited.has(c.from) && p.modules[m].type !== 'part') visit(c.from);
-    order.push(m);
-  }
-  p.modules.forEach((_, m) => { if (!visited.has(m)) visit(m); });
+  const order = scheduled?.order ?? restOrder(x, rests).order;
   const pos: number[] = [], segmentEnd: number[] = [];
   order.forEach((m, k) => { pos[m] = k; });
   for (let k = order.length - 1; k >= 0; k--) {

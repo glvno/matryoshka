@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, validatePatch } from './patch';
 import { deviceView } from './poly';
-import { DEVICE, deviceBudget, encodePatch, formatOf, originRecord } from './patchbin';
+import { DEVICE, deviceBudget, encodePatch, formatOf, originRecord, PATCH_HALF, setPatchCapacity } from './patchbin';
+import { parseBinary } from './bin-parse';
 import { DeviceLink } from './device';
 import { patternRevision, PRESET_PATTERNS } from './preset-pattern-data';
 function fixture() {
@@ -56,14 +57,26 @@ it('supports a u16 count past 255 and enforces the actual byte budget', () => {
   const rec = originRecord(p);
   expect(new DataView(rec.buffer).getUint16(0, true)).toBe(1024);
   expect(rec.length).toBe(6146);
-  expect(deviceBudget(p).items.find((i) => i.key === 'bytes')!.used).toBeGreaterThan(DEVICE.bytes);
-  expect(() => encodePatch(p)).toThrow(/budget/);
   t.factoryPatterns!.ids.push('12345678');
   expect(() => originRecord(p)).toThrow(/63/);
+  t.factoryPatterns!.ids.pop();
+  p.modules.length = 10;
+  const bin = encodePatch(p);
+  expect(bin.length).toBeGreaterThan(PATCH_HALF);
+  expect(bin[1]).toBe(82);   // no single-sector form fits; the packed form is smallest
+  setPatchCapacity(false);
+  try {
+    expect(parseBinary(bin)?.origins).toHaveLength(640);
+    expect(() => encodePatch(p)).toThrow(/budget/);
+  } finally { setPatchCapacity(true); }
+  for (const m of p.modules) m.notes = Array.from({ length: 100 }, (_, j) => ({ at: j >> 3, len: 1, note: 40 + (j & 7), vel: 100 }));
+  expect(deviceBudget(p).items.find((i) => i.key === 'bytes')!.used).toBeGreaterThan(DEVICE.bytes);
+  expect(() => encodePatch(p)).toThrow(/budget/);
+  expect(parseBinary(encodePatch(p, true))).toBeNull();
 });
 it.each([null, { min: 31, max: 53 }, { min: 31, max: 54 }])('rejects unsupported provenance before sending any bytes (%j)', async (range) => {
   const { p } = fixture(), link = new DeviceLink();
   // No output is attached: reaching a write would fail differently. Rejection happens before chunk construction/send.
-  if (range) link.info = { version: 1, maxModules: 128, maxCables: 255, flashOk: true, patchLoaded: true, midiOut: true, delays: 0, features: 0, features25: 0, features26: 0, features27: 0, patchFormats: range };
+  if (range) link.info = { version: 1, maxModules: 128, maxCables: 255, maxPatchBytes: 3840, flashOk: true, patchLoaded: true, midiOut: true, delays: 0, features: 0, features25: 0, features26: 0, features27: 0, patchFormats: range };
   await expect(link.uploadSlotBin(0, 'test', encodePatch(p))).rejects.toThrow(/Update.*origins cannot be removed/);
 });

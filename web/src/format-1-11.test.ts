@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, validatePatch, type Patch } from './patch';
-import { FLAG_CABLES3, fm1Edits, morphRoom, COUNTED, presenceOf, PRES_ATT1, PRES_P2, REC_TEMPLATE, DEVICE, deviceBudget, deviceSection, encodePatch, fm1Rows, formatOf, layout, PANEL_BYTES, PLAIN_UNKEPT, SLIM, storedParams, toQ16, TYPE_ORDER } from './patchbin';
+import { FLAG_CABLES3, fm1Edits, morphRoom, COUNTED, presenceOf, PRES_ATT1, PRES_P2, REC_TEMPLATE, PATCH_HALF, deviceBudget, deviceSection, encodePatch, fm1Rows, formatOf, layout, PANEL_BYTES, PLAIN_UNKEPT, SLIM, storedParams, toQ16, TYPE_ORDER } from './patchbin';
 import { deviceView } from './poly';
 import { isVoiceRow } from './pages';
 import { PRESETS } from './presets';
@@ -122,8 +122,8 @@ describe('counted records (#667, format 51)', () => {
       const l = layout(p);
       // in its old format when that holds it; counted (Wanderer and Vernon 100, with their PATTERN track) when not; format
       // 64's shorter layout when neither does (the 909 Kit with its VELOCITY row, D-1055, D-1026)
-      expect(formatOf(p), name).toBe(l.base.bytes <= DEVICE.bytes ? l.base.v : l.counted <= DEVICE.bytes ? COUNTED : SLIM);
-      expect(deviceBudget(p).items.find((i) => i.key === 'bytes')!.used, name).toBe(Math.min(l.base.bytes, l.counted, l.slim, l.labels, l.tabled));   // (and format 64's, D-1026; format 77's, D-1707)
+      expect(formatOf(p), name).toBe(l.base.bytes <= PATCH_HALF ? l.base.v : l.counted <= PATCH_HALF ? COUNTED : SLIM);
+      expect(deviceBudget(p).items.find((i) => i.key === 'bytes')!.used, name).toBe(Math.min(l.base.bytes, l.counted, l.slim, l.labels, l.tabled, l.packedBytes));   // (and format 64's, D-1026; format 77's, D-1707)
     }
   });
 
@@ -152,12 +152,12 @@ describe('counted records (#667, format 51)', () => {
     const e = communityEntries().find((x) => x.title === 'Lire + Elvira')!;
     const p = await decodeShare(e.code, DEFS);
     const l = layout(p);
-    expect(l.base.bytes).toBeGreaterThan(DEVICE.bytes);
-    expect(l.counted).toBeLessThanOrEqual(DEVICE.bytes);
+    expect(l.base.bytes).toBeGreaterThan(PATCH_HALF);
+    expect(l.counted).toBeLessThanOrEqual(PATCH_HALF);
     const budget = deviceBudget(p);
     expect(budget.over).toEqual([]);
     const b = encodePatch(p);
     expect(b[1]).toBe(COUNTED);
-    expect(b.length).toBeLessThanOrEqual(DEVICE.bytes);
+    expect(b.length).toBeLessThanOrEqual(PATCH_HALF);
   });
 });

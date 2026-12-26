@@ -102,16 +102,14 @@ static void clk_out_block(uint32_t t0, int rendered);   /* MIDI clock out (clock
  * it the ISR comes back at once, the main loop starves (no watchdog feed, no USB host: no OTA) and the watchdog resets.
  * So a part of a poly group is dropped (eng_shed) when the mean ISR time (the render plus the key scan and USB nested in
  * it) stays over 90 % of a half, or when a half comes out late a second time within 2 s; one more while it lasts. When no group
- * has more than one part the engine is muted (eng_overload, OVERLOAD on the LCD) until a patch is loaded again
- * (eng_resume). */
+ * has more than one part, stop playback and test the same instrument silently before unmuting it. */
 #include "ovl_guard.h"
 #define OVL_HALF_TICKS ((HALF_FRAMES * 1000000u / FS) * FM1_TICKS_PER_US)
 #define OVL_TICKS (OVL_HALF_TICKS / 100u * 85u)   /* "hot": over 85 % of a half (DIAG page 119 only) */
-static volatile uint8_t eng_overload;            /* muted after an overload (1), or by the ear guard (2: panel.c, engine.c
-                                                  * ear_guard, D-1128): until the next patch load */
+static volatile uint8_t eng_overload;            /* 1: CPU overload; 2: ear guard, never retry automatically */
 static volatile uint32_t eng_shed_count;         /* parts dropped since the last patch load (the LCD says so) */
 static ovl_guard_t ovl_g;
-static uint8_t shed_req;
+static uint8_t shed_req, retired;
 /* the guard's view, for DIAG page 119 (main.c m1_diag): halves over 85 %, halves the hardware began playing before their
  * render ended (late), the longest run of halves over 85 %, the longest gap between two ISR entries and the shortest
  * ISR (us) since the last read of that page, and the guard's mean (us) */
@@ -126,9 +124,46 @@ static void eng_overload_clear(void)
     eng_overload = 0;
     eng_shed_count = 0;
     ovl_guard_reset(&ovl_g);
-    shed_req = 0;
+    shed_req = retired = 0;
 }
 #include "pal_fade.h"                            /* the palette's fade and stop on the bar line (#1196) */
+
+/* Main loop only, while the engine is stopped. Keep live edits and the reduced allocation. Do not replay
+ * the notes or restart the sequence that caused the overload. A load cancels the probe via eng_overload_clear. */
+static void overload_retry(void)
+{
+    eng_transport(0);
+    eng_all_notes_off();
+    ovl_guard_reset(&ovl_g);
+    ovl_g.grace = 0;
+    eng_run = 1;
+}
+
+/* A stopped interrupt costs almost nothing: its time cannot tell us whether playback would fit. Run the
+ * real graph into scratch buffers every other half, leaving the panel and watchdog time even if still too
+ * heavy. Keep sending silence until 64 consecutive renders fit with headroom. */
+static __attribute__((noinline)) void overload_sample(uint32_t ticks, int late)
+{
+    if (late || ticks > OVL_HALF_TICKS / 100u * 90u)
+        ovl_g.cool = 0;
+    else if (++ovl_g.cool == 64u) {
+        ovl_g.cool = 0;
+        mix_m = 0;                               /* fade up over the next half */
+        eng_overload = 0;
+    }
+}
+
+static __attribute__((noinline)) void overload_watch(uint32_t ticks, int late)
+{
+    if (eng_overload == 1u)
+        overload_sample(ticks, late);
+    else if (ovl_guard_step(&ovl_g, ticks, OVL_HALF_TICKS, late))
+        shed_req = 1;
+    else if (retired && ovl_recover(&ovl_g, ticks, OVL_HALF_TICKS, late)) {
+        eng_restore_part();
+        retired--;
+    }
+}
 
 void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) */
 {
@@ -155,6 +190,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             shed_req = 0;
             if (eng_shed()) {
                 eng_shed_count++;
+                retired++;
             } else {
                 eng_run = 0;
                 eng_overload = 1;
@@ -163,14 +199,19 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         bt_m[BT_M_REND0] = bt_eng[0] = bt_eng[1] = bt_eng[2] = fm1_ticks();   /* (no patch: the engine marks none) */
         run = eng_run;                              /* (this half's: the palette's fade may stop the engine after its
                                                      * render, and the half still goes out whole, its clock ticks too) */
+        if (eng_overload == 1u && ((eng_halves & 1u) || st_busy))
+            run = 0;
         if (run) {
-            uint32_t loud = 0;
             eng_clock_heard(t0 + (uint32_t)((uint64_t)HALF_FRAMES * 24000000u / FS));   /* (the half is heard after the one
                                                                                          * playing: MIDI clock's follower) */
             eng_render(eng_l, eng_r, HALF_FRAMES);
             bt_m[BT_M_REND1] = fm1_ticks();
             if (pal_fade_st)                            /* (a switch's few halves: pal_fade.h, in the flash) */
                 pal_fade_half(eng_l, eng_r, HALF_FRAMES);
+        }
+        int audible = run && !eng_overload;
+        if (audible) {
+            uint32_t loud = 0;
             /* (the test mode's fixed USB level, fx: USB audio takes the half at it; the analog half is made again below.
              * mr: MASTER at its default, the level of fx and of the test meter) */
             int32_t mr = snd_muted ? 0 : (int32_t)((USB_FIXED_Q12 * (uint32_t)patch_gain) >> 16);
@@ -180,7 +221,8 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
                 for (i = 0; i < HALF_FRAMES; i++) {     /* Q16 (+-1.0) * MASTER -> 24 bit in the low bits, -6 dBFS ceiling */
                     o[2u * i] = ((eng_l[i] * m) >> 12) << 6;
                     o[2u * i + 1u] = ((eng_r[i] * m) >> 12) << 6;
-                    loud |= (uint32_t)(eng_l[i] + SND_FLOOR) > 2u * SND_FLOOR || (uint32_t)(eng_r[i] + SND_FLOOR) > 2u * SND_FLOOR;
+                    loud |= ((uint32_t)(eng_l[i] + SND_FLOOR) > 2u * SND_FLOOR) |
+                            ((uint32_t)(eng_r[i] + SND_FLOOR) > 2u * SND_FLOOR);
                 }
             } else                                      /* MASTER or the patch level moved: the gain glides */
                 loud = mix_half(o, m0, m1);
@@ -198,12 +240,12 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
 #if FELUCCA_UAC
         uac_tap(o, HALF_FRAMES);
 #endif
-        if (run && (meq_low | meq_mid | meq_high | meq_fade | fx))
+        if (audible && (meq_low | meq_mid | meq_high | meq_fade | fx))
             meq_analog(o, fx, m0, m1);              /* the master EQ (master_eq.h), or USB audio at the test mode's fixed
                                                      * level: the analog half again at MASTER's; flat and not fixed, no call */
         bt_m[BT_M_TAP1] = fm1_ticks();
         {
-            int clk = run && eng_click_mix(eng_l, eng_r, HALF_FRAMES);   /* a count-in's click (play once's, REC's):
+            int clk = audible && eng_click_mix(eng_l, eng_r, HALF_FRAMES);   /* a count-in's click (play once's, REC's):
                                                                               * the analog output only, not USB audio (D-820) */
             if (clk)
                 snd_heard_ms = fm1_ms;
@@ -242,8 +284,8 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         ovl_t_prev = t0;
         if (all / FM1_TICKS_PER_US < ovl_us_min)
             ovl_us_min = all / FM1_TICKS_PER_US;
-        if (run && !st_busy && ovl_guard_step(&ovl_g, all, OVL_HALF_TICKS, late))
-            shed_req = 1;
+        if (run && !st_busy)
+            overload_watch(all, late);
         eng_us_last = all / FM1_TICKS_PER_US;
         if (eng_us_last > eng_us_max)
             eng_us_max = eng_us_last;

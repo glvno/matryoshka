@@ -68,12 +68,11 @@ bootguard_t bootguard __attribute__((section(".noinit")));   /* (sealed against 
 #include "font_bc.c"
 #define ENG_POOL __attribute__((section(".pool")))
 #define ENG_LOWRAM __attribute__((section(".lowram")))   /* app.ld: the SRAM below the RAM region (#273) */
-#define ENG_NOINIT __attribute__((section(".noinit")))   /* app.ld: NOINIT (#802: the two-core schedule; the pool and the
-                                                          * RAM region have no room to spare) */
+#define ENG_NOINIT __attribute__((section(".noinit")))   /* app.ld: not cleared at boot */
 #define ENG_LANE_HOOKS 1           /* #271, #802: engine.c hands lane 1 of its schedule to the second core (fm1_cpu1.h) */
 #define BT_POOL ENG_POOL
 #include "blk_time.h"              /* the block's time, measured (#802, #803: DIAG pages 132..139) */
-#define ENG_TMARK(k) (bt_eng[k] = fm1_ticks(), (k) == 0 && mt_on ? (void)mt_blocks++ : (void)0)
+#define ENG_TMARK(k) (bt_eng[k] = fm1_ticks(), (k) == 0 && mt_on ? (mt_count = E.nmod, (void)mt_blocks++) : (void)0)
 static volatile uint32_t ld_t[11] BT_POOL __attribute__((used));   /* the last patch load's phase marks (#1552: engine.c
                                                                      * LM_*), ticks: read only by the emulator, by symbol
                                                                      * (m1emu cpu --loadtime), so never optimized out */
@@ -82,24 +81,29 @@ static volatile uint32_t ld_t[11] BT_POOL __attribute__((used));   /* the last p
 #define ENG_LANE_GET(p) fm1_cpu1_get(p)
 #define ENG_LANE_NOW() fm1_ticks()                       /* core 0's waits inside the job count as its waits (BT_WAIT) */
 #define ENG_LANE_WAITED(t0) (bt_wait += fm1_ticks() - (t0))
-/* each module's time a half buffer on the device (#802, DIAG pages 144..160, tools/m1_link.py modtime): while mt_on, every
- * copy's span is added to its module's sum on its lane's row (the two cores never write one row), and the halves counted.
- * Off, it costs a test per copy. In NOINIT: page 144 clears it when it starts a window. Modules past MT_MODULES are not
- * metered one by one (the patch's total is unaffected); while the cap is MT_MODULES the test folds away */
-#define MT_MODULES 128u
+/* One simultaneous window for both banks. Page 144 clears both before enabling the timer. */
+#define MT_BANK 128u
 static uint8_t mt_on;
-static uint32_t mt_sum[2][MT_MODULES] ENG_NOINIT, mt_blocks ENG_NOINIT;
+static volatile uint8_t mt_count;   /* emulator: include trailing modules even when none of their copies ran */
+static uint32_t mt_sum[2][MT_BANK] ENG_POOL, mt_blocks ENG_NOINIT;
+static uint32_t mt_high[2][MT_BANK];
+#define MT_SUM(l, m) (((m) < MT_BANK ? mt_sum : mt_high)[l][(m) % MT_BANK])
+#define ENG_ITEM_TIMED() mt_on
 #define ENG_ITEM_BEGIN() (mt_on ? fm1_ticks() : 0u)
-#define ENG_ITEM_END(nd, it, t0) do { if (mt_on && (ENG_MAX_MODULES <= MT_MODULES || (uint32_t)((nd) - E.node) < MT_MODULES)) \
-                                          mt_sum[IT_LANE(nd, it)][(nd) - E.node] += fm1_ticks() - (t0); } while (0)
+#define MT_END(nd, lane, t0) do { if (mt_on) { uint32_t mt_m = (uint32_t)((nd) - E.node); \
+    MT_SUM((lane), mt_m) += fm1_ticks() - (t0); } } while (0)
+#define ENG_ITEM_END(nd, it, t0) MT_END(nd, IT_LANE(nd, it), t0)
+#define ENG_KERNEL_END(nd, it, slot, t0) MT_END(nd, (slot) >= sch.n[0], t0)
 static uint8_t lanes_off;                  /* DIAG pages 110 / 111 (tools/m1_link.py cores split off / on): core 0 renders every part (to measure) */
 static uint32_t lane_t0;                   /* when the last job was handed over (eng_lane_poll) */
 static void bt_parts(uint32_t group);      /* (after engine.c; the actual segment, interpreted or compiled) */
+/* Waiting for an interrupted self-test is not part of a normal hand-off. */
+static __attribute__((noinline)) int lane_wait_test(void) { return fm1_cpu1_wait(); }
 static int eng_lane_run(void (*fn)(uint32_t), uint32_t arg)
 {
     uint32_t t = bt_hand_begin();
     int took = 0;
-    if (!(lanes_off || (fm1_cpu1_busy() && fm1_cpu1_wait() != 0))) {   /* the main loop's self-test first, if this */
+    if (!(lanes_off || (fm1_cpu1_busy() && lane_wait_test() != 0))) {  /* the main loop's self-test first, if this */
         bt_c1_fn = fn;                                                  /* interrupt came between its hand-off and its */
         took = fm1_cpu1_run(bt_c1_job, arg);                            /* wait; fn runs inside bt_c1_job (timed) */
     }
@@ -123,7 +127,7 @@ static int eng_lane_wait(void)             /* -1: given up (held, barred): core 
 static const uint8_t *smp_xip_piece(uint32_t n, uint32_t k);   /* samplestore.c: the Sampler's pieces in place (D-1620) */
 #define ENG_SMP_PIECE(num, k) smp_xip_piece(num, k)
 #include "engine.c"
-typedef char mt_modules_check[MT_MODULES <= ENG_MAX_MODULES ? 1 : -1];   /* (ENG_ITEM_END meters modules below MT_MODULES) */
+_Static_assert(ENG_MAX_MODULES <= 2u * MT_BANK, "module timer coverage");
 static void bt_parts(uint32_t arg)         /* the awake items handed over, per lane: the schedule's (#802), or a poly */
 {                                          /* segment's of group `arg` (render_split: the even parts on core 0) */
     uint32_t v;
@@ -166,7 +170,7 @@ static int m1_flash_ok(void);
 static void m1_send(const uint8_t *f, uint32_t n);
 static int m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len);
 static int m1_slot_erase(uint32_t slot);
-static int m1_slot_info(uint32_t slot, char *name, uint32_t *len);
+static int m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format);
 static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len);   /* main.c: SLOT_GET (#1202 P2) */
 static void m1_slot_back(void);
 static uint32_t m1_diag(uint32_t page, uint8_t *out);          /* main.c: the DIAG command's pages */
@@ -231,6 +235,7 @@ _Static_assert(sizeof sx_frame >= 4u + (8u * M1_RX_MAX + 7u) / 7u && sizeof sx_f
 #include "font_area.c"         /* the type's larger sizes in their own flash sectors (#602) */
 #include "slotstore.c"
 #include "patstore.c"          /* the pattern store in the bank's last 4 sectors (#901; slotstore.c pt_claim hands them over) */
+_Static_assert(PT_MAX == M1_PATTERN_MAX, "PAT_PUT and the pattern store agree");
 #include "samplestore.c"       /* stored samples: pieces in the bank's slots (D-1600 .. D-1606) */
 #include "smp_link.c"          /* their link commands and the engine's table of them (D-1613, D-1614) */
 #include "patlink.c"           /* the pattern store's glue: the payloads, the running patch's links (#901) */

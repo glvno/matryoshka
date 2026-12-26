@@ -6,12 +6,12 @@
 // measured on the FM-1 itself can replace it (`source`). Every figure here is an estimate.
 import TABLE from './cpu-costs.json';
 import PLAN from './plan-costs.json';
-import { DEFS, LFO_RANGE_K, MATRIX_N, matrixPin, STACKS, TRACK_POLY } from './modules';
+import { DEFS, ENVELOPE_TYPES, FILTER_OSC_FROM, LFO_RANGE_K, MATRIX_N, matrixPin, STACKS, TRACK_POLY } from './modules';
 import { allModules, assembliesOf, chainHelpers, deviceModules, parentOf, rackOf } from './assembly';
 import { flawOf, hasMorph, type ModuleInst, type Patch } from './patch';
-import { deviceView } from './poly';
+import { allocatorOf, deviceView, polyGroups } from './poly';
 import { structureOf } from './structure';
-import { schedule, scheduleTime, scheduleWork, SCH_FORK, SCH_SYNC, type PlanCosts, type Schedule } from './schedule';
+import { fittingSchedule, schedule, scheduleTime, scheduleWork, PLAN_OVERHEAD, type PlanCosts, type Schedule } from './schedule';
 import { feedModel, outputRead, scaledSumInto, sourcesInto, stereoAt } from './feeds';
 import { rackTargets } from './rack-plan';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
@@ -40,6 +40,14 @@ export interface TypeCost {
   dims?: CostDim[];
   /** run cost for every combination of the dims' values (row major, the first dim slowest) */
   grid?: number[];
+  /** A plain digital oscillator (no FM, feedback or sync): wave, pitch and the copies in combination. */
+  plainOsc?: Pick<TypeCost, 'run' | 'cv' | 'dims' | 'grid'>;
+  /** Multimode filter: rows by output kernel, each linear / driven / self-oscillating, each with
+   * neither modulation input, cutoff CV, morph, or both (in that order). */
+  filter?: Record<'lp24' | 'lp12' | 'hp' | 'hp6' | 'mix' | 'basic' | 'extended' | 'twoStage' | 'twoStageExtended', number[]> & {
+    /** filter_one with audio at its input, rather than a held level (flt_hold can take the clamp branch every sample). */
+    audio?: Record<'lp24' | 'lp12' | 'hp', number[]>;
+  };
   /** dims left out of the grid (too many combinations): cycles added per value, measured with everything else at default */
   extra?: { dim: CostDim; add: number[] }[];
   /** cycles added when the pitch input moves every sample (not just from the keyboard), per unison copy */
@@ -119,6 +127,8 @@ export interface CpuTable {
    * counted with LIMITER OFF; cpuEstimate adds it to every patch's time (whether a patch is that loud depends on how it is
    * played), not to `cycles`. The rig's surveys of SURVEY and RIG predate it (cpu.test.ts SURVEYED leaves it out there) */
   earGuard?: number;
+  /** the plan of firmware before D-1143 and D-1145: each module after what it reads (cpu.test.ts, against a survey of it) */
+  readOrder?: true;
   /** summing several cables into one input: per summed input, per source; `scaled`: the same for an input a scaled cable
    *  feeds (#1475, D-1047), a sum even of one source with a multiply per source and sample */
   sum: { port: number; source: number; scaled: { port: number; source: number } };
@@ -180,8 +190,11 @@ export const masterEqUse = (bands: number, table: CpuTable = CPU): number =>
  * not known: then its cost is reserved, as if on (D-1461). The editor page sets it (main.ts readFm1Vel): what the
  * connected FM-1 reports (DEVICE_SETTINGS' longer read), else null (no FM-1 connected, or its firmware cannot report it).
  * The editor's own FM-1 & MIDI › Velocity plays only in the editor and does not count. Off as made: the scripts and
- * tests estimate a patch alone, as the rig's surveys measured it */
-export const cpuSettings: { velLevel: number | null } = { velLevel: 0 };
+ * tests estimate a patch alone, as the rig's surveys measured it. warnOnly (the editor, D-1535): an estimate over 100 % does not keep a patch
+ * off the FM-1 (`?cpu=limit` in the address: it does). A patch
+ * that is really too heavy drops voices there, then mutes temporarily and recovers automatically.
+ * Only TOO LOUD stays muted until the next patch loads (D-362) */
+export const cpuSettings: { velLevel: number | null; warnOnly: boolean } = { velLevel: 0, warnOnly: false };
 /** the velocity to level's cost counts: the FM-1 reports it on, or it is not known (D-1461) */
 export const velLevelCounted = (): boolean => cpuSettings.velLevel === null || cpuSettings.velLevel > 0;
 
@@ -285,12 +298,44 @@ function place(d: CostDim, m: ModuleInst, inputs: Set<string>, outputs: Set<stri
 
 export const dimSize = (d: CostDim): number => ('values' in d ? d.values.length : 'points' in d ? d.points.length : 'exact' in d ? d.exact.length + 1 : 2);
 
-/** the run cost of one instance of `m`; `moved`: the parameters a parameter input or the morph moves (a mode that turns on
- * above a minimum counts as on then: the modulation may take it there) */
+/** engine.c m_filter / filter_run: only_output selects single-output kernels; otherwise the second stage and the
+ * extended outputs each cost one pass regardless of how many of their outputs are read. */
+function filterRow(rows: NonNullable<TypeCost['filter']>, outputs: Set<string>, audio: boolean): number[] {
+  if (outputs.size === 1) {
+    for (const port of outputs) {
+      if (port === 'lp24' || port === 'lp12' || port === 'hp') return audio && rows.audio ? rows.audio[port] : rows[port];
+      if (port === 'hp6' || port === 'mix') return rows[port];
+    }
+  }
+  const extended = outputs.has('notch') || outputs.has('peak') || outputs.has('ap') || outputs.has('hp6');
+  if (outputs.has('lp24') || outputs.has('mix')) return extended ? rows.twoStageExtended : rows.twoStage;
+  return extended ? rows.extended : rows.basic;
+}
+
+/** The spread of held notes used to count a poly patch (cpu-checks.ts), in semitones from the kit note. */
+const CHORD = [0, 4, 7, 11, 14, 17, 21, 24];
+export const voicePitchOffset = (part: number): number => CHORD[part % CHORD.length] - (part >= CHORD.length ? 12 : 0);
+
 /** an oscillator's inputs that make it sum its phase modulation (#518, engine.c osc_pm) */
 const OSC_PM_SUM = ['pm2', 'pm3', 'index'];
 
-export function runCost(m: ModuleInst, t: TypeCost, inputs: Set<string>, outputs: Set<string>, moved: Set<string> = new Set(), note = CPU.note): number {
+/** the run cost of one instance of `m`; `moved`: the parameters a parameter input or the morph moves (a mode that turns on
+ * above a minimum counts as on then: the modulation may take it there) */
+export function runCost(m: ModuleInst, t: TypeCost, inputs: Set<string>, outputs: Set<string>, moved: Set<string> = new Set(), note = CPU.note, voices = 1, audio = false): number {
+  if (t.filter) {
+    const res = moved.has('res') ? 1 : paramOf(m, 'res');
+    const over = res > FILTER_OSC_FROM && (moved.has('osc') || paramOf(m, 'osc') >= 0.5);
+    const drive = res > 0 && (moved.has('drive') || paramOf(m, 'drive') > 0);
+    const cv = inputs.has('cv') && (moved.has('cvamt') || paramOf(m, 'cvamt') > 0);
+    return filterRow(t.filter, outputs, audio)[(over ? 8 : drive ? 4 : 0) + (inputs.has('morph') ? 2 : 0) + (cv ? 1 : 0)];
+  }
+  let played = 1;
+  if (t.plainOsc && !inputs.has('sync') && !moved.has('analog') && !paramOf(m, 'analog') &&
+      !moved.has('fb') && !paramOf(m, 'fb') && (paramOf(m, 'level') || moved.has('level')) &&
+      !(inputs.has('pm') && (paramOf(m, 'pm') || moved.has('pm')))) {
+    t = t.plainOsc;
+    if (inputs.has('pitch')) played = voices;
+  }
   const shift = DEFS[m.type]?.inputs.some((i) => i.name === 'pitch') && !inputs.has('pitch') ? 60 - note : 0;
   // a choice a parameter input or the morph moves counts at its costliest value: the modulation may take it there (a
   // Phase Distortion wave a Selector moves into the resonances)
@@ -309,6 +354,16 @@ export function runCost(m: ModuleInst, t: TypeCost, inputs: Set<string>, outputs
       return s;
     };
     c = cost(0, 0);
+    // The upper notes in a chord have more edges and may cross the osc_runs limit. Average their individual
+    // costs, not their pitches: cpuEstimate multiplies this per-copy cost by the number of parts.
+    if (played > 1) {
+      const k = t.dims.findIndex((d) => 'param' in d && d.param === 'coarse');
+      for (let part = 1; part < played; part++) {
+        parts[k] = place(t.dims[k], m, inputs, outputs, moved, voicePitchOffset(part));
+        c += cost(0, 0);
+      }
+      c /= played;
+    }
   }
   for (const { dim, add } of t.extra ?? []) {
     if (worst(dim)) c += Math.max(...add);
@@ -383,10 +438,36 @@ export interface PlanTable {
   bypass: number;
 }
 
+/**
+ * The patch as the voice limit (Main's `limit`, engine.ts voiceCap) lets it play at most, null when it has none or all its
+ * voices fit: as many parts as the limit in all, the dearest ones, each poly instrument with at least one. The drums and
+ * the mono instruments count whole: a note held on a poly instrument does not give way to them.
+ */
+function withinVoiceLimit(source: Patch, table: CpuTable): Patch | null {
+  const main = source.modules.find((m) => m.type === 'fm1'), lim = Math.round(main?.params.limit ?? 0);
+  if (!main || lim <= 0) return null;
+  const free: Patch = { ...source, modules: source.modules.map((m) => (m === main ? { ...m, params: { ...m.params, limit: 0 } } : m)) };
+  const poly = polyGroups(source).flatMap((g) => {
+    const alloc = allocatorOf(source, g.asm), parts = Math.round(alloc?.params.voices ?? 1);
+    return alloc && parts > 1 && source.modules.some((m) => g.modules.has(m.id) && (ENVELOPE_TYPES.has(m.type) || m.type === 'dx7')) ? [{ alloc: alloc.id, parts, ids: g.modules }] : [];
+  });
+  if (poly.reduce((n, g) => n + g.parts, 0) <= lim) return free;
+  const cost = new Map(cpuEstimate(free, table, 1).modules.map((m) => [m.id, m.cycles / m.copies]));
+  const each = (ids: ReadonlySet<number>): number => [...ids].reduce((n, id) => n + (cost.get(id) ?? 0), 0);
+  let left = lim;
+  const voices = new Map(poly.sort((a, b) => each(b.ids) - each(a.ids)).map((g) => {
+    const n = Math.max(1, Math.min(g.parts, left));
+    left -= n;
+    return [g.alloc, n];
+  }));
+  return { ...free, modules: free.modules.map((m) => (voices.has(m.id) ? { ...m, params: { ...m.params, voices: voices.get(m.id)! } } : m)) };
+}
 /** cores: 2, the FM-1 since #271 (core 0's time: the second core's share of a two-core schedule, #802, or of the split poly
  * groups' odd parts, plus an idle second core's cost); 1 as with core 1 held. `scheduleFits`: whether the schedule's buffers
  * and the lines fit the arena (patchbin.ts deviceBudget; else engine.c loads without the schedule); unknown: they fit */
 export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 = 2, scheduleFits?: (s: Schedule) => boolean): CpuEstimate {
+  const capped = withinVoiceLimit(source, table);
+  if (capped) return cpuEstimate(capped, table, cores);
   // counted on what the FM-1 runs (poly.ts deviceView): an allocator is a Part in each group it drives
   const { patch: p, groups } = deviceView(source, true);
   const groupOf = new Map<number, number>();
@@ -426,8 +507,17 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     // a summed input's cost: a scaled sum (#1475, engine.c SUM_SCL: a multiply per source and sample) or a plain one (two
     // sources or more)
     let one = table.node + t.cv;
+    let filterAudio = false;
     const i = at.get(m.id)!;
-    for (const c of p.cables) if (c.to.module === m.id && !inputs.has(c.to.port)) {
+    for (const c of p.cables) if (c.to.module === m.id) {
+      if (t.filter?.audio && c.to.port === 'in' && !filterAudio) {
+        // An audio source normally keeps the integrators moving. A Shape with unblocked asymmetry or a Scale
+        // with an offset can deliver sustained DC even on silence; count the held-level path for those too.
+        const src = p.modules[at.get(c.from.module)!];
+        filterAudio = DEFS[src.type].outputs.some((o) => o.name === c.from.port && o.kind === 'audio') &&
+          !(src.type === 'shape' && src.params.sym && !src.params.dc) && !(src.type === 'scale' && src.params.offset);
+      }
+      if (inputs.has(c.to.port)) continue;
       inputs.add(c.to.port);
       const n = sourcesInto(fm, i, c.to.port);
       if (scaledSumInto(fm, i, c.to.port)) one += table.sum.scaled.port + n * table.sum.scaled.source;
@@ -469,9 +559,9 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     } else if (!m.bypass && m.type === 'osc' && OSC_PM_SUM.some((i) => inputs.has(i))) {
       // the summed phase modulation (#518, engine.c osc_pm): the FM path as with pm patched, when any patched index is above 0
       const on = (['pm', 'pm2', 'pm3'] as const).some((k) => inputs.has(k) && (paramOf(m, k) > 0 || moved.has(k)));
-      one += runCost({ ...m, params: { ...m.params, pm: on ? Math.max(1, paramOf(m, 'pm')) : 0 } }, t, new Set([...inputs, 'pm']), outputs, moved, table.note) + (on ? t.pmSum ?? 0 : 0);
+      one += runCost({ ...m, params: { ...m.params, pm: on ? Math.max(1, paramOf(m, 'pm')) : 0 } }, t, new Set([...inputs, 'pm']), outputs, moved, table.note, group?.cfg.parts) + (on ? t.pmSum ?? 0 : 0);
     } else if (!m.bypass && t.matrix) one += t.run + matrixCost(m, t.matrix, inputs, outputs, moved);
-    else one += m.bypass ? table.bypass * outputs.size : runCost(m, t, inputs, outputs, moved, table.note);
+    else one += m.bypass ? table.bypass * outputs.size : runCost(m, t, inputs, outputs, moved, table.note, group?.cfg.parts, filterAudio);
     if ((t.firstOff || t.alone) && !m.bypass && !outputs.has(def.outputs[0].name) && !(FIRST_ALSO[m.type] ?? []).some((o) => outputs.has(o))) {
       one -= (t.firstOff ?? 0) + Math.max(0, ...Object.entries(t.firstOffWith ?? {}).filter(([i]) => inputs.has(i)).map(([, v]) => v));
       if (outputs.size === 1) one -= t.alone?.[[...outputs][0]] ?? 0;
@@ -515,13 +605,15 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
   let parted = splitGroups.size;
   if (cores === 2 && c) {
     const { rig, table: tc } = planCosts(table);
-    const s = schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source));
-    if (s.on && (scheduleFits?.(s) ?? true)) {
+    // The 1.32 and 1.45 surveys used read order and the earlier hand-over, wait and dispatch costs.
+    const overhead = table.readOrder ? { sync: 6, fork: 24, item: 4 } : PLAN_OVERHEAD;
+    const s = fittingSchedule((plain) => schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source), plain || !!table.readOrder, !table.readOrder, overhead), scheduleFits ?? (() => true));
+    if (s.on) {
       const each = (m: number): number => work.get(p.modules[m].id) ?? 0;
       const items = s.order.reduce((n, m) => n + each(m) * s.copies[m], 0);
       // (the hand-over and the wait are in the schedule's units: engine.c SCH_SYNC, SCH_FORK)
       const unit = table.schedule ? (64 * table.cyclesPerUs) / table.schedule.cyclesPerUs : 64;
-      split = items - scheduleTime(s, scheduleWork(s, each), SCH_SYNC * unit, SCH_FORK * unit);
+      split = items - scheduleTime(s, scheduleWork(s, each), overhead.sync * unit, overhead.fork * unit);
       parted = 1;
     }
   }

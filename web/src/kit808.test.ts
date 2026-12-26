@@ -31,8 +31,9 @@ const setRow = (p: Patch, head: string, label: string, v: number): void => {
 };
 
 /** render `secs` after these key events ([seconds, note, velocity 0..1]), the left channel */
-function play(p: Patch, events: [number, number, number][], secs: number): Float32Array {
+function play(p: Patch, events: [number, number, number][], secs: number, mode?: 'continuous'): Float32Array {
   const e = new Engine(SR);
+  if (mode === 'continuous') e.resting = false;
   e.load(p);
   const out = new Float32Array(Math.round(SR * secs));
   const BLOCK = 128;
@@ -119,12 +120,14 @@ describe('808 Kit (the FM-1 version: the whole TR-808, D-1053)', () => {
       p.modules.find((m) => m.type === 'output')!.params.level = x.modules.find((m) => m.type === 'output')!.params.level;
       return p;
     };
+    // Compare the designs with all sources running: the kit shares one Noise where the XL's can rest independently.
+    const hit = (p: Patch, key: number) => play(p, [[0, key, 0.79]], 0.4, 'continuous');
     for (const pos of [1, 2]) for (const key of [BD, SD, CP, CH, OH, LT, RS, 65, MT, HT, CY]) {
       const a = atXlLevels(kit()), b = xl();
       for (const q of [a, b]) for (const [head, sw] of [['low tom', 'tom/conga'], ['mid tom', 'tom/conga'], ['hi tom', 'tom/conga'], ['rim shot', 'rim/claves'], ['hand clap', 'clap/maraca']]) setRow(q, head, sw, pos);
       // (switched to a conga: the mid and hi congas within -130 dB; the low conga strikes through the low tom's strike stage,
       // 0.3 % louder than the XL's own, -52 dB)
-      expect(differ(play(b, [[0, key, 0.79]], 0.4), play(a, [[0, key, 0.79]], 0.4)), `key ${key} at ${pos}`).toBeLessThan(pos === 1 ? 1e-6 : 0.005);
+      expect(differ(hit(b, key), hit(a, key)), `key ${key} at ${pos}`).toBeLessThan(pos === 1 ? 1e-6 : 0.005);
     }
   });
 

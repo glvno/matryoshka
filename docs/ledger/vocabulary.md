@@ -44,7 +44,7 @@ How close an FM-1 factory instrument can come to full parity: `fit: full`, `reac
 
 ### Bank
 
-The FM-1's patch slots, its only patch list: 60 slots with the [pattern store](#pattern-store), 64 on an FM-1 without one. PRESET steps the occupied slots. The editor keeps one bank, its offline copy in the browser (several named banks: issue #220).
+The FM-1’s numbered [slots](#slot) for patches and pieces of stored samples. The bank normally has room for 48 single-slot patches. A patch longer than 3,840 bytes uses two slots’ worth of space under one number. The editor keeps an offline copy in the browser.
 
 ### Binding
 
@@ -72,7 +72,7 @@ Something only the browser's engine can do, such as a Delay time past 700 ms on 
 
 ### Budget meter
 
-The editor's readout of how much of the FM-1's resources a patch uses; it turns red with a breakdown when the patch is over budget.
+The editor's readout of how much of the FM-1's resources a patch uses; it shows which limits a patch exceeds. The editor marks a patch over a hard limit in gold.
 
 ### Button kind
 
@@ -202,9 +202,13 @@ A **Steps track** that plays a **Drum map**: the FM-1's SEQ page shows it as a g
 
 Main's K1..K4 are bound to the rows of the page in focus; they edit those rows and are not signals in the patch.
 
+### Effect bus
+
+An effect that several instruments share in a groovebox: Delay bus or Reverb bus. Its card has one send row per instrument, how much of that instrument goes into the effect. The effect's sound is added to the instruments' dry sound. Unlike the [Output drawer](#output-drawer), which takes the whole mix, each instrument sets its own amount.
+
 ### Effect memory
 
-The FM-1's RAM for the lines of its line-type modules: every Delay, reverb, chorus, string, comb, Granular and Limiter. It is two areas, divided when a patch loads: what the patch's memory arena has left after its module copies, signal buffers and parameter values, and about 26 KB of other RAM. A patch fits only when every line does. A Delay's line holds its length, or two or four times that at a lower rate. The editor's budget shows how much a patch takes and which module takes what.
+The part of the FM-1’s memory that holds samples for Delay, Reverb, Chorus, String, Comb, Granular and Limiter. These sample lists are called lines. They share what the patch’s memory arena has left after its modules, copies, buffers, settings and tables. Firmware through format 82 also has a separate area for lines. A patch fits only when every line fits.
 
 ### Embedded card
 
@@ -516,7 +520,7 @@ What values a module output's signal takes, said in words and numbers: −1..1 f
 
 ### Over budget
 
-A patch that exceeds the FM-1's limits (modules, cables, bytes, CPU) or uses a browser-only ability. It plays in the browser only, as a sandbox patch; the editor marks it SANDBOX.
+A patch that exceeds a hard limit on the FM-1, such as space for modules, cables or patch bytes, or uses a browser-only ability. The editor marks it SANDBOX. A high CPU estimate on its own is a warning, not a hard limit.
 
 ### Overlay
 
@@ -558,7 +562,7 @@ The engine-only module that stands for one Voicing module inside a poly group in
 
 ### Patch
 
-The top of the nesting: the whole stored thing (modules, cables, assemblies and values, with its own tempo, morph and arpeggiators), one bank slot on the FM-1. Its own tempo plays only while TEMPO is PATCH; otherwise the [global tempo](#global-tempo) does. Nothing contains a patch, and nothing inside one is a patch. Avoid: preset (that is one device's stored card values), program.
+The top of the nesting: the whole stored thing (modules, cables, assemblies and values, with its own tempo, morph and arpeggiators), one slot number on the FM-1. Its own tempo plays only while TEMPO is PATCH; otherwise the [global tempo](#global-tempo) does. Nothing contains a patch, and nothing inside one is a patch. Avoid: preset (that is one device's stored card values), program.
 
 ### Patch card
 
@@ -718,7 +722,7 @@ The dialog that shares a patch: link, card image, Post to Reddit, file.
 
 ### Shedding
 
-The FM-1's overload response: dropping the highest part of the busiest poly group.
+The FM-1's overload response: temporarily taking a voice out of play.
 
 ### Side layout
 
@@ -734,7 +738,7 @@ The About card's section of AI-usage figures: Blood (time), Sweat (human interve
 
 ### Slot
 
-One of the bank's patch places on the FM-1, shown numbered from 01: 48 of them with the [pattern store](#pattern-store), 64 without (60 on an FM-1 whose bank was too full for 48). Program change 0 selects slot 01. A slot can hold one piece of a [stored sample](#stored-sample) instead of a patch.
+One of the bank's patch places on the FM-1, shown numbered from 01: 48 of them with the [pattern store](#pattern-store), 64 without (60 on an FM-1 whose bank was too full for 48). A patch over 3,840 bytes uses the space of two slots but has only one number. Program change 0 selects slot 01. A slot can hold one piece of a [stored sample](#stored-sample) instead of a patch.
 
 ### Song
 

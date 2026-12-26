@@ -2,11 +2,15 @@
 // Inputs shared by the offline rig fit and its regression tests. Each reading is the largest steady time
 // (median after the first sample) across 0/1/4/8 held notes. No phase shed a voice or overloaded.
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { assemblyById, bypassAssembly, rackOf } from './assembly';
+import type { CpuTable } from './cpu';
+import { factoryCompressorName } from './factory-compressor';
+import { removeEffect } from './fx-drawer';
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
 import { deviceView } from './poly';
-import { FM1_PRESETS } from './presets';
+import { factoryWithPatterns, FM1_PRESETS } from './presets';
 import { steadyPeakUs } from './cpu-survey-1.45.json';
 
 const survey = JSON.parse(readFileSync(new URL('./cpu-survey-factory-1.14.json', import.meta.url), 'utf8')) as { patches: Record<string, Patch> };
@@ -43,4 +47,61 @@ export function* surveyPoints() {
     if (fx) enableEffects(patch);
     yield { bank: 'factory', name, patch, fx, us: Math.max(...readings) };
   }
+}
+
+/** Release calibrations, independent of regenerated kernel grids and plan costs.
+ * 1.45: 432efc759 cpu-costs.json with read order, no patch checks and both planCosts maps.
+ * 1.32: e9135d1b3 cpu.test.ts SURVEYED (cpu-costs.json without patch checks, no ear guard,
+ * read order and the pre-#1792 Quantizer), with both planCosts(SURVEYED) maps stored as CpuTable.schedule.
+ * Gzipped so we can keep the original grids without another large generated source file or git at test time. */
+export function surveyedTable(version: '1.32' | '1.45'): CpuTable {
+  return JSON.parse(gunzipSync(readFileSync(new URL(`./cpu-survey-${version}.json.gz`, import.meta.url))).toString());
+}
+
+/** The November poly survey predates the factory Compressor (D-1241). */
+export function surveyedPreset(name: string): Patch {
+  const p = FM1_PRESETS[name]();
+  for (const e of rackOf(p).effects) if (assemblyById(p, e.asm)!.label === factoryCompressorName(name)) removeEffect(p, e.asm);
+  return p;
+}
+
+type Reading = { name: string } & Record<string, number[] | number | string | boolean>;
+const median = (v: number[]): number => [...v].sort((a, b) => a - b)[(v.length - 1) >> 1];
+const PHASES = ['n0', 'n1', 'n4', 'n8'];
+/** Complete factory captures from rig_cpu_survey.py. Count a shed phase at the voices it played. */
+export function currentPoints(files: (string | URL)[]) {
+  const pts: { name: string; variant: string; patch: Patch; v: number; us: number }[] = [];
+  const today = new Map<string, Patch>();
+  const names = new Map(Object.keys(FM1_PRESETS).map((name) => [name.toUpperCase(), name]));
+  for (const name of names.values()) today.set(name, FM1_PRESETS[name]());
+  for (const file of files) {
+    // presets.h uses uppercase names; --run also reinstates patterns on some instruments.
+    const missing = new Set(names.values());
+    for (const r of JSON.parse(readFileSync(file, 'utf8')) as Reading[]) {
+      const name = names.get(r.name.toUpperCase());
+      if (!name || !missing.delete(name)) throw new Error(`${file}: unknown or duplicate patch ${r.name}`);
+      const p = r.patterned ? factoryWithPatterns(name) : today.get(name)!;
+      const n = voicesOf(p);
+      const variant = r.patterned ? `${name} patterned` : name;
+      for (const ph of PHASES) {
+        const samples = r[`${ph}_samples`];
+        if (!Array.isArray(samples) || samples.length < 2 || !samples.every(Number.isFinite))
+          throw new Error(`${file}: missing steady samples for ${name} ${ph}`);
+        if (r[`${ph}_ovl`]) continue;
+        const v = n - Number(r[`${ph}_shed`]);
+        if (!Number.isInteger(v) || v < 1) throw new Error(`${file}: invalid remaining voices for ${name} ${ph}`);
+        const us = median(samples.slice(1));
+        const had = pts.find((pt) => pt.variant === variant && pt.v === v);
+        if (had) had.us = Math.max(had.us, us);
+        else {
+          const patch = v === n ? p : structuredClone(p);
+          if (v !== n) setVoices(patch, v);
+          pts.push({ name, variant, v, us, patch });
+        }
+      }
+    }
+    if (missing.size) throw new Error(`${file}: missing ${[...missing].join(', ')}`);
+  }
+  for (const name of today.keys()) if (!pts.some((pt) => pt.name === name)) throw new Error(`${name}: no unmuted measurement`);
+  return pts;
 }
