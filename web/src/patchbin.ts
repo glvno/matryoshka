@@ -1916,7 +1916,8 @@ export function lineBudget(source: Patch, allocation: BufferAllocation = 0): Lin
   return linesOf(p, copiesOf(p, groups), poolUse(p, groups, allocation));
 }
 /** the memory a two-core schedule takes (#802, engine.c eng_load): its buffers (the lanes' own) and the lines, beside the
- * copies and values of allocation rule 1; the wavetables are built in what remains. Input: deviceView(source, true) */
+ * copies and values of allocation rule 1. The last retry must leave room for the full wave tables; earlier plans build
+ * them in what remains. Input: deviceView(source, true) */
 function scheduledLines(p: Patch, groups: DeviceGroup[], s: Schedule): LineBudget {
   const lines = linesOf(p, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical });
   if (s.depth && lines.wtSine) lines.fits = false;

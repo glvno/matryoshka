@@ -20426,9 +20426,10 @@ static int sch_best(sch_build_t *b, load_scratch_t *s, uint32_t *end)
     sch_plan(b, 0, 1, &total_t);
     return 1;
 }
-/* #2066: E.order again by what each module holds up: the longest chain of work that starts with it, at the rig's costs,
- * first. A module's chain is longer than the chain of any that waits for it, so each stays after what it waited for: every
- * cable reads the block it read before, a Steps module keeps its place, and what opens a VCA comes before what rests */
+/* #2066: E.order again by what each module holds up: the longest chain of work that starts with it,
+ * first. Weight it by rig costs normally, or by module count for the last memory retry. A module's chain is longer than
+ * the chain of any that waits for it, so each stays after what it waited for: every cable reads the block it read before,
+ * a Steps module keeps its place, and what opens a VCA comes before what rests */
 static void sch_order(sch_build_t *b, int depth)
 {
     uint32_t *chain = b->fin, k, i, m, o, c;
