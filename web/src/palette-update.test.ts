@@ -14,7 +14,7 @@ import { validatePatch, type Patch } from './patch';
 import { Palette, type PalettePorts } from './palette';
 import { planSavedUpdate, updateNote, updateSound } from './palette-update';
 import { olderInstruments } from './patch-update';
-import { binStructure, entryOf, patchStructure } from './preset-fit';
+import { binStructure, entryOf, patchStructure, upgradeToSlot } from './preset-fit';
 import { FM1_PRESETS } from './presets';
 import { FEATURE25_SLOT_GET, FEATURE5_FX_DRAWERS } from './protocol';
 import { readPaletteFile, type PaletteSound } from './saved-palettes';
@@ -53,6 +53,46 @@ const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
 const versions = (bin: Uint8Array | null): string[] => (bin ? parseBinary(bin)?.extras.map((e) => hex(e.structure)) ?? [] : []);
 
 describe('Update palette on a saved palette (Q15)', () => {
+  it('folds the earlier Oracle V with its filter edits on both filters, leaving the saved sound alone', () => {
+    const s = saved('palette-4-1.29.0').get('Oracle V T')!;
+    const ladder = s.patch.modules.find((m) => m.type === 'ladder')!;
+    const edits = { cutoff: 777, res: 0.25, track: 0.5 };
+    Object.assign(ladder.params, edits);
+    const before = structuredClone(s);
+    const u = updateSound(s);
+    expect(u.says).toMatch(/^folded: the factory Oracle V with preset Oracle V T/);
+    expect(u.sound!.presets.map(presetVersion)).toEqual(['c72849da']);
+    for (const type of ['ladder', 'filter']) expect(u.sound!.patch.modules.find((m) => m.type === type)!.params).toMatchObject(edits);
+    expect(s).toEqual(before);
+  });
+
+  it('does not fold a changed aftertouch connection or take a slot with custom bend wiring', () => {
+    const s = saved('palette-4-1.29.0').get('Oracle V T')!.patch;
+    const slot = FM1_PRESETS['Oracle V']();
+    expect(upgradeToSlot(s, slot)?.patch).toBeDefined();
+    const at = s.cables.find((c) => c.from.port === 'at')!;
+    at.gain = 0.5;
+    expect(upgradeToSlot(s, slot)).toBeNull();
+    expect(updateSound({ name: 'Mine', patch: s, presets: [] }).sound).toBeUndefined();
+    delete at.gain;
+    const internal = s.cables.find((c) => c.to.module === s.modules.find((m) => m.type === 'ladder')!.id)!;
+    internal.offset = 0.25;
+    expect(updateSound({ name: 'Mine', patch: s, presets: [] }).sound).toBeUndefined();
+    delete internal.offset;
+    slot.cables.splice(slot.cables.findIndex((c) => c.from.port === 'bend'), 1);
+    expect(upgradeToSlot(s, slot)).toBeNull();
+  });
+  it('keeps custom output and all branches of the Oracle V inputs when updating without folding', () => {
+    const s = saved('palette-4-1.29.0').get('Oracle V T')!;
+    s.patch.modules.find((m) => m.type === 'output')!.params.level = 0.5;
+    s.patch.modules.find((m) => m.type === 'ladder')!.params.drive = 2.5;
+    for (const c of s.patch.cables) if (c.from.port === 'at') c.gain = 0.75;
+    const p = updateSound(s).sound!.patch;
+    expect(p.modules.find((m) => m.type === 'output')!.params.level).toBe(0.5);
+    expect(p.modules.find((m) => m.type === 'ladder')!.params.drive).toBe(2.5);
+    expect(p.cables.filter((c) => c.from.port === 'at').map((c) => c.gain)).toEqual([0.75, 0.75, 0.75]);
+    expect(p.cables.filter((c) => c.from.port === 'sustain')).toHaveLength(2);
+  });
   it('a sound stored whole on an older Algo Four folds into the factory Algo Four with a preset of its name, saying what it takes', () => {
     const s = oldAlgo();
     expect(olderInstruments(s.patch).map((o) => o.fromTag)).toEqual(['v1.13']);
@@ -91,7 +131,7 @@ describe('Update palette on a saved palette (Q15)', () => {
 });
 
 async function reset(mine: Patch[] = [], more: Partial<PalettePorts> = {}) {
-  const fm1 = new PaletteFm1({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
+  const fm1 = new PaletteFm1({ firmware: [1, 46, 0], features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });

@@ -630,6 +630,15 @@ export const HAND_MAPS: HandMap[] = [
     engine: 'Oracle V', from: ORACLE_1_11, to: '2a53eef2', why: 'issue #862: the LFO reaches 500 Hz, its rate on a Const',
     rows: { 'const#64.value': curveOf('lfo#1.rate', 0.02, 40, (f) => Math.max(-4, (8 * Math.log(f / 0.022)) / Math.log(500 / 0.022) - 4), true) },
   },
+  {
+    engine: 'Oracle V', from: 'ea095525', to: 'c72849da',
+    why: 'Both filters share the original ladder controls. The new controls start at Init, with the ladder selected.',
+    rows: {
+      'ladder#12.cutoff+filter#68.cutoff': { from: 'ladder#12.cutoff' },
+      'ladder#12.res+filter#68.res': { from: 'ladder#12.res' },
+      'ladder#12.track+filter#68.track': { from: 'ladder#12.track' },
+    },
+  },
   // ---- 1.11: Wanderer XL took Wanderer's slot (D-348): each VCO plays its saw and its pulse at once, the mixer's wave
   // switches pick one, and the rows moved to other modules. A row keeps its value where it is the same control; a VCO's
   // wave (sine, triangle, saw, square, sharktooth, reverse saw) becomes its switch (square: SQUARE, the others: SAW); the

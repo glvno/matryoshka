@@ -11,9 +11,10 @@
 import { FACTORY, loadLibrary } from './assemblies';
 import {
   assembliesOf, assemblyById, chainHelpers, descendants, deviceModules, exposePort, findRef, insertAssembly, reconcile, rowTargets, toDef, type AssemblyDef, type AssemblyInst,
-  type NestedDef, type ParamRef, type PortRef, type Target,
+  validateAssemblyDef, type NestedDef, type ParamRef, type PortRef, type Target,
 } from './assembly';
 import { savedPatches } from './saved';
+import oracle146 from './oracle-v-1.46.json';
 import { CORE_KITS, factorySource, lightKit } from './groove-kits';
 import { foldScales } from './groove-lean';
 import { EXAMPLE_PRESETS, FM1_PRESETS } from './presets';
@@ -41,6 +42,8 @@ let shipped: AssemblyDef[] | null = null;
 export function browserLibrary(more: Patch[] = []): AssemblyDef[] {
   if (!shipped) {
     shipped = Object.values(EXAMPLE_PRESETS).flatMap(make => patchDefs(make()));
+    // Read older and owner-edited slots without offering a second instrument in the Library.
+    shipped.push(validateAssemblyDef(oracle146, DEFS));
     shipped.push(lightKit());
     for (const name of [...Object.keys(FM1_PRESETS), ...Object.keys(CORE_KITS)]) {
       const { patch, card } = factorySource(name);

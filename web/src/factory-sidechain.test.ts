@@ -188,7 +188,7 @@ describe('the factory Compressor in the melodic factory instruments\' FX drawers
     expect(mods[0].params).toMatchObject({ ...FACTORY_COMPRESSOR_PARAMS, sidech: 16, sidemsg: 119, hold: 0.1 });
     expect(effectsOf(p, drawerOf(p, instrument(p).id)!).slice(0, -1).map((x) => x.label)).toEqual(effectsOf(before, drawerOf(before, instrument(before).id)!).map((x) => x.label));
     expect(drawerScope(p, instrument(p))!.base).toBe(drawerScope(before, instrument(before))!.base);
-    expect(encodePatch(p, true)[1]).toBe(FORMAT_1_33);
+    expect(encodePatch(p, true)[1]).toBe(name === 'Oracle V' ? PACKED : FORMAT_1_33);
   });
 
   it.each(MELODIC.flatMap((name) => [false, true].map((fm1) => [name, fm1] as const)))('%s off plays sample for sample as without the factory Compressor (FM-1 engine: %s)', (name, fm1) => {
@@ -224,8 +224,8 @@ describe('the factory Compressor in the melodic factory instruments\' FX drawers
     const off = patchOf(withSc, name), on = patchOf(withSc, name);
     bypassAssembly(on, compressorOf(on), false);
     for (const p of [off, on]) {
-      expect(deviceBudget(p).over).toEqual([]);
-      expect(encodePatch(p, true).length).toBeLessThanOrEqual(DEVICE.bytes);
+      expect(deviceBudget(p, 1).over).toEqual([]);
+      expect(encodePatch(p, false, 0, 1).length).toBeLessThanOrEqual(DEVICE.bytes);
       expect(p.modules.length).toBeLessThanOrEqual(DEVICE.modules);
     }
   });

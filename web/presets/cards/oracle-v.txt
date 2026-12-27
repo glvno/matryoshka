@@ -15,6 +15,8 @@
 #   transpose = 0                      -2 OCT, -1 OCT, 0, +1 OCT, +2 OCT
 #   tune = 0                           -4..4
 #   release = ON                       OFF, ON
+#   pedal = REL                        REL, HOLD
+#   a-440 = OFF                        OFF, ON
 # osc A
 #   osc A / saw = ON                   OFF, ON
 #   osc A / pulse = OFF                OFF, ON
@@ -36,6 +38,7 @@
 #   volume = 0.6                       0..2
 #   out: a screen, not a value
 # filter
+#   Cutoff, resonance and keyboard tracking set both filters.
 #   cutoff = 600 Hz                    20..16000 Hz
 #   res = 0.2                          0..1
 #   env amt = 3.5                      -4..4
@@ -77,6 +80,20 @@
 #   wheel mod / pw A = 0               -4..4
 #   pw B = 0                           -4..4
 #   wheel mod / filter = 0             -4..4
+# character
+#   vintage = 0                        0..1
+#   filter rev = 1                     0..1
+#   A freq = 0 st                      -48..48 st
+#   A440 level = 0.093                 0..1
+# touch
+#   bend range = 0.1667                -4..4
+#   vel curve = 0                      0..1
+#   at curve = 0                       0..1
+# unison chord
+#   chord 2 = 0                        -4..4
+#   chord 3 = 0                        -4..4
+#   chord 4 = 0                        -4..4
+#   chord 5 = 0                        -4..4
 
 # Drafts of 2026-10-29 after the Prophet-5, not yet listened to on the FM-1 (#413).
 engine: Oracle V

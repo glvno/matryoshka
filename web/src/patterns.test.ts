@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, validatePatch, type ModuleInst, type Patch } from './patch';
-import { cabledSince, PATCH_HALF, deviceBudget, encodedSize, encodePatch, FLAG_NOTES, FLAG_PATTERNS, formatOf, FORMAT_1_27, FORMAT_1_33, FORMAT_PRIORITY_CABLE, FORMAT_RACK, harmonyLfo, layout, patternRecord, typesSince, VERSION } from './patchbin';
+import { cabledSince, PATCH_HALF, deviceBudget, encodedSize, encodePatch, FLAG_NOTES, FLAG_PATTERNS, formatOf, FORMAT_1_27, FORMAT_1_33, FORMAT_PRIORITY_CABLE, FORMAT_RACK, harmonyLfo, layout, PACKED, patternRecord, typesSince, VERSION } from './patchbin';
 import { rackPlan } from './rack-plan';
 import { deviceView, VOICING_CABLE_INPUTS } from './poly';
 import { factoryWithPatterns, PRESETS } from './presets';
@@ -109,7 +109,7 @@ describe('patterns and songs: the binary (format 48)', () => {
       // D-1055), 73 with the factory Compressor's SIDE rows or SC OUT's Note Out (D-1246) or a card row on the Steps `flam` (the 909 Kit's
       // FLAM, D-1550); a Harmony on LFO needs format 55 (D-1010: the Harmony light) when its old format fits
       const fits = layout(p).base.bytes <= PATCH_HALF;
-      if (rackPlan(p, { patch: dev, groups: [] })) expect(b[1], name).toBe(Math.max(appended, typesSince(dev), name === '909 Kit' ? FORMAT_1_33 : FORMAT_RACK));
+      if (rackPlan(p, { patch: dev, groups: [] })) expect(b[1], name).toBe(Math.max(appended, typesSince(dev), name === 'Oracle V' ? PACKED : name === '909 Kit' ? FORMAT_1_33 : FORMAT_RACK));
       else if (priority) expect(b[1], name).toBe(FORMAT_PRIORITY_CABLE);
       else if (harmonyLfo(p, dev)) { if (fits) expect(b[1], name).toBe(appended || 55); }
       else if (typesSince(dev)) expect(b[1], name).toBe(typesSince(dev));   // (a module type newer than the rest: the DX7 Piano example's DX7, format 71)

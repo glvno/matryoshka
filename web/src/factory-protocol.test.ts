@@ -14,7 +14,7 @@ import { buildRegion, contentVersion, copyFingerprint, EFFECT_CAP, KIND_REGION, 
 import { crc32 } from './released-factory';
 import { presetsHPatches } from '../scripts/factory-lz';
 import { mcCheckInPlace, mcUnpack } from '../scripts/factory-coder';
-import { toQ16 } from './patchbin';
+import { PACKED, toQ16 } from './patchbin';
 import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from './factory-tiers';
 import { FM1_PRESETS } from './presets';
 import { factoryPresets, factoryRackPresets } from './factory-presets';
@@ -80,11 +80,21 @@ describe('the factory region image and the firmware tier', () => {
     expect(crc32(tier.subarray(64))).toBe(t.crc);
     expect([t.layout, t.set, t.version]).toEqual([r.layout, r.set, r.version]);
   });
-  it('offers each released firmware the newest image made for its kits: 1.25 (layout 2) the frozen 1.25 image, 1.24.x layout 1, 1.26.0–1.26.2 (layout 4, format 65) the frozen 1.26 image, 1.26.3–1.29.x (format 66..70) the frozen v24 image, 1.30–1.32 (format 71, 72) the frozen v27 image, 1.33 (layout 4, format 73) the frozen v28 image, 1.34–1.35 (layout 5) the frozen v30 image, 1.36–1.37 (layout 6) the frozen v31 image, today\'s firmware (layout 7) today\'s (D-1020, D-1246, D-1682, D-1703, D-1705, #1202 K2, G8)', () => {
+  it('offers each released firmware the newest image its layout and patch format can read (D-1020, D-1246, D-1682, D-1703, D-1705, #1202 K2, G8)', () => {
     const sets = (JSON.parse(readFileSync(new URL('../public/firmware/factory-sets.json', import.meta.url), 'utf8')) as { sets: FactorySet[] }).sets;
     const offered = (reads: number, plays = 73): FactorySet | null => pickSet(sets, { state: 1, reads, plays, layout: 0, format: 0, version: 0, set: 0, len: 0, patches: 0,
       writing: false, tierOnly: false, size: 0, tierVersion: 0, tierPatches: 0, merged: 0 });
-    expect(offered(7)?.file).toBe('matryoshka-factory.bin');
+    expect(readHeader(image)!.format).toBe(PACKED);
+    expect(offered(7, PACKED)?.file).toBe('matryoshka-factory.bin');
+    // Same region layout, older patch format: keep both controls layouts of v1.46.0 byte for byte.
+    for (const [file, sha] of [
+      ['matryoshka-factory-v35-5fb9dc.bin', 'd0630cc2bf62188f9d87ac2d3166c398a74a311f66628b8d080f657ab353a6df'],
+      ['matryoshka-factory-v35-legacy-5fb9dc.bin', '69fd61da0af8ee61c730567e27e96d8d10c0dde79330344d632b4a39c6b62617'],
+    ]) {
+      const v35 = readFileSync(new URL(`../public/firmware/factory/${file}`, import.meta.url));
+      expect(createHash('sha256').update(v35).digest('hex'), file).toBe(sha);
+    }
+    expect(offered(7, 72)).toBeNull();
     // today's presets and built-in effects are coded for layout 7 (D-1705): 1.36.x and 1.37.x (layout 6) keep v31 4a1ac0,
     // v1.37.0's image byte for byte (D-1020)
     expect(offered(6)?.file).toBe('factory/matryoshka-factory-v31-4a1ac0.bin');
@@ -95,7 +105,6 @@ describe('the factory region image and the firmware tier', () => {
     expect(offered(5)?.file).toBe('factory/matryoshka-factory-v30-c8ed42.bin');
     const v30 = readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v30-c8ed42.bin', import.meta.url));
     expect(createHash('sha256').update(v30).digest('hex')).toBe('3132193f255c925995ebb25644eb2d398ff7011a27b151993b0c4791814291aa');
-    expect(readHeader(image)!.format).toBe(73);
     // today's Cassia 1 presets hold the factory Compressor, 187 values (D-1682; the Drive's dc row, #1513): layout 5, so 1.33.x (layout 4) keeps v28 21729e, v1.33.0's
     // image byte for byte (D-1020)
     expect(offered(4)?.file).toBe('factory/matryoshka-factory-v28-21729e.bin');
@@ -107,7 +116,7 @@ describe('the factory region image and the firmware tier', () => {
     const v27 = readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v27-b749a2.bin', import.meta.url));
     expect(createHash('sha256').update(v27).digest('hex')).toBe('e679ad1ea96c86c8e77c623c22b9b2a9bfe22759b611f6abcede257330cff6fa');
     expect(offered(4, 71)?.set).toBe('b749a2');
-    // today's image names format 71: its device order (the Tidy layout, D-1458) opens the Harmonizer-first patches on
+    // v27 names format 71: its device order (the Tidy layout, D-1458) opens the Harmonizer-first patches on
     // their instrument only on firmware 1.30, so 1.26.3 (plays 66) .. 1.29.x (plays 70) keep v24 df0852, v1.29.0's image
     // byte for byte (D-1020, amended 2026-11-27)
     for (const plays of [66, 67, 68, 69, 70]) expect(offered(4, plays)?.file).toBe('factory/matryoshka-factory-v24-df0852.bin');
@@ -118,7 +127,7 @@ describe('the factory region image and the firmware tier', () => {
     // the last factory content it can play, frozen (D-1020, amended 2026-11-20)
     expect(offered(4, 65)?.file).toBe('factory/matryoshka-factory-v21-f81fee.bin');
     expect(offered(4, 65)?.set).toBe('f81fee');
-    expect(offered(3)?.file).not.toBe('matryoshka-factory.bin');   // (a layout 3 reader, a 1.26 build before G8: never today's layout 4)
+    expect(offered(3)).toBeNull();   // (a 1.26 build before G8: no released layout 3 image)
     expect(offered(2)?.file).toBe('factory/matryoshka-factory-v20-665d4c.bin');
     expect(offered(2)?.set).toBe('665d4c');
     expect(offered(1)?.file).toBe('factory/matryoshka-factory-v19-1072eb.bin');
@@ -168,7 +177,7 @@ describe('the factory region image and the firmware tier', () => {
       const img = new Uint8Array(readFileSync(new URL(f, kept))), h = new DataView(img.buffer, img.byteOffset), others = readOthers(img);
       const copiesEnd = h.getUint32(48, true) + 12 * (h.getUint16(26, true) + h.getUint16(58, true));
       expect(h.getUint32(52, true), f).toBe(others.length ? copiesEnd + 2 + 20 * others.length : copiesEnd);
-      expect(others.length > 0, f).toBe(f.startsWith('matryoshka-factory-v31-'));
+      expect(others.length > 0, f).toBe(readHeader(img)!.version >= 31);
     }
   });
   it('every factory preset and drum pattern is in the region, none in the tier; neither carries preset migrations (D-865, from 1.29); the region\'s bytes 30..31 count its built-in effects (layout 5, D-1687), each coded with factory-coder.ts and decoded in place in the drawer\'s record buffer (layout 7, D-1705)', () => {

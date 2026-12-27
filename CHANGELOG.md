@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Oracle V** keeps its five voices and default sound. Turn up **Vintage** for drift and differences between voices. Turn **Filter Rev** down to blend from the Ladder to the Multimode filter. You can also set four chord intervals for unison, adjust the pitch bend range and shape how velocity and aftertouch respond.
+
 - **FM-1:** Some patches with little memory left can keep a two-core execution plan. See the [scheduler rule](docs/ledger/engine.md#D-1145).
 - **Build a groovebox** now lets you ask for more voices than an instrument starts with. For example, you can choose eight voices for Hera 6 if the patch fits your FM-1.
 

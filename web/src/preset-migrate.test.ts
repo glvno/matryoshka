@@ -8,6 +8,7 @@ import { entryOf, fillSince, firstRelease, lineageText, migrationsOf, migrations
 import { addUserPreset, applyPreset, importPresets, migrateUserPresets, presetsFor, presetsOf, PRESETS_FORMAT, userPresets, currentValues } from './device-presets';
 import { factoryPresets } from './factory-presets';
 import { renderPlay, ways } from './headroom';
+import { toQ16 } from './patchbin';
 import { migrateValues, PRESET_MIGRATIONS } from './preset-migrate';
 import { PRESETS } from './presets';
 import { relocatedPatches } from './community-factory';
@@ -132,6 +133,28 @@ describe('a 1.9.0 preset on today\'s factory patch (#627 done-when; D-1654: kept
 });
 
 describe('moving presets (D-865)', () => {
+  it('Oracle V: a saved Sync Lead keeps its sound on the two-filter card, including both filters’ settings', () => {
+    // Sync Lead in the released single-filter card's canonical order, in Q16.
+    const structure = 'ea095525';
+    const values = [
+      328, 58982, 26214, 13107, 0, 66, 65536, 0, 0, 0, 131072, 0, 328, 32768, 19661, 58982, 0, 0, 65536, 32768,
+      0, 0, 0, 0, 327680, 0, 65536, 65536, 32768, 78643200, 19661, 65536, 196608, 131072, 65536, 6554, 196608,
+      45875, 13107, 0, 131072, 0, 65536, 0, 65536, 0, 65536, 6554, 131072, 0, 131072, 65536, 131072, 131072,
+      0, 131072, 0, 0, 0, 0, 163840, 65536, 21627, 65536, 65536,
+    ].map(v => v / 65536);
+    mem.set('matryoshka.presets', JSON.stringify([{ structure, name: 'My Lead', values }]));
+    migrateUserPresets();
+    const { p, a } = factoryWith(PRESET_MIGRATIONS[structure].to);
+    const mine = presetsOf(p, a).find(x => x.name === 'My Lead')!;
+    const lead = factoryPresets().find(x => x.structure === mine.structure && x.name === 'Sync Lead')!;
+    expect(mine.values.map(toQ16)).toEqual(lead.values.map(toQ16));
+    expect(applyPreset(p, a, mine)).toBe(true);
+    for (const type of ['ladder', 'filter']) {
+      const filter = p.modules.find(m => m.type === type)!;
+      expect(filter.params).toMatchObject({ cutoff: 1200, res: 19661 / 65536, track: 1 });
+    }
+  });
+
   it('Oracle V before #658: the waves land on the Prophet-5\'s wave switches, the levels on the mixer', () => {
     const m = PRESET_MIGRATIONS['7a7a26f6'];
     const old = entry('7a7a26f6').rows, now = entry(m.to).rows;

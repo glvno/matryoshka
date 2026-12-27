@@ -74,11 +74,26 @@ describe('the factory set offered (#915)', () => {
     expect(pickSet(sets, info({ plays: 49 }))).toBeNull();
   });
   it('of today\'s two images, the one with the HELP section the firmware reads: LEGACY\'s or MODERN\'s (D-1962)', () => {
-    const today = manifest.sets.slice(0, 2), fm1 = (helpSig?: number) => info({ reads: 7, plays: 73, helpSig });
+    const today = manifest.sets.slice(0, 2), fm1 = (helpSig?: number) => info({ reads: 7, plays: image[5], helpSig });
     for (const s of today) expect(pickSet(manifest.sets, fm1(Number.parseInt(s.help![0], 16)))).toBe(s);
     expect(pickSet([...today].reverse(), fm1(Number.parseInt(today[0].help![0], 16)))).toBe(today[0]);
     expect(pickSet(manifest.sets, fm1(0x12345678))?.version).toBe(today[0].version);   // (another firmware's help: either)
     expect(pickSet(manifest.sets, fm1())?.version).toBe(today[0].version);
+  });
+  it('restores the matching layout 7 v35 image after a downgrade below Oracle V’s format', () => {
+    const reversed = [...manifest.sets].reverse();
+    for (const [helpSig, file] of [
+      [0x5959faaa, 'factory/matryoshka-factory-v35-5fb9dc.bin'],
+      [0xcf6e2c6d, 'factory/matryoshka-factory-v35-legacy-5fb9dc.bin'],
+    ] as const) {
+      for (const plays of [73, image[5] - 1]) {
+        const fm1 = info({ state: 2, reads: 7, layout: 7, format: image[5], plays, helpSig });
+        const picked = pickSet(manifest.sets, fm1);
+        expect(picked).toMatchObject({ file, layout: 7, format: 73, version: 35, set: '5fb9dc' });
+        expect(pickSet(reversed, fm1)).toBe(picked);
+        expect(factoryOffer(fm1, picked)).toMatchObject({ action: 'Install', set: picked });
+      }
+    }
   });
   it('offers an install when the region holds nothing valid or an install was cut off; an update for a newer set; else nothing', () => {
     expect(factoryOffer(info({ state: 0 }), set({}))!.action).toBe('Install');
@@ -90,10 +105,10 @@ describe('the factory set offered (#915)', () => {
     expect(factoryOffer(info({ version: 12, set: 0x111111 }), set({ version: 11 }))).toBeNull();
     expect(factoryOffer(info({ state: 0 }), null)).toBeNull();
   });
-  it('offers a 1.38 FM-1 that kept an older layout\'s set (1.37\'s v31, layout 6) today\'s set as an install (D-1705)', () => {
+  it('offers a 1.38 FM-1 that kept an older layout\'s set (1.37\'s v31, layout 6) the newest playable set as an install (D-1705)', () => {
     const fm1 = info({ state: 2, reads: 7, layout: 6, format: 73, version: 31, set: 0x4a1ac0, plays: 73 });
     const picked = pickSet(manifest.sets, fm1)!;
-    expect(picked).toMatchObject({ file: 'matryoshka-factory.bin', layout: 7 });
+    expect(picked).toMatchObject({ version: 35, layout: 7, format: 73 });
     expect(factoryOffer(fm1, picked)).toMatchObject({ action: 'Install', text: "This FM-1's factory sounds are for an older firmware: install the set for the firmware it runs." });
     expect(factoryLine(fm1, picked).text).toBe(`A set for an older firmware on this FM-1; the newest it can play: version ${picked.version}.`);
     expect(factoryOffer(info({ state: 2, reads: 6, layout: 7 }), set({}))!.text).toContain('for a newer firmware');
@@ -137,9 +152,8 @@ describe('the factory set offered (#915)', () => {
     expect(factoryOffer({ ...held, radioReads: 4 }, today)).toBeNull();                              // (not the format it reads)
     expect(factoryOffer({ ...held, radioReads: undefined, radioOk: undefined }, today)).toBeNull();  // (a firmware before 1.38)
   });
-  it('names the radio section\'s format in the manifest for today\'s images only (layout 7, LEGACY\'s and MODERN\'s)', () => {
-    expect(manifest.sets.slice(0, 2).map((s) => s.radio)).toEqual([3, 3]);
-    expect(manifest.sets.slice(2).every((s) => s.radio === undefined)).toBe(true);
+  it('names the radio section\'s format for layout 7 images only, including kept images', () => {
+    for (const s of manifest.sets) expect(s.radio, s.file).toBe(s.layout === 7 ? 3 : undefined);
   });
 });
 

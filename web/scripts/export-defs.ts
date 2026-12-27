@@ -668,7 +668,8 @@ const tier = buildRegion({ kind: KIND_TIER, set: setId, version, released: [], c
 // the region names at least format 71 (1.30): its device order (the Tidy layout, D-1458) opens the Harmonizer-first
 // patches on their instrument only on firmware 1.30 (pages_ui.c), so 1.26.3..1.29.x keep the frozen v24 df0852 image
 // (D-1020). Its patches with SC OUT or the factory Compressor are format 73 (1.33, D-1246), so 1.30..1.32 keep v1.32.0's
-// v27 b749a2.
+// v27 b749a2. buildRegion raises the header to the newest patch's format: for Oracle V that's 82. Layout 7 readers
+// below that keep v1.46.0's v35 5fb9dc, both controls layouts frozen with their own HELP signatures.
 // It ends with the radio section (radio-section.ts: the Bluetooth radio's start-up program, firmware 1.38, D-1374), today's
 // HELP section (help-section.ts: the controls sheet's and the GUIDE's words, firmware 1.36, D-1466) and the boot logo
 // (tools/gen_splash.py: firmware 1.35's loading screen), all outside the set's fingerprint
@@ -691,7 +692,7 @@ const IMAGE_FILE = { modern: 'matryoshka-factory.bin', legacy: 'matryoshka-facto
 for (const lay of ['modern', 'legacy'] as const) writeFileSync(new URL(`../public/firmware/${IMAGE_FILE[lay]}`, import.meta.url), images[lay]);
 { // the factory sets the editor can install (factory-content.ts): today's, and the older ones kept for older firmwares
   // (web/public/firmware/factory/*.bin, docs/ledger/process.md's content-only update). The editor offers the newest one
-  // whose layout the FM-1 reads and whose patch format it plays, of today's two the one with the HELP section its firmware
+  // whose layout the FM-1 reads and whose patch format it plays, of each pair the one with the HELP section its firmware
   // reads; `help`: the signatures of its HELP sections (D-1466); `radio`: the format of its radio section's program (D-1374)
   const kept = new URL('../public/firmware/factory/', import.meta.url);
   const entry = (file: string, img: Uint8Array): Record<string, string | number | string[]> => {

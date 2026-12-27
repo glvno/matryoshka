@@ -185,8 +185,13 @@ describe('S6: a fork stays the fork through copy, paste and the Library', () => 
 
 describe('S7: version tags are releases', () => {
   it('every factory version shows the release that first shipped it; the user\'s own an edit number', () => {
-    for (const engine of Object.keys((LINEAGE as unknown as { engines: Record<string, unknown> }).engines)) {
-      for (const v of versionsOf(`f:${engine}`)) expect(`${engine} ${v.tag}`).toMatch(/ v\d+\.\d+$/);
+    for (const [engine, entries] of Object.entries(LINEAGE.engines)) {
+      const latest = entries[entries.length - 1];
+      for (const v of versionsOf(`f:${engine}`)) {
+        // An unreleased card has no first release yet. Only the head can be unshipped.
+        if (v.structure === latest.structure && !('since' in latest)) expect(v.tag).toBe(`v${v.n}`);
+        else expect(`${engine} ${v.tag}`).toMatch(/ v\d+\.\d+$/);
+      }
     }
     const { p, a } = factory('Algo Four', 'Algo Four');
     const after = copy(p);

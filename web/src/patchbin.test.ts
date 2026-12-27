@@ -335,7 +335,7 @@ describe('binary patch format', () => {
 
   it('encodes every preset\'s header and section flags', () => {
     for (const [name, make] of Object.entries(PRESETS)) {
-      const b = encodePatch(make());
+      const b = encodePatch(make(), false, 0, 1);
       const { patch: p, groups } = deviceView(make(), true); // what the device gets: the allocator as a Part per poly group, compiled
       const g = groups.length;
       const dv = new DataView(b.buffer);
@@ -462,8 +462,9 @@ describe('the budget counts what the FM-1 receives', () => {
       // (the smallest of the forms: the lowest older format's, counted records, #667, format 64's, D-1025, or the packed one,
       // which also keeps room for longer values, #1450)
       const packed = layout(p).packedBytes;
-      expect(used, name).toBe(Math.min(Math.min(encodePatch(p).length, encodePatch(p, false, COUNTED).length, encodePatch(p, false, SLIM).length, encodePatch(p, false, LABEL_RULES).length) + kept, packed));
-      expect(packed, name).toBeGreaterThanOrEqual(encodePatch(p, false, PACKED).length + kept);
+      const length = (format: number) => encodePatch(p, false, format, 1).length;
+      expect(used, name).toBe(Math.min(Math.min(...[0, COUNTED, SLIM, LABEL_RULES].map(length)) + kept, packed));
+      expect(packed, name).toBeGreaterThanOrEqual(length(PACKED) + kept);
     }
   });
 });

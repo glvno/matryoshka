@@ -26,11 +26,12 @@ function fakeDevice(connected: boolean, bankSlots = SLOTS): DeviceLink & { slots
   return {
     slots,
     bankSlots,
+    bufferAllocation: connected ? 1 : 0,
     get connected() { return connected; },
     readBank: async () => slots.map((s) => ({ ...s })),
     readSlot: async (i: number) => ({ ...slots[i] }),
     uploadSlot: async (i: number, name: string, p: Patch) => {
-      const bin = encodePatch(p);
+      const bin = encodePatch(p, false, 0, 1);
       slots[i] = { slot: i, used: true, name: name.slice(0, 20), length: bin.length };
       return { bin, inline: [] };
     },
@@ -204,20 +205,21 @@ it('your assemblies: a delete and a replace act at once, each with an undo; a re
 });
 
 it('→ onto a name the offline copy holds replaces that entry at once, with Undo; a new name goes to the next slot', () => {
-  savePatch({ ...FM1_PRESETS[names[1]](), name: names[1], notes: 'mine' });
+  // The offline bank checks without signal sharing. Use a patch that fits that budget.
+  savePatch({ ...FM1_PRESETS[names[0]](), name: names[0], notes: 'mine' });
   const root = document.createElement('div');
   buildPatchesSection(root, fakeDevice(false), { remove: () => {} });
   const [browser, fm1] = cols(root);
-  const factoryTag = (): boolean => !!fm1.querySelectorAll('.bank-row')[1].querySelector('.muted');
+  const factoryTag = (): boolean => !!fm1.querySelectorAll('.bank-row')[0].querySelector('.muted');
   expect(factoryTag()).toBe(true);
   button(browser.querySelector('.bank-row')!, '→').click();
   expect(rows(fm1)).toEqual(names);
   expect(factoryTag()).toBe(false);
-  expect(JSON.parse(localStorage.getItem('matryoshka.bank')!)[1].patch.notes).toBe('mine');
+  expect(JSON.parse(localStorage.getItem('matryoshka.bank')!)[0].patch.notes).toBe('mine');
   const toast = document.querySelector('.toast')!;
   button(toast, 'Undo').click();
   expect(factoryTag()).toBe(true);
-  expect(JSON.parse(localStorage.getItem('matryoshka.bank')!)[1]).toEqual({ name: names[1] });
+  expect(JSON.parse(localStorage.getItem('matryoshka.bank')!)[0]).toEqual({ name: names[0] });
   // a new name goes to the next slot, and says so
   savePatch({ ...FM1_PRESETS[names[0]](), name: 'Other' });
   const other = [...browser.querySelectorAll('.bank-row')].find((r) => r.querySelector('.grow')!.textContent === 'Other')!;
@@ -240,7 +242,7 @@ it('with an FM-1, → onto a used slot of that name asks first, then writes that
   await flush();
   await flush();
   expect(confirm).toHaveBeenCalledTimes(1);
-  expect(dev.slots[0].length).toBe(encodePatch(mine).length);
+  expect(dev.slots[0].length).toBe(encodePatch(mine, false, 0, 1).length);
   expect(dev.slots.filter((s) => s.used)).toHaveLength(1);
   vi.unstubAllGlobals();
 });

@@ -58,6 +58,7 @@ static uint32_t named(uint32_t d, const char *nm, uint32_t *at, int *user)
 /* device d's values now (dp_values) into out: how many */
 static uint32_t values(uint32_t d, int32_t *out)
 {
+    pages_ensure(); /* the preceding PRESET turn can change the name's length and move the rows */
     uint32_t n = dp_values(d), i;
     for (i = 0; i < n; i++)
         out[i] = pr_vals[i];

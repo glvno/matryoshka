@@ -13,6 +13,7 @@ import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { assembliesOf, deviceModules, parentOf, tiedTo, type AssemblyInst } from './assembly';
 import { parseBinary, sectionCuts, type BinPatch } from './bin-parse';
+import { releasePreset } from './cpu-survey';
 import { applyPreset, capturePreset, presetsOf, type Preset } from './device-presets';
 import './factory-presets';
 import { Fm1Ui } from './fm1-ui';
@@ -21,7 +22,8 @@ import { drawerScope, effectSettings, rebuildDrawer, resolveEffects, type KnownE
 import { drawerPresetInfo, drawerPresetValues, splitDrawerValues } from './fx-preset-format';
 import { DEFS } from './modules';
 import { topOf, type Patch } from './patch';
-import { binaryPage, COUNTED, DEV_TABLE, DEVICE, encodePatch, LABEL_RULES, layout, toQ16 } from './patchbin';
+import { binaryPage, COUNTED, DEV_TABLE, DEVICE, deviceRecord, deviceSection, encodePatch, LABEL_RULES, layout, toQ16 } from './patchbin';
+import { deviceView } from './poly';
 import { encodePresetV2, type EffectSettings } from './preset-v2';
 import { drawerPickPlan } from './preset-live';
 import { PRESETS } from './presets';
@@ -97,7 +99,8 @@ function lost(before: Patch, ed: Patch, asm: number, settings: readonly (EffectS
 
 /** where the FM-1's rebuilt binary `a` reads otherwise than the editor's `b` (null: nowhere). Every module record holds
  *  the same parameters, its count included (#1738: the rebuild stops a record at its last parameter off its default, as
- *  patchbin.ts storedParams does), so two binaries of one format are the same size. Not compared: the format byte (the
+ *  patchbin.ts storedParams does), so two binaries of one format are the same size after accounting for added devices'
+ *  uncompressed labels (see pick). Not compared: the format byte (the
  *  FM-1 keeps the format of the patch it rebuilt, the editor writes the lowest that holds it, D-1041) with the parameters
  *  one of the two formats appends to a record (at their defaults), and the cables' order (the FM-1 writes the rebuilt
  *  patch's cables ungrouped, drawer.c). One difference is allowed and counted in the size: when the rebuild `raised` the
@@ -136,18 +139,29 @@ async function pick(patchName: string, before: Patch, asm: number, preset: Prese
   const ed = structuredClone(before);
   const a = ed.assemblies!.find((x) => x.id === asm)!;
   if (!applyPreset(ed, a, preset, true)) return { why: 'the editor did not load it', ed };
-  const plan = drawerPickPlan(before, ed, asm, preset, (x) => encodePatch(x));
+  const encode = (p: Patch, format = 0) => encodePatch(p, false, format, 1);
+  const plan = drawerPickPlan(before, ed, asm, preset, encode);
   if (!plan) return { why: 'not planned as a drawer pick', ed };
   if (plan.key !== drawerPresetInfo(preset)!.baseStructure || plan.name !== preset.name) return { why: `picked as ${plan.key} "${plan.name}"`, ed };
   const ui = await Fm1Ui.create(bytes);
-  const held = encodePatch(before, false, force);
+  const held = encode(before, force);
   expect(ui.load(held, patchName.toUpperCase())).toBe(0);
   const r = ui.presetLoad(binaryPage(before, `a${asm}`, 0)![0], plan.key, plan.name, encodePresetV2({ values: preset.values, drawer, settings: preset.settings }))!;
   // (the FM-1 names an effect it adds by its built-in record, one per structure: the factory Compressor's is the
   // Library Compressor's, and both are named Compressor, D-1249, so the editor's names are the FM-1's)
-  const eb = encodePatch(ed), read = parseBinary(r.bin), raised = !!read && read.version > held[1];
-  const want = force ? labelled(parseBinary(eb)!) : parseBinary(eb)!, got = read && force ? labelled(read) : read;
-  const why = r.put !== 0 || r.status !== 0 ? `stored ${r.put}, PRESET_LOAD status ${r.status}` : got ? differs(got, want, r.bin.length, eb.length, raised) ?? lost(before, ed, asm, preset.settings!) : 'the FM-1\'s binary does not read';
+  const eb = encode(ed), read = parseBinary(r.bin), raised = !!read && read.version > held[1];
+  const labels = held[1] >= LABEL_RULES;
+  const want = labels ? labelled(parseBinary(eb)!) : parseBinary(eb)!, got = read && labels ? labelled(read) : read;
+  // The FM-1 inserts the added devices' own counted texts. The editor applies the patch's label rules to them too.
+  let extra = 0;
+  if (labels && read?.version === eb[1]) {
+    const had = drawerScope(before, before.assemblies!.find((x) => x.id === asm)!)!, now = drawerScope(ed, a)!;
+    const added = now.effects.filter((e, i) => !had.effects.some((x, j) => x.id === e.id && had.effectStructures[j] === now.effectStructures[i]));
+    const dev = deviceView(ed, true).patch;
+    const pages = deviceSection(ed, dev).filter((d) => added.some((e) => e.id === d.asm));
+    extra = deviceRecord(pages, dev, COUNTED).length - deviceRecord(pages, dev, eb[1], { source: ed }).length;
+  }
+  const why = r.put !== 0 || r.status !== 0 ? `stored ${r.put}, PRESET_LOAD status ${r.status}` : got ? differs(got, want, r.bin.length, eb.length + extra, raised) ?? lost(before, ed, asm, preset.settings!) : 'the FM-1\'s binary does not read';
   return { why, ed, bin: r.bin };
 }
 
@@ -330,12 +344,15 @@ describe('#1788: a send-mode drawer (a wet effect as its kernel alone, its one-j
 });
 
 describe('in format 77: the FM-1 rebuilds a drawer of a patch it holds with the label rules and keeps its text table (D-1707)', () => {
-  for (const [patchName, make] of Object.entries(PRESETS)) {
+  for (const [patchName, current] of Object.entries(PRESETS)) {
+    // Oracle V now needs format 82. Capture the shipped 1.46 chain on its own instrument, not today's preset key.
+    const historical = patchName === 'Oracle V';
+    const make = historical ? () => releasePreset(patchName) : current;
     const probe = make();
     const inst = (probe.assemblies ?? []).find((a) => drawerScope(probe, a)?.effects.length);
-    const pr = inst && presetsOf(probe, inst).find((x) => x.factory && (drawerPresetInfo(x)?.count ?? 0) >= 2);
+    const pr = inst && (historical ? capturePreset(probe, inst, 'Init') : presetsOf(probe, inst).find((x) => x.factory && (drawerPresetInfo(x)?.count ?? 0) >= 2));
     if (!inst || !pr) continue;
-    it(`${patchName}: every effect of its drawer's first factory preset in reverse, onto the format 77 binary`, async () => {
+    it(`${patchName}: every effect of its factory drawer in reverse, onto the format 77 binary`, async () => {
       const from = make();
       moveSettings(from, inst.id, 0.61);
       const before = make(), all = [...Array(drawerPresetInfo(pr)!.count).keys()];

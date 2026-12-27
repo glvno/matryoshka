@@ -24,7 +24,20 @@ export function enableEffects(p: Patch): void {
   for (const d of rackOf(p).drawers) for (const id of d.effects) bypassAssembly(p, assemblyById(p, id)!, false);
 }
 
-/** Current factory patches without a drawer share their reading between the two factory runs. */
+// Oracle V changed in place after 1.46.0. Both graphs are the named patches from that tag's cpuChecks(72):
+// the shipped instrument with its drawer, and the standalone assembly wired for the emulator.
+const oracle = JSON.parse(gunzipSync(readFileSync(new URL('./cpu-survey-oracle-v.json.gz', import.meta.url))).toString()) as {
+  patches: Record<string, Patch>; checks: CpuTable['checks'];
+};
+export const releasePreset = (name: string): Patch => oracle.patches[name] ? structuredClone(oracle.patches[name]) : FM1_PRESETS[name]();
+
+// Cached emulator counts have names but no graph IDs. Only replay the pair recorded in the released cpu-costs.json;
+// new counts and the counter itself use the current graphs.
+export function archivedChecks(counted: Record<string, number>): Record<string, Patch> {
+  return oracle.checks.every(({ name, cycles }) => counted[name] === cycles) ? structuredClone(oracle.patches) : {};
+}
+
+/** Factory patches without a drawer share their reading between the two 1.45 factory runs. */
 export function* surveyPoints() {
   for (const [name, readings] of Object.entries(steadyPeakUs.bank114))
     yield { bank: '1.14', name, patch: historical(name), fx: false, us: Math.max(...readings) };
@@ -36,14 +49,14 @@ export function* surveyPoints() {
   }
   for (const [label, readings] of Object.entries(steadyPeakUs.poly)) {
     const [, name, voices, fx] = /^(.*) v(\d+)( fx)?$/.exec(label)!;
-    const patch = FM1_PRESETS[name]();
+    const patch = releasePreset(name);
     setVoices(patch, Number(voices));
     if (fx) enableEffects(patch);
     yield { bank: 'poly', name, patch, fx: !!fx, us: Math.max(...readings) };
   }
   for (const [label, readings] of Object.entries({ ...steadyPeakUs.current, ...steadyPeakUs.factoryfx })) {
     const name = label.replace(/ fx$/, ''), fx = label !== name;
-    const patch = FM1_PRESETS[name]();
+    const patch = releasePreset(name);
     if (fx) enableEffects(patch);
     yield { bank: 'factory', name, patch, fx, us: Math.max(...readings) };
   }
@@ -60,7 +73,7 @@ export function surveyedTable(version: '1.32' | '1.45'): CpuTable {
 
 /** The November poly survey predates the factory Compressor (D-1241). */
 export function surveyedPreset(name: string): Patch {
-  const p = FM1_PRESETS[name]();
+  const p = releasePreset(name);
   for (const e of rackOf(p).effects) if (assemblyById(p, e.asm)!.label === factoryCompressorName(name)) removeEffect(p, e.asm);
   return p;
 }
@@ -71,16 +84,19 @@ const PHASES = ['n0', 'n1', 'n4', 'n8'];
 /** Complete factory captures from rig_cpu_survey.py. Count a shed phase at the voices it played. */
 export function currentPoints(files: (string | URL)[]) {
   const pts: { name: string; variant: string; patch: Patch; v: number; us: number }[] = [];
-  const today = new Map<string, Patch>();
+  const elastic = files.map((file) => /(?:^|\/)cpu-survey-2026-12-24-elastic(?:-run)?\.json$/.test(String(file)));
+  if (elastic.some(Boolean) && !elastic.every(Boolean)) throw new Error('Cannot merge different factory banks in one survey');
+  const preset = elastic[0] ? releasePreset : (name: string) => FM1_PRESETS[name]();
   const names = new Map(Object.keys(FM1_PRESETS).map((name) => [name.toUpperCase(), name]));
-  for (const name of names.values()) today.set(name, FM1_PRESETS[name]());
+  const bank = new Map<string, Patch>();
+  for (const name of names.values()) bank.set(name, preset(name));
   for (const file of files) {
     // presets.h uses uppercase names; --run also reinstates patterns on some instruments.
     const missing = new Set(names.values());
     for (const r of JSON.parse(readFileSync(file, 'utf8')) as Reading[]) {
       const name = names.get(r.name.toUpperCase());
       if (!name || !missing.delete(name)) throw new Error(`${file}: unknown or duplicate patch ${r.name}`);
-      const p = r.patterned ? factoryWithPatterns(name) : today.get(name)!;
+      const p = r.patterned ? factoryWithPatterns(name) : bank.get(name)!;
       const n = voicesOf(p);
       const variant = r.patterned ? `${name} patterned` : name;
       for (const ph of PHASES) {
@@ -102,6 +118,6 @@ export function currentPoints(files: (string | URL)[]) {
     }
     if (missing.size) throw new Error(`${file}: missing ${[...missing].join(', ')}`);
   }
-  for (const name of today.keys()) if (!pts.some((pt) => pt.name === name)) throw new Error(`${name}: no unmuted measurement`);
+  for (const name of bank.keys()) if (!pts.some((pt) => pt.name === name)) throw new Error(`${name}: no unmuted measurement`);
   return pts;
 }

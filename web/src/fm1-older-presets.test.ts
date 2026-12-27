@@ -5,12 +5,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { relocatedPatches } from './community-factory';
 import { DeviceLink } from './device';
-import { currentValues, replacedPresets, setFactoryPresets } from './device-presets';
+import { applyPreset, capturePreset, currentValues, replacedPresets, setFactoryPresets } from './device-presets';
+import { releasePreset } from './cpu-survey';
 import { fm1TaggedName, olderOnFm1, olderOnFm1Text, updateOlderOnFm1 } from './fm1-older-presets';
 import { currentVersion, identityOf, translate } from './instrument';
 import type { Patch } from './patch';
 import { FM1_PRESETS } from './presets';
 import { structureOf } from './structure';
+import { FEATURE26_PRESET_V2 } from './protocol';
 import { PaletteFm1 } from './test-palette-fm1';
 
 const mem = new Map<string, string>();
@@ -21,8 +23,8 @@ beforeEach(() => {
   setFactoryPresets([]);
 });
 
-async function linked() {
-  const fm1 = new PaletteFm1();
+async function linked(features26?: number) {
+  const fm1 = new PaletteFm1({ features26 });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
@@ -39,6 +41,25 @@ function older(): { structure: string; values: number[] } {
   return { structure: structureOf(p, a), values: currentValues(p, a).map((v, i) => (i === 0 ? v * 0.9 : v)) };
 }
 const today = (): string => { const p = FM1_PRESETS['Algo Four'](); return structureOf(p, engine(p)); };
+
+it.each([1, 2])('carries a v%i Oracle V drawer from 1.46 onto both filters without saved effect copies', async version => {
+  const { fm1, link } = await linked(version === 2 ? FEATURE26_PRESET_V2 : undefined);
+  const old = releasePreset('Oracle V'), p = FM1_PRESETS['Oracle V']();
+  const card = (patch: Patch) => patch.assemblies!.find(a => a.name === 'Oracle V')!;
+  old.modules.find(m => m.type === 'ladder')!.params.cutoff = 1450;
+  const saved = capturePreset(old, card(old), 'Bright');
+  if (version === 2) await link.putPreset(saved.structure, saved.name, saved.values, saved);
+  else fm1.presets.push({ structure: saved.structure, name: saved.name, q16: q16(saved.values) });
+  const [item] = await olderOnFm1(link);
+  if (version === 2) {
+    expect(item.original.settings).toHaveLength(4);
+    expect(item.update.settings).toEqual(item.original.settings);
+  }
+  expect(item.update.structure).toBe(capturePreset(p, card(p), 'Bright').structure);
+  expect(applyPreset(p, card(p), item.update)).toBe(true);
+  for (const type of ['ladder', 'filter']) expect(p.modules.find(m => m.type === type)!.params.cutoff).toBe(1450);
+  expect(item.update.fx?.map(f => f.structure)).toEqual(saved.fx!.map(f => f.structure));
+});
 
 describe('the FM-1\'s presets made on older versions (owner 2026-12-02, Q16)', () => {
   it('counts the older ones, translated for today\'s version; today\'s and unknown ones are left out', async () => {

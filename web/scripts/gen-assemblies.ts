@@ -914,7 +914,7 @@ asm('basic poly', 'Voices', (b) => {
 }, {});
 
 // Oracle V, a five-voice analog polysynth after the Sequential Prophet-5 (Rev 4; Sequential's Prophet-5 User's Guide 1.3,
-// chapter 2): the keyboard's keys go into the Voice allocator (the Z80), which plays four voice cards on the FM-1 (the Prophet-5 has five). A card: oscillator A
+// chapter 2): the Voice allocator plays five voice cards. A card: oscillator A
 // (saw and pulse, each on or off, both at once; pulse width; sync to B) and oscillator B (saw, triangle and pulse at once;
 // frequency, fine, pulse width; LO FREQ, keyboard on / off), the mixer (A, B, noise), the 24 dB ladder with its own ADSR
 // and keyboard tracking, the amp ADSR, glide. The pulses and B's triangle are made from each oscillator's saw, as Oracle V
@@ -936,9 +936,8 @@ asm('basic poly', 'Voices', (b) => {
 // so with the switch OFF the pedal held plays the programmed release, as the original's footswitch does; HOLD holds both
 // envelopes' gates while it is down, as a sustain pedal does. A-440: the reference tone, a square at 440 Hz beside the
 // voices on the way out, which master tune does not move. The flaws are a mild out-of-tune set as on a well-kept vintage
-// unit. Left out: the filter's Rev 1 / 2 character (it needs a filter model of its own, issue #658's follow-up),
-// vintage, chord memory, the filter and volume expression pedals (the FM-1 has no jack for them and Main no MIDI
-// controller output for them).
+// unit. Vintage adds drift and fixed differences. The Multimode is a second filter colour, not a circuit model of
+// Rev 1/2. Chord intervals are entered by hand, not learned. Neither expression pedal has a jack on the FM-1.
 /** Oracle V's LFO frequency: `lfo freq` -4..4 spans the Prophet-5's 0.022 to 500 Hz, equal ratios per step. The LFO
  * Oscillator sits 4 octaves down (coarse -48), so the Scale's offset stays inside its -4..4. */
 const ORACLE_LFO = { gain: Math.log2(500 / 0.022) / 8, offset: Math.log2(Math.sqrt(500 * 0.022) / 261.6255653) + 4 };
@@ -1033,6 +1032,59 @@ asm('Oracle V', 'Voices', (b) => {
   const a440 = b.add('osc', 16, 1, { wave: 3, coarse: 9, level: 0.093 }); // A4 from C4: 440 Hz, as loud as Init's one key held (-21 LUFS)
   const a440On = b.add('select', 17, 1, { count: 2, pos: 1 });              // OFF: the voices alone (in1); ON: with the tone (in2)
 
+  // Keep the original modules in order: oscillator tolerances and the noise source depend on their positions.
+  const vintage = b.add('macro', 16, 2, { value: 0 });
+  const alternate = b.add('filter', 18, 0, { cutoff: 600, res: 0.2, cvamt: 1 });
+  const revision = b.add('xfade', 19, 0, { mix: 1 });
+  const chord = b.add('select', 18, 1, { count: 5, pos: 3 });
+  const interval = b.add('quant', 19, 1, { scale: 0 });
+  // A VCA here would scale the chord intervals by each voice's level flaw.
+  const unison = b.add('math', 20, 1, { ka: 1, kb: 1 });
+  voice.push(alternate, revision, chord, interval, unison);
+  // The index spans -1..1. Half of it moves the centre position by two slots in either direction.
+  const chordPos = b.add('scale', 21, 1, { gain: 0.5 });
+  voice.push(chordPos);
+  b.wire(part, 'index', chordPos, 'in');
+  b.wire(chordPos, 'out', chord, 'pos');
+  b.wire(chord, 'out', interval, 'in');
+  b.wire(interval, 'out', unison, 'a');
+  b.wire(part, 'unison', unison, 'b');
+  b.wire(unison, 'mul', gl, 'in');
+  const bend = b.add('scale', 16, 3, { gain: BEND_OCT });
+  const unbend = b.add('scale', 17, 3, { gain: -BEND_OCT });
+  for (const source of [unbend, bend]) b.wire(source, 'out', gl, 'in');
+
+  // Linear at Init. The other end of each curve squares the incoming velocity or pressure.
+  const response = (col: number) => {
+    const square = b.add('math', col, 4, { ka: 1, kb: 1 });
+    const curve = b.add('xfade', col + 1, 4, { mix: 0 });
+    b.wire(square, 'mul', curve, 'b');
+    return { square, curve };
+  };
+  const velocity = response(18), pressure = response(16);
+  voice.push(velocity.square, velocity.curve);
+  b.wire(part, 'vel', velocity.curve, 'a');
+  for (const port of ['a', 'b']) b.wire(part, 'vel', velocity.square, port);
+  for (const dest of [atFilter, atLfo]) b.wire(pressure.curve, 'out', dest, 'in');
+
+  // Each oscillator wanders independently. Cutoff, release time and level vary once per voice.
+  const depths: number[] = [];
+  const spread = (row: number, amount: number, targets: number[], port: string) => {
+    const random = b.add('random', 20, row, { mode: port === 'pitch' ? 1 : 0, rate: 0.4 });
+    const depth = b.add('vca', 21, row, { gain: amount });
+    voice.push(random, depth);
+    depths.push(depth);
+    b.wire(random, 'out', depth, 'in');
+    b.wire(vintage, 'out', depth, 'cv');
+    for (const target of targets) b.wire(depth, 'out', target, port);
+  };
+  spread(2, 0.012, [oscA], 'pitch');
+  spread(3, 0.012, [oscB], 'pitch');
+  spread(4, 0.3, [flt, alternate], 'cv');
+  // Share the release switch's pin. A new pin on attack or decay rounds logarithmic times even at zero.
+  spread(5, 0.04, [fenv, aenv], 'p2');
+  spread(6, 0.05, [vca], 'p1');
+
   // (the modules 1.11 added, laid out on the grid to the right of the first 17: the voice's, then those once)
   {
     const added = Array.from({ length: lfoTri - 18 + (tuneOct - lfoTri + 1) }, (_, k) => 18 + k);
@@ -1073,16 +1125,20 @@ asm('Oracle V', 'Voices', (b) => {
   for (const w of [sawB, triB, pulseB]) b.wire(w, 'out', mix, 'in2');
   b.wire(nz, 'out', mix, 'in3');
   b.wire(mix, 'out', flt, 'in');
+  b.wire(mix, 'out', alternate, 'in');
   b.wire(oscB, 'out', sync, 'in');
   b.wire(sync, 'out', oscA, 'sync');
   // the filter envelope (times velocity) by its amount, the amp envelope (times velocity)
-  b.wire(part, 'vel', velF, 'in2');
-  b.wire(part, 'vel', velA, 'in2');
+  b.wire(velocity.curve, 'out', velF, 'in2');
+  b.wire(velocity.curve, 'out', velA, 'in2');
   b.wire(fenv, 'env', fVel, 'in');
   b.wire(velF, 'out', fVel, 'cv');
   b.wire(fVel, 'out', envAmt, 'in');
   b.wire(envAmt, 'out', flt, 'cv');
-  b.wire(flt, 'lp24', vca, 'in');
+  b.wire(envAmt, 'out', alternate, 'cv');
+  b.wire(alternate, 'lp24', revision, 'a');
+  b.wire(flt, 'lp24', revision, 'b');
+  b.wire(revision, 'out', vca, 'in');
   b.wire(aenv, 'env', aVel, 'in');
   b.wire(velA, 'out', aVel, 'cv');
   b.wire(aVel, 'out', vca, 'cv');
@@ -1093,6 +1149,7 @@ asm('Oracle V', 'Voices', (b) => {
   b.wire(toFreqA, 'out', oscA, 'pitch');
   b.wire(toPwA, 'out', pwA, 'in');
   b.wire(toFilter, 'out', flt, 'cv');
+  b.wire(toFilter, 'out', alternate, 'cv');
   // the LFO: saw, triangle (|2 saw| - 1) and square (2 (saw > 0) - 1), in phase
   b.wire(lfo, 'out', lfoTri, 'a');
   b.wire(lfo, 'out', lfoSaw, 'in2');
@@ -1107,6 +1164,7 @@ asm('Oracle V', 'Voices', (b) => {
   b.wire(atLfo, 'out', wheel, 'cv');
   b.wire(atFilter, 'out', fltMod, 'in');
   b.wire(fltMod, 'out', flt, 'cv');
+  b.wire(fltMod, 'out', alternate, 'cv');
   b.wire(lfoFreq, 'out', lfoPitch, 'in');
   b.wire(lfoPitch, 'out', lfo, 'pitch');
   b.wire(wheel, 'out', wFreq, 'in');
@@ -1128,13 +1186,14 @@ asm('Oracle V', 'Voices', (b) => {
   b.wire(vca, 'out', a440On, 'in1');
   b.wire(vca, 'out', a440On, 'in2');
   b.wire(a440, 'out', a440On, 'in2');
-  b.wire(flt, 'lp24', fScope, 'a');
+  b.wire(revision, 'out', fScope, 'a');
   b.wire(vca, 'out', aScope, 'a');
   b.wire(source, 'out', mScope, 'a');
   b.wire(oscA, 'out', mScope, 'b');
   b.input('keys', part, 'keys');
   b.input('wheel', wheel, 'cv');
-  b.input('at', atFilter, 'in', [atLfo, 'in']);
+  b.input('at', pressure.curve, 'a', [pressure.square, 'a'], [pressure.square, 'b']);
+  b.input('bend', bend, 'in', [unbend, 'in']);
   b.input('sustain', pedal, 'in1', [hold, 'a']);
   b.nestInput('pitch', gl, 'in');
   b.nestInput('gate', fenv, 'gate', [aenv, 'gate']);
@@ -1143,13 +1202,18 @@ asm('Oracle V', 'Voices', (b) => {
   b.nestInput('freq B', oscB, 'pitch');
   b.nestInput('pw A', pwA, 'in');
   b.nestInput('pw B', pwB, 'in');
-  b.nestInput('filter', flt, 'cv');
+  b.nestInput('filter', flt, 'cv', [alternate, 'cv']);
+  b.nestInput('velocity', velocity.curve, 'a', [velocity.square, 'a'], [velocity.square, 'b']);
+  b.nestInput('index', uniDetune, 'in', [chordPos, 'in']);
+  b.nestInput('unison', uniDetune, 'cv', [unison, 'b']);
+  b.nestInput('vintage', depths[0], 'cv', ...depths.slice(1).map((id): [number, string] => [id, 'cv']));
   b.nestInput('release', fenv, 'p2', [aenv, 'p2']);
   b.nestInput('hold', fenv, 'hold', [aenv, 'hold']);
   b.nestInput('lo freq', oscB, 'pitch');
   b.output('out', a440On, 'out');
-  b.nestOutput('filter', flt, 'lp24');
+  b.nestOutput('filter', revision, 'out');
   b.nestOutput('osc A', oscA, 'out');
+  b.nestOutput('out', vca, 'out');
   // the card, sectioned like the original's panel
   b.param('voices', part, 'voices', { head: 'voice' });
   b.param('unison', part, 'unison');
@@ -1210,6 +1274,14 @@ asm('Oracle V', 'Voices', (b) => {
   b.param('pw A', wPwA, 'gain', { inner: 'wmod pw A' });
   b.param('pw B', wPwB, 'gain', { inner: 'wmod pw B' });
   b.param('filter', wFilter, 'gain', { inner: 'wmod filter' });
+  b.param('vintage', vintage, 'value', { col: true, head: 'character' });
+  b.param('filter rev', revision, 'mix');
+  b.param('A freq', oscA, 'coarse');
+  b.param('A440 level', a440, 'level');
+  b.param('bend range', bend, 'gain', { head: 'touch' });
+  b.param('vel curve', velocity.curve, 'mix');
+  b.param('at curve', pressure.curve, 'mix');
+  for (let k = 2; k <= 5; k++) b.param(`chord ${k}`, chord, `v${k}`, k === 2 ? { head: 'unison chord' } : {});
 });
 // Monolith D, after the Minimoog Model D (its operation manual, Moog Music 1971-72): one voice (the allocator plays the
 // lowest key held, single trigger), the controllers, the oscillator bank, the mixer, the 24 dB ladder with its contour and
@@ -1379,6 +1451,11 @@ const namePositions = (asmName: string, names: Record<string, string[]>): void =
 // Oracle V's switches are OFF / ON Selectors; its continuous rows share some of their labels (freq A, pw A, filter)
 {
   const d = defs.find((x) => x.name === 'Oracle V')!;
+  // One set of knobs, in the original units, for both filter paths.
+  const alternate = d.modules.find(m => m.type === 'filter')!;
+  for (const card of [d, ...d.assemblies!]) for (const r of card.params) {
+    if (d.modules[r.module - 1].type === 'ladder') r.also = [{ module: alternate.id, param: r.param }];
+  }
   for (const r of d.params) if (d.modules[r.module - 1].type === 'select' && r.param === 'pos') r.names = r.label === 'transpose' ? ['-2 OCT', '-1 OCT', '0', '+1 OCT', '+2 OCT'] : r.label === 'pedal' ? ['REL', 'HOLD'] : ['OFF', 'ON'];
 }
 {

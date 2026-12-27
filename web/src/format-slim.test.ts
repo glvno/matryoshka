@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, type Patch } from './patch';
-import { cablesGrouped, COUNTED, PATCH_HALF, drumNamed, encodePatch, FLAG_CABLES3, FLAG_NAMES, FORMAT_1_27, FORMAT_1_33, FORMAT_RACK, GROUP_REC, layout, panelBytes, PANEL_BYTES, SLIM } from './patchbin';
+import { cablesGrouped, COUNTED, PATCH_HALF, drumNamed, encodePatch, FLAG_CABLES3, FLAG_NAMES, FORMAT_1_27, FORMAT_1_33, FORMAT_RACK, GROUP_REC, layout, PACKED, panelBytes, PANEL_BYTES, SLIM } from './patchbin';
 import { assemblyById, rackOf } from './assembly';
 import { factoryCompressorName } from './factory-compressor';
 import { deviceView } from './poly';
@@ -77,7 +77,7 @@ describe("format 64's shorter layout (D-1025)", () => {
       // (a kit's SC OUT, a Note Out, and an instrument's factory Compressor, at SIDE = MIDI, are format 73, D-1246, which has
       // the shorter layout too)
       if (p.modules.some((m) => m.type === 'nout') || rack.effects.some((e) => assemblyById(p, e.asm)?.label === factoryCompressorName(name))) {
-        expect(l.v, name).toBe(FORMAT_1_33);
+        expect(l.v, name).toBe(name === 'Oracle V' ? PACKED : FORMAT_1_33);
         expect(l.need, name).toBe(Math.min(l.base.bytes, l.labels, l.tabled, l.packedBytes));   // (format 77's forms count too, D-1707)
         continue;
       }

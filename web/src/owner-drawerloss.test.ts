@@ -99,7 +99,8 @@ describe.skipIf(!here)("the owner's FM-1: presets of the older factory drawers (
     if (typeof plan === 'string') throw new Error(plan);
     expect(plan.items.map((i) => i.pos)).toEqual([0, 1, 2, 5, 6, 7]);
     expect(plan.items.every((i) => !i.row.opt)).toBe(true);
-    expect(plan.current).toBe(2);
+    expect(plan.current).toBe(1); // Canvas. Oracle V is an untouched older factory slot.
+    expect(plan.kept).toContainEqual(expect.stringContaining('ORACLE V kept as it is: slot 2 holds older factory sounds'));
     const r = await palette.update(plan.items);
     await fm1.quiet();
     expect(r.entries).toHaveLength(6);

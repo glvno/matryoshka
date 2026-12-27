@@ -28,7 +28,7 @@ import { DEFS } from './modules';
 import { factoryCompressorName } from './factory-compressor';
 import { drawerRecordFor, olderDrawers, todayDrawer, type OlderDrawer } from './older-drawer';
 import { topOf, type Patch } from './patch';
-import { DEVICE, encodePatch } from './patchbin';
+import { DEVICE, deviceBudget, encodePatch } from './patchbin';
 import { drawerUpdateLine, drawerUpdateRefusal, olderFxDrawers, updateAllSavedDrawers, updateFxDrawer, updateFxDrawersIn, type DrawerUpdate } from './patch-update';
 import { FM1_PRESETS } from './presets';
 import { decodePaletteEntry } from './protocol';
@@ -199,8 +199,10 @@ describe('Update FX drawer: which drawers, the line, the refusal, the Library', 
 
 describe.skipIf(!here)("the owner's FM-1 of 30 Nov: its 1.32-era slots updated, every setting kept, its presets still resolve", () => {
   const man = here ? (JSON.parse(readFileSync(`${OWNER}/manifest.json`, 'utf8')) as { slots: { slot: number; used: boolean; name: string; file: string }[]; presets: { structure: number; name: string; values: number[] }[]; palette: { entries: { pos: number; bytes: number[] }[] } }) : null;
-  const read = async (slot: number): Promise<Patch> =>
-    (await readFm1Bin({ getPattern: async () => null }, new Uint8Array(readFileSync(`${OWNER}/${man!.slots[slot - 1].file}`)), man!.slots[slot - 1].name))!.patch;
+  const read = async (slot: number): Promise<Patch> => {
+    const { file, name } = man!.slots[slot - 1];
+    return (await readFm1Bin({ getPattern: async () => null }, new Uint8Array(readFileSync(`${OWNER}/${file}`)), name))!.patch;
+  };
   // (Shush 101's 1.32 drawer: its factory drawer has no factory presets, so the FM-1 does not translate presets of its
   // 1.32 form (D-1684): no update. 909 KIT: an instrument this editor does not know as today's; the drum kits but the
   // 808 have no drawer)
@@ -218,7 +220,7 @@ describe.skipIf(!here)("the owner's FM-1 of 30 Nov: its 1.32-era slots updated, 
         expect(u.added).toEqual(u.release === '1.32' ? [factoryCompressorName(u.label)] : []);
       }
       expect(olderFxDrawers(r.patch)).toEqual([]);
-      expect(() => encodePatch(r.patch)).not.toThrow();
+      expect(() => encodePatch(r.patch, false, 0, 1)).not.toThrow();
     }
     expect(why).toEqual([]);
     expect(done).toEqual(UPDATED);
@@ -326,7 +328,10 @@ describe('every factory instrument with an older drawer form: updated, every set
       const u = updateFxDrawer(after, c.asm)!;
       expect(u).not.toBeNull();
       expect(changed(before, after, u)).toBeNull();
-      expect(encodePatch(after).length).toBeLessThanOrEqual(DEVICE.bytes);
+      // Oracle V at five voices with every effect on is measured on the rig (D-743).
+      const measured = c.name === 'Oracle V';
+      expect(deviceBudget(after, 1).over.filter(i => !measured || i.key !== 'cpu')).toEqual([]);
+      expect(encodePatch(after, measured, 0, 1).length).toBeLessThanOrEqual(DEVICE.bytes);
       const notes = before.modules.some((m) => m.type === 'drummap') ? [53, 55, 57, 59, 60, 62, 64, 65] : [48, 60, 64, 67];
       for (const fm1 of [true, false]) {
         const a = render(wasm, after, fm1, notes, 2, 1), b = render(wasm, before, fm1, notes, 2, 1);

@@ -10,7 +10,7 @@
 // plays loads in place (PALETTE_NOW with no SLOT_NOW), or answers S_LOAD with `nothingFits`. It answers on a fake Web
 // MIDI input, a millisecond later.
 import { bytesToWords, CMD, crc16, decodePaletteEntry, encodePaletteEntry, FEATURE25_SLOT_GET, FEATURE26_PALETTE_TEMPO, FEATURE26_PRESET_V2, FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_LONG_PRESETS, frame, NAME_BYTES, PALETTE, PALETTE_SIZE, parse, PRESET2_CHUNK, PRESET_DATA2, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_GET2, PRESET_NAME_BYTES, PRESET_PUT2, type PaletteEntry, type SlotInfo } from './protocol';
-import { FORMAT_1_33 } from './patchbin';
+import { FORMAT_1_33, FORMAT_CABLE16 } from './patchbin';
 import { decodePresetV2 } from './preset-v2';
 
 /** a user preset as the stand-in keeps it: its structure (8 hex digits), its name as sent, its values in Q16; `words` the
@@ -102,10 +102,11 @@ export class PaletteFm1 {
     const features = o.features ?? PALETTE_FM1_FEATURES, features25 = (o.features25 ?? FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS) | FEATURE5_FORMAT_67;
     const features26 = o.features26 ?? FEATURE26_PALETTE_TEMPO;
     this.v2 = !!(features26 & FEATURE26_PRESET_V2);
-    // (it reads patch formats 48 to 73, FX drawers included, and stores FX drawer presets, as firmware 1.33 does: the
-    // factory patches with SC OUT or the factory Compressor are format 73, D-1246)
+    // The older fixtures play format 73. Tests sending today's factory instruments (Oracle V, format 82)
+    // use 1.46's reader instead.
     const [major, minor, patch] = o.firmware ?? [1, 33, 0];
-    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, FORMAT_1_33, major, minor, patch, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26, o.features27 ?? 0]);
+    const maxFormat = minor >= 46 ? FORMAT_CABLE16 : FORMAT_1_33;
+    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, maxFormat, major, minor, patch, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26, o.features27 ?? 0]);
     this.o.send = (d) => {
       const bytes = Uint8Array.from(d);
       this.o.sent.push(bytes);

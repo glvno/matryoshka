@@ -80,7 +80,7 @@ const q16 = (values: number[]): number[] => values.map((v) => Math.round(v * 655
 
 /** the editor's link to a stand-in FM-1, and a palette on it with recorded ports (as palette.test.ts) */
 async function linked(o: { features25?: number; features26?: number; candidates?: Candidate[] } = {}) {
-  const fm1 = new PaletteFm1({ features25: o.features25, features26: o.features26 });
+  const fm1 = new PaletteFm1({ firmware: [1, 46, 0], features25: o.features25, features26: o.features26 });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
@@ -364,6 +364,7 @@ describe('the name an add is given names what it makes (owner 2026-11-24)', () =
 const savedPalette = (stem: string): PaletteSound[] =>
   readPaletteFile(JSON.parse(readFileSync(new URL(`./test-fixtures/${stem}.palette.json`, import.meta.url), 'utf8')), (p) => validatePatch(p, DEFS)).sounds.filter((s) => !!s);
 const NAMES = Object.keys(FM1_PRESETS);
+const ORACLE_ROWS = "Oracle V's new vintage, filter rev, bend range, vel curve, at curve, chord 2, chord 3, chord 4, chord 5 rows";
 /** the FM-1 after a factory reset: each factory patch in its slot, as the 1.30 editor encodes it, which it knows
  *  (`features26`: its INFO byte 26, a 1.34 FM-1's v2 presets) */
 async function reset(features26?: number) {
@@ -406,6 +407,18 @@ describe('a palette saved before 1.30, sent to a factory-reset 1.30 FM-1 (owner 
     await fm1.quiet();
     expect(sentCmds(fm1)).not.toContain(CMD.slot);
     expect(fm1.entries[0]).toMatchObject({ slot: 30, devices: [{ name: 'Hera 6 T' }] });
+  });
+  it('sends to a slot that still holds the earlier Oracle V without rewriting it or changing preset versions', async () => {
+    const s = saved('1.29.0').find((s) => factoryOf(s) === 'Oracle V')!;
+    const { fm1, link, palette } = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
+    const bin = link.encodeFor(s.patch);
+    fm1.slots[1] = { slot: 1, used: true, length: bin.length, name: 'ORACLE V' };
+    fm1.bins[1] = bin;
+    s.patch.modules.find((m) => m.type === 'ladder')!.params.cutoff = 777;
+    expect(await palette.send([s, null, null, null, null, null, null, null], { id: 'p4', name: 'Palette 4' })).toBe(true);
+    await fm1.quiet();
+    expect(sentCmds(fm1)).not.toContain(CMD.slot);
+    expect(fm1.entries[0]).toMatchObject({ slot: 1, devices: [{ structure: 0xea095525, name: s.name }] });
   });
   it('Consolidate folds a patch 1.30.0 stored for such a sound back onto its factory slot', async () => {
     const hera = saved('1.29.0').find((s) => factoryOf(s) === 'Hera 6')!;
@@ -466,7 +479,7 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
     expect(said.at(-1)).toBe('Palette FX is on the FM-1: 8 sounds (4 stored as new patches, 3 presets sent) · '
       // (each of the 1.31 patches with the Harmonizer before Steps: the sound, saved with the keys as they were, takes them)
       + '"Hera 6 DL" is palette 1: slot 4 · HERA 6, uses preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; preset Hera 6 DL sent to the FM-1) · '
-      + '"Oracle V CO" is palette 2: slot 2 · ORACLE V, uses preset Oracle V CO (takes Oracle V\'s new key order: Harmonizer before Steps; preset Oracle V CO sent to the FM-1) · '
+      + `"Oracle V CO" is palette 2: slot 2 · ORACLE V, uses preset Oracle V CO (takes ${ORACLE_ROWS}, Oracle V's new key order: Harmonizer before Steps; preset Oracle V CO sent to the FM-1) · `
       + '"Briefcase 3 B" is palette 3: slot 10 · BRIEFCASE 3, uses preset Briefcase 3 B (preset Briefcase 3 B sent to the FM-1) · '
       + '"Monolith D MV" is palette 4 (stored as a new patch in slot 22, as its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb, Compressor: a preset cannot add or move an effect) · '
       + '"Padding" is palette 5 (stored as a new patch in slot 23, as it changes settings no device preset holds: the FX button, Output level) · '
@@ -761,7 +774,7 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
       expect(all.map(factoryOf)).toEqual(['Monolith D', 'Oracle V', 'Silver Box', 'Hera 6', 'Expander S', 'Algo Four', 'Wanderer', 'Io 4', 'Vernon 100', 'Cassia 1', 'Shush 101']);
       // (Algo Four's engine gained its velocity row in 1.31, and Silver Box's accent threshold moved, a setting no card row
       // holds (#1397): each sound takes that too, the line says so)
-      const also: Record<string, string> = { 'Algo Four': 'Algo Four\'s new velocity row, ' };
+      const also: Record<string, string> = { 'Algo Four': 'Algo Four\'s new velocity row, ', 'Oracle V': `${ORACLE_ROWS}, ` };
       const after: Record<string, string> = { 'Silver Box': ', Silver Box\'s new accent threshold: from velocity 101' };
       const part = partOf(all);
       // (a 1.34 FM-1: Cassia 1's preset, with its factory Compressor since D-1682 and its Drive's dc row, holds 187 values, a v2 record)
@@ -787,6 +800,7 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
   it('Consolidate: each stored whole as 1.30.0 sent it folds onto its factory slot, its row saying it takes the new key order', async () => {
     const part = rekeyed().slice(0, 8);
     const s0 = (pos: number): PaletteSound => part[pos];
+    part[1].patch.modules.find((m) => m.type === 'ladder')!.params.cutoff = 777;
     const r = await reset();
     part.forEach((s, pos) => {
       const slot = NAMES.length + pos, name = deviceName(s.name), bin = r.link.encodeFor(s.patch);
@@ -802,6 +816,9 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
     await r.palette.consolidate(plan.items);
     await r.fm1.quiet();
     expect(r.fm1.entries.slice(0, 8).map((e) => e?.slot)).toEqual(part.map((s) => NAMES.indexOf(factoryOf(s))));
+    const plays = FM1_PRESETS['Oracle V']();
+    expect(applyEntry(plays, r.fm1.entries[1]!)).toEqual([]);
+    for (const type of ['ladder', 'filter']) expect(plays.modules.find((m) => m.type === type)!.params.cutoff).toBe(777);
   });
 
   it('a patch of the user\'s is never rewired: keys that run another way than the factory\'s ever did are stored, and upgradeToSlot refuses them', async () => {

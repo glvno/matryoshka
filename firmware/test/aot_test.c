@@ -13,6 +13,9 @@
 #undef eng_lane_run
 static int eng_lane_run(void (*fn)(uint32_t), uint32_t arg);
 #define ENG_AOT 1
+/* Host audio reference only: the full factory Oracle V with FX needs buffer reuse on the FM-1, but the
+ * compiled path keeps private buffers. The standalone kits below still have to fit the device arena. */
+#define ENG_ARENA_EXTRA (128u * 1024u)
 #include "../src/engine.c"
 #include "../src/presets.h"
 
@@ -35,7 +38,7 @@ static int32_t outl[2][MAXOUT], outr[2][MAXOUT];
 
 static uint32_t rnd(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 
-/* one run: the output into outl / outr[w], the samples rendered; *bound: compiled instances after the load */
+/* one run: the output into outl / outr[w], the samples rendered; *bound: most instances rendering compiled together */
 static uint32_t run(const uint8_t *p, uint32_t len, int w, int *bound, int fuzz)
 {
     static const uint32_t SIZES[5] = {128, 128, 256, 64, 100};
@@ -43,7 +46,7 @@ static uint32_t run(const uint8_t *p, uint32_t len, int w, int *bound, int fuzz)
     aot_enabled = (uint8_t)(w == 0);
     if (eng_load(p, len))
         return 0;
-    *bound = aot_nx;
+    *bound = 0;
     for (b = 0; b < BLOCKS; b++) {
         uint32_t n = SIZES[b % 5u];
         if (b == 2)
@@ -57,6 +60,8 @@ static uint32_t run(const uint8_t *p, uint32_t len, int w, int *bound, int fuzz)
             } else
                 eng_note_on(held[k] = 40u + rnd(&s) % 48u, (int32_t)(rnd(&s) % 65536u), 1);
         }
+        if (b % 37u == 0u)
+            eng_ctl(ENG_CTL_SUSTAIN, b % 74u ? ENG_ONE : 0);
         if (b % 13u == 0u)
             eng_ctl(rnd(&s) % 3u, (int32_t)(rnd(&s) % 65536u) - (b % 26u ? 0 : 32768));
         if (fuzz && b > 20u && b % 5u == 0u && eng_nmodules() > 0) {   /* a parameter anywhere, across its range */
@@ -96,6 +101,13 @@ static uint32_t run(const uint8_t *p, uint32_t len, int w, int *bound, int fuzz)
         if (b == BLOCKS - 150u)
             eng_all_notes_off();
         eng_render(outl[w] + at, outr[w] + at, n);
+        if (*bound < aot_nx && aot_enabled) {
+            int active = 0;
+            for (k = 0; k < aot_nx; k++)
+                active += aot_x[k].on != 0;
+            if (active > *bound)
+                *bound = active;
+        }
         at += n;
     }
     return at;
@@ -161,7 +173,7 @@ int main(int argc, char **argv)
     for (f = 0; f < 3; f++)
         for (t = 0; t < N_PRESETS; t++) {   /* every factory patch of presets.h (PRESET_LIST) */
             char name[32];
-            snprintf(name, sizeof name, "factory %u", t);
+            snprintf(name, sizeof name, "factory %s", PRESET_LIST[t].name);
             if (lz_unpack(PRESET_LIST[t].lz, PRESET_LIST[t].lz_len, factory_buf, sizeof factory_buf) != (int32_t)PRESET_LIST[t].len) {
                 printf("FAIL %s: does not unpack\n", name);
                 fail = 1;
@@ -169,6 +181,7 @@ int main(int argc, char **argv)
             }
             fail |= compare(name, factory_buf, PRESET_LIST[t].len, quiet, f);
         }
+    arena_size = ENG_ARENA - ENG_ARENA_EXTRA;
     for (a = 1 + quiet; a < argc; a++) {
         FILE *fp = fopen(argv[a], "rb");
         size_t n;

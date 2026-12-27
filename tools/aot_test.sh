@@ -10,15 +10,17 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result -o build/aot_test firmware/test/aot_test.c -lm -lpthread
 fail=0
+# It must run compiled where it can and fall back where it must, in every lane configuration.
+expect() { grep -Eq "$1" "build/aot_test.$c.txt" || { echo "aot: cores $c expected '$1'"; fail=1; }; }
 for c in 0 1 2; do
   HOST_CORES=$c build/aot_test build/aot/*.m1p > build/aot_test.$c.txt || fail=1
   grep -v "0 compiled instances" build/aot_test.$c.txt | sed "s/^/cores $c: /"
+  expect "^factory ORACLE V +fuzzed, 1 compiled instance$"
+  expect "^oracle-v-plain.m1p +fuzzed, 1 compiled instance$"
+  expect "^oracle-v-keyed.m1p +fuzzed, 1 compiled instance$"
+  expect "^oracle-v-twice.m1p +fuzzed, 2 compiled instances$"
+  expect "^oracle-v-drums.m1p +fuzzed, 1 compiled instance$"
+  expect "^oracle-v-morph.m1p +fuzzed, 1 compiled instance$"
+  expect "^oracle-v-outside.m1p +fuzzed, 0 compiled instances$"
 done
-# it must have run compiled where it can, and fallen back where it must
-expect() { grep -Eq "$1" build/aot_test.0.txt || { echo "aot: expected '$1'"; fail=1; }; }
-expect "^oracle-v-plain.m1p +fuzzed, 1 compiled instance$"
-expect "^oracle-v-twice.m1p +fuzzed, 2 compiled instances$"
-expect "^oracle-v-drums.m1p +fuzzed, 1 compiled instance$"
-expect "^oracle-v-morph.m1p +fuzzed, 1 compiled instance$"
-expect "^oracle-v-outside.m1p +fuzzed, 0 compiled instances$"
 exit $fail

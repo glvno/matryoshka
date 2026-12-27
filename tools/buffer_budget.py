@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """#824 offline allocation proof. Never writes production engine code or touches hardware.
 
-The separate-buffer reference alone gets an extra 64 KiB of arena (-DENG_ARENA_EXTRA, a
+The separate-buffer reference alone gets an extra 128 KiB of arena (-DENG_ARENA_EXTRA, a
 build flag), so newly admitted patches have an independent non-sharing audio oracle.
 Production memory constants and files are never changed by this runner.
 """
@@ -13,6 +13,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/buffer-budget'
+REFERENCE_EXTRA = 128 * 1024
 
 
 def run(args, **kwargs):
@@ -34,7 +35,7 @@ def main():
         'recovered-sched-poison': ['-DENG_POISON'],
         'compiled': ['-DENG_AOT=1'],
         'compiled-reference': ['-DENG_AOT=1', '-DENG_BUF_REUSE=0'],
-        'reference': ['-DENG_ARENA_EXTRA=65536u', '-DENG_BUF_REUSE=0', '-DENG_SCHED=0'],
+        'reference': [f'-DENG_ARENA_EXTRA={REFERENCE_EXTRA}u', '-DENG_BUF_REUSE=0', '-DENG_SCHED=0'],
     }
     for name, flags in variants.items():
         run(['cc', '-O1', '-w', *flags, '-Ifirmware/src', 'firmware/test/buffer_budget.c',
@@ -53,8 +54,10 @@ def main():
                 env = dict(os.environ, HOST_CORES=str(cores), HOST_CHAOS='15')
                 got = subprocess.run([str(OUT / ('check-' + variant)), str(OUT / fixture['file'])],
                                      env=env, capture_output=True, text=True)
-                if fixture['name'] == 'recovered-lines' and not variant.startswith('recovered') and variant != 'reference':
-                    assert got.returncode == 1 and 'failed: -4' in got.stderr, (name, got.stdout, got.stderr)
+                # Conservative variants charge every logical buffer. Even a factory patch (Oracle V with FX)
+                # can now need the production allocator's reuse to leave room for its lines.
+                if fixture['lineArenaBytes'] is None and not variant.startswith('recovered') and variant != 'reference':
+                    assert fixture['sharedLinesFit'] and got.returncode == 1 and 'failed: -4' in got.stderr, (fixture['name'], name, got.stdout, got.stderr)
                     runs[name] = {'loadError': -4}
                     continue
                 assert got.returncode == 0, (fixture['name'], name, got.stderr)
@@ -68,7 +71,7 @@ def main():
                 assert result['values'] == fixture['values'], (fixture['name'], name, 'values')
                 free = fixture['sharedArenaBeforeLines'] if variant.startswith('recovered') else fixture['arenaBeforeLines']
                 if variant == 'reference':
-                    free += 65536
+                    free += REFERENCE_EXTRA
                 if 'sched' in variant:   # (the editor's mirror of the schedule, patchbin.ts deviceBuffers, #802)
                     expected_physical = fixture['scheduledPhysical']
                     assert result['physical'] == expected_physical, (fixture['name'], name, 'physical', result, fixture)

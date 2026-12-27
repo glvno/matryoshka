@@ -11,7 +11,7 @@ import { FM1_PRESETS } from './presets';
 import { relocatedPatches } from './community-factory';
 import { withParts } from './test-poly';
 import { acid, twoOpFM } from './test-patches';
-import { currentPoints, historical, surveyPoints, surveyedPreset, surveyedTable, voicesOf } from './cpu-survey';
+import { archivedChecks, currentPoints, historical, surveyPoints, surveyedPreset, surveyedTable, voicesOf } from './cpu-survey';
 import { steadyPeakUs } from './cpu-survey-1.45.json';
 
 describe('CPU estimate', () => {
@@ -86,7 +86,8 @@ describe('CPU estimate', () => {
     expect(Object.keys(CPU.types).sort()).toEqual(Object.keys(DEFS).filter((t) => !EDITOR_ONLY.has(t)).sort()); // the Scope never runs
   });
 
-  const checks = cpuChecks(CPU.note);
+  const countedCycles = Object.fromEntries(CPU.checks.map(({ name, cycles }) => [name, cycles]));
+  const checks = cpuChecks(CPU.note, archivedChecks(countedCycles));
   it('was counted on the patches it is checked on', () => {
     expect(CPU.checks.map((c) => c.name)).toEqual(checks.map((c) => c.name));
   });
@@ -96,7 +97,7 @@ describe('CPU estimate', () => {
   // the table takes the worst case there)
   for (const { name, patch } of checks)
     it(`matches the counted engine: ${name}`, () => {
-      const counted = CPU.checks.find((c) => c.name === name)!.cycles;
+      const counted = countedCycles[name];
       const est = cpuEstimate(patch).cycles;
       expect(est).toBeGreaterThan(0.95 * counted);
       if (!looseModel(patch)) expect(est).toBeLessThan(1.15 * counted);
@@ -205,7 +206,7 @@ describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-1
     });
 });
 
-// Today's poly factory patches at several voice counts, as shipped ("NAME vN") and with every stage of their master FX
+// November's poly factory patches at several voice counts, as shipped ("NAME vN") and with every stage of their master FX
 // bus on ("NAME vN fx"), on the same build: the estimate follows the rig as voices are added (it read Expander S at
 // seven voices with every stage on 9.7 points over the rig before its voice factor came from the rig's rises, #782). The
 // release qualification's spot check of the same firmware (cpu-survey-2026-11-30-rig-spot132*.json) counts too: the most

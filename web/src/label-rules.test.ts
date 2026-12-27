@@ -13,7 +13,7 @@ import { emptyPatch, type Patch } from './patch';
 import { readFromFm1 } from './patch-reader';
 import {
   baseFormat, builtinNames, COUNTED, DEV_TABLE, encodePatch, FLAG_DEVICES, FORMAT_CABLE16, LABEL_RULES, layout, LEGACY_CABLES,
-  NAMES_BUILT, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
+  NAMES_BUILT, PACKED, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
 } from './patchbin';
 import { deviceView } from './poly';
 import { FM1_PRESETS } from './presets';
@@ -23,7 +23,7 @@ import { decodeShare } from './share';
  *  table (the TABLE form); label-bytes.md's "Combined" columns. 8 Lire and Elvira 2 are 1 B short of the study: their
  *  format 54 has no side section, which every binary from format 67 carries (its count byte) */
 const SAVES: Record<string, [number, number]> = {
-  'Monolith D': [109, 220], 'Oracle V': [150, 184], 'Silver Box': [40, 40], 'Hera 6': [45, 72], 'Sallen 20': [40, 86],
+  'Monolith D': [109, 220], 'Silver Box': [40, 40], 'Hera 6': [45, 72], 'Sallen 20': [40, 86],
   'Expander S': [109, 118], 'Algo Four': [92, 92], Canvas: [118, 379], Wanderer: [134, 254], 'Briefcase 3': [41, 86],
   'Io 4': [86, 125], 'Vernon 100': [39, 180], '8 Lire': [40, 209], 'Elvira 2': [116, 405], Scrounge: [70, 266],
   'Meridian 8': [156, 550], '808 Kit': [6, 124], '909 Kit': [6, 93], 'Cassia 1': [307, 319], 'Verona Drum 1': [92, 336],
@@ -38,17 +38,22 @@ const community = async (): Promise<[string, Patch][]> =>
 const devicesOf = (bin: Uint8Array): Uint8Array => bin.subarray(sectionCuts(bin)![1]);
 
 describe('format 77 label rules', () => {
-  it('saves the measured bytes on every factory patch, and writes them only when needed', () => {
+  it('keeps the measured savings on older factory patches and uses the table on Oracle V', () => {
     const got: Record<string, [number, number]> = {};
     for (const [name, p] of factory()) {
       const l = layout(p);
       const was = Math.min(l.base.bytes, l.counted, l.slim);
+      if (name === 'Oracle V') {
+        // Its new structure needs format 82. There is no longer a pre-77 binary to measure it against.
+        expect(l.v).toBe(PACKED);
+        expect(l.tabled).toBeLessThan(l.labels);
+        expect(devicesOf(encodePatch(p, true, LABEL_RULES))[0] & DEV_TABLE).toBeTruthy();
+        continue;
+      }
       got[name] = [was - l.labels, was - l.tabled];
-      expect(l.v, name).toBeLessThan(LABEL_RULES);   // (every factory patch fits an older format: written as before)
+      expect(l.v, name).toBeLessThan(LABEL_RULES);
     }
     expect(got).toEqual(SAVES);
-    const sum = Object.values(got).reduce((k, [a, b]) => [k[0] + a, k[1] + b], [0, 0]);
-    expect(sum).toEqual([1854, 4204]);
   });
 
   it('reads format 77 as SLIM, and newer formats with the text table as without it', async () => {

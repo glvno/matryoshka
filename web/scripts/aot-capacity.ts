@@ -2,8 +2,7 @@
 // Reproducible #808 capacity fixtures; not factory patches. Run from web/:
 // npx vite-node scripts/aot-capacity.ts (writes build/aot-capacity). Each Oracle V is the factory assembly the compiled
 // template is generated from, played by its own Steps track (#1188: the relocated 1.13 Oracle V patch carries an older
-// Oracle that now runs interpreted). No Oracle-plus-808 Kit fixture any more: the kit alone now has 211 cables, so with
-// Oracle V it needs 303 of the engine's 255 (ENG_MAX_CABLES) and cannot load.
+// Oracle that now runs interpreted).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { FACTORY } from '../src/assemblies';
@@ -31,11 +30,11 @@ function track(p: Patch, a: AssemblyInst, voices: number, y: number): void {
   const alloc = p.modules.find((m) => a.modules.includes(m.id) && m.type === 'alloc');
   if (!alloc) throw new Error('Oracle allocator missing');
   alloc.params.voices = voices;
-  for (const label of ['wheel', 'at']) {
-    if (a.inputs.some((i) => i.label === label)) plugIn(p, main.id, label === 'wheel' ? 'mod' : 'at', a, label);
+  for (const label of ['wheel', 'at', 'bend', 'sustain']) {
+    if (a.inputs.some((i) => i.label === label)) plugIn(p, main.id, label === 'wheel' ? 'mod' : label, a, label);
   }
 }
-/** Oracle V alone on the left output, its Steps track playing `voices`-note chords, the wheel and aftertouch cabled. */
+/** Oracle V alone on the left output, its Steps track playing `voices`-note chords, Main's performance controls cabled. */
 function oracle(voices: number): Patch {
   const p = newPatch(DEFS, 'Oracle V');
   const a = insertAssembly(p, DEFS, oracleDef, 300, 0);
