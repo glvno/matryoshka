@@ -1918,14 +1918,16 @@ export function lineBudget(source: Patch, allocation: BufferAllocation = 0): Lin
 /** the memory a two-core schedule takes (#802, engine.c eng_load): its buffers (the lanes' own) and the lines, beside the
  * copies and values of allocation rule 1; the wavetables are built in what remains. Input: deviceView(source, true) */
 function scheduledLines(p: Patch, groups: DeviceGroup[], s: Schedule): LineBudget {
-  return linesOf(p, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical });
+  const lines = linesOf(p, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical });
+  if (s.depth && lines.wtSine) lines.fits = false;
+  return lines;
 }
 /** the physical signal buffers engine.c allocates (rule 1): its two-core schedule's while they fit, else the one-core
  * allocation's */
 export function deviceBuffers(source: Patch): number {
   const { patch: p, groups } = deviceView(source, true);
   const { rig, table } = planCosts(CPU);
-  const s = fittingSchedule((plain) => schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source), plain), (q) => scheduledLines(p, groups, q).fits);
+  const s = fittingSchedule((mode) => schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source), mode), (q) => scheduledLines(p, groups, q).fits);
   return signalBuffers(p, groups, false, s.on ? s : undefined).physical;
 }
 export const KEY_ROUTING_BYTES = 8040;

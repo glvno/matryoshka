@@ -43,6 +43,8 @@ export interface Schedule {
   on: boolean;
   /** `order` goes by the longest chain of work (engine.c sch.moved) */
   moved: boolean;
+  /** Last memory retry: this plan must also leave room for the built-in wave tables. */
+  depth?: boolean;
   order: number[];
   copies: number[];
   lane: number[][];
@@ -71,9 +73,9 @@ export function scheduleWork(s: Schedule, work: (m: number) => number): (m: numb
  * the rig's costs, it ends sooner than the table's by 1 / SCH_GAIN (#1073): where the two are closer, the costs' own error
  * decides which ends first on the FM-1, and the table's plan is the one the FM-1 played before. Both are made in two orders:
  * restOrder's, and the modules by the longest chain of work that starts with each (engine.c sch_order), kept when it ends
- * sooner by 1 / SCH_SOON; `plain`: restOrder's alone (its values live shorter: engine.c's next try when the buffers do not
- * fit, fittingSchedule); `rests` false: as firmware before D-1143 (restOrder) */
-export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table: PlanCosts, helpers: Set<number>, fxTargets: ReadonlySet<number> = new Set(), plain = false, rests = true, overhead = PLAN_OVERHEAD): Schedule {
+ * sooner by 1 / SCH_SOON. On a memory retry use restOrder alone, then count steps instead of costs in the chain.
+ * `rests` false: as firmware before D-1143 (restOrder) */
+export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table: PlanCosts, helpers: Set<number>, fxTargets: ReadonlySet<number> = new Set(), mode: PlanOrder = 'fast', rests = true, overhead = PLAN_OVERHEAD): Schedule {
   const x = feedModel(p, groups);
   const { group, copies, cables } = x;
   const { order: first, closedBy } = restOrder(x, rests);
@@ -166,7 +168,7 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
   const byChain = (): number[] => {
     const chain = new Array<number>(first.length).fill(0);
     for (let k = first.length - 1; k >= 0; k--) {
-      const m = first[k], c = (chain[m] += rc(m));
+      const m = first[k], c = (chain[m] += mode === 'depth' ? 1 : rc(m));
       const waits = (o: number): void => { if (pos[o] < k) chain[o] = Math.max(chain[o], c); };
       for (const { from, to } of cables) {
         if (to === m) waits(from);
@@ -177,8 +179,8 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
     }
     return first.slice().sort((a, b) => chain[b] - chain[a] || pos[a] - pos[b]);
   };
-  let order = first, plans = best(first), moved = false;
-  if (plans.lane && !plain) {
+  let moved = mode === 'depth', order = moved ? byChain() : first, plans = best(order);
+  if (plans.lane && mode === 'fast') {
     const o = byChain(), q = best(o);
     if (q.lane && q.end * SCH_SOON < plans.end * (SCH_SOON - 1)) [order, plans, moved] = [o, q, true];
   }
@@ -189,15 +191,17 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
   for (const m of order) for (let v = 0; v < copies[m]; v++) items[lane[m][v]].push([m, v]);
   // (engine.c holds a lane's places in a byte)
   if (items[0].length > 255 || items[1].length > 255) return { on: false, moved: false, order: first, copies, lane: parity(), items: [[], []], deps, kernels: [] };
-  return { on: true, moved, order, copies, lane, items, deps, kernels };
+  return { on: true, moved, depth: mode === 'depth', order, copies, lane, items, deps, kernels };
 }
-/** the schedule the FM-1 plays, `make(plain)` a schedule() of the patch: the first whose buffers fit (engine.c eng_load); on
- * false: neither */
-export function fittingSchedule(make: (plain: boolean) => Schedule, fits: (s: Schedule) => boolean): Schedule {
-  const s = make(false);
+type PlanOrder = 'fast' | 'plain' | 'depth';
+/** Mirror eng_load: only pay for a further order when the preceding plan ran out of space. */
+export function fittingSchedule(make: (mode: PlanOrder) => Schedule, fits: (s: Schedule) => boolean): Schedule {
+  const s = make('fast');
   if (!s.on || fits(s)) return s;
-  const q = s.moved ? make(true) : s;
-  return s.moved && q.on && fits(q) ? q : { ...q, on: false };
+  const q = s.moved ? make('plain') : s;
+  if (s.moved && (!q.on || fits(q))) return q;
+  const rescue = make('depth');
+  return rescue.on && fits(rescue) ? rescue : { ...q, on: false };
 }
 
 /** When the scheduled render of one block ends on core 0, `work(m, v)` the cycles of each item; each lane renders its
