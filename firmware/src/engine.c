@@ -15707,7 +15707,9 @@ typedef struct {
     int32_t swing;
     uint32_t tap[ENG_BLOCK][2];
 } ch_sweep_t;
-static ch_sweep_t *ch_sweeps;
+/* One sweep on each rendering core's stack, not both on the interrupt stack.
+ * When core 0 runs both lanes sequentially, either can reuse its sweep. */
+static ch_sweep_t *ch_sweeps[2];
 
 static __attribute__((noinline)) void ch_prepare(ch_sweep_t *s, uint32_t n, uint32_t phase, uint32_t step, int32_t swing)
 {
@@ -15788,8 +15790,8 @@ static __attribute__((noinline)) void ch_single(inst_t *it, uint32_t n)
 }
 static void ch_run(const node_t *nd, inst_t *it, uint32_t n)
 {
-    if (ch_sweeps)
-        ch_run_sweep(it, n, &ch_sweeps[IT_LANE(nd, it)]);
+    if (ch_sweeps[0])
+        ch_run_sweep(it, n, ch_sweeps[IT_LANE(nd, it)]);
     else
         ch_single(it, n);
 }
@@ -20651,8 +20653,7 @@ static __attribute__((noinline)) void sch_take(uint32_t to, uint32_t n)
 {
     sch_ctx_t c = {0};
     uint32_t i;
-    if (ch_sweeps)
-        ch_sweeps[1].n = 0;   /* the worker may have stopped inside ch_prepare */
+    ch_sweeps[1] = ch_sweeps[0];   /* the stopped worker's stack is no longer valid */
     for (i = ENG_LANE_GET(&sch_prog[1].done); i < to; i++) {
         sch_item(sch.n[0] + i, n, &c);
         ENG_LANE_PUT(&sch_prog[1].done, i + 1u);
@@ -20714,7 +20715,11 @@ static void sch_lane(uint32_t l, uint32_t n)
 }
 static void sch_job(uint32_t n)                  /* (on the second core) */
 {
+    ch_sweep_t sweep;
+    sweep.n = 0;
+    ch_sweeps[1] = &sweep;
     sch_lane(1u, n);
+    ch_sweeps[1] = ch_sweeps[0];
 }
 #endif
 
@@ -20728,7 +20733,11 @@ static struct { uint32_t k0, k1, n; } lane_job;
 static void lane1_job(uint32_t arg)                 /* (on the second core) */
 {
     (void)arg;
+    ch_sweep_t sweep;
+    sweep.n = 0;
+    ch_sweeps[1] = &sweep;
     render_mods(lane_job.k0, lane_job.k1, lane_job.n, 1u, 2u);
+    ch_sweeps[1] = ch_sweeps[0];
 }
 
 static int lane_splits(const node_t *nd)
@@ -20774,8 +20783,7 @@ static __attribute__((noinline)) ENG_SMALL void render_split(uint32_t n)
         if (lanes_awake(nd) && eng_lane_run(lane1_job, nd->grp)) {
             render_mods(k, e, n, 0u, 2u);
             if (eng_lane_wait() != 0) {
-                if (ch_sweeps)
-                    ch_sweeps[1].n = 0;
+                ch_sweeps[1] = ch_sweeps[0];
                 render_mods(k, e, n, 1u, 2u);           /* the second core was given up: lane 1 here */
             }
         } else
@@ -21376,11 +21384,11 @@ static __attribute__((noinline)) ENG_SMALL void render_voice(int32_t *left, int3
         ENG_TMARK(0);
         vl_pa = vl_mode == VL_POLY ? vl_set : 0;   /* (the velocity to level's amount for this block's parts, D-1460) */
         item_post = (uint8_t)((vl_pa || gl.on) | (E.nlt ? 2u : 0u));   /* output scaling, step locks */
-        ch_sweep_t sweeps[2];
-        sweeps[0].n = sweeps[1].n = 0;
-        ch_sweeps = sweeps;
+        ch_sweep_t sweep;
+        sweep.n = 0;
+        ch_sweeps[0] = ch_sweeps[1] = &sweep;
         render_sched(n);
-        ch_sweeps = 0;
+        ch_sweeps[0] = ch_sweeps[1] = 0;
         if (ENG_RARELY(sw_at >= 0))
             sw_k = -1;                                  /* (the entry cued has begun) */
         E.frames += n;
