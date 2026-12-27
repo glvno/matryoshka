@@ -2,11 +2,33 @@
 import { chipOf } from './sandbox';
 import { describe, expect, it } from 'vitest';
 import { bufferAllocation } from './signal-buffers';
-import { recoveredLines } from './test-buffer-budget';
+import { DEFS } from './modules';
+import { addModule, connect } from './patch';
+import { recoveredLines, tightDelays } from './test-buffer-budget';
 import { BUF_BYTES, deviceBudget, encodePatch, lineBudget } from './patchbin';
 import { CMD, parseInfo } from './protocol';
 
 describe('signal-buffer allocation rule', () => {
+  it('keeps a two-core plan for long delays, then falls back without losing the delays', () => {
+    const normal = deviceBudget(tightDelays(500), 1);
+    const tight = deviceBudget(tightDelays(850), 1);
+    const split = deviceBudget(tightDelays(950), 1);
+    expect(normal.playbackLines.buffersBytes).toBeGreaterThan(tight.lines.arenaLeft + tight.lines.buffersBytes);
+    expect(tight.playbackLines.buffersBytes).toBeLessThan(normal.playbackLines.buffersBytes);
+    expect(tight.playbackLines.buffersBytes).toBeGreaterThan(tight.lines.buffersBytes);
+    expect(tight.playbackLines.fits).toBe(true);
+    expect(split.lines.fits).toBe(true);
+    expect(split.playbackLines).toBe(split.lines);
+  });
+  it('keeps the original wave tables when the last two-core plan would leave only the sine', () => {
+    const p = tightDelays(850);
+    const wave = addModule(p, DEFS.wavetable, 0, 0);
+    const output = p.modules.find(m => m.type === 'output')!;
+    connect(p, DEFS, { module: wave.id, port: 'out' }, { module: output.id, port: 'l' });
+    const budget = deviceBudget(p, 1);
+    expect(budget.playbackLines.wtTablesBytes).toBeGreaterThan(0);
+    expect(budget.playbackLines).toBe(budget.lines);
+  });
   it('defaults missing and unknown INFO rules to conservative admission', () => {
     for (const rule of [undefined, 0, 2, 255]) {
       const payload = [1, 128, 255, 3, 255, 0, 0, 31, 53, 1, 13, 0, 0, ...(rule === undefined ? [] : [rule])];

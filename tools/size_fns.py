@@ -94,13 +94,18 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         "quant_scale", "smp_xip_piece", "lnk_tick_here", "arp_note_off", "nto_sweep", "harm_emit_off", "cab_scale",
         "sc_below", "qg_deg",
         # (D-1139)
-        "m_filter", "m_ladder", "m_osc_ana")
+        "m_filter", "m_ladder", "m_osc_ana",
+        # Part flaws, step locks and the Reverb's cached decay gains, not per-sample work.
+        "apply_flaws", "locks_step", "reverb_gains")
 # A subset of the size-built functions uses -Oz rather than -Os (D-1140). Keep the same call boundaries:
 # the COLD entry points stay out of line, their private helpers may still inline.
 MIN_SIZE = frozenset((
     "m_string", "str_run", "eq_design", "eq_expm1", "m_shift", "smp_value", "smp_dec", "m_eq", "m_stutil",
     "m_shreg", "smp_xip_piece", "steps_fire", "steps_feel", "quant_find", "pal_fade_half", "mono_part", "key_sets",
     "steps_keys", "co_transport", "harm_intervals", "steps_hit", "steps_turn", "steps_hold", "m_steps",
+    "apply_flaws", "locks_step", "reverb_gains", "dm_keys_in", "steps_thru", "steps_ff",
+    # Delay's lower rates and Tape, including their fixed-time loops. Leave the normal-rate path at -Os.
+    "dly_modes", "dly_slow", "slow_fast", "dly_tape", "tape_fast", "tape_loop",
 ))
 # main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
 # (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap

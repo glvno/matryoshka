@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The parity bands' rules (D-149): how a sub-issue's boxes and inputs read, and which band a full-parity cost falls in.
 import { describe, expect, it } from 'vitest';
+import { relocatedPatches } from '../src/community-factory';
+import { deviceBudget, withPatchCapacity } from '../src/patchbin';
+import { FM1_PRESETS } from '../src/presets';
+import { parityBudget } from './parity-budget';
 import { openBoxes, parseInputs, renderInstruments, rowOf, type Base, type Ticket } from './parity-bands';
 
 const base = (cpu: number, over: string[] = []): Base => ({ cpu, modules: 60, maxModules: 128, bytes: 3000, maxBytes: 3840, over });
@@ -10,6 +14,26 @@ const tickets = new Map<number, Ticket>([
 ]);
 const band = (body: string, b: Base, isXl = true) => rowOf(9, 'X', 'Orig', openBoxes(body), parseInputs(body)!, b, isXl, tickets, 4);
 const inputs = '**Comparand:** Orig, 5 voices\n\n**Measure:** X XL at 5 voices\n';
+
+describe('parityBudget', () => {
+  it('fits eight two-line Cassia voices in shared memory without changing the editor target', () => {
+    const patch = FM1_PRESETS['Cassia 1']();
+    patch.modules.find(m => m.type === 'alloc' && m.params.voices > 1)!.params.voices = 8;
+    expect(deviceBudget(patch).lines.fits).toBe(false);
+    withPatchCapacity(false, () => {
+      const budget = parityBudget(patch);
+      expect(budget.lines.fits).toBe(true);
+      expect(budget.over.filter(i => i.key !== 'cpu')).toEqual([]);
+      expect(deviceBudget(patch, 1).over.map(i => i.key)).toContain('instances');
+    }, false);
+  });
+
+  it('still reports hard limits when shared memory alone would fit Elvira XL', () => {
+    const budget = parityBudget(relocatedPatches['Elvira 2 XL']());
+    expect(budget.lines.fits).toBe(true);
+    expect(budget.over.map(i => i.key)).toEqual(expect.arrayContaining(['modules', 'instances', 'cables']));
+  });
+});
 
 describe('openBoxes', () => {
   it('reads the first tag as the current one and an engine box\'s first ticket after its tag', () => {

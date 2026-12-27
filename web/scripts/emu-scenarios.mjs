@@ -2381,6 +2381,7 @@ async function main() {
       await check('patternLength: the track now 16 steps at 1/16, pattern 2 on its length and rate',
         (await track()).params.len === 16 && (await track()).params.rate === 4 && !(await track()).patterns[0].len && (await track()).patterns[0].rate === undefined);
       const modern = (await T()).layout.fm1 === 'modern';
+      let linkedPosition;
       const load = async (n) => {
         if (modern) {
           // LOAD starts at the linked entry (then the last load). Step away and
@@ -2405,6 +2406,16 @@ async function main() {
         await emu.elapse(300);
         const target = n === 2 ? 'LOAD INTO P02' : 'LOAD INTO P01  1/';
         await check(`patternLength: the store browser shows ${target}`, await emu.waitText(target, 3000));
+        // P02 opens at its link. P01 opens at the first record, which may belong to a previous scenario.
+        if (n === 2) {
+          const header = (await emu.texts()).find(s => s.includes('LOAD INTO P02'));
+          linkedPosition = Number(header?.match(/P02\s+(\d+)\//)?.[1]);
+          if (!linkedPosition) throw new Error(`Missing P02 store position: ${header}`);
+        } else if (linkedPosition > 1) {
+          await emu.turn(ENC.preset, linkedPosition - 1);
+          await check('patternLength: P01 selects the same stored entry as P02',
+            await emu.waitText(`LOAD INTO P01  ${linkedPosition}/`, 3000));
+        }
         await emu.tap(B.scl);
       };
       await emu.tap(B.seq);
