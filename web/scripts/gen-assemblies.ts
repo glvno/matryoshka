@@ -1213,6 +1213,7 @@ asm('Oracle V', 'Voices', (b) => {
   b.output('out', a440On, 'out');
   b.nestOutput('filter', revision, 'out');
   b.nestOutput('osc A', oscA, 'out');
+  b.nestOutput('out', vca, 'out');
   // the card, sectioned like the original's panel
   b.param('voices', part, 'voices', { head: 'voice' });
   b.param('unison', part, 'unison');

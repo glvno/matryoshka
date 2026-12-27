@@ -4496,6 +4496,11 @@
      "module": 9,
      "port": "out",
      "label": "osc A"
+    },
+    {
+     "module": 15,
+     "port": "out",
+     "label": "out"
     }
    ],
    "params": [
