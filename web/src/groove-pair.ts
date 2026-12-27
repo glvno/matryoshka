@@ -49,7 +49,7 @@ const notes: Record<string, string> = {
 type Part = { def: AssemblyDef; source?: { patch: Patch; card: AssemblyInst } };
 /** An instrument's drawer: whole, without the Delay and Reverb the parts share, or gone. */
 export type Drawer = 'own' | 'inserts' | 'dry';
-type Spec = Instrument & { own: Part; inserts?: Part; dry?: Part };
+type Spec = Instrument & { initial: Voice; own: Part; inserts?: Part; dry?: Part };
 const specs = new Map<string, Spec>();
 let catalogue: Instrument[] | undefined;
 
@@ -70,14 +70,23 @@ export function instruments(): readonly Instrument[] {
   if (catalogue) return catalogue;
   const list: Instrument[] = [];
   function add(name: string, own: Part) {
-    const { modules } = own.def;
-    const voices = Math.max(0, ...modules.filter(m => m.type === 'alloc').map(m => m.params.voices)) || null;
+    const { modules, params, assemblies } = own.def;
+    const initial = Math.max(0, ...modules.filter(m => m.type === 'alloc').map(m => m.params.voices)) || null;
+    // The factory setting is a starting point, not the VOICES row's ceiling.
+    let voices = initial;
+    if (initial && initial > 1) {
+      const alloc = modules.find(m => m.type === 'alloc' && m.params.voices === initial)!;
+      voices = MAX_PARTS;
+      for (const rows of [params, ...(assemblies ?? []).map(a => a.params)])
+        for (const row of rows)
+          if (row.module === alloc.id && row.param === 'voices' && row.top !== undefined) voices = Math.min(voices, row.top);
+    }
     const drums = modules.some(m => m.type === 'drummap') && name !== '8 Lire' && name !== 'Elvira 2';
     const fx = !!own.source && !!drawerOf(own.source.patch, own.source.card.id);
     // A Drum map can take arpeggiated keys, but its rows select sounds, not pitches for a chord.
     const instrument = { name, voices, drums, fx, factory: !!own.source, notes: notes[name] ?? CORE_KITS[name]?.notes ?? '',
       arp: true, harmony: voices !== null, sidechainOut: drums, sidechainIn: true };
-    specs.set(name, { ...instrument, own });
+    specs.set(name, { ...instrument, initial, own });
     list.push(instrument);
   }
   for (const name of Object.keys(FM1_PRESETS)) add(name, factoryPart(name));
@@ -260,7 +269,7 @@ function build({ parts, choices, names, labels, jobs }: Group, fx: Fx): Candidat
       for (const side of ['l', 'r']) wire(p, card.outputs[0].module, card.outputs[0].port, out.id, side);
     }
     if (choice.sidechainIn) requested.push(receiver(p, card, out.id, s.name));
-    const alloc = inside.find(m => m.type === 'alloc' && m.params.voices === s.voices);
+    const alloc = inside.find(m => m.type === 'alloc' && m.params.voices === s.initial);
     return { card, track, alloc };
   });
   if (fx.shared) {
@@ -435,7 +444,7 @@ function prepare(choices: PartChoice[], lean: boolean): Group | string {
     labels.push(label);
     parts.push(s);
   }
-  const stock = parts.map(p => p.voices);
+  const stock = parts.map((p, i) => p.initial === null ? null : Math.max(p.initial, choices[i].minVoices));
   const minimum = stock.map((v, i) => v === null ? null : choices[i].minVoices || (lean ? 1 : Math.min(v, startVoices(parts))));
   return { parts, choices, names, labels, jobs: roles(parts), stock, minimum, original, required };
 }
@@ -621,7 +630,7 @@ function solve(choices: PartChoice[], lean: boolean): PairResult {
   const patch = best.set(voices, pattern, compact), free = freeBytes(patch), room = cpu <= 90 && free >= 256;
   const changes: string[] = [];
   parts.forEach((s, i) => {
-    if (voices[i] !== s.voices) changes.push(`${names[i]}: starts with ${voices[i]} of its ${s.voices} voices. Turn VOICES up for more, if the FM-1 keeps up.`);
+    if (voices[i] !== s.initial && voices[i] !== s.voices) changes.push(`${names[i]}: starts with ${voices[i]} of its ${s.voices} voices. Turn VOICES up for more, if the FM-1 keeps up.`);
     if (s.fx && drawerFor(fx, i) === 'dry') changes.push(choices[i].sidechainIn
       ? `${names[i]}: only the MIDI Compressor remains in its drawer.` : `${names[i]}: removed its effects drawer.`);
     if (drawerFor(fx, i) === 'inserts') changes.push(`${names[i]}: uses the shared delay and reverb, keeps its other effects.`);
