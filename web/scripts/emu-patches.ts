@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Patches the emulator smoke test (tools/emu, `m1emu smoke`) seeds into the flash bank, as patch binaries:
-//   build/emu/heavy-poly.m1p   eight parts of a heavy voice (six oversampled unison oscillators): far over the CPU budget,
+//   build/emu/heavy-poly.m1p   eight parts of a heavy voice (six five-way analog oscillators): far over the CPU budget,
 //                              on two cores too (#271: each core renders four parts),
 //                              the overload guard must drop parts until it plays
 //   build/emu/heavy-mono.m1p   one part of many such oscillators: nothing to drop, the guard must mute it (OVERLOAD); twice
@@ -25,7 +25,8 @@ import { withParts } from '../src/test-poly';
 const out = new URL('../../build/emu/', import.meta.url);
 mkdirSync(out, { recursive: true });
 
-/** Main -> `n` oscillators (unison 5, feedback: the 2x oversampled path), all into one VCA opened by an ADSR -> the output */
+/** Keep feedback off: its oversampled path runs one phase regardless of unison.
+ * Five independent analog saws per oscillator force overload even on two cores. */
 function heavy(name: string, n: number): Patch {
   const p = emptyPatch(name);
   const main = addModule(p, DEFS.fm1, 0, 0);
@@ -38,7 +39,7 @@ function heavy(name: string, n: number): Patch {
   };
   for (let i = 0; i < n; i++) {
     const osc = addModule(p, DEFS.osc, 300, i * 40);
-    Object.assign(osc.params, { wave: 2, level: 0.8 / n, unison: 5, detune: 20, fb: 0.3, coarse: (i % 3) * 7 });
+    Object.assign(osc.params, { wave: 2, level: 0.8 / n, unison: 5, detune: 20, analog: 1, coarse: (i % 3) * 7 });
     wire(main.id, 'pitch', osc.id, 'pitch');
     wire(osc.id, 'out', vca.id, 'in');
   }

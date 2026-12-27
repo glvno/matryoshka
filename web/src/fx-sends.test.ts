@@ -18,7 +18,7 @@ import { devicesOf } from './pages';
 import { validatePatch, type Patch } from './patch';
 import { readFromFm1 } from './patch-reader';
 import { parseBinary } from './bin-parse';
-import { cablesGrouped, deviceBudget, encodePatch, layout } from './patchbin';
+import { cablesGrouped, deviceBudget, encodePatch, layout, withPatchCapacity } from './patchbin';
 import { FM1_PRESETS } from './presets';
 import { defStructure, rowOrder, structureOf } from './structure';
 import { fm1EngineWasm } from './test-engine-wasm';
@@ -242,11 +242,16 @@ describe('send mode (setSendMode)', () => {
     const old = structuredClone(p), od = drawerOf(old, inst.id)!;
     removeEffect(old, effectsOf(old, od)[0].id);
     insertEffect(old, od, { def: catalogEffectDef(EFFECT_CATALOG.find((e) => e.name === 'Echo')!), asIs: true });
-    const used = (q: Patch, key: string) => deviceBudget(q).items.find((i) => i.key === key)!.used;
-    expect(deviceBudget(p).fits).toBe(true);
-    expect(deviceBudget(old).over.map((o) => o.key)).toEqual(['cables']);
-    expect(used(p, 'cables')).toBeLessThan(used(old, 'cables'));
-    expect(used(p, 'bytes')).toBeLessThan(used(old, 'bytes'));
+    withPatchCapacity(false, () => {
+      expect(deviceBudget(p).fits).toBe(true);
+      expect(deviceBudget(old).over.map((o) => o.key)).toEqual(['cables']);
+    });
+    const current = deviceBudget(p), wrapped = deviceBudget(old);
+    expect(current.fits).toBe(true);
+    expect(wrapped.fits).toBe(true);
+    for (const key of ['cables', 'bytes']) {
+      expect(current.items.find((i) => i.key === key)!.used, key).toBeLessThan(wrapped.items.find((i) => i.key === key)!.used);
+    }
   });
 });
 

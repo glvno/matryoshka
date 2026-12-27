@@ -173,6 +173,29 @@ class Reread(unittest.TestCase):
                 build.elf_blank(elf, {0x1C00F00: (bytes.fromhex("3f e5 12 1b"), "")}, out)
 
 
+class JumpTables(unittest.TestCase):
+    def check(self, code):
+        base = 0x1C7EA9A
+        syms = (f"{base + len(code):08x} l       .fast_text 00000000 .GJTIE1226_0_0_\n"
+                f"{base + 2:08x} l       .fast_text 00000000 .GJTIS1226_0_0_\n")
+        build.check_jump_tables(syms, [(base, code)])
+
+    def test_byte_offset_wraps_into_table(self):
+        # process: T_NOUT's target is 0x11d halfwords away, encoded as 0x1d.
+        with self.assertRaisesRegex(SystemExit, r"entry 61 .*0x1c7ead6"):
+            self.check(b"\x03\x01" + b"\x20" * 61 + bytes.fromhex("1d 20 25"))
+
+    def test_alignment_and_first_instruction_after_table(self):
+        self.check(bytes.fromhex("03 01 03 ff 04 05 06 00"))
+
+    def test_zero_inside_table_is_not_padding(self):
+        with self.assertRaisesRegex(SystemExit, r"entry 2 "):
+            self.check(bytes.fromhex("03 01 03 ff 00 05 06 00"))
+
+    def test_halfword_table_can_reach_past_255_halfwords(self):
+        self.check(bytes.fromhex("13 01 03 00 00 01 1d 01"))
+
+
 class RamCode(unittest.TestCase):
     def check(self, listing, again):
         """.ram_text as build_app reads it: objdump's listing, re-read when it holds the FPU's instructions"""

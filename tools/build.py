@@ -429,6 +429,37 @@ def fpu_reread(elf, dis, rt, c1):
     return tuple(fpu_merge(t, found, i == 0) for i, t in enumerate(again))
 
 
+def check_jump_tables(syms, sections):
+    """Check the linked table bytes, not objdump's interpretation of embedded data as instructions."""
+    # JieLi can emit tbb even when a case is more than 255 halfwords away. The truncated offset then
+    # branches into the table itself (process, 1.46), or aliases another case. Only the former is detectable here.
+    labels = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) .*\s(\.GJTI[SE]\S+)$", syms, re.M)}
+    for name, start in labels.items():
+        if not name.startswith(".GJTIS"):
+            continue
+        end = labels.get(".GJTIE" + name[6:])
+        if not end or end <= start:
+            raise SystemExit(f"build: missing jump table end for {name} at {start:#x}")
+        for base, code in sections:
+            if base <= start - 2 and end <= base + len(code):
+                break
+        else:
+            raise SystemExit(f"build: no code section holds jump table {name} at {start:#x}")
+        op = struct.unpack_from("<H", code, start - base - 2)[0] & 0xfff0
+        if op not in (0x0100, 0x0110):           # tbb [R], tbh [R]
+            raise SystemExit(f"build: no table branch before {name} at {start:#x}")
+        width = 1 if op == 0x0100 else 2
+        limit = end - base
+        if width == 1 and code[limit - 1] == 0:  # an odd number of byte entries is padded to a halfword
+            limit -= 1
+        for i, pos in enumerate(range(start - base, limit, width)):
+            offset = code[pos] if width == 1 else struct.unpack_from("<H", code, pos)[0]
+            target = start + 2 * offset
+            if target < end:
+                raise SystemExit(f"build: jump table {name} at {start:#x} entry {i} branches into the table "
+                                 f"at {target:#x}; split the switch to avoid offset overflow")
+
+
 def build_app(stem, layout):
     """the app of one image: `layout` its FM1_LAYOUT (LAYOUTS), `stem` its files' names in OUT"""
     for switch in ("ENG_AOT", "ENG_RAMCODE", "ENG_BUF_REUSE", "M1_BENCH"):
@@ -500,15 +531,20 @@ def build_app(stem, layout):
     # pool's clear. Match main.c's four word copies exactly: even padding before START would shift a copy (#1072).
     if symv("_app_start") != APP_XIP or symv("_app_limit") != APP_XIP + APP_SLOT or symv("_etext") != APP_XIP + len(text):
         raise SystemExit("build: app.ld and the packed image disagree on the XIP addresses")
+    sections = [(APP_XIP, text)]
     raw = bytearray()
     for sect, start, end in (("ramtext.bin", "_rt_start", "_rt_end"), ("c1text.bin", "_c1_start", "_c1_end"),
                              ("data.bin", "_data_start", "_data_end"), ("fasttext.bin", "_ft_start", "_ft_end")):
-        if symv(start) % 4 or symv(end) % 4:
+        lo, hi = symv(start), symv(end)
+        if lo % 4 or hi % 4:
             raise SystemExit(f"{sect}: {start}..{end} is not word aligned")
         blob = (OUT / sect).read_bytes() if (OUT / sect).exists() else b""
-        if len(blob) != symv(end) - symv(start):
-            raise SystemExit(f"{sect}: {len(blob)} B, but the boot copies {start}..{end} ({symv(end) - symv(start)} B)")
+        if len(blob) != hi - lo:
+            raise SystemExit(f"{sect}: {len(blob)} B, but the boot copies {start}..{end} ({hi - lo} B)")
+        if sect != "data.bin":
+            sections.append((lo, blob))
         raw += blob
+    check_jump_tables(syms, sections)
     if len(raw) != symv("_ram_bytes") or len(raw) > symv("_pool_end") - symv("_pool_start"):
         raise SystemExit("build: RAM image size disagrees with app.ld or exceeds the pool")
     img = pack_ram.pack(text, bytes(raw), crc16(raw, 0xFFFF), OUT, toolchain() / "pi32v2" / "bin" / "clang")

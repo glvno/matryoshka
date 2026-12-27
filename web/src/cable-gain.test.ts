@@ -100,8 +100,10 @@ describe('cable gain and offset (#1475)', () => {
       }
       return p;
     };
+    expect(CPU.sum.scaled.source).toBeGreaterThan(CPU.sum.source);
+    // A plain single source needs no sum; scaling it adds both the port and one source.
     const per = CPU.sum.scaled.port + CPU.sum.scaled.source;
-    expect(per).toBeGreaterThan(CPU.sum.source);
+    expect(per).toBeGreaterThan(0);
     expect(cpuEstimate(make(0.5)).cycles - cpuEstimate(make()).cycles).toBeCloseTo(n * per, -1);
   });
 });

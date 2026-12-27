@@ -12,8 +12,10 @@ import { DEFS } from './modules';
 import { emptyPatch, type Patch } from './patch';
 import { readFromFm1 } from './patch-reader';
 import {
-  builtinNames, COUNTED, DEV_TABLE, encodePatch, FLAG_DEVICES, LABEL_RULES, layout, NAMES_BUILT, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
+  baseFormat, builtinNames, COUNTED, DEV_TABLE, encodePatch, FLAG_DEVICES, FORMAT_CABLE16, LABEL_RULES, layout, LEGACY_CABLES,
+  NAMES_BUILT, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
 } from './patchbin';
+import { deviceView } from './poly';
 import { FM1_PRESETS } from './presets';
 import { decodeShare } from './share';
 
@@ -49,21 +51,34 @@ describe('format 77 label rules', () => {
     expect(sum).toEqual([1854, 4204]);
   });
 
-  it('reads every factory, XL and community patch back from format 77 as from its SLIM form', async () => {
+  it('reads format 77 as SLIM, and newer formats with the text table as without it', async () => {
+    let comparedLegacy = false, comparedWide = false;
     for (const [name, p] of [...factory(), ...await community()]) {
-      let own: Uint8Array, rules: Uint8Array;
+      let own: Uint8Array;
       try {
         own = encodePatch(p, true, SLIM);   // (the same cable order: SLIM groups the cables)
-        rules = encodePatch(p, true, LABEL_RULES);
       } catch { continue; }   // (a patch the device form cannot hold at all: no binary in any format)
-      expect(rules[1], name).toBe(LABEL_RULES);
+      const rules = encodePatch(p, true, LABEL_RULES);
+      // Neither forced layout can lower the format required by the device form (e.g. copies or cables).
+      const { patch, groups } = deviceView(p, true);
+      const wide = patch.cables.length > LEGACY_CABLES;
+      const floor = wide ? FORMAT_CABLE16 : baseFormat(p, patch, groups);
+      expect(own[1], name).toBe(Math.max(SLIM, floor));
+      expect(rules[1], name).toBe(Math.max(LABEL_RULES, floor));
       if (!(rules[6] & FLAG_DEVICES)) continue;
       expect(rules.length, name).toBeLessThanOrEqual(own.length + 1);
       const a = readFromFm1(own, { name }), b = readFromFm1(rules, { name });
       if (!a) continue;   // (a binary this reader does not take in its SLIM form either: nothing to compare)
       expect(b, name).not.toBeNull();
       expect(JSON.stringify(b!.patch), name).toBe(JSON.stringify(a!.patch));
+      if (own[1] < LABEL_RULES) comparedLegacy = true;
+      if (wide && (devicesOf(rules)[0] & DEV_TABLE)) {
+        expect(devicesOf(own)[0] & DEV_TABLE, name).toBe(0);
+        comparedWide = true;
+      }
     }
+    expect(comparedLegacy).toBe(true);
+    expect(comparedWide).toBe(true);
   }, 600_000);
 
   it('uses each rule on a patch that needs it', () => {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.46.0 — 2026-12-26
+
 - **Larger patches** ([D-1708](docs/ledger/patch-format.md#D-1708)). A patch can have up to 512 cables and take up to 7,680 bytes. A patch over 3,840 bytes uses the space of two slots but has just one slot number. Connect your FM-1 to see its limits before sending.
 - **Before upgrading**, follow the [backup guidance](README.md#install-on-the-fm-1). Larger-patch firmware has less playback memory for effects ([D-1141](docs/ledger/engine.md#D-1141)).
 
