@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { make } from './presets';
+import { FM1_PRESETS, make } from './presets';
+
+/** Longer delay lines leave room for the depth plan at 850 ms and only the voice split at 950 ms. */
+export function tightDelays(length: number) {
+  const p = FM1_PRESETS['Cassia 1']();
+  for (const m of p.modules) if (m.type === 'delay') m.params.length = length;
+  return p;
+}
 
 /** More logical values than physical buffers, and four effect lines that need the difference. */
 export const recoveredLines = () => make('recovered lines', (add, wire) => {

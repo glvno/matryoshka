@@ -615,7 +615,7 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     const { rig, table: tc } = planCosts(table);
     // The 1.32 and 1.45 surveys used read order and the earlier hand-over, wait and dispatch costs.
     const overhead = table.readOrder ? { sync: 6, fork: 24, item: 4 } : PLAN_OVERHEAD;
-    const s = fittingSchedule((plain) => schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source), plain || !!table.readOrder, !table.readOrder, overhead), scheduleFits ?? (() => true));
+    const s = fittingSchedule((mode) => schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source), table.readOrder ? 'plain' : mode, !table.readOrder, overhead), scheduleFits ?? (() => true));
     if (s.on) {
       const each = (m: number): number => work.get(p.modules[m].id) ?? 0;
       const items = s.order.reduce((n, m) => n + each(m) * s.copies[m], 0);
