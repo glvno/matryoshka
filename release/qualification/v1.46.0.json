@@ -1,0 +1,221 @@
+{
+  "schema": 1,
+  "version": "v1.46.0",
+  "firmware_product": "FM-1_7014600",
+  "source_commit": "69e12edff944421850e33cfaad41a84c56e07d79",
+  "source_tree": "86bb166210a579c242b8da79b998c55c7fc84789",
+  "frozen_commit": "69e12edff944421850e33cfaad41a84c56e07d79",
+  "editor_commit": "69e12edff944421850e33cfaad41a84c56e07d79",
+  "patch_format": "83 for larger patches",
+  "status": "Approved for publication with the three release-specific exceptions in docs/ledger/releases.md (D-1788 through D-1790).",
+  "build_manifest_sha256": "7b7785d8171618d56f40ca23462445b98daa02db5edd479fae02669b827148b5",
+  "build": {
+    "workflow": "release.yml",
+    "run": 52029645416,
+    "attempt": 1,
+    "artifact": "matryoshka-release-1.46.0",
+    "archive_sha256": "b863841e07f47b85f13c41e94c71c4bbcdc14323a2b3ef2ea4d08c5e2db1a930",
+    "options": {
+      "ENG_AOT": 0,
+      "ENG_RAMCODE": 1,
+      "ENG_BUF_REUSE": 1,
+      "FELUCCA_SPEED": "-O2",
+      "defines": {
+        "ENG_AOT": "0",
+        "ENG_BUF_REUSE": "1"
+      },
+      "FELUCCA_USB_LAYOUT": null
+    },
+    "variant_defines": {
+      "modern": {
+        "normal": {
+          "M1_EMU_MIDI": "0"
+        },
+        "bridge": {
+          "M1_EMU_MIDI": "1"
+        }
+      },
+      "legacy": {
+        "normal": {
+          "M1_EMU_MIDI": "0"
+        },
+        "bridge": {
+          "M1_EMU_MIDI": "1"
+        }
+      }
+    }
+  },
+  "artifacts": {
+    "font": {
+      "name": "matryoshka-1.46.0-font.bin",
+      "size": 40911,
+      "sha256": "65693e9c7679441840da15b1b7250cf3abc9edc64d5045e38c6da837cbab1745"
+    },
+    "checksums_sha256": "faf25b083bfa43b7e5fe9343d7e3bc3a12610a9cb7607d97a682724a0d976b88",
+    "zip_sha256": "dc5bb6718f597e6be2d47fd9b46a9199228dce2631a1444de2143e7f7f0b4c53",
+    "legacy": {
+      "package": {
+        "name": "matryoshka-legacy-1.46.0.fwsc",
+        "size": 610615,
+        "sha256": "3af72082c6032266de7490a27253dbc488b154e60237f8e5eff07e97da912a36"
+      },
+      "app": {
+        "name": "matryoshka-legacy-1.46.0-app.bin",
+        "size": 556476,
+        "sha256": "a89bcc6a07e337a88fac7000adb9862b9adade9e9a534d34d1009c4ba8f93eca"
+      },
+      "bridge": {
+        "name": "matryoshka-legacy-emu.bin",
+        "size": 551240,
+        "sha256": "5c1a55469a0d34ae6195961b3ccc614ab8848b5afc0e1e30d62b048f727a4687"
+      },
+      "sidecar": {
+        "name": "matryoshka-legacy-1.46.0.json",
+        "size": 515,
+        "sha256": "f763bdce145a7358fa326dbaf38a7bbe99ef19cb81232981333b9d785487916a"
+      },
+      "bundled_sidecar_sha256": "fe882d9d528db8f23728732b128b6afe3e28641cbdb698b5cfb2e57a198ed1c7",
+      "factory": {
+        "name": "matryoshka-factory-legacy.bin",
+        "sha256": "69fd61da0af8ee61c730567e27e96d8d10c0dde79330344d632b4a39c6b62617"
+      },
+      "flash_free": 25088
+    },
+    "modern": {
+      "package": {
+        "name": "matryoshka-1.46.0.fwsc",
+        "size": 610615,
+        "sha256": "43a281b127c709c222010d57a194f8553e189b296bdb32df453db9512230c651"
+      },
+      "app": {
+        "name": "matryoshka-1.46.0-app.bin",
+        "size": 581076,
+        "sha256": "8e4b43fd319789b63c6ced3819e9b0ba09f043783fd35d447e343edd74a35eaa"
+      },
+      "bridge": {
+        "name": "matryoshka-emu.bin",
+        "size": 575396,
+        "sha256": "0d18905822665dc638088693c6c49ad3816a5218f2c96d33f6db52521af894ec"
+      },
+      "sidecar": {
+        "name": "matryoshka-1.46.0.json",
+        "size": 508,
+        "sha256": "d203728c7157bca2377b9576e50124139337cd2492aeae9d0578152dd156b961"
+      },
+      "bundled_sidecar_sha256": "5678df96c7aed93c855b5e7f931c17f6dfbff149e7a3dac0af2edaa46c446c4d",
+      "factory": {
+        "name": "matryoshka-factory.bin",
+        "sha256": "d0630cc2bf62188f9d87ac2d3166c398a74a311f66628b8d080f657ab353a6df"
+      },
+      "flash_free": 488
+    }
+  },
+  "factory_content": {
+    "version": 35,
+    "set": "5fb9dc"
+  },
+  "host": "Full host checks passed in release run 52029645416.",
+  "editor": {
+    "run": 52029648288,
+    "tests_passed": 4969,
+    "tests_skipped": 9,
+    "slow_shards_passed": 6,
+    "coverage_sealed": true,
+    "browser": "Build a groovebox hidden with no flag and ?groovebox=0. Instruments loaded with ?groovebox=1. Installer version, layout choice and downloaded hashes verified."
+  },
+  "coverage": "release/coverage/v1.46.0",
+  "controls": {
+    "proof": "Current with three held and no problems.",
+    "two_held": "Passed in 52029650939.",
+    "three_held": "Firmware comparison not run on this candidate. Owner exception for 1.46.0 only. Earlier nightly 51923404910 on 432efc759 had 14 failures and one timeout, including SONG clear and Help differences. Issue #2172 remains open."
+  },
+  "emulator": {
+    "initial_commit": "69e12edff944421850e33cfaad41a84c56e07d79",
+    "runner": "npm run emu:scenarios -- BRIDGE --smoke APP; npm run emu:boot -- APP --link BRIDGE",
+    "initial": {
+      "legacy": {
+        "boot_pass": 60,
+        "smoke_pass": 327,
+        "scenarios": "1113 of 1119 checks passed, 5 skipped (open from FM-1: a slot this browser has no copy of opens from the FM-1: the palette has no empty position; modernLock: a MODERN scenario: this firmware is the LEGACY image (D-1962); modernClear: a MODERN scenario: this firmware is the LEGACY image (D-1962); modernEnv: a MODERN scenario: this firmware is the LEGACY image (D-1962); modernSel: a MODERN scenario: this firmware is the LEGACY image (D-1962)); failed: [3] patternLength: load it into P01: the editor's track is 32 steps at 1/8 again (PATTERN_OP 7), pattern 2 keeps its own",
+        "supervisor_peak_bytes": 2624,
+        "main_peak_bytes": 4916,
+        "worker_peak_bytes_dual_core": 1856
+      },
+      "modern": {
+        "boot_pass": 60,
+        "smoke_pass": 342,
+        "scenarios": "1182 of 1182 checks passed",
+        "supervisor_peak_bytes": 2624,
+        "main_peak_bytes": 4956,
+        "worker_peak_bytes_dual_core": 1856
+      }
+    },
+    "replays": {
+      "test_revision": "c44f87bac9891d774bc61f11906006de8a21cfb6",
+      "legacy": "The P01 test chose an earlier store record instead of the P02 link. Original sequence 44/45. Corrected selection: connect,customWavetable,mpe,tuning,seqShift,patternLength 46/46; clean store 14/14; after seqShift 20/20. Fresh palette: connect,openFromFm1 19/19 on the original runner. Four MODERN-only cases not applicable. Same LEGACY bridge throughout."
+    }
+  },
+  "checks": {
+    "legacy": {
+      "command": "fm1_install.py PACKAGE --rig; npm run device:scenarios",
+      "passed": 65,
+      "failed": 0,
+      "skipped": "Three output-mix checks: USB capture is before the mix. Passed on emulator I2S. No analog listening check.",
+      "saved_state": "Slot data, stored patterns and palette compared byte for byte after removing test fixtures."
+    },
+    "modern": {
+      "command": "fm1_install.py PACKAGE --rig; npm run device:scenarios",
+      "passed": 65,
+      "failed": 0,
+      "skipped": "Three output-mix checks: USB capture is before the mix. Passed on emulator I2S. No analog listening check.",
+      "saved_state": "Slot data, stored patterns and palette compared byte for byte after removing test fixtures."
+    }
+  },
+  "hardware_stress": {
+    "layout": "modern",
+    "command": "tools/rig_cpu_survey.py, stopped and --run, 2 s each at 0, 1, 4 and 8 notes",
+    "factory": [
+      {
+        "name": "ORACLE V",
+        "estimate_us": 2010.7030160167435,
+        "stopped_us": 1755,
+        "running_us": 1714
+      },
+      {
+        "name": "EXPANDER S",
+        "estimate_us": 2140.566571884589,
+        "stopped_us": 1860,
+        "running_us": 1817
+      },
+      {
+        "name": "ALGO FOUR",
+        "estimate_us": 2143.04536159436,
+        "stopped_us": 1897,
+        "running_us": 1928
+      },
+      {
+        "name": "ELVIRA 2",
+        "estimate_us": 2103.7387686819766,
+        "stopped_us": 1725,
+        "running_us": 1738
+      },
+      {
+        "name": "MERIDIAN 8",
+        "estimate_us": 1739.4174090735096,
+        "stopped_us": 1305,
+        "running_us": 1419
+      },
+      {
+        "name": "CASSIA 1",
+        "estimate_us": 2244.850432414028,
+        "stopped_us": 1882,
+        "running_us": 1840
+      }
+    ],
+    "deadline_us": 2902,
+    "late": 0,
+    "shed": 0,
+    "overload": 0
+  },
+  "release_approval": "Owner authorized release after remaining checks. Personal listening, playing, power cycle and GAUZE checks waived for 1.46.0 only, not performed. MODERN flash reserve accepted at 488 bytes for this release only."
+}
