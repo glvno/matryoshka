@@ -141,6 +141,45 @@ describe('one to four tracks on one FM-1', () => {
     expect(canFitGroup(parts.map(c => ({ ...c, keepFx: true })))).toBe(false);
   });
 
+  it('allows a requested voice count above the factory start, but not above a row or hardware limit', () => {
+    expect(instruments().find(s => s.name === 'Hera 6')!.voices).toBe(8);
+    expect(solveGroup([choice('Hera 6')]).voices[0]).toBeLessThanOrEqual(6);
+    for (const part of [choice('Hera 6', 9), choice('Oracle V', 6), choice('Monolith D', 2)]) {
+      expect(canFitGroup([part])).toBe(false);
+      expect(solveGroup([part]).patch).toBeNull();
+    }
+  });
+
+  it('fits eight Hera voices with two Monoliths and full Verona, including active inserts and sends', () => {
+    const { warnOnly } = cpuSettings;
+    cpuSettings.warnOnly = true;
+    onTestFinished(() => { cpuSettings.warnOnly = warnOnly; });
+    const parts = [choice('Monolith D'), choice('Monolith D'), choice('Hera 6', 8), choice('Verona Drum 1')];
+    expect(canFitGroup(parts)).toBe(true);
+    const result = solveGroup(parts);
+    expect(result.voices).toEqual([1, 1, 8, null]);
+    expect(result.drawers).toEqual(['inserts', 'inserts', 'inserts', null]);
+    const p = reopen(result, [], 4);
+    expect(sharedEffects(p)).toEqual(['Delay bus', 'Reverb bus']);
+    for (const card of topLevel(p)) {
+      const drawer = drawerOf(p, card.id);
+      for (const fx of drawer ? effectsOf(p, drawer) : card.chain ? [card] : []) bypassAssembly(p, fx, false);
+    }
+    const delay = topLevel(p).find(a => a.label === 'Delay bus')!;
+    const mixer = p.modules.find(m => m.id === delay.params[0].module)!;
+    for (let i = 1; i <= 4; i++) mixer.params[`l${i}`] = .08;
+    const pad = tracks(p)[2].notes!;
+    pad.push(...[71, 76].map(note => ({ ...pad[0], note })));
+    expect(p.modules.filter(m => m.type === 'alloc').map(m => m.params.voices)).toEqual([1, 1, 8, 1]);
+    const budget = deviceBudget(p, 1);
+    expect(budget.over).toEqual([]);
+    expect(budget.playbackLines.arenaLeft).toBeGreaterThanOrEqual(0);
+    expect(encodePatch(p, false, 0, 1)[1]).toBe(83);
+    legacy();
+    expect(canFitGroup(parts)).toBe(false);
+    expect(solveGroup(parts).patch).toBeNull();
+  });
+
   it('keeps six Hera voices and four independent sends to each bus on a wide FM-1', () => {
     const { warnOnly } = cpuSettings;
     cpuSettings.warnOnly = true;
@@ -173,7 +212,7 @@ describe('one to four tracks on one FM-1', () => {
     legacy();
     const lead = choice('Mono Lead'), harmony = { ...lead, harmony: true };
     for (const parts of [[], Array(5).fill(lead), [lead, lead, { ...lead, sidechainOut: true }],
-      [lead, lead, lead, choice('Basic Poly', 5)], [harmony, harmony, harmony],
+      [lead, lead, lead, choice('Basic Poly', 9)], [harmony, harmony, harmony],
       [choice('Silver Box'), choice('Meridian 8')], Array(3).fill(choice('Verona Drum 1'))]) {
       expect(canFitGroup(parts)).toBe(false);
       const result = solveGroup(parts);
