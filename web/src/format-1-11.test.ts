@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, validatePatch, type Patch } from './patch';
-import { FLAG_CABLES3, fm1Edits, morphRoom, COUNTED, presenceOf, PRES_ATT1, PRES_P2, REC_TEMPLATE, PATCH_HALF, deviceBudget, deviceSection, encodePatch, fm1Rows, formatOf, layout, PANEL_BYTES, PLAIN_UNKEPT, SLIM, storedParams, toQ16, TYPE_ORDER } from './patchbin';
+import { FLAG_CABLES3, fm1Edits, morphRoom, COUNTED, presenceOf, PRES_ATT1, PRES_P2, REC_TEMPLATE, PATCH_HALF, deviceBudget, deviceSection, encodePatch, fm1Rows, formatOf, LABEL_RULES, layout, PACKED, PANEL_BYTES, PLAIN_UNKEPT, SLIM, storedParams, toQ16, TYPE_ORDER } from './patchbin';
 import { deviceView } from './poly';
 import { isVoiceRow } from './pages';
 import { PRESETS } from './presets';
@@ -116,13 +116,13 @@ describe('counted records (#667, format 51)', () => {
     expect(Object.keys(p.modules[0].map!)).toEqual(['p1', 'p2']);
   });
 
-  it('writes a patch that fits in an older format as before (else counted, else format 64), and counts the smallest form in the budget', () => {
+  it('writes a patch in the oldest format that fits, and counts the smallest form in the budget', () => {
     for (const [name, make] of Object.entries(PRESETS)) {
       const p = make();
       const l = layout(p);
-      // in its old format when that holds it; counted (Wanderer and Vernon 100, with their PATTERN track) when not; format
-      // 64's shorter layout when neither does (the 909 Kit with its VELOCITY row, D-1055, D-1026)
-      expect(formatOf(p), name).toBe(l.base.bytes <= PATCH_HALF ? l.base.v : l.counted <= PATCH_HALF ? COUNTED : SLIM);
+      const format = l.base.bytes <= PATCH_HALF ? l.base.v : l.counted <= PATCH_HALF ? COUNTED : l.slim <= PATCH_HALF ? SLIM
+        : Math.min(l.labels, l.tabled) <= PATCH_HALF ? LABEL_RULES : PACKED;
+      expect(formatOf(p), name).toBe(Math.max(l.base.v, format));
       expect(deviceBudget(p).items.find((i) => i.key === 'bytes')!.used, name).toBe(Math.min(l.base.bytes, l.counted, l.slim, l.labels, l.tabled, l.packedBytes));   // (and format 64's, D-1026; format 77's, D-1707)
     }
   });

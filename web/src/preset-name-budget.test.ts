@@ -29,7 +29,7 @@ describe('preset names and the FM-1 budget (#452)', () => {
           const q = structuredClone(p);
           if (!applyPreset(q, q.assemblies![ai], preset)) continue;
           // (the CPU estimate is not this test's: a preset may make an engine work harder, the estimate's own checks)
-          const over = deviceBudget(q).over.filter((i) => i.key !== 'cpu');
+          const over = deviceBudget(q, 1).over.filter((i) => i.key !== 'cpu');
           if (over.length) bad.push(`${name} at ${preset.name}: ${over.map((i) => `${i.label} ${i.used} of ${i.max}`).join(', ')}`);
           else if (!holds(encodePatch(q, true), deviceText(preset.name))) bad.push(`${name} at ${preset.name}: the name is not in the binary`);
           // The sound may switch an untouched pattern of another length. Name reservation itself stays constant.

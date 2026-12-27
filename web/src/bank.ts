@@ -254,14 +254,15 @@ export async function readFm1Slot(d: SlotReader, slot: number, name: string): Pr
 }
 
 /** a slot's binary `bin`, read from the FM-1 already, rebuilt as readFm1Slot rebuilds it (the stored patterns it links read
- *  with PAT_GET); null when this editor does not read it */
+ *  with PAT_GET). Null when this editor does not read it */
 export async function readFm1Bin(d: Pick<DeviceLink, 'getPattern'>, bin: Uint8Array, name: string): Promise<FromFm1 | null> {
   const patterns = new Map<number, Uint8Array>();
   for (const id of linkedIds(bin)) {
     const payload = await d.getPattern(id).catch(() => null);
     if (payload) patterns.set(id, payload);
   }
-  return readFromFm1(bin, { name, library: browserLibrary(load().flatMap((e) => (e.patch ? [e.patch] : []))), patterns });
+  const copies = load().flatMap((e) => (e.patch ? [e.patch] : []));
+  return readFromFm1(bin, { name, library: browserLibrary(copies), patterns });
 }
 
 /** what Update FX drawers on the FM-1 takes of the link */

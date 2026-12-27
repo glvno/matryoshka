@@ -4,10 +4,11 @@
 import { readFileSync } from 'node:fs';
 import { cpuEstimate } from '../src/cpu';
 import { cpuChecks } from '../src/cpu-checks';
+import { archivedChecks } from '../src/cpu-survey';
 
 const counted: Record<string, number> = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 let lo = 0, hi = 0;
-for (const c of cpuChecks(72)) {
+for (const c of cpuChecks(72, archivedChecks(counted))) {
   const n = counted[c.name];
   if (!n) continue;
   const e = cpuEstimate(c.patch).cycles;

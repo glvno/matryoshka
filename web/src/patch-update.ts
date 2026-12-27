@@ -28,11 +28,11 @@ import { sendMode, setSendMode } from './fx-drawer';
 import { sendLevels, sendSources, setSendLevels } from './fx-sends';
 import { currentVersion, instrument, instrumentOf, isOlder, translate, versionOf, type InstrumentId, type RowNote, type VersionId } from './instrument';
 import { DEFS } from './modules';
-import { removeModule, type Patch } from './patch';
+import { removeModule, sameEnd, type Patch } from './patch';
 import { fixLocks, type StepLock } from './track';
 import { olderDrawers, type OlderDrawer, type TodayDrawer } from './older-drawer';
 import { encodePatch } from './patchbin';
-import { bringToSlot, patchPattern, presetFit, slotPlays, type Brought, type PresetFit } from './preset-fit';
+import { bringToSlot, customInnerCable, oracleTouchRevision, patchPattern, presetFit, slotPlays, type Brought, type PresetFit } from './preset-fit';
 import { FM1_PRESETS } from './presets';
 import { defStructure, structureOf, withoutDrawers } from './structure';
 import { replaceSaved, rewriteSaved, savedPatches, unreplaceSaved, type SavedPatch } from './saved';
@@ -104,6 +104,27 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
   if (!older || !a || !def) return null;
   const t = translate(currentValues(p, a), older.from, older.to, older.instrument);
   if (!t) return null;
+  // Unlike a replacement engine, this revision keeps every old module. Retain its settings outside the
+  // promoted rows too (e.g. ladder drive); don't guess if a user changed the order or scaled a cable.
+  let retained: Patch['modules'] | undefined;
+  if (oracleTouchRevision(older.from, older.to)) {
+    const ids = new Set(deviceModules(p, a));
+    retained = p.modules.filter((m) => ids.has(m.id));
+    if (retained.some((m, i) => m.type !== def.modules[i]?.type) || customInnerCable(p, ids)) return null;
+  }
+  // A bundled input can gain targets (Oracle V's aftertouch curve). Only expand a common source;
+  // independently edited branches cannot be represented by the new bundle. Check before mutating p.
+  for (const [index, input] of a.inputs.entries()) {
+    const next = samePort(def.inputs, { index, label: input.label }, a.inputs);
+    if (!next || !input.also || input.also.length === (next.also?.length ?? 0)) continue;
+    const ends = targetsOf(input);
+    const feeds = p.cables.filter((c) => ends.some((e) => sameEnd(c.to, e)));
+    for (const c of feeds) {
+      const sameFeed = (x: Patch['cables'][number]) => sameEnd(x.from, c.from) && x.side === c.side
+        && (x.gain ?? 1) === (c.gain ?? 1) && (x.offset ?? 0) === (c.offset ?? 0);
+      if (!ends.every((e) => feeds.some((x) => sameEnd(x.to, e) && sameFeed(x)))) return null;
+    }
+  }
   const drawer = drawerOf(p, a.id);
   // (a drawer in send mode leaves it for the update and comes back to it after, each send at its level by its voice's name)
   const sends = drawer && sendMode(drawer) ? sendLevels(p, a, drawer.drawer!.send!) : null;
@@ -124,7 +145,12 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
   const locked = p.modules.map((m) => ({ m, one: m.locks, more: m.patterns?.map((x) => x?.locks) }));
   for (const m of mine) removeModule(p, m);
   p.assemblies = assembliesOf(p).filter((x) => !gone.has(x.id));
+  const first = p.modules.length;
   const n = insertAssembly(p, DEFS, withoutDrawers(def), a.x, a.y);
+  retained?.forEach((m, i) => {
+    const { id, x, y } = p.modules[first + i];
+    p.modules[first + i] = { ...m, id, x, y };
+  });
   // (the same card: its id, so Main's buttons, pages and the editor's selections still name it; its place among the cards)
   p.assemblies = assembliesOf(p).filter((x) => x !== n);
   p.assemblies.splice(Math.min(index, p.assemblies.length), 0, n);
@@ -151,12 +177,21 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
     const oldList = inner === 'from' ? was.outputs : was.inputs, newList = inner === 'from' ? n.outputs : n.inputs;
     const at = portOf(oldList, end.module, end.port);
     const to = at && samePort(newList, at, oldList);
-    if (!to) {
+    if (!at || !to) {
       lost.push(at?.label ?? end.port);
       continue;
     }
-    const moved = { ...c, [inner]: { module: to.module, port: to.port } };
-    if (!p.cables.some((x) => x.from.module === moved.from.module && x.from.port === moved.from.port && x.to.module === moved.to.module && x.to.port === moved.to.port)) p.cables.push(moved);
+    const old = oldList[at.index];
+    // With equal fan-out keep each branch's settings. Otherwise the first represents the whole input.
+    let ends = targetsOf(to);
+    if ((old.also?.length ?? 0) === (to.also?.length ?? 0)) {
+      if (old.also) ends = [ends[targetsOf(old).findIndex((t) => sameEnd(t, end))]];
+    } else if (inner === 'from') ends = [ends[0]];
+    else if (!sameEnd(old, end)) continue;
+    for (const target of ends) {
+      const moved = { ...c, [inner]: target };
+      if (!p.cables.some((x) => sameEnd(x.from, moved.from) && sameEnd(x.to, moved.to))) p.cables.push(moved);
+    }
   }
   applyPreset(p, n, { structure: older.to, name: '', values: t.values });
   if (was.preset) n.preset = was.preset;

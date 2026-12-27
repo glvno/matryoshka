@@ -76,7 +76,13 @@ export function sharedArticulationFactory(source: Patch): Patch {
     move(14, 39, 42);
     module(14).name = 'shared amplitude envelope';
     sharedGate(6, [14]);
-    for (const c of p.cables) if (c.from.module === 6 && c.from.port === 'vel' && c.to.module === 39) c.from.module = key.id;
+    const velocity = p.modules.find(m => m.name === 'shared velocity curve')!;
+    for (const c of p.cables) if (c.to.module === 39 && c.to.port === 'in2') c.from.module = velocity.id;
+    const curveRow = root.params.find(r => r.module === 85)!;
+    curveRow.module = velocity.id;
+    delete curveRow.also;
+    drop(84);
+    drop(85);
     wire(42, 'out', control.id, 'in');
     // Poly-mod products remain per pitch, but membership rather than the now
     // shared amplitude contour excludes inactive oscillators from the CV sum.
@@ -179,7 +185,7 @@ export function sharedArticulationFactory(source: Patch): Patch {
     }
     wire(filter, port, amp.id, 'in');
   };
-  if (source.name === 'Oracle V') insert(13, 'lp24', left, [74, 17]); // (74: the A-440 Selector after the voices, #862)
+  if (source.name === 'Oracle V') insert(77, 'out', left, [74, 17]); // filter blend before the A-440 switch
   else if (source.name === 'Hera 4') insert(10, 'lp24', left, [18]);
   else if (source.name === 'Expander S') {
     const bp = p.modules.find(m => m.name === 'shared right bandpass')!;

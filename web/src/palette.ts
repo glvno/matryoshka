@@ -31,7 +31,8 @@ import { convertible, olderInstruments, updateInstrumentsIn, updateLine } from '
 import { FM1_PRESETS } from './presets';
 import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
-import { deviceBudget, layout } from './patchbin';
+import { deviceBudget, layout, type BudgetStore } from './patchbin';
+import type { BufferAllocation } from './signal-buffers';
 import { devicePresetName, holdsPatch, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_LOAD, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_FLAG_V2, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, SCENE_DEVS, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteDevice, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
 import { addsToDrawer, applyEntry, asSlot, binCards, binCore, binLineage, binStructure, bringToSlot, cardsKey, drawerDifference, entryAssembly, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, sceneFits, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type Brought, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
@@ -254,6 +255,8 @@ export interface PalettePorts {
     /** a slot's binary stored as it was read (Consolidate's Undo) */
     uploadSlotBin(slot: number, name: string, bin: Uint8Array): Promise<void>;
     eraseSlot(slot: number): Promise<void>;
+    readonly bufferAllocation?: BufferAllocation;
+    readonly budgetStore?: BudgetStore;
     /** the binary a patch takes in a slot of this FM-1 (DeviceLink.encodeFor) */
     encodeFor(patch: Patch): Uint8Array;
     /** SLOT_GET: a slot's binary as stored (firmware that readsSlots), null when empty */
@@ -1596,7 +1599,7 @@ export class Palette {
     if (into) return { why: `${into}'s FX drawer holds effects already, and its presets with them would no longer fit` };
     // (every effect it adds: one the factory added since the slot's patch too, the factory Compressor, as the slot never had it)
     const adds = [...w.off, ...w.asMade];
-    const budget = deviceBudget(w.patch);
+    const budget = deviceBudget(w.patch, d.bufferAllocation, d.budgetStore);
     if (!budget.fits) return { why: `with ${effectsSaid(adds)} it would not fit the FM-1 (${Math.round(budget.use * 100)} % of what it can hold)` };
     const onFm1 = await fm1Presets(kit, d);
     const fit = presetFit(kit, w.patch, name, encode, onFm1, extra, { overFactory: d.presetsOverFactory, maxValues: presetValuesMax(d) });

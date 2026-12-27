@@ -61,7 +61,7 @@ describe('a preset loaded on the FM-1 (#464)', () => {
         const fw = make();
         const ed = make();
         const ui = await Fm1Ui.create(bytes, { param: (m, q, v) => take(fw, m, q, v) });
-        expect(ui.load(encodePatch(fw), patchName.toUpperCase())).toBe(0);
+        expect(ui.load(encodePatch(fw, false, 0, 1), patchName.toUpperCase())).toBe(0);
         ui.focus(i, 0);
         expect(ui.focusDevice).toBe(i);
         const asm = ed.assemblies!.find((a) => a.id === d.asm)!;

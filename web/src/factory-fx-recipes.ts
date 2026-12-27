@@ -11,6 +11,12 @@ export interface FxRecipe {
   reverb?: { size: number; damp: number; mix: number; pre: number; mod: number; freeze: number };
 }
 
+// Instruments whose factory chain was already in use under an earlier instrument key.
+// A device record may have only the chain hash and values, without copies of the effects.
+export const EARLIER_DRAWER_BASES: Record<string, string[]> = {
+  'Oracle V': ['ea095525'],
+};
+
 export const FACTORY_FX_MASKS: Record<string, number> = {
   'Monolith D': 15,
   'Silver Box': 15,

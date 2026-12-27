@@ -22,9 +22,8 @@
 import { readFileSync } from 'node:fs';
 import { assembliesOf, parentOf } from '../src/assembly';
 import { CPU as SHIPPED, CPU_MARGIN, CPU_VOICE_TOP, cpuEstimate, type CpuTable } from '../src/cpu';
-import { currentPoints, enableEffects, historical, surveyedTable, setVoices, surveyPoints, voicesOf } from '../src/cpu-survey';
+import { currentPoints, enableEffects, historical, releasePreset, surveyedTable, setVoices, surveyPoints, voicesOf } from '../src/cpu-survey';
 import type { Patch } from '../src/patch';
-import { FM1_PRESETS } from '../src/presets';
 import { structureOf } from '../src/structure';
 
 const at = process.argv.indexOf('--table');
@@ -159,7 +158,7 @@ for (const current of files.length ? [false] : [false, true]) {
   console.log(files.length ? '\nCurrent poly factory patches at 1..8 voices (after):' : current ? '\npoly factory patches with all effects at 1..8 voices (after):' : '\n1.14 poly patches at 1..8 voices (after):');
   const names = current ? pairs.map(({ off }) => off.name) : (files.length ? pts : bank).filter((pt) => pt.v > 1).map((pt) => pt.name);
   for (const n of new Set(names)) {
-    const p = current || files.length ? FM1_PRESETS[n]() : historical(n);
+    const p = files.length ? pts.find((pt) => pt.name === n)!.patch : current ? releasePreset(n) : historical(n);
     if (current) enableEffects(p);
     console.log(`${n.padEnd(16)} ${Array.from({ length: 8 }, (_, i) => {
       const q = structuredClone(p);

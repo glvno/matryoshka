@@ -81,26 +81,30 @@ export function sharedFilterFactory(source: Patch): Patch {
     const a440 = 74; // the A-440 Selector after the voices, the engine's way out (#862)
     const key = mono(6);
     const env = contour(12); // original EG still drives per-note oscillator poly-mod
-    move(13, 38, 40, 41);
+    const filters = [13, 76], revision = 77;
+    move(...filters, revision, 38, 40, 41);
     wire(key.id, 'gate', env.id, 'gate');
-    remove(c => (c.from.module === 6 && c.to.module === 38) || (c.from.module === 12 && c.to.module === 40)
-      || (c.to.module === 13 && (c.from.module === 32 || c.from.module === 37))
-      || (c.from.module === 13 && c.to.module === 15) || (c.from.module === 15 && c.to.module === a440));
-    wire(key.id, 'vel', 38, 'in2');
+    remove(c => (c.to.module === 38 && c.to.port === 'in2') || (c.from.module === 12 && c.to.module === 40)
+      || (filters.includes(c.to.module) && (c.from.module === 32 || c.from.module === 37))
+      || (c.from.module === revision && c.to.module === 15) || (c.from.module === 15 && c.to.module === a440));
+    const square = copy(84, 'shared velocity squared');
+    const velocity = copy(85, 'shared velocity curve');
+    for (const port of ['a', 'b']) wire(key.id, 'vel', square.id, port);
+    wire(key.id, 'vel', velocity.id, 'a');
+    wire(square.id, 'mul', velocity.id, 'b');
+    wire(velocity.id, 'out', 38, 'in2');
     wire(env.id, 'env', 40, 'in');
     wire(32, 'out', 15, 'in');
-    wire(15, 'out', 13, 'in');
+    for (const id of filters) wire(15, 'out', id, 'in');
     // Audio-rate poly-mod is now the sum of active amplitude-shaped voice sources,
     // not a sum of unplayed oscillators at stale pitches. Its switch remains real.
     const polyMod = fresh('vca', 'active poly-mod sum', voice);
     wire(37, 'out', polyMod.id, 'in');
     wire(42, 'out', polyMod.id, 'cv');
     wire(polyMod.id, 'out', 13, 'cv');
-    wire(13, 'lp24', a440, 'in1');
-    wire(13, 'lp24', a440, 'in2');
+    wire(revision, 'out', a440, 'in1');
+    wire(revision, 'out', a440, 'in2');
     module(13).name = 'shared filter';
-    const outputScope = p.cables.find(c => c.to.module === 17 && c.to.port === 'a')!;
-    outputScope.from = { module: 13, port: 'lp24' };
     // The built-in track flag reads the physical keyboard, not processed keys.
     // Externalize CV depth so last-held pitch adds one octave per octave without
     // inheriting that depth (or the cutoff slider's nonlinear bend).
@@ -112,15 +116,19 @@ export function sharedFilterFactory(source: Patch): Patch {
     for (const c of p.cables) if (c.to.module === 13 && c.to.port === 'cv') {
       c.to = { module: depth.id, port: 'in' };
     }
-    wire(depth.id, 'out', 13, 'cv');
+    remove(c => c.to.module === 76 && c.to.port === 'cv');
     wire(key.id, 'pitch', pitch.id, 'in');
     wire(track.id, 'out', pitch.id, 'cv');
-    wire(pitch.id, 'out', 13, 'cv');
-    module(13).params.track = 0;
-    module(13).params.cvamt = 1;
+    for (const id of filters) {
+      wire(depth.id, 'out', id, 'cv');
+      wire(pitch.id, 'out', id, 'cv');
+      module(id).params.track = 0;
+      module(id).params.cvamt = 1;
+    }
     for (const row of root.params) if (row.module === 13) {
       if (row.param === 'track') {
         row.module = track.id; row.param = 'pos'; row.names = ['OFF', 'ON'];
+        delete row.also;
       } else if (row.param === 'cvamt') {
         row.module = depth.id; row.param = 'gain';
       }

@@ -2,11 +2,11 @@
   "sets": [
     {
       "file": "matryoshka-factory.bin",
-      "version": 35,
-      "set": "5fb9dc",
+      "version": 36,
+      "set": "7af091",
       "layout": 7,
-      "format": 73,
-      "bytes": 72854,
+      "format": 82,
+      "bytes": 73190,
       "help": [
         "5959faaa"
       ],
@@ -14,11 +14,11 @@
     },
     {
       "file": "matryoshka-factory-legacy.bin",
-      "version": 35,
-      "set": "5fb9dc",
+      "version": 36,
+      "set": "7af091",
       "layout": 7,
-      "format": 73,
-      "bytes": 72613,
+      "format": 82,
+      "bytes": 72949,
       "help": [
         "cf6e2c6d"
       ],
@@ -98,6 +98,30 @@
       "help": [
         "82597a35"
       ]
+    },
+    {
+      "file": "factory/matryoshka-factory-v35-5fb9dc.bin",
+      "version": 35,
+      "set": "5fb9dc",
+      "layout": 7,
+      "format": 73,
+      "bytes": 72854,
+      "help": [
+        "5959faaa"
+      ],
+      "radio": 3
+    },
+    {
+      "file": "factory/matryoshka-factory-v35-legacy-5fb9dc.bin",
+      "version": 35,
+      "set": "5fb9dc",
+      "layout": 7,
+      "format": 73,
+      "bytes": 72613,
+      "help": [
+        "cf6e2c6d"
+      ],
+      "radio": 3
     }
   ]
 }

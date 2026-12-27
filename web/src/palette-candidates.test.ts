@@ -65,7 +65,7 @@ async function rig(saved: Candidate[] = [], start = pad('My Pad'), cands = [pad(
   const ev: EditorEvents = { onStructure: nop, onParam: nop, onAtt: nop, onBypass: nop, onRange: nop, onTrack: nop, onSilence: nop, onTransport: nop, onLayout: nop, onError: nop, onSaveAssembly: nop, onPutAway: (set) => void store.save(set) };
   const editor = new Editor(document.getElementById('canvas')!, structuredClone(start), ev);
   for (const c of cands) editor.snaps.take(c);
-  const fm1 = new PaletteFm1(fm1Opts);
+  const fm1 = new PaletteFm1({ firmware: [1, 46, 0], ...fm1Opts });
   const g = globalThis as unknown as { navigator: { requestMIDIAccess?: unknown } };
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
   const link = new DeviceLink();

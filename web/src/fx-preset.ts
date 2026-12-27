@@ -11,7 +11,7 @@ import { bypassAssembly, chainHelpers, deviceModules, insertAssembly, parentOf, 
 import { FACTORY } from './assemblies';
 import type { Preset, PresetEffect } from './device-presets';
 import { factoryCompressorPresetEffect } from './factory-compressor';
-import { FACTORY_FX_MASKS } from './factory-fx-recipes';
+import { EARLIER_DRAWER_BASES, FACTORY_FX_MASKS } from './factory-fx-recipes';
 import { defWithoutDcRow } from './fx-dc';
 import { catalogEffectDef, dcEffectForms, drawerOf, EFFECT_CATALOG, effectsOf, insertEffect, legacyEffectDef, moveEffect, removeEffect } from './fx-drawer';
 import { drawerPresetInfo, drawerPresetValues, FX_PRESET_CONTROLS, FX_PRESET_KINDS, fxPresetInfo, splitDrawerValues, type DrawerValues, type FxPresetKind } from './fx-preset-format';
@@ -321,10 +321,10 @@ function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string
     for (const def of FACTORY) {
       const mask = FACTORY_FX_MASKS[def.name];
       if (mask === undefined) continue;
-      const base = defStructureAndOrder(def).structure;
+      const bases = [defStructureAndOrder(def).structure, ...(EARLIER_DRAWER_BASES[def.name] ?? [])];
       const now = legacyEffects(FX_PRESET_KINDS.filter((_, i) => mask & (1 << i)));
       const forms = now.some(f => f.structure === drive.structure) ? [now, now.map(f => (f.structure === drive.structure ? oldDrive : f))] : [now];
-      for (const was of forms) {
+      for (const base of bases) for (const was of forms) {
         const then = drawerPresetStructure(base, was.map(f => f.structure));
         chains.set(then, was);
         const withComp = [...was, comp];

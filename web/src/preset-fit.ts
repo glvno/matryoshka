@@ -14,7 +14,7 @@ import { identityOf, translate, versionOf } from './instrument';
 import { withSlotScOut } from './factory-bank';
 import { drawerScope, factoryDrawerBefore, setEffectEnabled } from './fx-preset';
 import { DEFS, PANEL_BUTTONS } from './modules';
-import { cableScaleText, connect, EDITOR_ONLY, removeModule, type Patch } from './patch';
+import { cableScaled, cableScaleText, connect, EDITOR_ONLY, removeModule, type Patch } from './patch';
 import { placeOf, type Device } from './pages';
 import { layout } from './patchbin';
 import { PRESET_MIGRATIONS } from './preset-migrate';
@@ -403,6 +403,12 @@ export function addsToDrawer(slot: Patch, wide: Patch): string | null {
  *  (preset-lineage.json, its moves preset-migrations.json, written from the factory engines' history) */
 const laterInLineage = (s: string, t: string): boolean => s !== t && PRESET_MIGRATIONS[s]?.to === t;
 
+/** Oracle V added aftertouch shaping and bend inputs, keeping the old modules in order. Neither revision
+ *  scales an internal cable: the structure fingerprint covers the endpoints, not a user's gain or offset. */
+export const oracleTouchRevision = (from: string, to: string): boolean => from === 'ea095525' && to === 'c72849da';
+export const customInnerCable = (p: Patch, ids: ReadonlySet<number>): boolean =>
+  p.cables.some((c) => (c.side || cableScaled(c)) && ids.has(c.from.module) && ids.has(c.to.module));
+
 /** `t` is a later version of the instrument whose version `s` is (owner 2026-12-02, Q2/Q15): a step of the factory
  *  lineage, or a later version in its identity's list (instrument.ts: a user's own edits, an archived original). Update
  *  palette folds an entry onto a slot of the later version, its values translated (upgradeToSlot) */
@@ -503,6 +509,17 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
   const typeOf = (p: Patch, id: number): string | undefined => p.modules.find((m) => m.id === id)?.type;
   const shown = (p: Patch, id: number): boolean => EDITOR_ONLY.has(typeOf(p, id) ?? '');
   const mods = new Map<number, number>(), asms = new Map<number, number>(), changed: [AssemblyInst, AssemblyInst][] = [];
+  // Main's aftertouch now goes through Oracle V's curve, and bend feeds its two scales. Match only the
+  // factory connections, including their gains. Use positions within the engine (without scopes): a card
+  // rebuilt from an older binary has neither the original module ids nor the original multi-target ports.
+  const revisedCables = new Set<Patch['cables'][number]>();
+  const factoryInput = (p: Patch, port: string, module: number, input: string): boolean => {
+    const main = p.modules.find((m) => m.type === 'fm1');
+    const cable = p.cables.find((c) => c.from.module === main?.id && c.from.port === port && c.to.module === module && c.to.port === input);
+    if (!cable || cable.side || cableScaled(cable)) return false;
+    revisedCables.add(cable);
+    return true;
+  };
   /** devices of a later version of their instrument whose modules do not pair (rows renamed, removed, rebuilt): the
    *  slot's kept whole, at the sound's card values translated (instrument.ts translate, Q4/Q5) */
   const translated: { a: AssemblyInst; b: AssemblyInst; values: number[]; says: string }[] = [];
@@ -511,12 +528,16 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
    *  them all, unnested); `later`: the slot's may hold more after them all, the modules the revision added. Scopes
    *  (EDITOR_ONLY) pair apart, when both have as many: the binary holds none, so a card read back has none, or has its
    *  definition's after the rest */
-  const pairAsm = (a: AssemblyInst, b: AssemblyInst, later: boolean): boolean => {
+  const pairAsm = (a: AssemblyInst, b: AssemblyInst, later: boolean, oracle: boolean): boolean => {
     const ids = (p: Patch, x: AssemblyInst, scopes: boolean): number[] => {
       const at = new Map(p.modules.map((m, i) => [m.id, i]));
       return deviceModules(p, x).filter((id) => shown(p, id) === scopes).sort((u, v) => (at.get(u) ?? 0) - (at.get(v) ?? 0));
     };
     const sm = ids(sound, a, false), tm = ids(slot, b, false), ss = ids(sound, a, true), ts = ids(slot, b, true);
+    if (oracle && (customInnerCable(sound, new Set(sm)) || customInnerCable(slot, new Set(tm)))) return false;
+    if (oracle && !(factoryInput(sound, 'at', sm[48], 'in') && factoryInput(sound, 'at', sm[49], 'in')
+      && factoryInput(slot, 'at', tm[75], 'a') && factoryInput(slot, 'at', tm[74], 'a') && factoryInput(slot, 'at', tm[74], 'b')
+      && factoryInput(slot, 'bend', tm[70], 'in') && factoryInput(slot, 'bend', tm[71], 'in'))) return false;
     if (ss.length === ts.length) ss.forEach((id, i) => mods.set(id, ts[i]));
     let last = -1;
     for (const id of sm) {
@@ -550,10 +571,12 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
       continue;
     }
     const later = slots(td) !== s, before = new Map(mods);
-    if (pairAsm(a, b, later)) {
+    const oracle = later && oracleTouchRevision(s!, slots(td));
+    if (pairAsm(a, b, later, oracle)) {
       if (later) changed.push([a, b]);
       continue;
     }
+    if (oracle) return null; // not the factory wiring; translating only the rows would discard the edit
     // (a later recorded version of its instrument whose modules do not line up: the card rows carried by the version map,
     // else by name; never for a structure the instrument has no record of)
     const id = later && versionOf(identityOf(s!), slots(td)) ? identityOf(s!) : null;
@@ -591,7 +614,7 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
   // as the factory's)
   const within = (p: Patch, list: AssemblyInst[]): ((c: Patch['cables'][number]) => boolean) => {
     const sets = list.map((a) => new Set(deviceModules(p, a)));
-    return (c) => shown(p, c.from.module) || shown(p, c.to.module) || sets.some((x) => x.has(c.from.module) && x.has(c.to.module));
+    return (c) => revisedCables.has(c) || shown(p, c.from.module) || shown(p, c.to.module) || sets.some((x) => x.has(c.from.module) && x.has(c.to.module));
   };
   const inMine = within(sound, [...changed.map(([a]) => a), ...translated.map((x) => x.a)]), inTheirs = within(slot, [...changed.map(([, b]) => b), ...translated.map((x) => x.b)]);
   // (a cable into or out of a translated device keys by that device and the port)
@@ -670,6 +693,13 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
     if (whole.has(to)) continue;
     if (a.kept) b.kept = a.kept.map((id) => mods.get(id) ?? id);
     else delete b.kept;
+  }
+  // A row that gained a second destination (Oracle V's two filters) carries its old value there too.
+  // Never overwrite a paired module: an independent edit there must still fail the preset comparison.
+  for (const [, b] of changed) for (const r of b.params) {
+    if (!r.also || !paired.has(r.module)) continue;
+    for (const t of r.also) if (!paired.has(t.module))
+      out.modules.find((m) => m.id === t.module)!.params[t.param] = out.modules.find((m) => m.id === r.module)!.params[r.param];
   }
   // (a translated device: its card rows at the translated values)
   for (const x of translated) {

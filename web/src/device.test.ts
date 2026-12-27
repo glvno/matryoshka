@@ -17,7 +17,7 @@ import { convertLegacyBus } from './fx-drawer';
 
 const names = Object.keys(FM1_PRESETS);
 const a = encodePatch(FM1_PRESETS[names[0]]());
-const b = encodePatch(FM1_PRESETS[names[1]]());
+const b = encodePatch(FM1_PRESETS[names[1]](), false, 0, 1);
 
 describe('legacy factory pattern links (#923)', () => {
   it('sends a patch linking legacy factory patterns to an older FM-1 only when its pattern list has them, else asks for the update', () => {

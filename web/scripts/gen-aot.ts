@@ -83,7 +83,7 @@ export function aotAssembly(name: string, k: number): { c: string; members: numb
     return { dev: d, type, grp: g ? classes.indexOf(g) + 1 : 0, glue: GLUE.has(type) && !self, seg: -1 };
   });
   const N = mem.length;
-  if (N > 64) throw new Error(`gen-aot: ${name} has ${N} members (aot.c AOT_MAXM 64)`);
+  if (N > 96) throw new Error(`gen-aot: ${name} has ${N} members (aot.c AOT_MAXM 96)`);
   const cabs: Cab[] = cab.filter((c) => local.has(c.f) && local.has(c.t)).map((c) => ({ f: local.get(c.f)!, fp: c.fp, t: local.get(c.t)!, tp: c.tp, fwd: pos.get(c.f)! < pos.get(c.t)! }));
   const xin: [number, number][] = [], xout: [number, number][] = [];
   for (const i of asm.inputs) for (const t of [i, ...(i.also ?? [])]) {

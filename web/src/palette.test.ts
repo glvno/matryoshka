@@ -99,7 +99,7 @@ describe('re-pointing after Send bank (#1196)', () => {
 
 /** the editor's link to a stand-in FM-1, and a palette on it with recorded ports */
 async function linked(o: { features?: number; features25?: number; features26?: number; features27?: number; presetRoom?: number; live?: boolean; candidates?: Candidate[]; current?: () => Patch; onSlot?: () => void; inBank?: (name: string) => boolean } = {}) {
-  const fm1 = new PaletteFm1({ features: o.features, features25: o.features25, features26: o.features26, features27: o.features27, presetRoom: o.presetRoom });
+  const fm1 = new PaletteFm1({ firmware: [1, 46, 0], features: o.features, features25: o.features25, features26: o.features26, features27: o.features27, presetRoom: o.presetRoom });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
@@ -974,10 +974,10 @@ describe('a slot whose patch this browser has no copy of (owner 2026-11-27: "add
   it('every factory patch read back from its slot is the editor\'s patch as asSlot takes it: the same bytes, each drawer preset the same, effects off included', () => {
     const off: string[] = [];
     for (const [name, make] of Object.entries(FM1_PRESETS)) {
-      const bin = encodePatch(make());
+      const bin = encodePatch(make(), false, 0, 1);
       const read = readFromFm1(bin, { name: name.toUpperCase(), library: browserLibrary() })!;
       const held = asSlot(make(), read.patch);
-      if (!held || !sameBytes(encodePatch(held), bin)) off.push(`${name}: ${held ? 'other bytes' : 'other devices'}`);
+      if (!held || !sameBytes(encodePatch(held, false, 0, 1), bin)) off.push(`${name}: ${held ? 'other bytes' : 'other devices'}`);
       const p = make();
       for (const a of p.assemblies ?? []) {
         const t = read.patch.assemblies?.find((x) => x.name === a.name && !x.chain && !x.drawer);

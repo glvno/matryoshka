@@ -15,12 +15,17 @@
 import { rememberFm1Replaced, forgetReplaced, sameName, type Preset } from './device-presets';
 import { currentVersion, identityOf, isOlder, presetVersion, translatePreset, versionOf } from './instrument';
 import { drawerRecordFor, olderDrawerRelease, olderDrawers, todayDrawer, type TodayDrawer } from './older-drawer';
+import type { DeviceLink } from './device';
+import { EARLIER_DRAWER_BASES } from './factory-fx-recipes';
+import { withChainCopies } from './fx-preset';
+import { drawerPresetStructure } from './structure';
 import { FM1_PRESETS } from './presets';
 import type { PresetChange, PresetLink } from './preset-sync';
 import { q16 } from './preset-fit';
 import { devicePresetName, PRESET_NAME_BYTES } from './protocol';
 
 let factoryOlder: Map<string, TodayDrawer> | undefined;
+const earlierInstrumentDrawers = new Set<string>();
 /** each older form's key of every factory patch's FX drawers (older-drawer.ts olderDrawers) → that drawer as the factory
  *  patch holds it today: where a v1 record made on a factory slot before 1.34 (the dc row) or 1.33 (the factory Compressor) belongs now */
 export function factoryOlderDrawers(): Map<string, TodayDrawer> {
@@ -30,7 +35,14 @@ export function factoryOlderDrawers(): Map<string, TodayDrawer> {
       const p = make();
       for (const a of p.assemblies ?? []) {
         const d = todayDrawer(p, a);
-        for (const f of d ? olderDrawers(d.base, d.effects) : []) factoryOlder.set(f.key, d!);
+        if (!d) continue;
+        for (const f of olderDrawers(d.base, d.effects)) factoryOlder.set(f.key, d);
+        // A slot saved on the old instrument still takes its own drawer, not today's instrument rows.
+        for (const base of EARLIER_DRAWER_BASES[a.name] ?? []) {
+          const prior = { ...d, base, key: drawerPresetStructure(base, d.effects.map(e => e.structure)) };
+          earlierInstrumentDrawers.add(prior.key);
+          for (const f of olderDrawers(base, d.effects)) factoryOlder.set(f.key, prior);
+        }
       }
     }
   }
@@ -64,19 +76,22 @@ export function fm1TaggedName(name: string, tag: string): string {
  * one name that come out for the same drawer today, only the newest drawer's goes (1.33 before 1.32): the others stay
  * as they are, for the slots that still hold their drawer (an entry naming one on today's drawer: Update palette asks).
  */
-export async function olderOnFm1(d: Pick<PresetLink, 'hasPresets' | 'listPresets' | 'getPreset'>): Promise<OlderOnFm1[]> {
+export async function olderOnFm1(d: Pick<DeviceLink, 'hasPresets' | 'listPresets' | 'getPreset' | 'getPresetRecord'>): Promise<OlderOnFm1[]> {
   if (!d.hasPresets) return [];
   const out: OlderOnFm1[] = [];
   const list = await d.listPresets();
   for (const e of list) {
     const known = identityOf(e.structure), drawer = factoryOlderDrawers().get(e.structure);
     // (a structure that is a version and the current one needs no read; any other may be a drawer preset's)
-    if (!drawer && versionOf(known, e.structure) && !isOlder(known, e.structure)) continue;
-    const values = await d.getPreset(e.structure, e.name);
-    if (!values) continue;
-    const original: Preset = { structure: e.structure, name: e.name, values };
-    const moved = drawer && drawerRecordFor(original, drawer);
-    if (moved) {
+    if (!drawer && !earlierInstrumentDrawers.has(e.structure) && versionOf(known, e.structure) && !isOlder(known, e.structure)) continue;
+    const record = await d.getPresetRecord(e.structure, e.name);
+    if (!record) continue;
+    const original = withChainCopies({ ...record, name: e.name });
+    const restored = drawer && drawerRecordFor(original, drawer);
+    if (restored) {
+      const target = currentVersion(identityOf(drawer.base));
+      const moved = target && target.structure !== drawer.base ? translatePreset(restored, target.structure)?.preset : restored;
+      if (!moved) continue;
       const cur = list.find((x) => x.structure === moved.structure && sameName(devicePresetName(x.name), devicePresetName(e.name)));
       out.push({ original, update: moved, tag: olderDrawerRelease(e.structure, drawer), dropped: [], drawer: { there: cur ? await d.getPreset(cur.structure, cur.name) : null } });
       continue;

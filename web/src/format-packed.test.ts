@@ -92,7 +92,10 @@ describe('a packed binary (format 82)', () => {
     expect(b[3] & PACKED_BIT).toBe(0);
   });
   it('is written only when no older form fits', () => {
-    for (const [name, make] of Object.entries(FM1_PRESETS)) expect(layout(make()).packed, name).toBe(false);
+    for (const [name, make] of Object.entries(FM1_PRESETS)) {
+      const l = layout(make());
+      expect(l.packed, name).toBe(Math.min(l.base.bytes, l.counted, l.slim, l.labels, l.tabled) > PATCH_HALF);
+    }
     const p = FM1_PRESETS['909 Kit'](), out = p.modules.find((m) => m.type === 'output')!;
     while (!layout(p).packed) connect(p, DEFS, { module: constant(p, 0.5), port: 'out' }, { module: out.id, port: 'l' });
     const l = layout(p);

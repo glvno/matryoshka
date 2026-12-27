@@ -20,7 +20,7 @@ const TRANSPORT_ON = (4 << 16) | 1;
  * steps while it runs, #1018) */
 export const startEvents = (p: Patch): number[] => (p.modules.some((m) => m.type === 'steps' || m.type === 'euclid') ? [TRANSPORT_ON] : []);
 
-export function cpuChecks(note: number): { name: string; patch: Patch; notes: number[] }[] {
+export function cpuChecks(note: number, archived: Partial<Record<string, Patch>> = {}): { name: string; patch: Patch; notes: number[] }[] {
   const chord = [note - 12, note - 5, note, note + 4];
   // one note per voice of the patch's largest poly group: a voice with no note goes idle (engine.c part_quiet), and the
   // estimate is the worst case, every voice playing
@@ -33,7 +33,7 @@ export function cpuChecks(note: number): { name: string; patch: Patch; notes: nu
   // shipped with up to 1.24.1 (factory-bank.ts UNSHIPPED_PATTERNS): its pattern 1 playing. Past the FM-1's 3,840 bytes
   // the counter still loads it (tools/cpu/prof.c takes 8,192): the 909 Kit with its FX drawer, SC OUT and those patterns
   const out = Object.keys(FM1_PRESETS).flatMap((name) => {
-    const patch = factoryWithPatterns(name);
+    const patch = archived[name] ?? factoryWithPatterns(name);
     return deviceBudget(patch).over.every((i) => i.key === 'cpu' || i.key === 'bytes') ? [{ name, patch, notes: voices(patch) }] : [];
   });
   out.push({ name: 'Acid, 4 parts', patch: withParts(acid(), 4), notes: chord });
@@ -41,6 +41,11 @@ export function cpuChecks(note: number): { name: string; patch: Patch; notes: nu
   for (const m of morph.modules) if (m.type !== 'fm1') m.paramsB = { ...m.params };
   out.push({ name: 'Acid, morph', patch: morph, notes: [note] });
   for (const def of FACTORY) {                     // those the FM-1 can load (a CPU estimate over 100 % is checked too)
+    const counted = archived[`assembly ${def.name}`];
+    if (counted) {
+      out.push({ name: `assembly ${def.name}`, patch: counted, notes: voices(counted) });
+      continue;
+    }
     const patch = newPatch(DEFS, def.name);
     const a = insertAssembly(patch, DEFS, def, 300, 0);
     const sink = patch.modules.find((m) => m.type === 'output')!;

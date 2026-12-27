@@ -18,10 +18,10 @@ uint32_t host_features25(void);
 #undef main
 #include "../src/fm1_save.h"
 #include "drawer_older_vectors.h"
-/* today's factory patches (presets.h), not the panel's stable fixtures (panel_bank.h) */
-#undef PRESET_LIST
+/* The vectors describe the drawers before Oracle V changed instrument key. Load the last
+ * released region containing that set of instruments through the real factory reader. */
 #undef N_PRESETS
-#define N_PRESETS (sizeof PRESET_LIST / sizeof PRESET_LIST[0])
+#define N_PRESETS fc_npatches()
 
 /* the binary walkers the separately compiled protocol writer uses (preset_pattern_proto_bridge.c) */
 uint32_t host_eng_rec_head(uint32_t ver) { return eng_rec_head(ver); }
@@ -46,17 +46,19 @@ static uint32_t run_dev(uint32_t to)
     return d;
 }
 
-/* today's factory patch p running (panel_test.c load_at's), its pages read: the device whose drawer namespace is `to`
+/* Released factory patch p running, its pages read: the device whose drawer namespace is `to`
  * (PG_DEVS none) */
 static uint32_t run(uint32_t p, uint32_t to)
 {
-    if (p >= N_PRESETS || lz_unpack(PRESET_LIST[p].lz, PRESET_LIST[p].lz_len, pv_bin, sizeof pv_bin) != (int32_t)PRESET_LIST[p].len)
+    static char name[M1_NAME + 1];
+    int32_t len = fc_patch(p, pv_bin, sizeof pv_bin);
+    if (len <= 0 || fc_patch_info(p, name, 0, 0))
         return PG_DEVS;
-    pv_len = PRESET_LIST[p].len;
+    pv_len = (uint32_t)len;
     if (eng_load(pv_bin, pv_len))
         return PG_DEVS;
     m1_pat_load();
-    patch_label = PRESET_LIST[p].name;
+    patch_label = name;
     pv_gen++;
     m1_edited = 0;
     pages_ensure();
@@ -150,8 +152,15 @@ int main(void)
     fm1_ms = 10000;
     host_ps_init();
     host_pt_init();
+    FILE *region = fopen("web/public/firmware/factory/matryoshka-factory-v35-5fb9dc.bin", "rb");
+    if (!region) return 1;
+    host_fr_blank();
+    size_t bytes = fread(host_fr_flash, 1, sizeof host_fr_flash, region);
+    fclose(region);
+    fc_scan();
+    if (!bytes || !fc_region || fc_set() != 0x5fb9dcu) return 1;
 
-    /* every vector: the FM-1 makes the editor's older key for today's drawer and the editor's values from it */
+    /* every vector: the FM-1 makes the editor's older key for the released drawer and the editor's values from it */
     for (i = 0; i < DOV_N; i++) {
         const dov_t *v = &DOV[i];
         if ((p = patch_of(v->to)) >= N_PRESETS || (d = run(p, v->to)) >= pg_ndev) {
@@ -189,7 +198,7 @@ int main(void)
             continue;
         }
         if ((k = named(d, v->name, &hits)) < 0 || hits != 1u || !(pr_list[k] & PR_USER)) {
-            printf("      %s (%08x): not listed on %s\n", v->name, v->from, PRESET_LIST[p].name);
+            printf("      %s (%08x): not listed on %s\n", v->name, v->from, patch_label);
             listed = 0;
             continue;
         }

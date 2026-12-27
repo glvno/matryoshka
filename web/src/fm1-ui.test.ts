@@ -65,7 +65,7 @@ describe('the FM-1 UI as WebAssembly', () => {
     const patch = FM1_PRESETS['Oracle V']();
     const pats: number[] = [];
     const ui = await Fm1Ui.create(bytes, { pattern: (p) => pats.push(p) });
-    expect(ui.load(encodePatch(patch), 'ORACLE V')).toBe(0);
+    expect(ui.load(encodePatch(patch, false, 0, 1), 'ORACLE V')).toBe(0);
     let t = 1000;
     const tap = (id: number): void => { ui.tick(t += 50); ui.button(id, true); ui.tick(t += 50); ui.button(id, false); ui.tick(t += 50); };
     const turn = (n: number, clicks: number): void => { ui.tick(t += 50); ui.encoder(n, clicks); ui.tick(t += 50); };

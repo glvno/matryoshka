@@ -28,7 +28,7 @@
 
 typedef struct { const esig_t *b; int32_t u; } asig_t;   /* a signal: a buffer, or (b 0) the value of every sample */
 
-#define AOT_MAXM 64u          /* members of a compiled assembly (gen-aot.ts checks these limits) */
+#define AOT_MAXM 96u          /* members of a compiled assembly (gen-aot.ts checks these limits) */
 #define AOT_MAXX 4u           /* compiled instances in a patch (more run on the interpreter) */
 #define AOT_MAXSH 32u         /* signals a segment hands to the later ones */
 #define AOT_MAXS 48u          /* signals of one segment */

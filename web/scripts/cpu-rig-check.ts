@@ -6,7 +6,7 @@
 // emulator table's PEAK) that fits the rig best: the mean of the rig less the estimate of the table alone without it. Two sets:
 //   - the 1.14 bank's graphs (src/cpu-survey-factory-1.14.json) on the rig's survey of them
 //     (docs/measurements/cpu-survey-2026-11-14-rig-modctl*.json, the survey cpu.test.ts holds the estimate to);
-//   - today's factory patches on the newest rig survey that played each one (RECENT below; those builds differ from one
+//   - pre-upgrade factory patches on the newest rig survey that played each one (RECENT below; those builds differ from one
 //     another and from the release a little: each row names its survey).
 // Run from web/: npx vite-node scripts/cpu-rig-check.ts [--md] [--table PATH]   (--md: the tables as Markdown)
 import { readFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { CPU, cpuEstimate, type CpuTable } from '../src/cpu';
 import { DEFS } from '../src/modules';
 import { validatePatch, type Patch } from '../src/patch';
 import { FM1_PRESETS } from '../src/presets';
+import { releasePreset } from '../src/cpu-survey';
 
 type Reading = { name: string } & Record<string, number[] | number>;
 const read = (f: string): Reading[] => JSON.parse(readFileSync(new URL(`../../docs/measurements/${f}`, import.meta.url), 'utf8'));
@@ -53,12 +54,12 @@ for (const [name, p] of Object.entries(old.patches)) {
   if (rig !== undefined) setA.push(row(name, 'cpu-survey-2026-11-14-rig-modctl', rig, validatePatch(structuredClone(p), DEFS)));
 }
 const setB: Row[] = [];
-for (const [name, make] of Object.entries(FM1_PRESETS)) {
+for (const name of Object.keys(FM1_PRESETS)) {
   for (const f of RECENT) {
     const rows = [...read(`${f}.json`), ...read(`${f}-run.json`)].filter((r) => r.name.toLowerCase() === name.toLowerCase());
     const rig = steady(rows);
     if (rig === undefined) continue;
-    setB.push(row(name, f, rig, make()));
+    setB.push(row(name, f, rig, releasePreset(name)));
     break;
   }
 }
@@ -88,5 +89,5 @@ function show(title: string, rows: Row[]): void {
   console.log(`table alone:  ${summary(rows, (r) => r.bare)}\nwith factors: ${summary(rows, (r) => r.est)}`);
 }
 show('The 1.14 bank on its rig survey (cpu-survey-2026-11-14-rig-modctl*.json)', setA);
-show('Today\'s factory patches on the newest rig survey of each', setB);
+show('Pre-upgrade factory patches on the newest rig survey of each', setB);
 console.log(`\nthe steady peak's term that fits both sets with the table alone: ${fit.toFixed(0)} us a block (the table has ${peakUs.toFixed(0)})`);
