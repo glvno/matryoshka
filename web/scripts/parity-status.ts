@@ -8,7 +8,8 @@
 import { execFileSync } from 'node:child_process';
 import { FM1_PRESETS, PRESETS } from '../src/presets';
 import { relocatedPatches } from '../src/community-factory';
-import { deviceBudget, overText } from '../src/patchbin';
+import { overText } from '../src/patchbin';
+import { parityBudget } from './parity-budget';
 import { BANDS, BAND_TEXT, openBoxes, parseInputs, renderRegion, rowOf, ticketCost, withRegion, type Band, type Base, type Row, type Ticket } from './parity-bands';
 
 const PARENT = 375;
@@ -50,7 +51,7 @@ for (const i of instruments) {
     if (!allocs.length) warnings.push(`#${i.number} ${name}: "at ${inputs.at} voices" but ${inputs.measure} has no Voicing`);
     else allocs.reduce((a, x) => ((x.params.voices ?? 0) > (a.params.voices ?? 0) ? x : a)).params.voices = inputs.at;
   }
-  const b = deviceBudget(patch);
+  const b = parityBudget(patch);
   const item = (k: string) => b.items.find((x) => x.key === k)!;
   const base: Base = { cpu: b.cpu.use * 100, modules: item('modules').used, maxModules: item('modules').max, bytes: item('bytes').used, maxBytes: item('bytes').max,
     over: b.over.filter((x) => x.key !== 'cpu').map(overText) };
