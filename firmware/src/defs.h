@@ -2086,7 +2086,7 @@ static const uint16_t DEF_COST[N_TYPES] = {25, 70, 187, 19, 4, 7, 22, 12, 131, 3
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 24u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {10, 81, 30, 51, 3, 4, 24, 24, 188, 4, 88, 1071, 1, 32, 58, 34, 327, 186, 255, 151, 85, 4, 5, 37, 37, 4, 271, 218, 50, 151, 101, 24, 26, 463, 274, 448, 680, 5, 10, 1, 18, 11, 3, 9, 139, 30, 5, 172, 4, 6, 7, 63, 90, 7, 1, 176, 175, 22, 133, 112, 114, 23, 55, 60};
+static const uint16_t DEF_TCOST[N_TYPES] = {11, 81, 30, 51, 4, 4, 25, 25, 189, 5, 89, 1072, 1, 34, 59, 30, 327, 187, 255, 152, 86, 5, 6, 38, 38, 5, 271, 218, 51, 152, 101, 24, 26, 468, 274, 449, 685, 5, 10, 1, 19, 12, 4, 10, 138, 31, 6, 182, 5, 7, 9, 65, 87, 8, 2, 177, 176, 23, 135, 114, 116, 25, 57, 65};
 #define DEF_TCOST_BYPASS 11u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate; each table
    the narrowest type its largest mask fits) */

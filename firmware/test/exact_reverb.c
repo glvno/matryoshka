@@ -62,7 +62,7 @@ int main(int argc, char **argv)
     for (trial = 0; trial < 3; trial++) {
         int32_t params[REVERB_NPAR] = {0};
         node_t node = {0};
-        inst_t it = {0};
+        inst_t it = EXACT_INST;
         it.in[REVERB_I_IN] = input;
         it.out[0] = output;
 #ifdef REVERB_O_R

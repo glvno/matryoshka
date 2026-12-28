@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFS, delayLine, delayReach, DELAY_LENGTH_DEFAULT, DELAY_LENGTH_MAX, DELAY_SYNC_TOP, DELAY_TIME_MAX, DEVICE_SR, rowRange } from './modules';
 import { addModule, connect, emptyPatch, modulate, morphValue, topOf, validatePatch, type Patch } from './patch';
-import { ARENA, NODE_BYTES, TABLE_BYTES_128, browserOnly, delayBytes, delayRoom, deviceBudget, encodePatch, formatOf, LINE_LOW, lineBudget, linePlace, LINES, linesAdvice, setPatchCapacity } from './patchbin';
+import { ARENA, NODE_BYTES, TABLE_BYTES_128, browserOnly, delayBytes, delayRoom, deviceBudget, encodePatch, formatOf, LINE_LOW, lineBudget, linePlace, LINES, linesAdvice, setPatchCapacity, withPatchCapacity } from './patchbin';
 /** the line area the FM-1 had in its pool before the arena (#649): a 700 ms delay line, 8 string lines and a granular line */
 const OLD_POOL = 167980;
 import { Engine } from './engine';
@@ -149,6 +149,16 @@ describe('the FM-1\'s memory (the lines: D-375; one arena, #649)', () => {
     expect(delayBytes(700)).toBe(61888);
   });
 
+  it('counts every declared port on both stereo copies, but none on the spare', () => {
+    const p = linesPatch([['filter']]);
+    p.modules.find(m => m.type === 'filter')!.stereo = true;
+    // Main (1 in, 19 out), Output (2 in, no outputs), two Filters (5 in, 9 out each).
+    const fixed = lineBudget(p);
+    expect(fixed.copiesBytes).toBe(5 * 264);
+    const compact = withPatchCapacity(true, () => lineBudget(p), true, true);
+    expect(compact.copiesBytes).toBe(5 * 152 + (20 + 2 + 2 * 14) * 4);
+    expect(fixed.used - compact.used).toBe(fixed.copiesBytes - compact.copiesBytes);
+  });
   it('allocates each line type at its specified byte size', () => {
     for (const [type, bytes] of [['string', 2208], ['grain', 88428], ['reverb', 16660], ['chorus', 1856], ['delay', 61888]] as const) {
       expect(lineBudget(linesPatch([[type]])).lines).toBe(bytes);

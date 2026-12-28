@@ -33,7 +33,7 @@ import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFr
 import { FEATURE26_PRESET_SMOOTH, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
 import type { DrawerPickPlan } from './preset-live';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
-import { STATUS_BANK_FULL, STATUS_SWITCH_WAITS, SWITCH_WAITS, widePatches } from './protocol';
+import { STATUS_BANK_FULL, STATUS_SWITCH_WAITS, SWITCH_WAITS, hasCompactPorts, widePatches } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
 import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_MAC_OLD, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
@@ -426,7 +426,7 @@ export class DeviceLink {
   private selected = false;
   private get packed(): boolean { return !this.info || (this.info.patchFormats?.max ?? 0) >= PACKED; }
   withCapacity<T>(read: () => T): T {
-    return withPatchCapacity(widePatches(this.info), read, this.packed);
+    return withPatchCapacity(widePatches(this.info), read, this.packed, hasCompactPorts(this.info));
   }
   /** asks the user which FM-1 to link when several answered and none is remembered (main.ts's chooser): the index chosen,
    *  or null for none. Without it Connect links none of them. `first`: the one to offer first */
@@ -520,7 +520,7 @@ export class DeviceLink {
     }
     this.identity = ids[pick] ?? await this.identify(0, 1);
     this.selected = true;
-    setPatchCapacity(widePatches(this.info), this.packed);
+    setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info));
     if (this.hasPads) this.post(padsReadFrame());   // (the FM-1 does not send its map after HELLO: read it; a 'pads' event)
     return info;
   }
@@ -674,7 +674,7 @@ export class DeviceLink {
       if (entry && this.collecting) return this.collecting(entry);
       if (p?.cmd === CMD.info) {
         this.info = parseInfo(p);
-        if (this.selected && this.info) setPatchCapacity(widePatches(this.info), this.packed);
+        if (this.selected && this.info) setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info));
       }
       if (p && this.waiter?.match(p)) {
         if (p.cmd === CMD.ack && p.payload[0] === CMD.commit && p.payload[2] === 0) this.origins.resume();

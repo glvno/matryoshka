@@ -299,8 +299,8 @@ describe('DeviceLink.connect', () => {
     expect(bin.length).toBeGreaterThan(3840);
     expect(bin[1]).toBeLessThan(83);
     expect(chipOf(patch).fits).toBe(true);
-    const info = (wide: boolean) => frame(CMD.info, [1, 254, 255, 3, 1, 0, 0, 31, wide ? 83 : 82,
-      ...Array(16).fill(0), FEATURE5_FORMAT_67, 0, 0, 0, ...(wide ? [0, 30, 0, 2] : [])]);
+    const info = (wide: boolean, features27 = 0) => frame(CMD.info, [1, 254, 255, 3, 1, 0, 0, 31, wide ? 83 : 82,
+      ...Array(16).fill(0), FEATURE5_FORMAT_67, 0, features27, 0, ...(wide ? [0, 30, 0, 2] : [])]);
     let probeBytes: number | undefined;
     let full = false;
     out.send = (data) => {
@@ -325,7 +325,12 @@ describe('DeviceLink.connect', () => {
       expect(out.sent).toHaveLength(before);
       inp.onmidimessage?.({ data: info(true) });
       expect(chipOf(patch).fits).toBe(true);
+      const fixed = deviceBudget(patch).lines.copiesBytes;
+      inp.onmidimessage?.({ data: info(true, 8) });
+      expect(link.withCapacity(() => deviceBudget(patch).lines.copiesBytes)).toBeLessThan(fixed);
       expect((await link.upload(patch)).bin).toEqual(bin);
+      inp.onmidimessage?.({ data: info(true) });
+      expect(deviceBudget(patch).lines.copiesBytes).toBe(fixed);
       await link.uploadSlotBin(3, 'BIG', bin);
       cables[1] = 81;
       await expect(link.uploadSlotBin(3, 'WIDE', cables)).rejects.toThrow(/255 cables/);

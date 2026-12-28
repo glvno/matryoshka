@@ -3,7 +3,7 @@
 import type { Patch } from './patch';
 import { cpuSettings } from './cpu';
 import { MAX_PATCH_BYTES, PATCH_HALF } from './patch-limits';
-import { widePatches } from './protocol';
+import { hasCompactPorts, widePatches } from './protocol';
 import type { DeviceLink } from './device';
 import { GrooveFm1s, labelOf, linkFm1s, play as playOn, refusal } from './groove-fm1s';
 import { askReplace, sendOverUnsaved } from './send-ask';
@@ -163,7 +163,7 @@ export function openGroovebox(host: GrooveHost): void {
     });
   }
   const job = (choices: Slots, ask?: 'fits' | 'why', on = units): Job =>
-    ({ parts: choices.filter(p => p !== undefined), units: on, wide: wideFor(on), cpu: { ...cpuSettings }, ask });
+    ({ parts: choices.filter(p => p !== undefined), units: on, ...capacityFor(on), cpu: { ...cpuSettings }, ask });
 
   // ---- hearing it: two bars in a loop, which go on through a change of instrument
   type Heard = 'all' | 0 | 1;
@@ -195,7 +195,7 @@ export function openGroovebox(host: GrooveHost): void {
   function render() {
     const token = ++listening;
     const wasm = new URL(`${import.meta.env.BASE_URL}fm1-engine.wasm`, document.baseURI).href;
-    ask({ patches: hearing === 'all' ? patches : [patches[hearing!]], wasm, wide }, () => token === listening, r => {
+    ask({ patches: hearing === 'all' ? patches : [patches[hearing!]], wasm, wide, compact }, () => token === listening, r => {
       if (!('audio' in r) || !ctx) return;
       const buffer = ctx.createBuffer(2, r.audio[0].length, r.rate);
       r.audio.forEach((channel, i) => buffer.getChannelData(i).set(channel));
@@ -226,14 +226,20 @@ export function openGroovebox(host: GrooveHost): void {
   // ---- the FM-1s: Send plays a patch there at once, Store… keeps it in a slot
   const fm1s = new GrooveFm1s(host.device);
   // A split can put either group on either machine. Use the smaller capacity for both.
-  function wideFor(on: number) {
+  function capacityFor(on: number) {
+    let wide = true, compact = true;
     for (let i = 0; i < on; i++) {
       const link = fm1s.targets[i] ?? host.device;
-      if (link.connected && !widePatches(link.info)) return false;
+      wide &&= !link.connected || widePatches(link.info);
+      compact &&= link.connected && hasCompactPorts(link.info);
     }
-    return true;
+    return { wide, compact };
   }
-  let wide = wideFor(units);
+  let { wide, compact } = capacityFor(units);
+  function capacityChanged() {
+    const next = capacityFor(units);
+    return wide !== next.wide || compact !== next.compact;
+  }
   let sending = false, linking = 0;
   /** each machine's row: its FM-1's name, or the list to choose from */
   const targetCells: HTMLElement[] = [];
@@ -249,7 +255,7 @@ export function openGroovebox(host: GrooveHost): void {
       list.onchange = () => {
         fm1s.choose(i, found[Number(list.value)]);
         drawTargets();
-        if (wide !== wideFor(units)) change();
+        if (capacityChanged()) change();
         targetCells[i].querySelector('select')!.focus();
       };
       cell.replaceChildren(list);
@@ -267,7 +273,7 @@ export function openGroovebox(host: GrooveHost): void {
     // (one cable: A, then the other FM-1 plugged in for B, is the only one there)
     if (which.length === 1 && fm1s.found.length === 1) fm1s.choose(which[0], fm1s.found[0]);
     drawTargets();
-    if (wide !== wideFor(units)) {
+    if (capacityChanged()) {
       change();
       throw new Error('Checking what fits the connected FM-1. Try again after the check.');
     }
@@ -617,7 +623,7 @@ export function openGroovebox(host: GrooveHost): void {
   let revision = 0;
   function solve() {
     const id = ++revision;
-    wide = wideFor(units);
+    ({ wide, compact } = capacityFor(units));
     machine.forEach((b, i) => b.setAttribute('aria-pressed', String(units === i + 1)));
     undo.hidden = true;
     status.classList.remove('gb-warn');
@@ -670,7 +676,7 @@ export function openGroovebox(host: GrooveHost): void {
   if (host.device.connected) void fm1s.find().then(() => {
     if (!dialog.open) return fm1s.close();
     drawTargets();
-    if (catalog.length && wide !== wideFor(units)) change();
+    if (catalog.length && capacityChanged()) change();
   }, () => {});
   machine.forEach(b => { b.disabled = true; });
   worker.onmessage = ({ data }: MessageEvent<Reply>) => {

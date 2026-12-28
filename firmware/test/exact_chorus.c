@@ -28,7 +28,7 @@ static int render_case(uint32_t trial, uint32_t phase, uint32_t w, uint32_t bloc
     esig_t input[ENG_BLOCK], left[ENG_BLOCK], right[ENG_BLOCK];
     int32_t params[CHORUS_NPAR] = {0};
     node_t node = {0};
-    inst_t it = {0};
+    inst_t it = EXACT_INST;
     uint32_t seed = 0x12345678u ^ (trial * 0x9e3779b9u), b, i;
 
     node.type = T_CHORUS;

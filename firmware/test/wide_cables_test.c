@@ -88,6 +88,24 @@ static void fan_in(void)
     assert(eng_load(f.p, f.len) < 0);
 }
 
+/* The widest output and input arrays, the Selector's last gate and an outputless sink.
+ * They must still play in the old copy budget, including with 64-bit host pointers. */
+static void wide_ports(void)
+{
+    const uint8_t p[] = {
+        0xA1, ENG_CABLE16, 3, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0,
+        T_FM1, 0, T_SELECT, ENG_REC_TEMPLATE | 2, 0, 0, 8, 0, 0, 0, 8, 0, T_OUTPUT, 0,
+        0, FM1_O_FOOT, 1, SELECT_I_P2, 1, SELECT_O_G8, 2, OUTPUT_I_L, 0, 0
+    };
+    int32_t l[ENG_BLOCK], r[ENG_BLOCK];
+    unsigned fixed = 3 * ENG_NODE_BYTES + 4 + 8 * (FM1_NPAR + SELECT_NPAR + OUTPUT_NPAR) + 2 * ENG_BUF_BYTES;
+    arena_size = fixed + 4 * ARENA_INST_BUDGET;
+    assert(!eng_load(p, sizeof p));
+    eng_render(l, r, ENG_BLOCK);
+    assert(l[ENG_BLOCK - 1] > 0);
+    arena_size = ENG_ARENA;
+}
+
 static void morph(fixture_t *f)
 {
     f->p[6] |= 1u;
@@ -240,6 +258,7 @@ int main(void)
     }
     malformed(&f);
     fan_in();
+    wide_ports();
     printf("PASS wide cables, migration and rejection; arena %u, load scratch %zu\n",
            (unsigned)ENG_ARENA, sizeof(load_scratch_t));
     return 0;

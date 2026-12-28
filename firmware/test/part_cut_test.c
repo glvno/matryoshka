@@ -4,6 +4,7 @@
 #include "engine.c"
 
 static esig_t samples[252][ENG_BLOCK];
+static esig_t *ports[126][2];
 static node_t nodes[ENG_MAX_MODULES];
 
 static void fades(unsigned sources, unsigned dual, unsigned alias, unsigned n, unsigned emergency)
@@ -35,6 +36,7 @@ static void fades(unsigned sources, unsigned dual, unsigned alias, unsigned n, u
         E.node[m].type = dual ? T_PAN : T_VCA;
         E.node[m].grp = 1;
         E.node[m].inst0 = m + 1;
+        inst_pool[m + 1].out = ports[m];
         inst_pool[m + 1].out[0] = samples[2 * m];
         inst_pool[m + 1].out[1] = samples[2 * m + !alias];
         for (unsigned side = 0; side < 2; side++)
