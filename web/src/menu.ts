@@ -12,11 +12,13 @@ import { closeFloat, floatOpen, openFloat } from './popover';
  *  greyed with this hint as its hover text, and does nothing (Save scene… on firmware without scenes, #1481) */
 export type MenuItem = { text: string; run: () => void; key?: string; danger?: boolean; rule?: boolean; hover?: (on: boolean) => void; badge?: MenuBadge; disabled?: string };
 export type MenuBadge = { text: string; tag?: string; title: string; run: () => MenuItem[] | void };
+/** Keep expensive fit checks interruptible. Closing the menu cancels the remaining work. */
+export type MenuList = MenuItem[] | { pending: string; load: (open: () => boolean) => Promise<MenuItem[]> };
 
 /** open `items` under `anchor` (above it when there is no room below), or at a point of the window (`at`: a right-click's;
  *  `end`: the menu's right edge there). A second call for the same anchor closes it. The first item takes the focus; the
  *  arrows, Home and End move it; Escape closes and gives the focus back to `anchor`. */
-export function popMenu(items: MenuItem[], anchor: HTMLElement | null, at?: { x: number; y: number; end?: boolean }): void {
+export function popMenu(items: MenuList, anchor: HTMLElement | null, at?: { x: number; y: number; end?: boolean }): void {
   const again = !!anchor && floatOpen(anchor);
   closeFloat();
   if (again) return;
@@ -87,7 +89,8 @@ export function popMenu(items: MenuItem[], anchor: HTMLElement | null, at?: { x:
     row.append(b, g);
     return row;
   };
-  menu.append(...items.map(make));
+  if (Array.isArray(items)) menu.append(...items.map(make));
+  else menu.append(make({ text: items.pending, key: 'Cancel', run: closeFloat }));
   menu.onkeydown = (e) => {
     // (the buttons as they are now: a badge's choice replaces its row)
     const list = [...menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')];
@@ -117,4 +120,9 @@ export function popMenu(items: MenuItem[], anchor: HTMLElement | null, at?: { x:
   anchor?.setAttribute('aria-expanded', 'true');
   menu.querySelector<HTMLButtonElement>('button[role="menuitem"]')?.focus();
   keyed = true;   // (the first item's focus on opening previews nothing; the arrows' do)
+  if (!Array.isArray(items)) void items.load(() => menu.isConnected).then(list => {
+    if (!menu.isConnected) return;
+    closeFloat();
+    if (list.length) popMenu(list, anchor, at);
+  });
 }

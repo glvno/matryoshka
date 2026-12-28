@@ -27,7 +27,7 @@ function permutation(pairs: Map<number, number>, ids: readonly number[], top: nu
  *  assemblies themselves and everything that refers to them (cables, the assemblies' members, children, ports, rows,
  *  headings, kept switches, chain helpers, drawer taps and send buses, MIDI learn, P-locks, the panel's Toggle targets and Page lists,
  *  the canvas's cable anchors) */
-function renumber(p: Patch, mods: IdMap, asms: IdMap): void {
+export function renumber(p: Patch, mods: IdMap, asms: IdMap): void {
   const m = (id: number): number => mods.get(id) ?? id, a = (id: number): number => asms.get(id) ?? id;
   const end = (e: Endpoint): void => { e.module = m(e.module); };
   const port = (r: PortRef): void => { end(r); r.also?.forEach(end); };

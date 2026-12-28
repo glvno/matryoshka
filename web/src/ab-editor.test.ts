@@ -8,6 +8,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BLOCK, Engine } from './engine';
 import { Editor, type EditorEvents } from './editor';
+import { DeviceLink } from './device';
+import { instrumentMenu } from './groove-instruments';
+import { solveGroup } from './groove-pair';
+import { swapTracks } from './groove-swap';
+import type { MenuList } from './menu';
 import { DEFS } from './modules';
 import { MUTATE_SKIP } from './mutate';
 import type { ModuleInst, Patch } from './patch';
@@ -91,6 +96,46 @@ const letters = (e: Editor): string[] => e.snaps.list.map((s) => s.letter);
 const movable = (p: Patch): ModuleInst => p.modules.find((x) => !MUTATE_SKIP[x.type] && DEFS[x.type].params.some((d) => d.max > d.min && !d.fixed && !d.screen && !d.onScreen))!;
 
 describe('candidates in the editor (D-970, D-1425)', () => {
+  it('swaps a sound in one step, restores it without rebuilding the music, and keeps sound history local to a candidate', async () => {
+    const p = solveGroup(['Basic Poly', 'Mono Lead'].map(name => ({ name, minVoices: 1, keepFx: true }))).patch!;
+    const { editor, log, fm1 } = rig(p);
+    const link = new DeviceLink();
+    const current = () => swapTracks(editor.patch)[0];
+    const menu = async () => {
+      const shown: MenuList[] = [];
+      instrumentMenu(editor, link, current().card, items => shown.push(items), () => {});
+      const [list] = shown;
+      return Array.isArray(list) ? list : list.load(() => true);
+    };
+    const choose = async (name: string) => (await menu()).find(item => item.text === name)!.run();
+    const original = sound(editor.patch);
+    log.length = 0;
+    await choose('Silver Box');
+    expect(log).toEqual(['structure']);
+    expect(current().canonical).toBe('Silver Box');
+    expect(sound(fm1())).toBe(sound(editor.patch));
+    const swapped = sound(editor.patch);
+    expect(swapped).not.toBe(original);
+    await choose('Restore Basic Poly');
+    expect(sound(editor.patch)).toBe(original);
+    editor.undo();
+    expect(sound(fm1())).toBe(swapped);
+    editor.undo();
+    expect(sound(fm1())).toBe(original);
+    editor.redo();
+    expect(sound(fm1())).toBe(swapped);
+    const restore = (await menu()).find(item => item.text === 'Restore Basic Poly')!;
+    steps(editor.patch).notes = [{ at: 3, note: 52, len: 1, vel: 88 }];
+    restore.run();
+    expect(current().canonical).toBe('Basic Poly');
+    expect(steps(fm1()).notes).toEqual([{ at: 3, note: 52, len: 1, vel: 88 }]);
+    const stale = (await menu()).find(item => item.text === 'Restore Silver Box')!;
+    editor.duplicate();
+    stale.run();
+    expect(current().canonical).toBe('Basic Poly');
+    expect((await menu()).some(item => item.text.startsWith('Restore '))).toBe(false);
+  });
+
   /** A is Oracle V as opened; B, a Duplicate of it heard now, moves a parameter, a Steps note and an attenuverter */
   function twoCandidates(structural = false) {
     const r = rig(relocatedPatches['Oracle V']());
