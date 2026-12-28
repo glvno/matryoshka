@@ -150,16 +150,22 @@ describe('one to four tracks on one FM-1', () => {
     }
   });
 
-  it('fits eight Hera voices with two Monoliths and full Verona, including active inserts and sends', () => {
+  it('fits eight Hera voices with harmony and arp, two Monoliths, full Verona, inserts and sends', () => {
     const { warnOnly } = cpuSettings;
     cpuSettings.warnOnly = true;
     onTestFinished(() => { cpuSettings.warnOnly = warnOnly; });
-    const parts = [choice('Monolith D'), choice('Monolith D'), choice('Hera 6', 8), choice('Verona Drum 1')];
+    const padPart = { ...choice('Hera 6', 8), arp: true, harmony: true };
+    const parts = [choice('Monolith D'), choice('Monolith D'), padPart, choice('Verona Drum 1')];
     expect(canFitGroup(parts)).toBe(true);
     const result = solveGroup(parts);
     expect(result.voices).toEqual([1, 1, 8, null]);
     expect(result.drawers).toEqual(['inserts', 'inserts', 'inserts', null]);
-    const p = reopen(result, [], 4);
+    const p = reopen(result, ['arp', 'harm'], 4);
+    const harmony = p.modules.find(m => m.type === 'harm')!;
+    const arp = p.modules.find(m => m.type === 'arp')!;
+    expect(keyFeed(p, harmony)?.id).toBe(tracks(p)[2].id);
+    expect(keyFeed(p, arp)?.id).toBe(harmony.id);
+    expect(keyFeed(p, p.modules.find(m => m.type === 'alloc' && m.params.voices === 8)!)?.id).toBe(arp.id);
     expect(sharedEffects(p)).toEqual(['Delay bus', 'Reverb bus']);
     for (const card of topLevel(p)) {
       const drawer = drawerOf(p, card.id);

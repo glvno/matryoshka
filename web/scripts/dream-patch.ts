@@ -26,7 +26,12 @@ try {
   ].map(load));
   cpuSettings.warnOnly = true;
   const names = ['Monolith D', 'Monolith D', 'Hera 6', 'Verona Drum 1'];
-  const group = builder.prepare(names.map(name => ({ name, minVoices: name === 'Hera 6' ? 6 : 1, keepFx: false })), false);
+  // The rig's arrangement uses eight Hera voices. Give the two remaining
+  // module slots to its chord and arpeggio controls, initially bypassed.
+  const group = builder.prepare(names.map(name => {
+    const pad = name === 'Hera 6';
+    return { name, minVoices: pad ? 8 : 1, keepFx: false, arp: pad, harmony: pad };
+  }), false);
   if (typeof group === 'string') throw new Error(group);
   const sendsOnly = process.argv.includes('--sends-only');
   const candidate = builder.build(group, { mask: 0, inserts: sendsOnly ? 0 : group.original, shared: true, score: 0 });
@@ -56,7 +61,13 @@ try {
   const pad = tracks[2].notes!;
   pad.push(...[71, 76].map(note => ({ ...pad[0], note })));
   assert.equal(new Set(pad.filter(n => !n.at).map(n => n.note)).size, 6);
-  assert.deepEqual(source.modules.filter(m => m.type === 'alloc').map(m => m.params.voices), [1, 1, 6, 1]);
+  assert.deepEqual(source.modules.filter(m => m.type === 'alloc').map(m => m.params.voices), [1, 1, 8, 1]);
+  const { keyFeed } = await load('key-routing');
+  const arp = keyFeed(source, source.modules.find(m => m.type === 'alloc' && m.params.voices === 8));
+  const harmony = keyFeed(source, arp);
+  assert.deepEqual([arp.type, harmony.type, keyFeed(source, harmony).id], ['arp', 'harm', tracks[2].id]);
+  assert(arp.bypass && harmony.bypass);
+  assert.deepEqual(candidate.budget().over, []);
   assert.equal(source.modules.filter(m => m.type === 'drummap').length, 2);
   validatePatch(source, DEFS);
   const json = JSON.stringify(source) + '\n';
