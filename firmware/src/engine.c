@@ -162,8 +162,8 @@ static void wt_build(int16_t *t)
 #define MAX_SUM 512                 /* summed inputs (an input of an instance with two or more sources) */
 #define MAX_SRC 640                 /* their sources: a shared input reading a per-note output has one per note */
 #define ENG_MAX_INST 383u           /* module instances (copies): a shared module has one, a per-note module one per note
-                                     * (copy 0 of the arena is the spare: inst_pool). The memory is the real limit (264 B
-                                     * each); past it node_t inst0 (9 bits), and the schedule's tables in NOINIT */
+                                     * (copy 0 of the arena is the spare: inst_pool). The memory is the real limit (152 B
+                                     * plus 4 B per port); past it node_t inst0 (9 bits), and the schedule's tables in NOINIT */
 #define ENG_NBUF 1023u              /* signal buffers of ENG_BLOCK samples (a connected output, a summed input) */
 #define ENG_MAX_LINES 128u          /* lines (eng_load's lists of them are on the main loop's stack, load_scratch_t) */
 #define SCH_KMAX 4u                 /* Reverb kernels with an item of their own (D-1103; a further one runs in m_reverb) */
@@ -765,8 +765,8 @@ typedef struct {
     uint8_t sp;                      /* sparse output (sparse_build); oscillator or Glide: input of `rd` */
     uint8_t rd;                      /* OSC/Glide: sole reader; Selector: unused gates; Part: basic outs; Logic: fused B; Steps: keys only; Compressor: next */
     int32_t *eff;                    /* its type's npar effective values, in par_pool (par_spare until it loads) */
-    const esig_t *in[MAX_IN];
-    esig_t *out[MAX_OUT];
+    const esig_t **in;               /* arena_ports: only the slots this type uses */
+    esig_t **out;
     union {
         struct { uint32_t phase; int32_t s1, y1, y2, pm1, xb, ap[8]; uint32_t ph[4], rc[5][2]; int16_t tol[4]; } osc;   /* s1: last sync sample; FM mode: feedback history, pm interpolation, decimator; ph: unison voices 2..5 (plain path); rc: their blep_pos caches, kept across blocks; tol: the part's analog tolerances, Q15 (modules.ts analogTol) */
         struct { uint32_t seed; walk_t w; uint32_t held_seed; int32_t held, clock; } rnd;   /* seed: engine.ts instSeed */
@@ -848,7 +848,7 @@ typedef struct {
     uint16_t inst0 : 9, ninst : 4;   /* its instances in inst_pool[]: one per part of its poly group, else one */
     uint16_t rest : 1;               /* it rests while its VCA (ksrc) is closed (rest_build, unheard) */
     uint16_t reuse : 1;              /* at least one output succeeds another value this block */
-    uint16_t multi_out : 1;          /* a connected output beyond the first */
+    uint16_t multi_out : 1;          /* sig_forget needs the actual count: no outputs or one connected beyond the first */
     uint8_t grp;                     /* its poly group (E.grp[]): 0 = it runs once and plays the shared keyboard */
     uint8_t cvp;                     /* bit s: parameter input s (p1, p2) has a cable and parameters in the matrix (eng_load,
                                       * for apply_cv; in what was padding, so a node is no larger) */
@@ -1436,12 +1436,12 @@ typedef struct { uint32_t start, rp, rate, wph, winc, left; } grain_t;
 typedef struct grain_line { int16_t buf[GRAIN_LEN]; grain_t g[GRAIN_MAX]; } grain_line_t;
 /* The memory a patch takes (#649): one arena in the pool, divided when the patch loads. From its bottom, the spare copy
  * and the module copies (inst_t, ENG_INST_BYTES each on the FM-1), then the signal buffers (ENG_BUF_BYTES); from its top
- * the parameter values (4 bytes each: a node's, twice that with a morph B side, and each copy's effective ones); the lines
- * of the line-type modules go last, into what is left between them. The editor's budget models the same
- * (web/src/patchbin.ts ARENA, linesOf). A build whose inst_t
- * is bigger (a 64-bit host) gets the difference for every copy it can take, so it loads what the FM-1 loads; the fit is
- * counted in the FM-1's bytes (arena_free). */
-#define ENG_INST_BYTES 264u
+ * each copy's port pointers and the parameter values (4 bytes each: a node's, twice that with a morph B side, and each
+ * copy's effective ones). The lines of the line-type modules go last, into what is left between them. The editor's budget
+ * models the same (web/src/patchbin.ts ARENA, linesOf). A 64-bit host gets extra space for the wider pointers, so it
+ * loads what the FM-1 loads; the fit is counted in the FM-1's bytes (arena_free). */
+#define ARENA_INST_BUDGET 264u                   /* original fixed pool contribution, independent of the copy layout */
+#define ENG_INST_BYTES 152u
 #define ENG_BUF_BYTES (ENG_BLOCK * 4u)
 #if defined(M1_FW_MAJOR) && !defined(__wasm__)              /* (the FM-1 build, tools/build.py: its compiler's size) */
 typedef char eng_inst_bytes_check[sizeof(inst_t) == ENG_INST_BYTES ? 1 : -1];   /* (patchbin.ts INST_BYTES follows it) */
@@ -1469,14 +1469,16 @@ typedef char eng_node_bytes_check[sizeof(node_t) == ENG_NODE_BYTES ? 1 : -1];   
  * budget unchanged: the space saved by indexing sum destinations goes to the schedule. */
 #define WIDE_GAIN (7680u - 4u * (ENG_MAX_CABLES - 255u) - 8u * (MAX_SUM - 160u) - 6u * (MAX_SRC - 320u))
 _Static_assert(MAX_IN < 32u && MAX_SUM < 1024u, "sum counts and indices fit inst_t");
-#define ENG_ARENA (ENG_ARENA_EXTRA + LINE_ARENA + 255u * ENG_BUF_BYTES + 129u * ENG_INST_BYTES + 1536u * 4u + 64u * ENG_NODE_BYTES \
+#define ENG_ARENA (ENG_ARENA_EXTRA + LINE_ARENA + 255u * ENG_BUF_BYTES + 129u * ARENA_INST_BUDGET + 1536u * 4u + 64u * ENG_NODE_BYTES \
                    + ENG_TABLE_BYTES_128 + WIDE_GAIN)
-#define ENG_ARENA_HOST (ENG_ARENA + (ENG_MAX_INST + 1u) * (sizeof(inst_t) > ENG_INST_BYTES ? (uint32_t)sizeof(inst_t) - ENG_INST_BYTES : 0u) \
+/* Wider pointers and at most one alignment gap per module's port table on a 64-bit host. */
+#define PORT_HOST_EXTRA ((ENG_MAX_INST * (MAX_IN + MAX_OUT) + ENG_MAX_MODULES) * (sizeof(esig_t *) - 4u))
+#define ENG_ARENA_HOST (ENG_ARENA + PORT_HOST_EXTRA + (ENG_MAX_INST + 1u) * (sizeof(inst_t) > ENG_INST_BYTES ? (uint32_t)sizeof(inst_t) - ENG_INST_BYTES : 0u) \
                         + (sizeof(node_t) > ENG_NODE_BYTES ? ENG_MAX_MODULES * ((uint32_t)sizeof(node_t) - ENG_NODE_BYTES) + 8u : 0u))
 static uint32_t eng_arena[ENG_ARENA_HOST / 4u] ENG_POOL __attribute__((aligned(8)));
 #define inst_pool ((inst_t *)eng_arena)           /* (the copies start the arena: a fixed address, as the old array's) */
 static uint32_t ar_lo, ar_hi, ar_ninst, ar_nnode, ar_npad;   /* bytes taken from the bottom and from the top; copies taken (the
-                                                              * spare too); nodes taken, and the bytes their alignment took */
+                                                              * spare too); nodes taken; host alignment and extra port bytes */
 
 static uint32_t arena_size = ENG_ARENA;     /* (a test may make it smaller, to reach a patch that does not fit) */
 /* the arena's bytes still free, counted as on the FM-1 (a copy as ENG_INST_BYTES) */
@@ -1527,6 +1529,25 @@ static node_t *arena_nodes(uint32_t n)
     ar_nnode = n;
     zero_words((void *)q, n * (uint32_t)sizeof(node_t));
     return (node_t *)q;
+}
+/* Keep the copies contiguous (IT_V, IT_LANE) and the first buffer directly after them.
+ * Take a module's port arrays together from the other end. bufs_place sets every slot. */
+static int arena_ports(const node_t *nd, const def_t *d)
+{
+    uint32_t stride = d->nin + d->nout, count = stride * nd->ninst;
+    if (4u * count > arena_free())
+        return 0;
+    uintptr_t top = (uintptr_t)eng_arena + ENG_ARENA_HOST - ar_hi;
+    uintptr_t base = (top - count * sizeof(esig_t *)) & ~(uintptr_t)(__alignof__(esig_t *) - 1u);
+    ar_hi += (uint32_t)(top - base);
+    ar_npad += (uint32_t)(top - base) - 4u * count;
+    for (uint32_t k = 0; k < nd->ninst; k++) {
+        inst_t *it = &inst_pool[nd->inst0 + k];
+        uintptr_t ports = base + k * stride * sizeof(esig_t *);
+        it->in = (const esig_t **)ports;
+        it->out = (esig_t **)(ports + d->nin * sizeof(esig_t *));
+    }
+    return 1;
 }
 /* a Delay's line, samples, from its length (Q16 ms, rounded to whole ms, 10..1900): the length's samples rounded up to an
  * even count (ping-pong halves it) and 60 more, so a time of the whole length fits; 700 ms: DELAY_LEN (modules.ts
@@ -3693,7 +3714,8 @@ static int bufs_place(const uint8_t *p, uint32_t len, uint8_t *pos, uint8_t *seg
                 if (!(inst_pool[nd->inst0 + v].in[j] = sum ? buf_take(&bs, (int32_t)k, buf_late(nd) ? BUF_FOREVER : (int32_t)k, LANE_OF(nd->inst0 + v)) : zero_buf))
                     return -6;
         }
-        nd->reuse = nd->multi_out = 0;             /* sums invalidate their own buffers in render_item */
+        nd->reuse = 0;                             /* sums invalidate their own buffers in render_item */
+        nd->multi_out = !DEFS[nd->type].nout;     /* no slot 0 for sig_forget on Output or Note Out */
         uint8_t gates = 0, basic = 1;
         for (j = 0; j < DEFS[nd->type].nout; j++) {   /* its outputs something reads (out_read) */
             if (!out_read(m, j))
@@ -4884,6 +4906,8 @@ int eng_load(const uint8_t *p, uint32_t len)
         for (k = 0; k < d->nin; k++)
             if (nd->input_map[k])
                 nd->side |= (uint16_t)(1u << k);
+        if (!arena_ports(nd, d))
+            return -8;
         for (k = 0; k < nd->ninst; k++) {
             inst_t *it = &inst_pool[nd->inst0 + k];
             it->eff = par_take(DEFS[nd->type].npar);

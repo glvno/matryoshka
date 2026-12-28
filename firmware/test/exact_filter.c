@@ -21,6 +21,10 @@ static int emit(const void *p, size_t n)
 
 typedef struct {
     node_t node;
+#ifdef PORT_HOST_EXTRA
+    const esig_t *in[FILTER_NIN];
+    esig_t *out[FILTER_NOUT];
+#endif
     int32_t params[FILTER_NPAR];
     esig_t input[ENG_BLOCK], cv[ENG_BLOCK], morph[ENG_BLOCK];
     esig_t output[FILTER_NOUT][ENG_BLOCK];
@@ -38,10 +42,14 @@ static inst_t *fixture_init(filter_fixture_t *f, uint32_t voice, uint32_t trial)
     f->node.grp = (uint8_t)(voice + 1u);
     E.grp[voice + 1u].pv0 = (uint8_t)(voice + 1u);
     it->eff = f->params;
-    for (k = 0; k < MAX_IN; k++)
+#ifdef PORT_HOST_EXTRA
+    it->in = f->in;
+    it->out = f->out;
+#endif
+    for (k = 0; k < FILTER_NIN; k++)
         it->in[k] = zero_buf;
     it->in[FILTER_I_IN] = f->input;
-    for (k = 0; k < MAX_OUT; k++)
+    for (k = 0; k < FILTER_NOUT; k++)
         it->out[k] = dummy_out;
     for (k = 0; k < FILTER_NPAR; k++)
         f->params[k] = EXACT_DEF(T_FILTER, k);

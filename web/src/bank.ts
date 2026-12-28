@@ -22,7 +22,7 @@ import type { BufferAllocation } from './signal-buffers';
 import { PatchRefused, sameBinary, storeFullText, type DeviceLink } from './device';
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
-import { DEVICE, deviceBudget, layout, PATCH_HALF, VERSION, withPatchCapacity, type BudgetStore } from './patchbin';
+import { compactPorts, DEVICE, deviceBudget, layout, PATCH_HALF, VERSION, withPatchCapacity, type BudgetStore } from './patchbin';
 import { orderWrites, roomFor, slotCost } from './store-slot';
 import { EXAMPLE_PRESETS, FM1_PRESETS, PRESETS } from './presets';
 import { BANK_SLOTS, holdsPatch, NAME_BYTES, SLOTS_MAX, slotLabel, usedSlots, type SlotInfo } from './protocol';
@@ -56,7 +56,7 @@ const STORE_OVER = 'matryoshka.bank-over';
  *  while to work out, and the Library rows ask again on every change) */
 const fitsKnown = new Map<string, boolean>();
 const fits = (p: Patch, allocation: BufferAllocation = 0, store: BudgetStore = 'assume'): boolean => {
-  const key = `${DEVICE.bytes}:${DEVICE.instances}:${allocation}${store}${JSON.stringify(p)}`;
+  const key = `${DEVICE.bytes}:${DEVICE.instances}:${compactPorts}:${allocation}${store}${JSON.stringify(p)}`;
   let ok = fitsKnown.get(key);
   if (ok === undefined) {
     ok = deviceBudget(p, allocation, store).fits;
@@ -115,7 +115,7 @@ const copyOf = (p: Patch): Patch => validatePatch(JSON.parse(JSON.stringify(p)),
 function reread(): Entry[] {
   let list = load();
   // Connecting older firmware must not move larger patches out of this browser's bank.
-  const misfit = withPatchCapacity(true, () => list.filter((e) => e.patch && !fits(e.patch, 0, 'spill')));
+  const misfit = withPatchCapacity(true, () => list.filter((e) => e.patch && !fits(e.patch, 0, 'spill')), true, true);
   const over = loadOver();
   for (const e of [...over, ...misfit]) if (!isSaved(e.name)) savePatch({ ...e.patch!, name: e.name });
   if (over.length) {
@@ -175,7 +175,7 @@ export function addToBank(p: Patch): string {
   const list = load();
   const had = list.some((e) => e.name === name);
   const err = withPatchCapacity(true, () => fits(copy, 0, 'spill') ? putEntry(list, { name, patch: copy })
-    : `"${name}" is a sandbox patch, too big for the FM-1, so it cannot go into the bank: Your patches keep it, marked SANDBOX`);
+    : `"${name}" is a sandbox patch, too big for the FM-1, so it cannot go into the bank: Your patches keep it, marked SANDBOX`, true, true);
   if (err) return err;
   save(list);
   return `"${name}" ${had ? 'updated in' : 'kept in'} the bank`;

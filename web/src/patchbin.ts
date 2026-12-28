@@ -1741,9 +1741,12 @@ export const LINES = {
 } as const;
 /** a Delay's line, bytes, from its length (modules.ts delayLine; engine.c dly_samples) */
 export const delayBytes = (ms: number): number => lineBytes(2 * delayLine(ms));
-/** bytes of one module copy (engine.c inst_t, ENG_INST_BYTES), one signal buffer (ENG_BUF_BYTES: 128 samples of 4 bytes) and
+/** bytes of one fixed-port module copy, one signal buffer (ENG_BUF_BYTES: 128 samples of 4 bytes) and
  * one parameter value in the FM-1's memory */
 export const INST_BYTES = 264, BUF_BYTES = 512, PAR_BYTES = 4;
+/** Compact inst_t excludes the port arrays. The spare has no ports. */
+const COMPACT_INST_BYTES = 152, PORT_BYTES = 4;
+export let compactPorts = false;
 /** bytes of one module in the FM-1's memory (engine.c node_t, ENG_NODE_BYTES): its settings and connections, taken from the
  * arena per module since #721 (the fixed table of 64 they had before is part of the arena now) */
 export const NODE_BYTES = 92;
@@ -1775,8 +1778,9 @@ export const DEVICE = {
   sums: 512, sources: 640, // engine.c MAX_SUM, MAX_SRC
   memory: ARENA + LINE_LOW, arps: 2, harms: 2, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: MAX_PATCH_BYTES,
 };
-/** Budget for the connected FM-1; use the latest limits when disconnected. */
-export function setPatchCapacity(wide: boolean, packed = true): void {
+/** Budget for the connected FM-1. Without an explicit capability, charge the full fixed port arrays. */
+export function setPatchCapacity(wide: boolean, packed = true, compact = false): void {
+  compactPorts = wide && compact;
   DEVICE.instances = packed ? 383 : COPIES_1_45;
   ARENA = wide ? WIDE_ARENA : LEGACY_ARENA;
   LINE_LOW = wide ? 0 : LEGACY_LOW;
@@ -1787,11 +1791,11 @@ export function setPatchCapacity(wide: boolean, packed = true): void {
   DEVICE.bytes = wide ? MAX_PATCH_BYTES : PATCH_HALF;
 }
 /** Count or encode for another FM-1 or the offline bank. Never hold that budget across a MIDI wait. */
-export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true): T {
-  const wasWide = DEVICE.bytes === MAX_PATCH_BYTES, wasPacked = DEVICE.instances > COPIES_1_45;
-  if (wide === wasWide && packed === wasPacked) return read();
-  setPatchCapacity(wide, packed);
-  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked); }
+export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true, compact = false): T {
+  const wasWide = DEVICE.bytes === MAX_PATCH_BYTES, wasPacked = DEVICE.instances > COPIES_1_45, wasCompact = compactPorts;
+  if (wide === wasWide && packed === wasPacked && (wide && compact) === wasCompact) return read();
+  setPatchCapacity(wide, packed, compact);
+  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked, wasCompact); }
 }
 
 export type BudgetKey = keyof typeof DEVICE;
@@ -1935,16 +1939,23 @@ export const KEY_ROUTING_BYTES = 8040;
 function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBudget {
   const modules: LineUse[] = [];
   const sizes: number[] = [];
+  let copiesBytes = (pool.instances + 1) * (compactPorts ? COMPACT_INST_BYTES : INST_BYTES);
   for (const m of p.modules) {
-    if (!LINE_TYPES.includes(m.type)) continue;
+    const line = LINE_TYPES.includes(m.type);
+    if (!compactPorts && !line) continue;
+    const n = ninst(m.id);
+    if (compactPorts) {
+      const def = DEFS[m.type];
+      copiesBytes += n * (def.inputs.length + def.outputs.length) * PORT_BYTES;
+    }
+    if (!line) continue;
     const one = m.type === 'delay' ? delayBytes(m.params.length ?? DELAY_LENGTH_DEFAULT) : m.type === 'stutil' ? stutilBytes(m.params) : FIXED_LINE[m.type];
     if (!one) continue;   // (a Stereo utility without delays: no line)
-    const n = ninst(m.id);
     for (let k = 0; k < n; k++) sizes.push(one);
     modules.push({ id: m.id, type: m.type, copies: n, bytes: one * n });
   }
   const lines = sizes.reduce((a, b) => a + b, 0);
-  const copiesBytes = (pool.instances + 1) * INST_BYTES, buffersBytes = (pool.physicalBuffers ?? pool.buffers) * BUF_BYTES, paramsBytes = pool.params * PAR_BYTES;
+  const buffersBytes = (pool.physicalBuffers ?? pool.buffers) * BUF_BYTES, paramsBytes = pool.params * PAR_BYTES;
   const nodes = p.modules.length, nodesBytes = nodes * NODE_BYTES;
   const tablesBytes = (nodes + p.modules.filter((m) => m.type === 'output').length + 3) & ~3;
   // engine.c key_memory_t: bounded queues and transient chord/entry state, allocated only by chained routes.

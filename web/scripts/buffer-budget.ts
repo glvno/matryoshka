@@ -4,7 +4,7 @@ import { recoveredLines } from '../src/test-buffer-budget';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { PRESETS, make } from '../src/presets';
-import { ARENA, BUF_BYTES, deviceBudget, deviceBuffers, encodePatch, lineBudget, linePlace, poolUse } from '../src/patchbin';
+import { ARENA, BUF_BYTES, deviceBudget, deviceBuffers, encodePatch, lineBudget, linePlace, poolUse, setPatchCapacity } from '../src/patchbin';
 import { deviceView } from '../src/poly';
 import { signalBuffers } from '../src/signal-buffers';
 import { withParts } from '../src/test-poly';
@@ -68,7 +68,9 @@ for (const input of ['assign', 'unison', 'priority']) {
 }
 // A deliberately long, cheap signal chain leaves little simultaneous work but many logical values.
 // Four effect lines exercise the actual placement limit, independently of the CPU estimate.
-fixtures.push(['recovered-lines', recoveredLines()]);
+// Keep the lines tight enough to require the one-core allocation even with compact ports.
+fixtures.push(['recovered-lines', recoveredLines(900)]);
+setPatchCapacity(true, true, true);
 const report = fixtures.map(([name, p], i) => {
   const { patch, groups } = deviceView(p, true);
   const count = signalBuffers(patch, groups), separate = signalBuffers(patch, groups, true);

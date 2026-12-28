@@ -35,7 +35,7 @@ static void wave_pairs(void)
     for (w1 = 0; w1 < 8; w1++) for (w2 = 0; w2 <= 8; w2++)
     for (odd = 0; odd < 2; odd++) for (mode = 0; mode < 8; mode++, trial++) {
         node_t node = {0};
-        inst_t it = {0};
+        inst_t it = EXACT_INST;
         int32_t params[PD_NPAR];
         uint32_t b, i;
         for (i = 0; i < PD_NPAR; i++) params[i] = EXACT_DEF(T_PD, i);

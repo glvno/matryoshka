@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **FM-1:** Patches with many modules or voices can fit in less memory. Connect the updated FM-1 to see the extra room in the editor.
+
 - **Oracle V** keeps its five voices and default sound. Turn up **Vintage** for drift and differences between voices. Turn **Filter Rev** down to blend from the Ladder to the Multimode filter. You can also set four chord intervals for unison, adjust the pitch bend range and shape how velocity and aftertouch respond.
 
 - **FM-1:** Some patches with little memory left can keep a two-core execution plan. See the [scheduler rule](docs/ledger/engine.md#D-1145).

@@ -5,10 +5,29 @@ import { bufferAllocation } from './signal-buffers';
 import { DEFS } from './modules';
 import { addModule, connect } from './patch';
 import { recoveredLines, tightDelays } from './test-buffer-budget';
-import { BUF_BYTES, deviceBudget, encodePatch, lineBudget } from './patchbin';
+import { BUF_BYTES, deviceBudget, encodePatch, lineBudget, withPatchCapacity } from './patchbin';
 import { CMD, parseInfo } from './protocol';
 
 describe('signal-buffer allocation rule', () => {
+  it('admits longer lines only with both compact ports and buffer sharing, without changing the binary', () => {
+    const p = recoveredLines(900);
+    const read = () => lineBudget(p, 1);
+    const fixed = read(), binary = encodePatch(p, true);
+    expect(fixed.fits).toBe(false);
+    expect(() => encodePatch(p, false, 0, 1)).toThrow('over the FM-1 budget');
+    withPatchCapacity(true, () => {
+      const b = deviceBudget(p, 1);
+      expect(b.fits).toBe(true);
+      expect(b.lines.max).toBe(fixed.max);
+      expect(b.playbackLines).toEqual(b.lines);
+      expect(lineBudget(p).fits).toBe(false);
+      expect(encodePatch(p, false, 0, 1)).toEqual(binary);
+      expect(withPatchCapacity(true, read)).toEqual(fixed);
+      expect(withPatchCapacity(false, read, true, true).copiesBytes).toBe(fixed.copiesBytes);
+      expect(read()).toEqual(b.lines);
+    }, true, true);
+    expect(read()).toEqual(fixed);
+  });
   it('keeps a two-core plan for long delays, then falls back without losing the delays', () => {
     const normal = deviceBudget(tightDelays(500), 1);
     const tight = deviceBudget(tightDelays(850), 1);

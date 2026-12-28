@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "../src/engine.c"
+#include "exact_defaults.h"
 #include "../src/div64.c"
 
 static uint64_t rs = 88172645463325252ull;
@@ -59,7 +60,7 @@ static long exp2_check(long cases)
 static int single_outputs(void)
 {
     int32_t a[128], b[128], reference[MATH_NOUT][128], actual[128], par[MATH_NPAR];
-    inst_t full = {0}, one = {0};
+    inst_t full = EXACT_INST, one = EXACT_INST;
     node_t node = {0};
     uint32_t kind, trial, j, i, n, count;
     full.in[0] = one.in[0] = a;

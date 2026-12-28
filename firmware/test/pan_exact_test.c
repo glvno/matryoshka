@@ -9,7 +9,7 @@ int main(void)
     esig_t input[ENG_BLOCK], position[ENG_BLOCK], left[ENG_BLOCK], right[ENG_BLOCK];
     int32_t params[PAN_NPAR] = {0};
     node_t node = {0};
-    inst_t it = {0};
+    inst_t it = {.in = (const esig_t *[PAN_NIN]){0}, .out = (esig_t *[PAN_NOUT]){0}};
     uint32_t mode, n, i, seed = 123456789u, checks = 0;
     static const int32_t edges[] = {-2 * ENG_ONE, -ENG_ONE - 1, -ENG_ONE, -1, 0, 1, ENG_ONE, ENG_ONE + 1, 2 * ENG_ONE};
     int32_t base;

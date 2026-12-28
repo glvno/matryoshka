@@ -681,6 +681,10 @@ export const FEATURE27_SCENES = 2;
 /** INFO byte 27 bit 2 (feature bit 50): the FM-1 says its controls layout (#552) in INFO's flags bit 4 (Info.layout): each
  *  layout has its own firmware image (D-1962), so it says which image runs */
 export const FEATURE27_LAYOUT = 4;
+/** INFO bit 51: module copies reserve only their type's input and output slots. */
+export const FEATURE27_COMPACT_PORTS = 8;
+export const hasCompactPorts = (info: Info | null): boolean =>
+  !!info && !!(info.features27 & FEATURE27_COMPACT_PORTS) && widePatches(info);
 /** INFO byte 25 bit 0 (#1202 K2, D-1062): a top-level card with a Steps track inside is that track's device (SEQ, the
  *  environment, P-locks, SEL); the editor sends a patch with such a card only to firmware with it (pages.ts holdsTrackCard) */
 export const FEATURE25_TRACK_CARD = 1;

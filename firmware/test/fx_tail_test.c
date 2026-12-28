@@ -12,6 +12,8 @@ static int fails;
 #define CHECK(c, why) do { if (!(c)) { fprintf(stderr, "FAIL: %s\n", why); fails++; } } while (0)
 static node_t node;
 static inst_t inst;
+static const esig_t *in[MAX_IN];
+static esig_t *out[MAX_OUT];
 static int32_t effective[32], input[ENG_BLOCK], left[ENG_BLOCK], right[ENG_BLOCK];
 static int16_t line[DELAY_LEN];
 /* the effect under test (effect 0, run 0): render() copies it into the engine's rack and back */
@@ -28,6 +30,8 @@ static stage_t *setup(uint32_t type)
     memset(line, 0, sizeof line);
     node.type = (uint8_t)type;
     inst.eff = effective;
+    inst.in = in;
+    inst.out = out;
     for (i = 0; i < DEFS[type].npar; i++) effective[i] = def_pdef(&DEFS[type], i);
     for (i = 0; i < MAX_IN; i++) inst.in[i] = zero_buf;
     for (i = 0; i < MAX_OUT; i++) inst.out[i] = dummy_out;

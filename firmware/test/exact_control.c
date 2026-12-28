@@ -21,7 +21,7 @@ static void quantizer(void)
     static const int32_t edges[] = {INT32_MIN, -(1 << 27), -65537, -65536, -32769, -32768, -1,
                                     0, 1, 32767, 32768, 65535, 65536, (1 << 27), INT32_MAX};
     node_t node = {0};
-    inst_t it = {0};
+    inst_t it = EXACT_INST;
     esig_t input[ENG_BLOCK], output[ENG_BLOCK];
     int32_t params[QUANT_NPAR] = {0};
     uint32_t b, i, seed = 0x81274315u;
@@ -46,7 +46,7 @@ static void sequencer(uint32_t trial)
     static uint8_t events[4096][3];
     esig_t clock[ENG_BLOCK], reset[ENG_BLOCK], transpose[ENG_BLOCK], output[4][ENG_BLOCK];
     int32_t params[STEPS_NPAR];
-    inst_t it = {0};
+    inst_t it = EXACT_INST;
     node_t node = {0};
     uint32_t b, i, j;
     memset(&E, 0, sizeof E);

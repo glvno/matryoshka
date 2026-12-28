@@ -68,7 +68,7 @@ static void alone(uint32_t trial)
     static uint8_t events[4096][3];
     esig_t clock[ENG_BLOCK], reset[ENG_BLOCK], transpose[ENG_BLOCK], output[STEPS_NOUT][ENG_BLOCK];
     int32_t params[STEPS_NPAR];
-    inst_t it = {0};
+    inst_t it = EXACT_INST;
     node_t node = {0};
     uint32_t b, i, j, seed = 0x5eed0000u + trial * 7919u;
     int running = 0, ext = 0;
