@@ -240,13 +240,6 @@ static int sl_room(uint32_t id, uint32_t len)
     return sl_space(id, len) && !(smp_mask >> id & 1u);
 }
 
-/* pl_commit can change the patch's length. If the result could be too large to save, protect this slot's links
- * as well as the others' from an in-place edit (pl_shared). A one-sector result can still fit. */
-static uint32_t sl_commit_owner(uint32_t id)
-{
-    return sl_room(id, M1_PATCH_MAX) ? id : M1_SLOTS;
-}
-
 /* The fields first, magic last: a cut in the fields leaves no magic, not a record with half a name. */
 static int sl_program(uint32_t s, const sl_hdr_t *h, const uint8_t *p, uint32_t len, const uint8_t *ext, uint32_t extn)
 {
