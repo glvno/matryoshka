@@ -36,11 +36,9 @@ static inline void *fl_far(void *p) { void *volatile q = p; return q; }
 #define T4_CNT          REG32(0x10804u)            /* TIMER4, 24 MHz free-running */
 
 #define FL_XIP(off)     FM1_XIP(off)              /* fm1_xip.h */
-#define FL_FONT_LO      0x00093000u                /* Matryoshka (#602, D-184): the font area's first run, 4 sectors (src/font_area.c;
-                                                    * its second, 0xD0000 .. 0xD2FFF, is in Felucca's store, its third in the globals) */
-#define FL_DATA_LO      0x00097000u                /* Felucca main store */
+#define FL_DATA_LO      0x00097000u                /* end of encrypted app, start of main store */
 #define FL_DATA_HI      0x000E0000u
-#define FL_GLOB_LO      0x000FC000u                /* Felucca superblock / globals (Matryoshka #602: the font area's third run) */
+#define FL_GLOB_LO      0x000FC000u                /* Felucca superblock / globals (the font area's second run) */
 #define FL_GLOB_HI      0x000FF000u
 #define FL_OTA_LO       0x000E0000u                /* M-UPGRADE loader staging, ota.c */
 #define FL_OTA_HI       0x000E5000u
@@ -55,11 +53,9 @@ static inline void *fl_far(void *p) { void *volatile q = p; return q; }
  * the 1 MiB part ignores the high address bits, so a wrapped range lands low. */
 #define FL_IN(off, n, lo, hi) ((uint32_t)(off) >= (lo) && (uint32_t)(off) <= (hi) && \
                                (uint32_t)(n) <= (hi) - (uint32_t)(off))
-/* The font area's first run with Felucca's own store above it (projects, user samples; settings; the font area's second
- * run), the autosave and the FM6 voice bank (one range), and the factory region with Felucca's globals right above it
- * (one range: FL_FACT_HI is FL_GLOB_LO; the globals hold the font area's third run; a fourth test does not fit
- * .ram_text). Never 0xE8000 .. 0xE9FFF (the stock firmware's VM and Bluetooth address) or the key sector 0xFF000. */
-#define FL_STORE_OK(off, n) (FL_IN(off, n, FL_FONT_LO, FL_DATA_HI) || FL_IN(off, n, FL_FACT_LO, FL_GLOB_HI) || \
+/* Main store (including the first font run), autosave and voice bank, factory region and globals (second font run).
+ * Never the app, 0xE8000 .. 0xE9FFF (stock VM and Bluetooth address) or the key sector 0xFF000. */
+#define FL_STORE_OK(off, n) (FL_IN(off, n, FL_DATA_LO, FL_DATA_HI) || FL_IN(off, n, FL_FACT_LO, FL_GLOB_HI) || \
                              FL_IN(off, n, FL_AUTO_LO, FL_VBANK_HI))
 /* Where the RAM driver may erase / program. The app build allows only its own
  * data regions; the update loader (firmware/loader) defines its own window. */
@@ -251,11 +247,11 @@ static RAMFN int fl_read_ram(uint32_t off, uint8_t *dst, uint32_t n)   /* 0x0B f
 static void fl_plain_window_init(void)
 {
     SFCENC_CON &= (uint8_t)~2u;
-    SFCENC_UNENC_L = FL_XIP(0x93000u);            /* 0x0208F000 */
+    SFCENC_UNENC_L = FL_XIP(FL_DATA_LO);          /* 0x02093000 */
     SFCENC_UNENC_H = 0x07FFFFFFu;
     SFCENC_CON |= 2u;
     __asm__ volatile("cli" ::: "memory");
-    fl_inval(0x93000u, 0x100000u - 0x93000u);     /* drop any decrypted lines */
+    fl_inval(FL_DATA_LO, 0x100000u - FL_DATA_LO); /* drop any decrypted lines */
     __asm__ volatile("csync\n\tsti" ::: "memory");
 }
 

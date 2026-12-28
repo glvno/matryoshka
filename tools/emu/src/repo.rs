@@ -33,6 +33,11 @@ pub fn set_factory(path: PathBuf) {
     FACTORY.set(path).expect("the factory region is named once");
 }
 
+/// The screen font generated alongside this checkout's firmware, not the published editor's bundle.
+pub fn font() -> Vec<u8> {
+    read(&ROOT.join("firmware/src/font_area.bin"))
+}
+
 /// The factory region's image (`--factory`, else the checkout's web/public/firmware/matryoshka-factory.bin), its
 /// header said on stderr (firmware/src/factory.c: magic "MFC1", u8 layout at 4, u16 version at 6, u32 set at 8, u16
 /// patches at 20)

@@ -7,7 +7,7 @@
 	.globl _start
 _start:
 	goto 1f
-	.ascii "FELUCCA-LOADER-1"	/* 16 bytes: Felucca recognises its loader in a package by this */
+	.ascii "FELUCCA-LOADER-1:97000"	/* old 16-byte prefix, then the exact flash.bin size */
 	.balign 2
 1:	cli
 	sp = _stack_top

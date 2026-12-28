@@ -5,11 +5,13 @@ its boot code read (#264) and its pin to one USB location, the test rig's (#698,
 No device and no MIDI library needed. M-VAVE's Official Open is not in the repository (licence): FM1_OPEN_FILE names a
 local copy (its .fwsc or the Workbench page) for the one test that needs it.
   python3 tools/fm1_install_test.py"""
+import binascii
 import hashlib
 import json
 import re
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -90,7 +92,8 @@ def parked(text):
 
 class Packages(unittest.TestCase):
     def test_v15_is_the_v15_target(self):
-        product, image, target, wide = fi.load_package(V15, False)
+        product, image, target, wide, extended, font = fi.load_package(V15, False)
+        self.assertEqual((extended, font), (False, None))
         self.assertFalse(wide)
         self.assertEqual((product, target), ("FM-1_015", "v15"))
 
@@ -118,10 +121,101 @@ class Packages(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FM1_OPEN_FILE"), "FM1_OPEN_FILE not set")
     def test_mvave_official_open(self):
-        product, image, target, wide = fi.load_package(os.environ["FM1_OPEN_FILE"], False)
+        product, image, target, wide, extended, font = fi.load_package(os.environ["FM1_OPEN_FILE"], False)
+        self.assertEqual((extended, font), (False, None))
         self.assertFalse(wide)
         self.assertRegex(product, r"^FM-1_8\d{6}$")
         self.assertEqual(target, "open")
+
+
+class ExtendedPackages(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.stem = os.path.join(self.d.name, "matryoshka")
+        self.pkg = self.stem + ".fwsc"
+        self.product = "FM-1_7000000"
+        with open(fi.EXTENDED_FONT_BIN, "rb") as f:
+            self.font = f.read()
+
+    def make(self, size=0x97000, marker=b"FELUCCA-LOADER-1:97000", record=False):
+        # Construct the directory independently: the production packer won't emit unsafe combinations.
+        flash = bytearray(size)
+        if record:
+            flash[0x93F06:0x93F08] = b"AT"
+            struct.pack_into("<H", flash, 0x93F00, fi.crc16(flash[0x93F02:0x93F50]))
+        ota = (bytes(0x50) + marker).ljust(512, b"\xff")
+        directory = bytearray()
+        for typ, off, data in ((0, 0x400, flash), (100, 0x400 + size, ota)):
+            e = bytearray(0x50)
+            struct.pack_into("<H2xH2xII", e, 0, typ, binascii.crc_hqx(data, 0), off, len(data))
+            directory += fi.jl_dec(e)
+        hdr = bytearray(0x40)
+        struct.pack_into("<HIH", hdr, 2, fi.crc16(directory), 0x400 + size + len(ota), 2)
+        struct.pack_into("<H", hdr, 0, fi.crc16(hdr[2:]))
+        logical = (fi.jl_dec(hdr) + directory).ljust(0x400, b"\xff")
+        raw = bytearray()
+        for i, ch in enumerate(self.product.ljust(20, "\0")):
+            raw += logical[i * 47:(i + 1) * 47]
+            raw.append(ord(ch) + i + 1 if ch != "\0" else 0x7D)
+        raw += logical[20 * 47:]
+        raw += flash
+        raw += ota
+        with open(self.pkg, "wb") as f:
+            f.write(raw)
+        return dict(product=self.product, font=fi.font_image_id(self.font), patchBytes=7680,
+                    sha256=hashlib.sha256(raw).hexdigest(), size=len(raw))
+
+    def sidecar(self, meta):
+        with open(self.stem + ".json", "w") as f:
+            json.dump(meta, f)
+
+    def test_both_sizes_select_their_own_font(self):
+        self.sidecar(self.make())
+        product, image, target, wide, extended, font = fi.load_package(self.pkg, False)
+        self.assertEqual((product, target, wide, extended, font[1][5]), (self.product, None, True, True, 6))
+        self.assertEqual(font[1], self.font)
+        self.assertEqual(fi.load_package(OURS, False)[5][1][5], 10)
+
+    def test_larger_requires_matching_sidecar_and_font_even_with_force(self):
+        meta = self.make()
+        with self.assertRaises(fi.InstallError):
+            fi.load_package(self.pkg, True)
+        with open(fi.FONT_BIN, "rb") as f:
+            old = f.read()
+        with open(self.stem + "-font.bin", "wb") as f:
+            f.write(old)
+        for wrong in (dict(font=fi.font_image_id(old)), dict(font=None), dict(sha256="stale"),
+                      dict(product="FM-1_7014600"), dict(size=1)):
+            self.sidecar({**meta, **wrong})
+            with self.assertRaises(fi.InstallError, msg=wrong):
+                fi.load_package(self.pkg, True)
+
+    def test_intermediate_sizes_and_wrong_loaders_are_not_packages(self):
+        for size, marker in ((0x94000, fi.EXTENDED_MARK), (0x98000, fi.EXTENDED_MARK),
+                             (0x97000, fi.LOADER_MARK), (0x93000, fi.EXTENDED_MARK)):
+            self.sidecar(self.make(size, marker))
+            with self.assertRaises(fi.InstallError) as e:
+                fi.load_package(self.pkg, True)
+            self.assertEqual(e.exception.code, "badpkg")
+
+    def test_old_loader_must_not_see_an_update_record_in_app_bytes(self):
+        self.sidecar(self.make(record=True))
+        with self.assertRaisesRegex(fi.InstallError, "downgrade"):
+            fi.load_package(self.pkg, True)
+
+    def test_damage_is_rejected_even_when_the_sidecar_matches(self):
+        meta = self.make()
+        with open(self.pkg, "rb") as f:
+            raw = bytearray(f.read())
+        for offset in (9, 0x90, 0x94000, -1):
+            raw[offset] ^= 1
+            with open(self.pkg, "wb") as f:
+                f.write(raw)
+            self.sidecar(dict(meta, sha256=hashlib.sha256(raw).hexdigest()))
+            with self.assertRaises(fi.InstallError):
+                fi.load_package(self.pkg, True)
+            raw[offset] ^= 1
 
 
 class Target(unittest.TestCase):
@@ -134,6 +228,44 @@ class Target(unittest.TestCase):
             self.written = True
         self.up.write = write
         self.up.verify = lambda product, step: product
+
+    def test_extended_requires_bridge_before_staging_or_resuming(self):
+        self.up.check = lambda *a: self.fail("started staging")
+        for text in ("FM-1_7013999", "FM-1_717", "FM-1_900", "FM-1_015", "FM-1_8000014",
+                     "ota-FM-1_700", "ota-FM-1_900", "ota-FM-1_015"):
+            dev = parked(text) if text.startswith("ota-") else running(text)
+            with self.assertRaisesRegex(fi.InstallError, "1.46.0") as e:
+                self.up.install(dev, b"", "FM-1_7000000", extended=True)
+            self.assertEqual(e.exception.code, "otherloader")
+            self.assertTrue(dev.link.closed)
+            self.assertFalse(self.written)
+
+    def test_loader_checked_again_after_staging_and_on_recovery(self):
+        product = "FM-1_7000000"
+        for extended, wrong, right in ((True, "ota-FM-1_700", "ota-FM-1_701"),
+                                       (False, "ota-FM-1_701", "ota-FM-1_700")):
+            self.written = False
+            self.up.check = lambda *a: parked(wrong)
+            with self.assertRaises(fi.InstallError):
+                self.up.install(running("FM-1_7014000"), b"", product, extended=extended)
+            self.assertFalse(self.written)
+            self.up.install(parked(right), b"", product, extended=extended)
+            self.assertTrue(self.written)
+
+    def test_dev_needs_evidence_of_new_firmware(self):
+        for fmt, length in ((82, 33), (83, 29), (83, 33)):
+            dev = running("FM-1_7000000")
+            dev.link = WideLink(None)
+            dev.link.info = bank_info(83, 48)[:length]
+            dev.link.info[8] = fmt
+            self.up.check = lambda *a: parked("ota-FM-1_701")
+            if fmt == 83 and length == 33:
+                self.up.install(dev, b"", "FM-1_7000000", extended=True)
+                self.assertTrue(self.written)
+            else:
+                with self.assertRaises(fi.InstallError):
+                    self.up.install(dev, b"", "FM-1_7000000", extended=True)
+                self.assertFalse(self.written)
 
     def test_loader_fits_open(self):
         self.assertTrue(fi.loader_fits("ota-FM-1_015", "FM-1_8000014"))
@@ -461,10 +593,13 @@ class Bank(unittest.TestCase):
     def test_stale_sidecar_does_not_permit_a_downgrade(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, 'dev.fwsc')
-            with open(os.path.join(folder, 'dev.json'), 'w') as f:
-                json.dump(dict(patchBytes=7680, sha256=hashlib.sha256(b'new').hexdigest()), f)
-            self.assertTrue(fi.wide_package(path, b'new'))
-            self.assertFalse(fi.wide_package(path, b'old'))
+            shutil.copy(OURS, path)
+            with open(path, "rb") as f:
+                digest = hashlib.sha256(f.read()).hexdigest()
+            for checksum, wide in ((digest, True), (hashlib.sha256(b"other").hexdigest(), False)):
+                with open(os.path.join(folder, 'dev.json'), 'w') as f:
+                    json.dump(dict(patchBytes=7680, sha256=checksum), f)
+                self.assertEqual(fi.load_package(path, False)[3], wide)
 
     def test_which_packages(self):
         self.assertTrue(fi.small_bank_package("FM-1_7012600"))
@@ -804,12 +939,12 @@ class RigPin(RigFakes, unittest.TestCase):
         for named in (f"{fid:08x}", f"{fid:08X}", fid):
             with open(os.path.join(d, "matryoshka.json"), "w") as f:
                 json.dump({"font": named}, f)
-            self.assertEqual(fi.package_font(pkg), (beside, font), named)
+            self.assertEqual(fi.package_font(pkg, fi.package_meta(pkg), 10), (beside, font), named)
         for wrong in ("0badf00d", 0x0badf00d, "nope", "0x528f19", 1 << 32, -1, True, [fid]):
             with open(os.path.join(d, "matryoshka.json"), "w") as f:
                 json.dump({"font": wrong}, f)
             with self.assertRaises(fi.InstallError, msg=repr(wrong)):
-                fi.package_font(pkg)
+                fi.package_font(pkg, fi.package_meta(pkg), 10)
 
     def test_nothing_at_the_location(self):
         usb = self.usb((OWNER, "FM-1_7011000", MARK))

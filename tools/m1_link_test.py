@@ -58,6 +58,43 @@ class FakeFM1:
             sys.exit(f"FM-1: bad offset or size (aux {p[3]})")
 
 
+class FontInstall(unittest.TestCase):
+    def setUp(self):
+        import fm1_install
+        self.images = []
+        for path in (fm1_install.FONT_BIN, fm1_install.EXTENDED_FONT_BIN):
+            with open(path, "rb") as f:
+                self.images.append(f.read())
+        self.commands = []
+
+    def ask(self, msg, want, wait=0.8):
+        if msg.data[3] == 0x01:
+            return bytes(20) + bytes([1]) + self.img[12:16]
+        sector = want[1]
+        self.commands.append(("sum", sector))
+        return bytes([sector, 1]) + m1_link.sector_sum(self.img, sector).to_bytes(2, "little")
+
+    def ack(self, msg, cmd, wait):
+        self.commands.append(("ack", m1_link.unpack7(msg.data[4:])[0]))
+
+    def test_resume_uses_only_the_running_firmwares_sectors(self):
+        for self.img, count in zip(self.images, (10, 6)):
+            self.commands.clear()
+            m1_link.font_install(self)
+            self.assertEqual(self.commands, [("ack", 1), *(("sum", s) for s in range(count)), ("ack", 4)])
+
+    def test_mismatch_or_damaged_font_never_erases_the_header(self):
+        self.img = self.images[1]
+        for offset in (5, 8, 16, -1):
+            damaged = bytearray(self.img)
+            damaged[offset] ^= 1
+            with self.assertRaises(SystemExit):
+                m1_link.font_install(self, damaged)
+        with self.assertRaises(SystemExit):
+            m1_link.font_install(self, self.images[0])
+        self.assertFalse(self.commands)
+
+
 class Bank(unittest.TestCase):
     def run_bank(self, fm1, *a, answer="y"):
         out, asked = [], []

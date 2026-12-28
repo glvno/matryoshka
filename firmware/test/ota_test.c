@@ -18,6 +18,7 @@ static uint8_t *img;                     /* the logical image the host serves */
 static uint32_t img_len;
 static uint8_t pend[700];                /* the reply waiting for ota_frame_get (7-bit bytes between F0 and F7) */
 static uint32_t pend_n, now, committed;
+static uint32_t erases, finish;
 static uint32_t addrs[64], naddr;
 static uint8_t head_reply[80];           /* the last cmd 0x12 answer (decoded), head_n its length */
 static uint32_t head_n;
@@ -27,7 +28,7 @@ static int ota_frame_get(const uint8_t **p, uint32_t *n) { if (!pend_n) return 0
 static void ota_frame_done(void) { pend_n = 0; }
 static uint32_t ota_now_ms(void) { return now++; }
 static void ota_idle(void) {}
-static int ota_erase(uint32_t off) { memset(flash + off, 0xFF, 0x1000); return 0; }
+static int ota_erase(uint32_t off) { erases++; memset(flash + off, 0xFF, 0x1000); return 0; }
 static int ota_prog(uint32_t off, const void *p, uint32_t n)
 {
     const uint8_t *s = p;
@@ -60,6 +61,8 @@ static int ota_wire_send(const uint8_t *p, uint32_t n)
     if (d < 15u || m[2] != 0x30)
         return 0;
     addr = ota_rd32(m + 7);
+    if (addr == 0xF0000000u)
+        finish++;
     len = ota_rd16(m + 11);
     if (naddr < 64u)
         addrs[naddr++] = addr;
@@ -179,9 +182,10 @@ static void run(const char *what, uint8_t *im, uint32_t n, const uint8_t *head, 
     memset(flash, 0xFF, sizeof flash);
     memcpy(flash, head, 0x4000);
     img = im, img_len = n, naddr = 0, committed = 0, pend_n = 0, now = 0;
+    erases = 0;
     rc = ota_session();
     staged = flash[OTA_AREA] != 0xFFu || flash[OTA_RES] != 0xFFu;
-    if (rc != want || (want == 0) != (committed && staged) || (want && staged)) {
+    if (rc != want || (want == 0) != (committed && staged) || (want && (staged || erases || committed))) {
         printf("FAIL %s: rc %d (want %d), committed %u, staging area %s\n", what, rc, want, committed, staged ? "written" : "empty");
         fails++;
         return;
@@ -192,6 +196,124 @@ static void run(const char *what, uint8_t *im, uint32_t n, const uint8_t *head, 
         return;
     }
     printf("ok   %s: %s\n", what, rc ? (rc == -5 ? "refused (-5), nothing erased" : "refused (-15), nothing erased") : "staged and committed");
+}
+
+/* Step 2 runs the actual portable loader over the same wire and simulated NOR. */
+static uint32_t cut, writes;
+static int ldr_fread(uint32_t off, void *p, uint32_t n) { return ota_fread(off, p, n); }
+static int ldr_erase(uint32_t off)
+{
+    if (off < 0x4000u || off >= 0x97000u || (off & 0xFFFu))
+        abort();
+    return ota_erase(off);
+}
+static int ldr_prog(uint32_t off, const void *p, uint32_t n)
+{
+    if (!((off == OTA_RES || off == 0xE8F00u) && n == 2) &&
+        (off < 0x4000u || off >= 0x97000u || (off & 255u) || n != 256))
+        abort();
+    writes++;
+    if (off == cut) {
+        ota_prog(off, p, n / 2);
+        return -1;
+    }
+    return ota_prog(off, p, n);
+}
+static void ldr_record_clear(void) { committed = 0; }
+static void ldr_progress(uint32_t done, uint32_t total) { (void)done; (void)total; }
+#include "../loader/ldr_core.c"
+
+static void check(const char *what, int ok)
+{
+    printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+    fails += !ok;
+}
+
+/* Exercise both package generations even after the bundled .fwsc is replaced. Keep the
+ * original app bytes, move flash.bin after the package and pad its new tail. The marker
+ * fixtures test staging only; step 2 runs ldr_core.c, never the fixture's loader bytes. */
+static uint8_t *fixture(const uint8_t *src, uint32_t n, uint32_t len)
+{
+    uint8_t *m = malloc(n + len);
+    memcpy(m, src, n);
+    ota_jl_enc(m, 0x40);
+    uint32_t count = ota_rd16(m + 8);
+    for (uint32_t i = 0; i < count; i++) {
+        uint8_t *e = m + 0x40 + 0x50 * i;
+        ota_jl_enc(e, 0x50);
+        uint8_t *data = m + ota_rd32(e + 8);
+        if (!ota_rd16(e)) {
+            memset(m + n, 0xA5, len);
+            memcpy(m + n, data, OTA_FL_LEN);
+            ota_wr32(e + 8, n);
+            ota_wr32(e + 12, len);
+            ota_wr16(e + 4, ota_crc16(m + n, len, 0));
+        } else if (ota_rd16(e) == 100) {
+            uint32_t j;
+            for (j = 0x48; j < 0x88 && memcmp(data + j, "FELUCCA-LOADER-1", 16); j++) ;
+            if (j == 0x88)
+                abort();
+            memcpy(data + j + 16, len == OTA_FL_MAX ? ":97000" : "legacy", 6);
+            ota_wr16(data + 2, ota_crc16(data + 32, ota_rd32(data + 8), 0));
+            ota_wr16(data, ota_crc16(data + 2, 30, 0));
+            ota_wr16(e + 4, ota_crc16(data, ota_rd32(e + 12), 0));
+        }
+        ota_jl_enc(e, 0x50);
+    }
+    ota_wr16(m + 2, ota_crc16(m + 0x40, count * 0x50, 0));
+    ota_wr16(m, ota_crc16(m + 2, 0x3E, 0));
+    ota_jl_enc(m, 0x40);
+    return m;
+}
+
+static void loader_test(uint8_t *m, uint32_t n, const uint8_t *head)
+{
+    static uint8_t expected[sizeof flash];
+    uint32_t off = fl_off_of(m);
+    run("expanded package and matching loader", m, n, head, 0);
+    if (!committed)
+        return;
+    ota_deadline = 0;                         /* fresh loader boot */
+    erases = writes = finish = 0;
+    img = with_flash_len(m, n, 0x93000u);
+    check("parked expanded loader refuses downgrade without writing", ldr_session() == -14 && !erases && !writes);
+    free(img);
+    img = m;
+    uint8_t saved[LDR_REC_LEN];
+    memcpy(saved, m + off + 0x96F00, sizeof saved);
+    memcpy(m + off + 0x96F00, flash + OTA_RES, sizeof saved);
+    check("old scan would see a record in app tail: refused before erase", ldr_session() == -15 && !erases && !writes);
+    memcpy(m + off + 0x96F00, saved, sizeof saved);
+    m[off + 0x96FFF] ^= 1;
+    check("damaged last byte refused before erase", ldr_session() == -12 && !erases && !writes);
+    m[off + 0x96FFF] ^= 1;
+
+    /* Nonempty bank, samples, settings, palette, VM, Bluetooth, factory, globals and key;
+     * old record-like bytes even in protected sectors must not trigger sector erases. */
+    memset(flash + 0x97000, 0xAB, 0xE0000 - 0x97000);
+    memset(flash + 0xE5000, 0xCD, sizeof flash - 0xE5000);
+    for (uint32_t s = 0x93F00; s < sizeof flash; s += 0x1000)
+        if (s < OTA_AREA || s >= OTA_AREA + OTA_AREA_LEN)
+            memcpy(flash + s, flash + OTA_RES, LDR_REC_LEN);
+    memcpy(expected, flash, sizeof expected);
+    memcpy(expected + 0x4000, m + off + 0x4000, 0x97000 - 0x4000);
+    memset(expected + 0xE8F00, 0, 2);
+    memset(expected + OTA_RES, 0, 2);
+    cut = 0x96000;
+    check("power cut programming last sector leaves resume record", ldr_session() == -10 &&
+          ldr_is_record(flash + OTA_RES) && !finish);
+    cut = 0xE8F00;
+    erases = 0;
+    uint32_t torn = memcmp(expected + 0x96000, flash + 0x96000, 4096) != 0;
+    check("resume rewrites only torn sector; interrupted stock retirement still resumable",
+          ldr_session() == -16 && erases == torn && ldr_is_record(flash + OTA_RES) && !finish);
+    /* A torn CRC is already invalid; the remaining byte must be left alone. */
+    if (!ldr_is_record(flash + 0xE8F00))
+        expected[0xE8F01] = flash[0xE8F01];
+    cut = 0;
+    erases = 0;
+    check("resume verifies full app and preserves all non-update bytes",
+          !ldr_session() && !erases && finish == 1 && !committed && !memcmp(expected, flash, sizeof flash));
 }
 
 /* the host asks for 64 bytes of the head at `off` (cmd 0x12); -> 1 if it got exactly those bytes, 0 if no answer */
@@ -230,14 +352,14 @@ int main(int argc, char **argv)
     uint32_t vn, mn;
     uint8_t *v15, *mat, *open14, *open12;
     if (argc < 3) {
-        fprintf(stderr, "usage: ota_test FM-1_015.fwsc matryoshka.fwsc [M-VAVE Official Open .fwsc]\n");
+        fprintf(stderr, "usage: ota_test FM-1_015.fwsc matryoshka.fwsc [Official-Open.fwsc [expanded.fwsc]]\n");
         return 2;
     }
     v15 = load(argv[1], &vn);
     mat = load(argv[2], &mn);
     memcpy(v15_head, v15 + fl_off_of(v15), 0x4000);
     memcpy(mat_head, mat + fl_off_of(mat), 0x4000);
-    if (argc > 3) {                                     /* M-VAVE's own Official Open, when a copy is at hand */
+    if (argc > 3 && *argv[3]) {                         /* M-VAVE's own Official Open, when a copy is at hand */
         uint32_t on;
         uint8_t *o = load(argv[3], &on);
         memcpy(open_head, o + fl_off_of(o), 0x4000);
@@ -260,10 +382,21 @@ int main(int argc, char **argv)
     run("M-VAVE loader, flash.bin no longer than the head", with_flash_len(v15, vn, 0x4000u), vn, v15_head, -15);
     run("Matryoshka's own package", mat, mn, other_head, 0);
     run("Matryoshka's loader, a shorter flash.bin", with_flash_len(mat, mn, 0x73000u), mn, mat_head, -15);
-    /* D-189: a later release's larger app area, up to the bank at 0x97000, only with a Felucca-family loader */
-    run("Matryoshka's loader, flash.bin one sector longer (a later release's app area)", with_flash_len(mat, mn, 0x94000u),
-        mn, mat_head, 0);
-    run("Matryoshka's loader, flash.bin up to the bank (0x97000)", with_flash_len(mat, mn, 0x97000u), mn, mat_head, 0);
+    run("M-VAVE loader at expanded length", with_flash_len(v15, vn, 0x97000u), vn, v15_head, -15);
+    run("unsupported intermediate size", with_flash_len(mat, mn, 0x94000u), mn, mat_head, -15);
+    uint8_t *legacy = fixture(mat, mn, OTA_FL_LEN), *expanded = fixture(mat, mn, OTA_FL_MAX);
+    run("downgrade with legacy loader", legacy, mn + OTA_FL_LEN, mat_head, 0);
+    run("legacy loader with expanded image", with_flash_len(legacy, mn + OTA_FL_LEN, OTA_FL_MAX), mn + OTA_FL_LEN, mat_head, -15);
+    run("expanded loader with legacy image", with_flash_len(expanded, mn + OTA_FL_MAX, OTA_FL_LEN), mn + OTA_FL_MAX, mat_head, -15);
+    loader_test(expanded, mn + OTA_FL_MAX, mat_head);
+    if (argc > 4) {
+        uint32_t size;
+        uint8_t *real = load(argv[4], &size);
+        loader_test(real, size, mat_head);
+        free(real);
+    }
+    free(expanded);
+    free(legacy);
     run("Matryoshka's loader, flash.bin into the bank (0x98000)", with_flash_len(mat, mn, 0x98000u), mn, mat_head, -15);
     run("Matryoshka's loader, a longer flash.bin not whole sectors", with_flash_len(mat, mn, 0x93800u), mn, mat_head, -15);
     /* the head check: package x device head; the head is only ever rewritten with the same bytes */

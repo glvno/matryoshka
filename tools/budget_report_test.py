@@ -24,7 +24,7 @@ class BudgetReportTests(unittest.TestCase):
 
     def test_the_first_builds_size_lines_with_their_capacities(self):
         s = br.parse_log(LOG)
-        self.assertEqual(s['image'], {'used': 572612, 'capacity': 581564})
+        self.assertEqual(s['image'], {'used': 572612, 'capacity': 597948})
         self.assertEqual(s['ram'], {'used': 20228, 'capacity': 24448})
         self.assertEqual(s['pool'], {'used': 413516, 'capacity': 422016})
         self.assertEqual(s['lowram'], {'used': 28540, 'capacity': 28548})

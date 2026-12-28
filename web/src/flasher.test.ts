@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-ignore untyped JS module
-import { isMatryoshkaProduct, OPEN_HEAD_SHA256, MVAVE_LOADER_SHA256, OPEN_RELEASES, STOCK_V15_SHA256, V15_HEAD_SHA256, crc16, headIs, headWhich, logicalImage, openPackageProblem, productOf, validateOpenPackage, validateStockPackage, workbenchPackages } from './flasher/fm1pkg.js';
+import { isMatryoshkaProduct, OPEN_HEAD_SHA256, MVAVE_LOADER_SHA256, OPEN_RELEASES, Package, STOCK_V15_SHA256, V15_HEAD_SHA256, crc16, headIs, headWhich, logicalImage, openPackageProblem, productOf, validateOpenPackage, validateStockPackage, workbenchPackages } from './flasher/fm1pkg.js';
 // @ts-ignore untyped JS module
-import { Updater, bootMismatch, headProblem, loaderFits, pack7, readHead, unpack7 } from './flasher/fm1ota.js';
-import { BOOT_CODE_IS_OPEN, INSTALL_SHARE, MVAVE_WORKBENCH, guardUnload, ignoresEditor, installMeter, surveyFm1s, type InstallMeter } from './flasher';
+import { Updater, bootMismatch, checkExpandedSource, headProblem, loaderFits, pack7, readHead, unpack7 } from './flasher/fm1ota.js';
+import { BOOT_CODE_IS_OPEN, INSTALL_SHARE, MVAVE_WORKBENCH, checkPackageFiles, guardUnload, ignoresEditor, installMeter, surveyFm1s, type InstallMeter } from './flasher';
 import { CMD, FACT, FONT, frame, parse } from './protocol';
 import { CHOOSE_FIRST, installPlan, LOADER_AMONG_SEVERAL, OTHER_CHANGED } from './fm1-choice';
 import { installFactory, type Ask } from './factory-content';
@@ -36,13 +37,53 @@ describe('bundled stock firmware', () => {
 });
 
 describe('bundled Matryoshka firmware (#161)', () => {
-  it('matryoshka.json names the package it sits next to', () => {
+  it('matryoshka.json names the package and matching screen font it sits next to', async () => {
     const raw = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka.fwsc', import.meta.url)));
     const json = JSON.parse(readFileSync(new URL('../public/firmware/matryoshka.json', import.meta.url), 'utf8'));
     expect(productOf(raw)).toBe(json.product);
     expect(isMatryoshkaProduct(json.product)).toBe(true);   // FM-1_7MMmmpp, or FM-1_7XY before 1.8 (#216)
     expect(json.size).toBe(raw.length);
     expect(json.sha256).toBe(createHash('sha256').update(raw).digest('hex'));
+    const font = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font.bin', import.meta.url)));
+    await expect(checkPackageFiles(raw, json, font)).resolves.toMatchObject({ product: json.product, expanded: font[5] === 6 });
+    await expect(checkPackageFiles(raw, { ...json, sha256: '0'.repeat(64) }, font)).rejects.toThrow(/checksum/);
+    await expect(checkPackageFiles(raw, json, null)).rejects.toThrow(/screen font/);
+    raw[raw.length - 1] ^= 1;
+    await expect(checkPackageFiles(raw, undefined, font)).rejects.toThrow(/loader/);
+  });
+});
+
+describe('the expanded app area', () => {
+  it('requires the exact sidecar and six-sector screen font before installing a longer package', async () => {
+    // Use the real packer with small SDK inputs as in tools/build_test.py. The loader headers carry the new marker.
+    const raw = new Uint8Array(execFileSync('python3', ['-B', '-c', `
+import sys
+sys.path.insert(0, '../tools')
+import fm1pkg_make as pkg
+pkg.sdk_file = lambda name: bytes(32)
+body = bytearray(448)
+body[8:30] = b'FELUCCA-LOADER-1:97000'
+inner = pkg.entry(pkg.crc16(body), 8192, 0x01C0A800, 0, 0, 0, 'usb_hid_ota.bin') + body
+ota = pkg.entry(pkg.crc16(inner), 32, len(inner), 0x41, 0, 0, 'usb_hid_ota.bin') + inner
+sys.stdout.buffer.write(pkg.ufw(pkg.flash_image(bytes(pkg.APP_SLOT), pkg.KEY), ota, 'FM-1_7000000'))
+`]));
+    const font = new Uint8Array(readFileSync(new URL('../../firmware/src/font_area.bin', import.meta.url)));
+    const side = { product: 'FM-1_7000000', sha256: createHash('sha256').update(raw).digest('hex'), size: raw.length, font: new DataView(font.buffer).getUint32(12, true) };
+    await expect(checkPackageFiles(raw, side, font)).resolves.toMatchObject({ product: side.product, expanded: true });
+    await expect(checkPackageFiles(raw, undefined, font)).rejects.toThrow(/\.json/);
+    await expect(checkPackageFiles(raw, { ...side, font: side.font ^ 1 }, font)).rejects.toThrow(/screen font/);
+    const old = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font.bin', import.meta.url)));
+    if (old[5] === 10) {
+      await expect(checkPackageFiles(raw, { ...side, font: new DataView(old.buffer).getUint32(12, true) }, old)).rejects.toThrow(/screen font/);
+      const downgrade = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka.fwsc', import.meta.url)));
+      await expect(checkPackageFiles(downgrade, undefined, font)).resolves.toMatchObject({ expanded: false, fontImage: null });
+    }
+    // Even a CRC-correct package must not put a false update record where older loaders scan on downgrade.
+    const pkg = new Package(raw);
+    const record = pkg.flash.subarray(0x96f00, 0x96f00 + 80);
+    record.set([0x41, 0x54], 6);
+    new DataView(record.buffer, record.byteOffset).setUint16(0, crc16(record.subarray(2)), true);
+    await expect(checkPackageFiles(pkg.serialize(), undefined, font)).rejects.toThrow(/unfinished update/);
   });
 });
 
@@ -73,6 +114,40 @@ describe('finishing an interrupted write (resume)', () => {
     up.waitFor = async () => ({ link: { close() {} }, id: { text: 'FM-1_015', model: 'FM-1' } });
     return { up, state: () => ({ closed, written }) };
   };
+
+  it('the expanded loader and image can only resume together', async () => {
+    expect(loaderFits('ota-FM-1_701', 'FM-1_7000000', true)).toBe(true);
+    for (const loader of ['ota-FM-1_700', 'ota-FM-1_800', 'ota-FM-1_900', 'ota-FM-1_015', 'ota-FM-1_701']) {
+      const { up, state } = parked(loader);
+      await expect(up.resume(new Uint8Array(8), undefined, 'FM-1_7000000', undefined, loader !== 'ota-FM-1_701')).rejects.toThrow(/loader|interrupted/);
+      expect(state()).toEqual({ closed: true, written: false });
+    }
+  });
+
+  it('refuses older, foreign and unknown dev firmware before UPGRADE, with an intermediate release', async () => {
+    for (const identity of ['FM-1_7013999', 'FM-1_711', 'FM-1_900', 'FM-1_015', 'FM-1_8000014', 'FM-1_7000000']) {
+      const { up, state } = parked(identity);
+      await expect(up.install(new Uint8Array(8), 'FM-1_7000000', undefined, true)).rejects.toThrow(/1\.40.*1\.46\.0/);
+      expect(state()).toEqual({ closed: true, written: false });
+    }
+    const info = new Uint8Array(33);
+    info[8] = 83;
+    expect(() => checkExpandedSource('FM-1_7000000', info.subarray(0, 32))).toThrow(/1\.40/);
+    expect(() => checkExpandedSource('FM-1_7013900', info)).toThrow(/1\.40/);
+    info[8] = 82;
+    expect(() => checkExpandedSource('FM-1_7000000', info)).toThrow(/1\.40/);
+  });
+
+  it('passes 1.40 and a recent dev build on to the bank check before staging the loader', async () => {
+    for (const identity of ['FM-1_7014000', 'FM-1_7000000']) {
+      const { up, state } = parked(identity);
+      const info = new Uint8Array(33);
+      info[8] = 83;
+      const bank = () => { throw new Error('bank refused'); };
+      await expect(up.install(new Uint8Array(8), 'FM-1_7000000', undefined, true, bank, () => ({ payload: info }))).rejects.toThrow('bank refused');
+      expect(state()).toEqual({ closed: true, written: false });
+    }
+  });
 
   it('refuses to give our package to M-VAVE\'s loader, sending nothing', async () => {
     const { up, state } = parked('ota-FM-1_015');

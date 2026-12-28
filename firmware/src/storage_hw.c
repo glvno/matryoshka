@@ -9,7 +9,7 @@
  * flash. So a write used to keep the interrupts off for its whole length: an erase is 8 ms typical, 20 ms at most
  * (P25Q80H datasheet, the chip's JEDEC id 85 60 14), a page program 2 to 3 ms, and the audio stopped for the store's
  * write. The chip can suspend an erase or a program (75h) and resume it (7Ah); while suspended, every sector but the one
- * being written reads as normal (the store's sectors hold no code: the code ends below 0x93000, the store starts at
+ * being written reads as normal (the store's sectors hold no code: the code ends below 0x97000, the store starts at
  * 0x97000). So st_op runs the erase or program in steps: fl_step_ram (hal/fm1_flash_step.h, in RAM, interrupts off, the flash's read path
  * off) starts or resumes it and polls the chip; when the audio interrupt is pending (a half buffer is free) or
  * ST_RUN_MAX has passed, it suspends the chip, waits until the chip reports not busy (WIP 0), turns the read path back

@@ -495,7 +495,7 @@ fn font_install(app: &[u8], older: bool, t: &mut Run, emulated: &mut u64) -> Res
     let before = l.wait(&mut m, 1500, font_info)?;
     t.check(&format!("{w}: INFO says the firmware reads the font area, which lacks its font, and names the image's id"),
         before == Some((1, id)), format!("{before:x?}, the image's id {id:#x}"));
-    let (begin, pages, commit) = install(&mut m, &mut l, FONT_IMAGE, true)?;
+    let (begin, pages, commit) = install(&mut m, &mut l, &FONT_IMAGE, true)?;
     t.check(&format!("{w}: FONT BEGIN is acknowledged S_OK"), begin == Some(0), format!("{begin:?}"));
     t.check(&format!("{w}: FONT WRITE takes every page of the image"), pages.is_ok(), pages.map_or_else(|e| e, |n| format!("{n} pages")));
     t.check(&format!("{w}: FONT COMMIT is acknowledged S_OK"), commit == Some(0), format!("{commit:?}"));
@@ -503,7 +503,7 @@ fn font_install(app: &[u8], older: bool, t: &mut Run, emulated: &mut u64) -> Res
     let after = l.wait(&mut m, 1500, font_info)?;
     t.check(&format!("{w}: INFO says the font area holds the font"), after == Some((3, id)), format!("{after:x?}"));
     let f = m.flash();
-    let placed = crate::machine::font_sectors(FONT_IMAGE).into_iter().enumerate().all(|(s, at)| {
+    let placed = crate::machine::font_sectors(&FONT_IMAGE).into_iter().enumerate().all(|(s, at)| {
         let part = &FONT_IMAGE[s * 0x1000..((s + 1) * 0x1000).min(FONT_IMAGE.len())];
         &f[at..at + part.len()] == part
     });

@@ -39,7 +39,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1]
 FW = SRC / "firmware"
-FONT_BIN = SRC / "web" / "public" / "firmware" / "matryoshka-font.bin"   # the font area's image (tools/gen_font.py, #602)
+FONT_BIN = FW / "src" / "font_area.bin"   # generated with font_bc.h, independent of the website's released bundle
 OUT = SRC / "build"
 GEN = OUT / "gen"
 LDR = OUT / "loader"

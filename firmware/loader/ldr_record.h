@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
  * Modified for Matryoshka (glvno). */
-/* Update records as the update loader finds and erases them (ldr_core.c, step 4; moved here for #915 so the factory
- * region's writer and the host tests share the loader's own rule). A record is the 80 bytes at a 4K boundary - 256
+/* Update records as the legacy loader finds and erases them. Keep this scan for the factory and font downgrade tests;
+ * the expanded loader uses the same record predicate at just the two update slots. A record is 80 bytes at a 4K boundary - 256
  * between LDR_REC_LO and LDR_REC_HI, outside Felucca's store [LDR_DATA_LO, LDR_DATA_HI), with "AT" at bytes 6..7 and a
  * nonzero CRC-16 of bytes 2..79 at 0..1; the loader erases each such sector once an update is written. The factory region
  * (0xEA000 .. 0xFBFFF, firmware/src/factory.c) is in that range: its image never has such bytes there
@@ -34,7 +34,7 @@ static int ldr_is_record(const uint8_t *r)
 }
 
 #ifdef LDR_REC_HI
-/* the flash records invalidated: each sector whose last 256 bytes hold one is erased (Felucca's store skipped: user data
+/* Legacy loader: each sector whose last 256 bytes hold a record is erased (Felucca's store skipped: user data
  * that may look like one) */
 static void ldr_records_clear(void)
 {
