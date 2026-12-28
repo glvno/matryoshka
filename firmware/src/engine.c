@@ -2041,7 +2041,7 @@ static uint16_t para_w(uint32_t m, uint32_t p)
 {
     const node_t *f = &E.node[m];
     uint32_t c;
-    if (f->ninst < 2 || !(DEFS[f->type].aout & (1u << p)))
+    if (f->ninst < 2 || !(DEF_AOUT[f->type] & (1u << p)))
         return 0;
     for (c = 0; c < E.ncab; c++) {
         const node_t *a = &E.node[E.from_m[c]];
@@ -2097,7 +2097,7 @@ static void vl_build(void)
         if (!f->grp || E.node[E.to_m[c]].grp == f->grp)
             continue;
         for (;; p = r, r = -1) {
-            if (DEFS[f->type].aout & (1u << p)) {
+            if (DEF_AOUT[f->type] & (1u << p)) {
                 for (k = 0; k < vl_n && (vl_m[k] != m || vl_p[k] != (uint32_t)p); k++)
                     ;
                 if (k == vl_n) {
@@ -2208,7 +2208,7 @@ static void gl_exits(int merge)
         if (any ? !GL_BIT(a->mem, m) || GL_BIT(a->mem, t) : E.node[t].type != T_OUTPUT)
             continue;
         for (;; p = r, r = -1) {
-            if (DEFS[E.node[m].type].aout & (1u << p)) {
+            if (DEF_AOUT[E.node[m].type] & (1u << p)) {
                 for (k = 0; k < gl.nx && (a->xm[k] != m || a->xp[k] != (uint32_t)p); k++)
                     ;
                 if (k == gl.nx && k < GL_EXITS) {
@@ -2261,15 +2261,14 @@ static inline int32_t rd32(const uint8_t *p)
 }
 
 /* Every walk over a patch binary's records goes through these: the layout depends on the binary's format (p[1], `ver`).
- * A parameter appended to a type in a later format (ParamDef.since, defs.h psince) is not in an older binary: such a
+ * A parameter appended to a type in a later format (ParamDef.since, defs.h def_since) is not in an older binary: such a
  * record holds the parameters of its own format, and the reader gives the rest their defaults. */
 /* the parameters a record of this type holds in a binary of format `ver` (the first ones of the type: they are appended) */
 static inline uint32_t eng_npar(const def_t *d, uint32_t ver)
 {
     uint32_t n = d->npar;
-    if (d->psince)
-        while (n && d->psince[n - 1u] > ver)
-            n--;
+    while (n && def_since(d, n - 1u) > ver)
+        n--;
     return n;
 }
 /* bytes of a parameter mask of this type (the matrix, an input route): u16, u32 for a type with more than 16 parameters
@@ -2280,7 +2279,7 @@ static inline uint32_t eng_rdmask(const uint8_t *p, uint32_t bytes) { return byt
  * its first / second parameter, unless that one was appended later */
 static inline uint32_t eng_mask_template(const def_t *d, uint32_t s)
 {
-    return s < d->npar && (!d->psince || !d->psince[s]) ? 1u << s : 0u;
+    return s < d->npar && !def_since(d, s) ? 1u << s : 0u;
 }
 /* the bytes of the items a format 51 presence byte marks (ENG_PRES_*) */
 static inline uint32_t eng_pres_bytes(const def_t *d, uint32_t ver, uint32_t pres)
@@ -3083,7 +3082,7 @@ int eng_rec_grow(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t
     if (bad || *len + (k ? q : 0u) + gb > cap)
         return -1;
     if (npar > eng_npar(d, p[1])) {              /* (the room for the record's growth kept: a raise is never undone) */
-        if (!d->psince || eng_raise(p, len, cap - (k ? q : 0u) - gb, d->psince[npar - 1u]) || !(at = eng_rec_at(p, *len, mod)))
+        if (eng_raise(p, len, cap - (k ? q : 0u) - gb, def_since(d, npar - 1u)) || !(at = eng_rec_at(p, *len, mod)))
             return -1;
         bm = k ? eng_b_at(p, *len, mod, &bad) : 0u;   /* (SLIM's panel moved the record, the side section the B set) */
         if (k && bad)

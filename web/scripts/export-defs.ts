@@ -254,16 +254,10 @@ w('    int8_t cvbase;          /* index of the p1 input (p2 follows), -1: the mo
 w('    int8_t thru;            /* the input a bypassed module passes to all of its outputs, -1: they are silent */');
 w('    uint8_t ndata;          /* bytes the record carries after the parameters and pins (a Steps module: name + pattern) */');
 w('    uint8_t stretch;        /* 1: a parameter reaches past its max (ParamDef.top, DEF_TOP) */');
-w('    uint16_t aout;          /* the audio outputs (bit i: output i), which a paraphonic group\'s mix weighs (engine.c para_w) */');
-w('    uint16_t name;          /* its name\'s place in DEF_NAMES (def_name) */');
 w('    const uint8_t *pkind;   /* per parameter its kind, the place of its range, default, knob click, step, log and unit in the');
 w('                             * PAR_KINDS (def_pmin .. def_punit), or 0: no parameters */');
-w('    const char *pname;      /* the parameters\' names, upper case, packed: one after another, each NUL-ended (def_pname) */');
-w('    const uint8_t *inname;  /* per input its name\'s place in DEF_INNAMES (def_inname), or 0: no inputs */');
 w('    const uint8_t *pchoice; /* per parameter its choice list (0: not a choice; CH_NOTE .. CH_RATIO: one ui.c choice_put');
 w('                             * writes by code; else stored, def_choices; def_nchoice counts them), or 0: no choices */');
-w('    const uint8_t *psince;  /* or 0: per parameter the patch format that appended it (ParamDef.since; 0 = older): a binary of an');
-w('                             * older format holds fewer (engine.c eng_npar) */');
 w('} def_t;');
 w('/* parameter j\'s range, Q16.16 */');
 w('#define def_kind(d, j) PAR_KINDS[(d)->pkind[j]]');
@@ -308,7 +302,7 @@ const quoted = (list: string[]): string => list.map((c) => `"${c.toUpperCase()}"
 const packed = (list: string[]): string => list.map((c, i) => `"${c.toUpperCase()}${i < list.length - 1 ? '\\0' : ''}"`).join(' ');
 if (SIDE_MSGS.length !== 256 || SIDE_MSGS.some((s, i) => s !== (i < 128 ? `CC ${i}` : `note ${NOTE_NAMES[i - 128]}`))) throw new Error('SIDE_MSGS: ui.c choice_put writes CC n, then NOTE and a note name');
 if (RATIOS.some((r) => Math.round(r * 100) / 100 !== r)) throw new Error('RATIOS: ui.c choice_put writes two decimals');
-w('/* a packed list (def_t pname; DEF_INNAMES, DEF_UNITS, CHOICE_NAMES): names one after another, each NUL-ended; its name j */');
+w('/* a packed list: names one after another, each NUL-ended; its name j */');
 w('static inline const char *def_nth(const char *s, uint32_t j)');
 w('{');
 w('    while (j--)');
@@ -316,8 +310,6 @@ w('        while (*s++)');
 w('            ;');
 w('    return s;');
 w('}');
-w('#define def_pname(d, j) def_nth((d)->pname, j)');
-w('#define def_inname(d, j) def_nth(DEF_INNAMES, (d)->inname[j])');
 w('/* a choice parameter\'s list (def_t pchoice): 0 none, then the lists whose names the firmware writes by code (ui.c');
 w(' * choice_put), then from CH_STORED the stored ones (def_choices) */');
 w(`enum { CH_NONE, ${CODED.map((c) => c.name).join(', ')}, CH_STORED };`);
@@ -329,7 +321,6 @@ w();
 const choiceLists = new Map<string, number>(CODED.map((c, k) => [quoted(c.list), k + 1]));
 const stored: string[][] = [];                                     // the stored lists, from CH_STORED
 const choiceRef: { t: string; i: number; text: string }[] = [];   // every choice parameter, for firmware/test/choice_names.h
-const innames = new Map<string, number>();                         // DEF_INNAMES
 // a knob click: 1/100 of the range, at least the step; a row of whole steps moves a whole number of them, so a click
 // stays on its grid (a Delay time of 1 ms went to 7.99, not 8)
 const inc = (p: ParamDef): number => {
@@ -357,28 +348,22 @@ const kindOf = (p: ParamDef): number => {
   if (!kinds.has(key)) { kinds.set(key, kindRows.length); kindRows.push(k); }
   return kinds.get(key)!;
 };
-// a byte row the same as one written before is not written again: the DEFS row names the first (def_t's uint8_t rows but
-// pchoice, whose QUANT_CH and HARM_CH the firmware reads by name)
-const byteRows = new Map<string, string>();
-const rowName = new Map<string, string>();
-const byteRow = (name: string, values: number[]): void => {
-  const text = values.join(', ');
-  const first = byteRows.get(text);
-  rowName.set(name, first ?? name);
-  if (first) return;
-  byteRows.set(text, name);
-  w(`static const uint8_t ${name}[] = {${text}};`);
-};
-const rowOf = (name: string): string => rowName.get(name) ?? name;
+// Keep the audio path's direct kind and choice lookups. A single kind pointer also locates the same
+// parameter in the two cold columns, so a device def_t needs only 16 bytes.
+const paramAt = new Map<string, number>();
+const paramKinds: number[] = [], since: number[] = [], nameIds: number[] = [];
+const pnames = new Map<string, number>();
 for (const t of TYPE_ORDER) {
   const ps = DEFS[t].params;
-  if (DEFS[t].inputs.length) byteRow(`${up(t)}_INNAMES`, DEFS[t].inputs.map((p) => {
-    const s = p.name.toUpperCase();
-    if (!innames.has(s)) innames.set(s, innames.size);
-    return innames.get(s)!;
-  }));
   if (!ps.length) continue;
-  byteRow(`${up(t)}_KIND`, ps.map(kindOf));
+  paramAt.set(t, paramKinds.length);
+  for (const p of ps) {
+    const name = p.name.toUpperCase();
+    if (!pnames.has(name)) pnames.set(name, pnames.size);
+    paramKinds.push(kindOf(p));
+    since.push(p.since ?? 0);
+    nameIds.push(pnames.get(name)!);
+  }
   // (engine.c keeps a morph B side past max as B - min in 1/2048 of a unit, in 16 bits: a stretch is under 32 wide)
   for (const p of ps) if (p.top !== undefined && (p.log || p.top - p.min >= 32)) throw new Error(`${t}.${p.name}: a stretch (top) must be linear and under 32 wide`);
   // (engine.c eng_npar drops the last parameters newer than a binary's format: `since` only on a type's last ones, rising)
@@ -386,8 +371,6 @@ for (const t of TYPE_ORDER) {
     if ((ps[i - 1]?.since ?? 0) > (p.since ?? 0)) throw new Error(`${t}.${p.name}: a parameter with \`since\` must come after the older ones`);
     if ((p.since ?? 0) > VERSION) throw new Error(`${t}.${p.name}: since ${p.since} is past the format ${VERSION}`);
   });
-  if (ps.some((p) => p.since !== undefined)) byteRow(`${up(t)}_SINCE`, ps.map((p) => p.since ?? 0));
-  w(`static const char ${up(t)}_PN[] = ${packed(ps.map((p) => p.name))};`);
   const ch = ps.map((p, i) => {
     if (!p.choices) return 0;
     if (p.choices.some((c) => !c)) throw new Error(`${t}.${p.name}: an empty choice name would end its packed list`);
@@ -402,7 +385,7 @@ for (const t of TYPE_ORDER) {
   if (ch.some((c) => c)) w(`static const uint8_t ${up(t)}_CH[] = {${ch.join(', ')}};`);
 }
 if (CODED.length + 1 + stored.length > 256) throw new Error('def_t pchoice numbers the choice lists in 8 bits');
-if (units.size > 256 || innames.size > 256) throw new Error('Parameter units and input names are numbered in 8 bits');
+if (units.size > 256 || pnames.size > 256) throw new Error('Parameter units and names are numbered in 8 bits');
 if (kindRows.length > 256) throw new Error('def_t pkind numbers the parameter kinds in 8 bits');
 if (values.size > 256) throw new Error('Parameter kinds number their fixed-point values in 8 bits');
 w('/* One row per distinct parameter kind. The first six fields index DEF_VALS (Q16.16), the last indexes DEF_UNITS. */');
@@ -413,8 +396,32 @@ w('typedef struct { uint8_t lo, hi, top, initial, inc, step, curve, unit; } par_
 w(`static const par_kind_t PAR_KINDS[${kindRows.length}] = {`);
 for (const row of kindRows) w(`    {${row.join(', ')}},`);
 w('};');
-w('/* the input names, upper case, packed (def_t inname) */');
-w(`static const char DEF_INNAMES[] = ${packed([...innames.keys()])};`);
+w('/* Three parallel columns in one array: parameter kind, patch format that appended it (0 = original), name. */');
+w(`#define DEF_PARAMS_N ${paramKinds.length}u`);
+w('static const uint8_t DEF_PARAMS[3 * DEF_PARAMS_N] = {');
+for (const column of [paramKinds, since, nameIds]) w(`    ${column.join(', ')},`);
+w('};');
+w('#define def_since(d, j) ((d)->pkind[DEF_PARAMS_N + (j)])');
+// Bound the walk to at most 15 names, even when every type shares one dictionary.
+const nameBlocks: number[] = [];
+let nameBytes = 0;
+for (const [name, i] of pnames) {
+  if (!(i % 16)) nameBlocks.push(nameBytes);
+  nameBytes += Buffer.byteLength(name) + 1;
+}
+if (nameBytes > 65536) throw new Error('Parameter name blocks have 16-bit offsets');
+w(`static const char DEF_PNAMES[] = ${packed([...pnames.keys()])};`);
+w(`static const uint16_t DEF_PNAME_AT[] = {${nameBlocks.join(', ')}};`);
+w('static inline const char *def_pname(const def_t *d, uint32_t j)');
+w('{');
+w('    uint32_t i = d->pkind[2u * DEF_PARAMS_N + j];');
+w('    return def_nth(DEF_PNAMES + DEF_PNAME_AT[i >> 4], i & 15u);');
+w('}');
+w('/* Input labels are read by type, so the linker can drop the unused lists. */');
+w('static const char *const DEF_INNAMES[N_TYPES] = {');
+for (const t of TYPE_ORDER) w(`    ${packed(DEFS[t].inputs.map((p) => p.name)) || '0'},`);
+w('};');
+w('#define def_inname(d, j) def_nth(DEF_INNAMES[(d) - DEFS], j)');
 w('/* the units, packed (0 is none) */');
 w(`static const char DEF_UNITS[] = ${packed([...units.keys()])};`);
 w('/* parameter j\'s unit\'s place in DEF_UNITS (0: none), and its name ("": none) */');
@@ -448,7 +455,7 @@ w('            ;');
 w('    return n;');
 w('}');
 w();
-// the types' names, upper case, one packed string (def_t name: a 16-bit place instead of a pointer, so def_t is 32 bytes)
+// The types' names and audio output masks are read by type, outside the render loop.
 const typeName = new Map<string, number>();
 let typeNamesAt = 0;
 for (const t of TYPE_ORDER) {
@@ -457,17 +464,20 @@ for (const t of TYPE_ORDER) {
   typeName.set(s, typeNamesAt);
   typeNamesAt += Buffer.byteLength(s) + 1;
 }
-if (typeNamesAt > 65536) throw new Error('def_t name places the types\' names in 16 bits');
-w('/* the types\' names, upper case, for the LCD, packed (def_t name) */');
+if (typeNamesAt > 65536) throw new Error('Type name offsets must fit in 16 bits');
 w(`static const char DEF_NAMES[] = ${packed([...typeName.keys()])};`);
-w('#define def_name(d) (DEF_NAMES + (d)->name)');
+w(`static const uint16_t DEF_NAME_AT[N_TYPES] = {${TYPE_ORDER.map((t) => typeName.get(DEFS[t].label.toUpperCase())).join(', ')}};`);
+w('#define def_name(d) (DEF_NAMES + DEF_NAME_AT[(d) - DEFS])');
+w('/* audio outputs (bit i: output i), weighted in the paraphonic mix (engine.c para_w) */');
+const audioMasks = TYPE_ORDER.map((t) => DEFS[t].outputs.reduce((mask, o, i) => mask | (o.kind === 'audio' ? 1 << i : 0), 0));
+w(`static const uint16_t DEF_AOUT[N_TYPES] = {${audioMasks.join(', ')}};`);
 w('static const def_t DEFS[N_TYPES] = {');
 for (const t of TYPE_ORDER) {
   const d = DEFS[t];
   const has = d.params.length > 0;
   const n = up(t);
   const hasChoice = d.params.some((p) => p.choices);
-  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${d.inputs.reduce((mask, port, i) => mask | (d.params.some((pd) => pd.input === port.name) ? 1 << i : 0), 0)}, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${d.params.some((p) => p.top !== undefined) ? 1 : 0}, ${d.outputs.reduce((mask, o, i) => mask | (o.kind === 'audio' ? 1 << i : 0), 0)}, ${typeName.get(d.label.toUpperCase())}, ${has ? rowOf(`${n}_KIND`) : '0'}, ${has ? `${n}_PN` : '0'}, ${d.inputs.length ? rowOf(`${n}_INNAMES`) : '0'}, ${hasChoice ? `${n}_CH` : '0'}, ${d.params.some((p) => p.since !== undefined) ? rowOf(`${n}_SINCE`) : '0'}},   /* ${t} */`);
+  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${d.inputs.reduce((mask, port, i) => mask | (d.params.some((pd) => pd.input === port.name) ? 1 << i : 0), 0)}, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${d.params.some((p) => p.top !== undefined) ? 1 : 0}, ${has ? `DEF_PARAMS + ${paramAt.get(t)}` : '0'}, ${hasChoice ? `${n}_CH` : '0'}},   /* ${t} */`);
 }
 w('};');
 // what one copy of each type costs a block, in 64 cycles: what the two-core plan balances (engine.c sched_build, #802; cpu.ts

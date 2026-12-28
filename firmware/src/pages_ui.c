@@ -193,7 +193,7 @@ static int row_fixed(uint32_t m, uint32_t j)
     ui_msg("SET IN THE EDITOR", 1200);
     return 1;
 }
-/* a row whose parameter came in a later format than the running counted binary's (defs.h psince: the Harmonizer's INVKEYS,
+/* a row whose parameter came in a later format than the running counted binary's (defs.h def_since: the Harmonizer's INVKEYS,
  * format 68), when the binary cannot be raised to it (engine.h eng_can_raise: a master FX bus before format 66), does not
  * turn here, as SAVE could not keep it (D-1041): the editor writes it (`say`: in the bar) */
 static int row_old(uint32_t m, uint32_t j, int say)
@@ -201,9 +201,9 @@ static int row_old(uint32_t m, uint32_t j, int say)
     uint32_t len;
     const uint8_t *p = pages_src(&len);
     int t = eng_type(m);
-    if (t < 0 || !p || len < 8u || !DEFS[t].psince || j >= DEFS[t].npar)
+    if (t < 0 || !p || len < 8u || j >= DEFS[t].npar)
         return 0;
-    if (p[1] >= DEFS[t].psince[j] || p[1] < ENG_COUNTED || eng_can_raise(p))
+    if (p[1] >= def_since(&DEFS[t], j) || p[1] < ENG_COUNTED || eng_can_raise(p))
         return 0;
     if (say)
         ui_msg(MSG_OLD_ROW, 1200);
