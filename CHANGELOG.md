@@ -13,6 +13,10 @@
 - **Groovebox preview:** In an open patch, choose **Patch → Change track instrument** to change a bass or poly sound without starting the patterns over. Choose **Restore** in the same menu to bring back a previous sound and its recorded knob moves while the change is still in Undo.
 - **Groovebox preview:** Choose a drum track in **Patch → Change track instrument** to change its kit. The menu shows how many rows will go silent. Those hits stay in your patterns so the original kit can play them again.
 
+## 1.46.1 — 2026-12-28
+
+- **Row Preview** ([#2171](https://github.com/glvno/matryoshka/issues/2171)). Change GLO > TIME > RECORD > PREVIEW (ROW PREVIEW on LEGACY) and the FM-1 saves your choice without the five-second delay. If you’re playing, stop playback and let the sound fade for two seconds before switching off.
+
 ## 1.46.0 — 2026-12-26
 
 - **Larger patches** ([D-1708](docs/ledger/patch-format.md#D-1708)). A patch can have up to 512 cables and take up to 7,680 bytes. A patch over 3,840 bytes uses the space of two slots but has just one slot number. Connect your FM-1 to see its limits before sending.
