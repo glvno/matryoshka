@@ -27,7 +27,10 @@
  * 0x01C7FD50.. is reserved: boot_info, boot-state mailbox, vector table. */
 MEMORY
 {
-    XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8DFBC
+    /* Physical 0x4120..0x92fff: all instructions, boot data and the packed RAM image.
+     * 0x93000..0x960db: late constants only. SDK configuration follows, then the bank at 0x97000. */
+    XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8EEE0
+    LATE   (r)   : ORIGIN = 0x0208F000, LENGTH = 0x30DC
     RAMTEXT (rwx): ORIGIN = 0x01C00000, LENGTH = 0x7F00
     RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 0x6180
     POOL   (rw)  : ORIGIN = 0x01C0E180, LENGTH = 0x68880
@@ -35,8 +38,8 @@ MEMORY
 }
 SECTIONS
 {
-    /* Only .text runs in place. build.py appends the other four initialized sections packed at _etext, checks the
-     * resulting app against the same XIP slot and proves the boot decoder restores exactly the linked bytes. */
+    /* build.py appends the four initialized RAM sections packed at _etext. Even a damaged stream length
+     * cannot make the boot decoder read .late: main.c bounds its input at _app_limit. */
     _app_start = ORIGIN(XIP);
     _app_limit = ORIGIN(XIP) + LENGTH(XIP);
     /* .text.near: the code that calls to or from .fast_text (tools/size_fns.py near_fast), first, within a call's reach of
@@ -110,6 +113,7 @@ SECTIONS
         *(.text.near.*) _near_end = .;
         *(.text*) *(.rodata*) . = ALIGN(4); _etext = .;
     } > XIP
+    .late : { _late_start = .; *(SORT_BY_ALIGNMENT(.late.*)) . = ALIGN(4); _late_end = .; } > LATE
     .ram_text : { _rt_start = .; KEEP(*(.ram_text*)) . = ALIGN(4); _rt_end = .; } > RAMTEXT
     .c1_text : { . = ALIGN(4); _c1_start = .; KEEP(*(.c1_text*)) . = ALIGN(4); _c1_end = .; } > RAMTEXT
     .lowram (NOLOAD) : { . = ALIGN(4); _lr_start = .; *(.lowram*) . = ALIGN(4); _lr_end = .; } > RAMTEXT

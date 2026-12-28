@@ -244,7 +244,7 @@ export function steps(a: Alphabet): Slice {
       'sem.takeBack': ON,
       'sem.clearAsking': 'clear:asking',
       // the held layers on STEPS (controls.h HL_START for DRUM STEPS / PIANO ROLL)
-      ...Object.fromEntries(['SEQ', 'ENV', 'SEL', 'FX', 'PLAY', 'REC', 'SAVE', 'EDIT'].map((b) => [`hasLayer:${b}`, ON])),
+      ...Object.fromEntries(['SEQ', 'ENV', 'SEL', 'FX', 'PLAY', 'REC', 'SAVE', 'EDIT', 'GLO'].map((b) => [`hasLayer:${b}`, ON])),
       ...Object.fromEntries(a.keys.map((k) => [`slice.keys@down ${k.id}`, and(noHelp, or(DRUM, and(ON, '!@drum', hand)))])),
     },
     effects: [
@@ -270,11 +270,12 @@ export function steps(a: Alphabet): Slice {
       // (SEQ + black chooses the band's pattern. SAVE + black copies this part without selecting the copy.)
       'keys.loop_key': 'pattern n',
       'keys.pattern_copy': 'pattern copy',
-      // (PRESET: the next track, armed, a step held or in hand let go; one track: PATTERNS: HOLD SEQ)
-      'knobs.level': [{ if: '@tracks', exit: 'track' }],
+      // The roll fixture starts on the second track. ENV + black key 1 returns to the first.
+      'keys.track_key': [{ if: and('@tracks', '!#cond.take'), exit: 'track' },
+        { if: or('!@tracks', '#cond.take'), exit: { slice: 'S1', entry: 'sameTrack' } }],
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
-    entries: { page: { page: 'STEPS' }, learn: { page: 'STEPS', learn: 'knob' } },
+    entries: { page: { page: 'STEPS' }, learn: { page: 'STEPS', learn: 'knob' }, sameTrack: {} },
     leave: { step: 'none', clear: 'idle', lpg: 'off', rowkey: 'none', homeView: 'off' },
     // (the hand is the one step held with no key down)
     quiet: and('clear:idle', 'homeView:off', `step:none|${hands.join('|')}`),

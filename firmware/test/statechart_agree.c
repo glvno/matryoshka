@@ -605,7 +605,7 @@ static void setup(const char *fixture)
     W1 = ct_white(CT_STEP);
     W2 = ct_white(CT_STEP + 1);
     B1 = ct_black(0);
-    bank_mask = ((uint64_t)1 << N_PRESETS) - 1u;        /* (ENV + PRESET: a patch to go to) */
+    bank_mask = ((uint64_t)1 << N_PRESETS) - 1u;        /* (GLO + PRESET: a patch to go to) */
     m1_edited = 1;                                      /* (edited: SAVE CHANGES? asks) */
     panel_held = held_btn = 0;
     held_keys = 0;

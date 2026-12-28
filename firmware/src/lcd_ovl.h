@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 morgulbrut */
 /* The overlay under a card (help_ui.c: the controls sheet and the quick start, D-245 / D-247), or under a held layer
- * (held_ui.c, D-1900, D-1902; HOME's key side is the palette, pal_ui.c, D-942). The device has no framebuffer, so the
+ * (held_ui.c, D-1900, D-1902; GLO's key side is the palette, pal_ui.c, D-2070). The device has no framebuffer, so the
  * page under a card is not read back and dimmed: while lcd_ovl is OVL_CARD, whatever the pages draw is dimmed to 40 % as
  * it goes out and kept off the card's square (OVL_A..OVL_B both ways), so the page goes on drawing itself, partial
  * redraws too, as a dim frame around the card, and nothing it draws ever paints over the card. The card draws with

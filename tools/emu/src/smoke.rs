@@ -3,7 +3,7 @@
 //! makes and the flash it writes. No symbols needed: it runs on the release binary.
 //!
 //! The outline names LEGACY's controls. MODERN uses its own gestures and feedback, selected with the factory
-//! region: in particular ENV + PRESET for patches, GLO + K1 for tempo and PRESET for the track on STEPS.
+//! region: GLO + PRESET for patches, GLO + K1 for tempo, ENV + black for tracks, ENV + PRESET for instruments.
 //!
 //! 1. boot: the loading screen, then the main page of factory patch 0 under the quick start (D-247); OCT- + OCT+ opens
 //!    the controls sheet in its place (D-245), ALGO its EVERYWHERE tab, HOME closes it; OCT acts on its release
@@ -35,6 +35,7 @@
 //! 13. hardware the emulator does not model: any register besides P33 fails the test (P33's supply registers are
 //!     modelled, p33.rs: the menu's 2 CORES needs the supply setup's check to pass, and a check reads the rails after it)
 //! 14. LIMITER (D-1468): GLO > SOUND > OUTPUT at -6 DB as made; OFF and -12 DB each kept across a power cycle without SAVE
+//! 15. MODERN: add a silent second track, give it Silver Box, SAVE, restart and play both tracks.
 //!
 //! Snapshots of every step go to OUT (PNG); a WAV of the first run too. Steps 1..7 and 13 share one machine; the K1..K4
 //! knobs and steps 8..12 boot their own, so they run as parts side by side, a thread each (`run_parts`), each part's
@@ -403,7 +404,7 @@ impl Run {
     }
 
     fn patch_button(&self) -> u8 {
-        if self.modern { ENV } else { HOME }
+        if self.modern { GLO } else { HOME }
     }
 
     fn patch_turn(&self, m: &mut Machine, clicks: i32, after: u64) -> Result<(), String> {
@@ -652,6 +653,9 @@ pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool, modern: bo
         ("pad-map", Box::new(move |t: &mut Run, e: &mut u64| pad_map(app, t, e, p))),
         ("limiter", Box::new(move |t: &mut Run, e: &mut u64| limiter(app, t, e))),
     ];
+    if modern {
+        parts.push(("multitrack", Box::new(move |t, e| multitrack(app, t, e))));
+    }
     if let Some(part) = only {
         if !parts.iter().any(|(name, _)| *name == part) {
             eprintln!("unknown smoke part {part:?}; expected one of: {}", parts.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
@@ -1474,6 +1478,57 @@ fn roll_view(t: &mut Run, m: &Machine, what: &str, low: &str, high: &str, row: u
         && m.lcd()[(MODERN_GRID + 19 * row + 1) * 240 + 49] == CORAL);
 }
 
+/// Start with the real first-boot bank. A preview must not replace the silent track; after a
+/// power cycle the saved instrument must play without another instrument turn.
+fn multitrack(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
+    let mut m = Machine::boot(app, None);
+    quick_start(&mut m, 9000)?;
+    wait_text(&mut m, DEVICE_PAGE, 9000)?;
+    m.run_for(2500)?;
+    t.screen(&m, "tracks: the default patch opens on Monolith D", "MONOLITH D");
+    chord(&mut m, ENV, BLACK2, 600)?;
+    t.message(&m, "tracks: ENV + black 2 adds a track without an instrument", "ENV + PRESET: INSTRUMENT");
+    m.run_for(1500)?;
+    t.view(&m, "tracks: the new track is armed", armed(&m, "TRACK 2"));
+    let peak = note_peak(&mut m, C4, 400)?;
+    t.check("tracks: the new track is silent on C4", peak < QUIET, format!("peak {peak}"));
+    m.run_for(200)?;
+    let silent = diagram(&m);
+    m.key(ENV, true);
+    m.run_for(150)?;
+    m.turn(PRESET, 3, 400)?;
+    t.message(&m, "tracks: ENV + PRESET previews Silver Box", "SILVER BOX");
+    m.run_for(1500)?;   // Let the preview message expire, still holding ENV.
+    t.view(&m, "tracks: the silent track stays in place until release",
+        diagram(&m) == silent && !font::on_screen(m.lcd(), "SILVER BOX"));
+    m.key(ENV, false);
+    m.run_for(2200)?;
+    t.view(&m, "tracks: releasing ENV installs Silver Box on track 2",
+        armed(&m, "TRACK 2") && font::on_screen(m.lcd(), "SILVER BOX"));
+    m.tap(SAVE, 120, 50)?;
+    let saved = wait_text(&mut m, "SAVED", 3000)?;
+    t.view(&m, "tracks: SAVE keeps the two instruments", saved);
+    m.run_for(500)?;
+    let flash = m.flash();
+    *emulated += m.ms();
+
+    let mut m = Machine::boot(app, Some(&flash));
+    quick_start(&mut m, 9000)?;
+    wait_text(&mut m, DEVICE_PAGE, 9000)?;
+    m.run_for(2500)?;
+    t.screen(&m, "tracks: restart opens the first instrument", "MONOLITH D");
+    for (key, track, instrument) in [(BLACK2, "TRACK 2", "SILVER BOX"), (BLACK1, "PATTERN", "MONOLITH D")] {
+        chord(&mut m, ENV, key, 600)?;
+        t.view(&m, &format!("tracks: {track} recalls {instrument} after SAVE"),
+            armed(&m, track) && font::on_screen(m.lcd(), instrument) && !in_footer(&m, "\u{5}"));
+        let peak = note_peak(&mut m, C4, 600)?;
+        t.check(&format!("tracks: {instrument} sounds on C4"), peak > LOUD, format!("peak {peak}"));
+        t.check(&format!("tracks: {instrument} releases"), settles(&mut m, 6000)?, String::new());
+    }
+    *emulated += m.ms();
+    Ok(())
+}
+
 /// The same piano-roll assertions used by full smoke and the focused normal-firmware probe, on <7PH in slot `gb`.
 fn piano_roll(m: &mut Machine, gb: u8, t: &mut Run) -> Result<(), String> {
     // D-823: all piano keys play outside step record; only REC changes entry mode.
@@ -1487,13 +1542,12 @@ fn piano_roll(m: &mut Machine, gb: u8, t: &mut Run) -> Result<(), String> {
     m.tap(SEQ, 120, 400)?;
     if t.modern {
         t.view(m, "roll: SEQ opens the first track", armed(m, "DRUMS"));
-    }
-    m.turn(if t.modern { PRESET } else { ALGO }, 1, 600)?; // DRUMS, then PATTERN
-    if t.modern {
+        chord(m, ENV, BLACK2, 600)?;
         t.view(m, "roll: PATTERN's piano roll", armed(m, "PATTERN"));
         t.screen(m, "roll: its pitch rows (A#3 the median)", "A#3");
         roll_view(t, m, "roll: the median's fixed page (G#3-D#4)", "G#3", "D#4", 5);
     } else {
+        m.turn(ALGO, 1, 600)?;
         t.screen(m, "roll: PATTERN's piano roll", "PATTERN ARM");
         t.screen(m, "roll: its pitch rows (A#3 the median)", "A#3");
         t.screen(m, "roll: the bar names the fixed page of the median (G#3-D#4, D-809)", "PATTERN ARM G#3-D#4");
@@ -1523,7 +1577,7 @@ fn piano_roll(m: &mut Machine, gb: u8, t: &mut Run) -> Result<(), String> {
         format!("{below:#06x} / {above:#06x}"));
     t.snap(m, "roll-keys-no-edit");
     if t.modern {
-        t.view(m, "roll: PRESET arms track 2 and lights its dash", armed(m, "PATTERN") && m.lcd()[239 * 240 + 28] == 0xce36);
+        t.view(m, "roll: ENV + black 2 arms track 2 and lights its dash", armed(m, "PATTERN") && m.lcd()[239 * 240 + 28] == 0xce36);
         // One semitone per click, with one row of margin at either edge (seq_row_step).
         m.turn(SELECT, 9, 700)?;          // A#3 -> C#3
         roll_view(t, m, "roll: SELECT scrolls down to C3-G3", "C3", "G3", 6);
@@ -1604,6 +1658,10 @@ fn modern_song(m: &mut Machine, old: u8, t: &mut Run) -> Result<(), String> {
     chord(m, SEQ, BLACK1, 1200)?;
     m.tap(SEQ, 120, 600)?;
     t.screen(m, "song: SEQ tapped opens SONG", "SONG 1 OFF: 1-16");
+    m.turn(PRESET, 1, 400)?;
+    t.screen(m, "song: PRESET shows song 2 without starting it", "SONG 2 OFF: 1-16");
+    m.turn(PRESET, -1, 400)?;
+    t.screen(m, "song: PRESET returns to song 1", "SONG 1 OFF: 1-16");
     // Silver Box starts with pattern 2: an ivory hit in the first column of SONG's second row.
     t.view(m, "song: the first entry plays pattern 2", m.lcd()[(MODERN_GRID + 19 + 1) * 240 + 52] == 0xffbd);
     chord(m, PLAY, BLACK1, 400)?;
@@ -1688,8 +1746,8 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     t.check("arm: a patch loads with nothing armed, the footer names no track (#395, D-1494)",
         if t.modern { unarmed(&m) } else { !font::on_screen(m.lcd(), "ARM ") && font::on_screen(m.lcd(), DEVICE_PAGE) }, String::new());
     if t.modern {
-        chord(&mut m, SEL, BLACK2, 300)?;    // Main, then the 808 Kit
-        t.view(&m, "arm: SEL + black 2 arms the kit with DRUMS", armed(&m, "DRUMS"));
+        chord(&mut m, SEL, BLACK1, 300)?;    // Track devices precede shared Main.
+        t.view(&m, "arm: SEL + black 1 arms the kit with DRUMS", armed(&m, "DRUMS"));
     } else {
         m.tap(SEL, 120, 300)?;
         t.screen(&m, "arm: SEL on a card holding its track arms the card with its track (#395, D-1062), named too (#582)", "808 KIT ARMED");
@@ -1805,7 +1863,7 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
         m.tap(HOME, 120, 400)?;
         t.screen(&m, "seq: HOME again closes the page", DEVICE_PAGE);
         t.view(&m, "arm: the device page names the armed track", armed(&m, "DRUMS"));
-        chord(&mut m, SEL, BLACK2, 400)?;
+        chord(&mut m, SEL, BLACK1, 400)?;
         t.view(&m, "arm: SEL + the armed kit's key disarms it", unarmed(&m));
     } else {
         m.tap(SEQ, 120, 400)?;
@@ -2345,7 +2403,14 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.screen(&m, "loading screen", "READY");
     let quick = wait_text(&mut m, "QUICK START", 8000)?;
     t.check("the quick start over the main page after the loading screen (D-247)", quick, format!("at {} ms", m.ms()));
+    if t.modern {
+        m.run_for(300)?; // QUICK START is drawn before its rows.
+    }
     t.snap(&m, "quick-start");
+    if t.modern {
+        t.view(&m, "quick start: track, instrument, tone presets and patches",
+            ["black key", "instrument", "track presets", "patches"].iter().all(|s| font::on_screen(m.lcd(), s)));
+    }
     m.key(OCT_DOWN, true);                    // OCT- + OCT+: the controls sheet in its place (D-245)
     m.run_for(100)?;
     m.key(OCT_UP, true);
@@ -2454,7 +2519,7 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.check(&format!("the release after a tempo turn: the footer's tempo {bpm}"), shown, String::new());
     m.tap(GLO, 120, 400)?;
     t.screen(&m, "GLO: the menu on TIME > TEMPO", tempo_page);
-    let key = if t.modern { "ENV" } else { "HOME" };
+    let key = if t.modern { "GLO" } else { "HOME" };
     t.patch_turn(&mut m, 1, 500)?;
     t.screen(&m, &format!("{key} held + PRESET in the menu: the next patch, {key}'s release stays in the menu"), tempo_page);
     // (the menu keeps the footer, which names the sound by its engines' presets, D-1694: the as-made Oracle V has its first

@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -17,6 +18,60 @@ import build
 import release_manifest
 
 MMIO_CHECK = build.mmio_check
+
+
+class AppBoundary(unittest.TestCase):
+    def test_boot_decoder_needs_nothing_from_the_extension(self):
+        text = bytes(range(64))
+        raw = text[4:48] + b"abcd" * 32
+        with tempfile.TemporaryDirectory() as out:
+            boot = build.pack_ram.pack(text, raw, build.crc16(raw, 0xFFFF), Path(out), None)
+        image = build.app_image(boot, b"late")
+        boundary = 0x93000 - 0x4120
+        self.assertEqual(image[:len(boot)], boot)
+        self.assertEqual(image[len(boot):boundary], b"\xff" * (boundary - len(boot)))
+        self.assertEqual(image[boundary:], b"late")
+
+    def test_packed_stream_and_extension_have_independent_limits(self):
+        boot = bytes(0x93000 - 0x4120)
+        late = bytes(0x97000 - 0xF24 - 0x93000)
+        self.assertEqual(len(build.app_image(boot, late)), build.APP_SLOT)
+        with self.assertRaisesRegex(SystemExit, "0x93000"):
+            build.app_image(boot + b"x", late[:-1])
+        with self.assertRaisesRegex(SystemExit, "SDK configuration"):
+            build.app_image(boot[:-1], late + b"x")
+
+    def test_last_byte_fits_before_the_bank_but_one_more_does_not(self):
+        pkg = build.fm1pkg_make
+        # Tiny SDK files keep the same directory structure; the real files are checked at build time.
+        with patch.object(pkg, "sdk_file", return_value=bytes(32)):
+            app = bytes(pkg.APP_SLOT - 1) + b"\xAC"
+            flash = pkg.flash_image(app, pkg.KEY)
+            self.assertEqual(len(flash), 0x97000)
+            directory = bytearray(flash[0x4000:])
+            pkg.sfc(directory, 0, len(directory), 0, pkg.KEY)
+            self.assertEqual(directory[0x120 + len(app) - 1], 0xAC)
+            # VM and PRCT must meet without overlapping, with BTIF still at 0xE9000.
+            self.assertEqual(struct.unpack_from("<II", directory, 3 * 32 + 4), (0x97000, 0x52000))
+            self.assertEqual(struct.unpack_from("<II", directory, 4 * 32 + 4), (0, 0x97000))
+            self.assertEqual(struct.unpack_from("<II", directory, 5 * 32 + 4), (0xE9000, 0x1000))
+            with self.assertRaisesRegex(SystemExit, "slot"):
+                pkg.flash_image(app + b"x", pkg.KEY)
+
+    def test_legacy_loader_and_false_update_records_are_refused(self):
+        pkg = build.fm1pkg_make
+        flash = bytearray(b"\xff" * pkg.FLASH_SIZE)
+        old = bytes(0x48) + b"FELUCCA-LOADER-1"
+        with self.assertRaisesRegex(SystemExit, "update loader"):
+            pkg.ufw(flash, old, build.PRODUCT)
+        record = bytearray(80)
+        record[6:8] = b"AT"
+        struct.pack_into("<H", record, 0, pkg.crc16(record[2:]))
+        for off in range(0x93F00, 0x97000, 4096):
+            flash[off:off + 80] = record
+            with self.subTest(off=off), self.assertRaisesRegex(SystemExit, f"{off:#x}"):
+                pkg.ufw(flash, old + b":97000", build.PRODUCT)
+            flash[off:off + 80] = bytes(80)
 
 
 class ReleaseBuild(unittest.TestCase):

@@ -75,7 +75,16 @@ static uint32_t help_state_sig(void)
  * on the canvas taking no keys); a Page button's list is on; the SEQ page's track is longer than 16 steps / a melodic
  * track (the roll); the patch has tracks; the menu's tab is GUIDE / a page of settings / SYSTEM; the keys reach a
  * Harmonizer */
-static int hc_dev_presets(void) { pages_ensure(); return pg_cur_dev < pg_ndev && dp_list(pg_cur_dev) > 0u; }
+static int hc_dev_presets(void)
+{
+    pages_ensure();
+    uint32_t d = pg_cur_dev;
+#ifdef MT_CONTROLS
+    if (ctl_modern && mt_current() >= 0)
+        d = (uint32_t)mt_tone_device();
+#endif
+    return d < pg_ndev && dp_list(d) > 0u;
+}
 static int hc_dev_store(void) { pages_ensure(); return pg_cur_dev < pg_ndev && pg_dev[pg_cur_dev].structure != 0u; }
 static int hc_dev_keys(void) { pages_ensure(); return pg_cur_dev < pg_ndev && mset_any(env_listeners(pg_cur_dev)) && fx_sel_effect() == UINT32_MAX; }
 static int hc_fx_effect(void) { pages_ensure(); return fx_sel_effect() != UINT32_MAX; }   /* (SEL switches it: panel.c sel_open, D-947) */
@@ -461,9 +470,9 @@ static void help_quick_draw(void)
     static const char *const RL[2][7] = {{"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",
                                           "k:HOME|t:+|n:PRESET~patches", "k:PLAY|t:+|n:PRESET~tempo", "c:1234~adjust values",
                                           "k:SEQ|t:+|k:GLO~undo"},
-                                         {"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",   /* (MODERN, #552) */
-                                          "k:ENV|t:+|n:PRESET~patches", "c:1234~adjust values", "t:hold a button~its layer",
-                                          "k:EDIT|t:+|k:OCT-~undo"}};
+                                         {"n:SELECT~devices", "n:ALGO~device pages", "k:ENV|t:+ black key~track",
+                                          "k:ENV|t:+|n:PRESET~instrument", "n:PRESET~track presets",
+                                          "k:GLO|t:+|n:PRESET~patches", "c:1234~adjust values"}};
     const char *const *R = RL[CTL_LAYOUT];
     static const char *const F[6] = {"HOME", " dismiss    ", "HOME", "+", "SAVE", " forever"};
     static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
@@ -613,7 +622,6 @@ static void help_close(void)
  * mode or under the editor's Live (the editor's patch, D-580), never for a program change (main.c loads it as
  * before), and never with GLO > SYSTEM > PANEL > ASK TO SAVE OFF (D-908: the patch loads, its changes dropped).
  * ask_open: the card, holding back PRESET's clicks d or palette position pos (PAL_NONE) */
-static int editor_live(void);
 static int ask_first(void) { return m1_edited && !cfg.ask_off && !sb_on && !editor_live(); }
 static void ask_open(int32_t d, uint32_t pos)
 {

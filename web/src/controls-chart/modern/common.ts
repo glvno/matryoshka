@@ -204,12 +204,34 @@ export function machine(a: Alphabet, learn = false): Machine {
   // ---- the cards (help_edges): the help sheet (the OCT pair, D-245; HOME closes it); SAVE CHANGES? (a patch change,
   // edited, ASK TO SAVE on: SAVE saves and goes on, REC goes on, HOME cancels); the quick start (the boot's, D-247: HOME
   // closes it, HOME + SAVE turns it off for good, the pair opens the sheet in its place, any other button or a knob
-  // closes it and then does its job). Under every card PLAY starts and stops
+  // closes it and then does its job). PLAY works under these cards, but not the track confirmations.
   const patch = fires('knobs.patch', 'turn PRESET');
+  // ENV + REC asks only on the second press under one hold. Neither that press nor
+  // ENV + LFO is the destructive action: only SEL alone can accept the resulting card.
+  const canClear = has('ENV') && has('REC'), canDelete = has('ENV') && has('LFO');
+  const questions = [...(canClear ? ['music'] : []), ...(canDelete ? ['delete'] : [])];
+  const question: Guard = questions.length ? `help:${questions.join('|')}` : FALSE;
+  const stopped = and('transport:stopped', '!#cond.sr', '!#cond.take');
+  const clearPress = and(stopped, fires('edges.music_clear', 'press REC'));
+  const MUSIC: Region = {
+    id: 'musicClear', owner: 'machine', states: ['idle', 'again'], initial: 'idle',
+    timers: [{ id: 'music3s', ms: 3000, states: ['again'] }],
+    on: [
+      { on: 'press REC', from: ['idle'], if: clearPress, to: 'again' },
+      ...['after music3s', 'release ENV', ...events.filter((e) => /^(press|down|turn) /.test(e))]
+        .map((on): Transition => ({ on, from: ['again'], to: 'idle', group: 'musicClear.end' })),
+    ],
+  };
   const quickKeeps = (b: string) => b === 'OCT-' || b === 'OCT+' || b === 'HOME' || b === 'SAVE';
   const HELP: Region = {
-    id: 'help', owner: 'machine', states: ['closed', 'sheet', 'ask', 'quick'], initial: 'closed',
+    id: 'help', owner: 'machine', states: ['closed', 'sheet', 'ask', 'quick', ...questions], initial: 'closed',
     on: [
+      ...(canClear ? [{ on: 'press REC', from: ['closed'], if: and(clearPress, 'musicClear:again'), to: 'music' }] : []),
+      ...(canDelete ? [{ on: 'press LFO', from: ['closed'], if: and(stopped, '!#sem.noSteps', fires('edges.track_delete', 'press LFO')), to: 'delete' }] : []),
+      ...(has('HOME') && questions.length ? [{ on: 'press HOME', from: questions, to: 'closed', do: ['ask_cancel'] }] : []),
+      ...(has('SEL') ? questions : []).map((q): Transition => ({
+        on: 'press SEL', from: [q], if: alone('SEL'), exit: `confirm ${q}`, do: [`confirm_${q}`],
+      })),
       ...(['OCT-', 'OCT+'] as const).filter(has).map((o): Transition => ({ on: `press ${o}`, from: ['closed', 'quick'], if: pair(o), to: 'sheet', do: ['help_open'] })),
       ...(has('HOME') ? [
         { on: 'release HOME', from: ['sheet', 'quick'], if: 'HOME:down', to: 'closed', do: ['help_close'] },
@@ -315,6 +337,7 @@ export function machine(a: Alphabet, learn = false): Machine {
       ...lockable.map((b): Transition => ({ on: 'press HOME', from: ['none'], if: and(fires('edges.lock', 'press HOME'), lowestHeld(b)), to: b })),
       { on: 'press HOME', from: lockable, if: fires('edges.unlock', 'press HOME'), to: 'none' },
       ...lockable.map((b): Transition => ({ on: `press ${b}`, from: [b], to: 'none', do: ['layer_unlock'] })),
+      ...(questions.length ? [{ on: 'always', from: lockable, if: question, to: 'none' }] : []),
     ] : [],
   };
 
@@ -343,14 +366,14 @@ export function machine(a: Alphabet, learn = false): Machine {
     on: [
       ...layered.map((b): Transition => ({ on: `press ${b}`, if: alone(b), to: `wait.${b}` })),
       ...HL_ORDER.filter((b) => has(b) && !layered.includes(b)).map((b): Transition => ({ on: `press ${b}`, if: alone(b), to: 'none' })),
-      // a combination: another button (OCT under a verb is paging), a key (not for ENV), a knob; HOME locking or unlocking
+      // a combination: another button (OCT under a verb is paging), a key (except ENV and GLO), a knob; HOME locking or unlocking
       // a layer closes the candidate instead (hl_lock / lay_unlock)
       ...B.flatMap((y): Transition[] => layered.filter((b) => b !== y).flatMap((b): Transition[] => {
         if ((y === 'OCT-' || y === 'OCT+') && PAGERS.includes(b)) return [];
         return [{ on: `press ${y}`, from: [`wait.${b}`, `ripe.${b}`], if: y === 'HOME' ? not(homeLocks) : undefined, to: 'none' }];
       })),
       ...(has('HOME') ? [{ on: 'press HOME', from: layered.map((b) => `wait.${b}`), if: homeLocks, to: 'none' }] : []),
-      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: layered.filter((b) => b !== 'ENV').flatMap((b) => [`wait.${b}`, `ripe.${b}`]), to: 'none' })),
+      ...a.keys.map((k): Transition => ({ on: `down ${k.id}`, from: layered.filter((b) => b !== 'ENV' && b !== 'GLO').flatMap((b) => [`wait.${b}`, `ripe.${b}`]), to: 'none' })),
       ...a.knobs.map((n): Transition => ({ on: `turn ${n}`, from: layered.flatMap((b) => [`wait.${b}`, `ripe.${b}`]), if: open(`turn ${n}`), to: 'none' })),
       ...layered.map((b): Transition => ({ on: `release ${b}`, from: [`wait.${b}`, `ripe.${b}`], to: 'none' })),
       ...layered.flatMap((b): Transition[] => [
@@ -384,7 +407,7 @@ export function machine(a: Alphabet, learn = false): Machine {
 
   /** how an event reaches the tables (panel_edges, panel_encoders, panel_key) */
   const runs = (t: string, e: string): Guard => {
-    if (t === 'keys') return TRUE;
+    if (t === 'keys') return e.startsWith('down ') ? not(question) : TRUE;
     const [v, b] = e.split(' ');
     return v === 'press' && (b === 'OCT-' || b === 'OCT+') ? and(open(e), not(pair(b))) : open(e);
   };
@@ -415,6 +438,7 @@ export function machine(a: Alphabet, learn = false): Machine {
     { id: 'patch_discard', kind: 'side', destructive: { confirm: 'help:ask', card: 'save-changes' }, doc: 'another patch, the edits lost' },
     { id: 'layer_unlock', kind: 'job', doc: "a locked layer closed by its own button's tap" }, { id: 'layer_shown', kind: 'side' },
     { id: 'note', kind: 'job', doc: 'a note' },
+    ...questions.map((q): Effect => ({ id: `confirm_${q}`, kind: 'job', destructive: { confirm: `help:${q}` } })),
     ...(has('ARP') ? [{ id: 'perf_show', kind: 'side' as const, doc: 'the performance controls, without toggling a processor' }] : []),
     { id: 'quick_close', kind: 'side', doc: 'the quick start closes (the press or turn then does its job)' },
     { id: 'quick_off', kind: 'job', doc: 'HOME + SAVE: the quick start off for good' },
@@ -428,6 +452,7 @@ export function machine(a: Alphabet, learn = false): Machine {
   const quiet = and(...B.map(upS), ...a.keys.map((k) => `${k.id}:up`), 'layer:none', 'glo:idle', 'fill:off|latched|latched.run',
     not(performance), lockable.length ? or('verb:p0', '!lock:none') : 'verb:p0');
   const regions = [...B.map(physicalButton), ...a.keys.map(key), HELP, TRANSPORT, FILL, GLO, LAYPG, LOCK, VERB, LAYER,
+    ...(canClear ? [MUSIC] : []),
     ...(has('ARP') ? [PERF] : []),
     ...(has('LFO') ? [LFO] : []), ...(learn ? [LEARN] : []), NOTES];
 
@@ -459,6 +484,13 @@ export function machine(a: Alphabet, learn = false): Machine {
     defs['sem.lfoTie'] = and(noHelp, alone('LFO', true));
     defs['sem.srLfo'] = or(upS('LFO'), 'lfo:held');
     defs['sem.eraseKey'] = and('lfo:held', ...a.keys.map((k) => `${k.id}:up`));
+  }
+  if (questions.length) {
+    for (const b of B) {
+      const mark = `marks:${b}@press ${b}`;
+      defs[mark] = or(defs[mark] ?? FALSE, question);
+    }
+    for (const k of a.keys) defs[`slice.keys@down ${k.id}`] = question;
   }
   return { regions, effects, conds, defs, quiet, context, held, fresh, noHelp, open, helpUp, verbHeld, pair, lockable, upS, downS };
 }

@@ -1,4 +1,4 @@
-import { connect } from './patch';
+import { addModule, connect } from './patch';
 // SPDX-License-Identifier: GPL-3.0-only
 // The FM-1's UI as WebAssembly (fm1-ui.ts, firmware/wasm/fm1_ui.c) against the host preview of the same firmware
 // (tools/ui_preview.sh): the same patch and page must give the same framebuffer, and the panel must drive it.
@@ -21,7 +21,8 @@ import { copySave } from './mirror';
 
 const ROOT = resolve(__dirname, '../..');
 const WASM = resolve(ROOT, 'web/public/fm1-ui.wasm');
-const SRC = ['firmware/wasm/fm1_ui.c', 'firmware/test/host_ui.h', 'firmware/src/panel.c', 'firmware/src/poly_edit.h', 'firmware/src/pages_ui.c', 'firmware/src/seq_ui.c', 'firmware/src/ui.c', 'firmware/src/engine.c', 'firmware/src/presets.h', 'firmware/src/help_ui.c'];
+const SRC = ['firmware/wasm/fm1_ui.c', 'firmware/test/host_ui.h', 'firmware/src/panel.c', 'firmware/src/poly_edit.h', 'firmware/src/pages_ui.c', 'firmware/src/seq_ui.c', 'firmware/src/ui.c', 'firmware/src/engine.c', 'firmware/src/presets.h', 'firmware/src/help_ui.c',
+  'firmware/src/mt_api.h', 'firmware/src/mt_runtime.h', 'firmware/src/mt_source.h', 'firmware/src/multitrack_controls.h', 'firmware/src/controls.h', 'firmware/src/factory_tier.h'];
 
 /** the preview's framebuffer (RGB565 from its PPM's 8-bit channels, as it wrote them) */
 function preview(args: string[]): Uint8Array {
@@ -38,6 +39,71 @@ beforeAll(() => {
 }, 120_000);
 
 describe('the FM-1 UI as WebAssembly', () => {
+  it('MODERN selects sparse track keys without playing them or changing the editor’s graph', async () => {
+    const patch = FM1_PRESETS['Silver Box']();
+    addModule(patch, DEFS.steps, 0, 0).name = 'TRACK 3';
+    const modules = deviceView(patch, true).patch.modules;
+    const third = modules.findIndex(m => m.type === 'steps' && m.name === 'TRACK 3');
+    expect(third).toBeGreaterThan(0);
+    const arms: number[][] = [];
+    const params: number[] = [];
+    const ui = await Fm1Ui.create(bytes, { arms: words => arms.push(words), param: m => params.push(m) });
+    ui.setLayout('modern');
+    expect(ui.load(encodePatch(patch), 'SILVER BOX')).toBe(0);
+    ui.tick(1000);
+    const select = (key: number): void => {
+      ui.button(BUTTONS.env, true);
+      expect(ui.keys(1 << key)).toEqual([]);
+      ui.button(BUTTONS.env, false);
+      expect(ui.keys(0)).toEqual([]);
+    };
+    select(5); // A#3, black 3
+    expect(arms.at(-1)![third >>> 5] >>> (third & 31) & 1).toBe(1);
+    select(1); // F#3, black 1
+    expect(arms.at(-1)![third >>> 5] >>> (third & 31) & 1).toBe(0);
+    const before = arms.length;
+    select(3); // G#3: no track here, Live cannot add one
+    expect(arms).toHaveLength(before);
+    ui.button(BUTTONS.env, true);
+    ui.encoder(ENCODERS.preset, 1);
+    ui.button(BUTTONS.env, false);
+    ui.button(BUTTONS.env, true);
+    ui.button(BUTTONS.lfo, true);
+    ui.button(BUTTONS.lfo, false);
+    ui.button(BUTTONS.env, false);
+    ui.button(BUTTONS.scl, true);
+    ui.button(BUTTONS.scl, false);
+    // Neither swapping nor deleting the first instrument can invalidate the editor's indices.
+    ui.encoder(ENCODERS.preset, 1);
+    expect(params.length).toBeGreaterThan(0);
+    expect(params.every(m => modules[m] && modules[m].type !== 'steps')).toBe(true);
+    select(5);
+    expect(arms.at(-1)![third >>> 5] >>> (third & 31) & 1).toBe(1);
+  });
+
+  it('MODERN clear music reaches the editor only after SEL, never across a patch load', async () => {
+    const ops: number[] = [];
+    const ui = await Fm1Ui.create(bytes, { patternOp: op => ops.push(op) });
+    ui.setLayout('modern');
+    const bin = encodePatch(FM1_PRESETS['Silver Box']());
+    expect(ui.load(bin, 'SILVER BOX')).toBe(0);
+    let t = 1000;
+    const tap = (id: number): void => { ui.tick(t += 50); ui.button(id, true); ui.tick(t += 50); ui.button(id, false); };
+    const ask = (): void => {
+      ui.button(BUTTONS.env, true);
+      tap(BUTTONS.rec);
+      tap(BUTTONS.rec);
+      ui.button(BUTTONS.env, false);
+    };
+    ask();
+    expect(ui.load(bin, 'OTHER PATCH')).toBe(0);
+    tap(BUTTONS.scl);
+    ask();
+    expect(ops).toEqual([]);
+    tap(BUTTONS.scl);
+    expect(ops).toEqual([2]);
+  });
+
   it('keeps Cassia playable after rapid turns of its voices row, past its top', async () => {
     const patch = relocatedPatches['Cassia 1']();
     const values: number[] = [];

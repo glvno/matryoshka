@@ -39,7 +39,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1]
 FW = SRC / "firmware"
-FONT_BIN = SRC / "web" / "public" / "firmware" / "matryoshka-font.bin"   # the font area's image (tools/gen_font.py, #602)
+FONT_BIN = FW / "src" / "font_area.bin"   # generated with font_bc.h, independent of the website's released bundle
 OUT = SRC / "build"
 GEN = OUT / "gen"
 LDR = OUT / "loader"
@@ -51,6 +51,7 @@ import size_fns  # noqa: E402
 
 APP_XIP = 0x02000120                # app.bin offset 0 in the XIP map; the SPL jumps here
 APP_SLOT = fm1pkg_make.APP_SLOT
+BOOT_SLOT = 0x93000 - 0x4120       # physical app.bin start through the last byte before the expansion
 LOADER_LOAD = 0x01C0A800
 LOADER_NAME = b"usb_hid_ota.bin"    # the file name the SPL looks for
 DOCKER_IMAGE = os.environ.get("JIELI_DOCKER_IMAGE", "m1build:latest")
@@ -460,6 +461,52 @@ def check_jump_tables(syms, sections):
                                  f"at {target:#x}; split the switch to avoid offset overflow")
 
 
+# Only individually sectioned constants used by the panel or after patch loading starts. In particular, the
+# splash looks up the factory logo (including FC_TIER) before fl_plain_window_init; it and USB recovery use
+# font5x7, not the panel's font_s. Never move shared string pools, compiler-merged globals or executable code.
+LATE_TABLES = (
+    "font_s_bits", "font_s_g", "font_s_map", "coverage_codes",
+    "WT_CVAL", "WT_CMASK", "WT_FIX", "WT_SINE",
+    "CHOICE_NAMES", "CHOICE_AT", "DEF_PNAMES", "DEF_PNAME_AT", "DEF_NAMES", "DEF_NAME_AT", "DEF_UNITS",
+    "CTL_COND", "HL_TXT", "HL_AT", "HL_COND", "HL_START", "HL_LIST", "SIDE_TAB", "SIDE_COND",
+    "MODERN_EDGES", "MODERN_KNOBS", "MODERN_KEYS", "CLASSIC_EDGES", "CLASSIC_KNOBS", "CLASSIC_KEYS",
+    "MT_NAMES", "MT_PARTS", "PAR_KINDS", "DEF_PARAMS", "DEF_VALS", "DEFS", "DEF_AOUT", "PACK_FRAC",
+)
+
+
+def late_sections(obj):
+    """Fill the extension with whole tables, allowing for different layouts and compiler alignment."""
+    _, headers, names, _ = size_fns.elf_object(obj)
+    tables = {name: (h[5], h[8]) for name, h in zip(names, headers)
+              if h[1] == 1 and h[2] == 2}  # PROGBITS, SHF_ALLOC only (no write, execute, merge)
+    # Leave the release reserve contiguous at the end, not in padding before the tables.
+    room = APP_SLOT - BOOT_SLOT - 2048
+    args = []
+    for table in LATE_TABLES:
+        name = ".rodata." + table
+        if name not in tables:
+            continue
+        size, align = tables[name]
+        # app.ld sorts by decreasing alignment: rounding each table up to its own alignment covers every gap.
+        align = max(4, align)
+        cost = (size + align - 1) & -align
+        if cost <= room:
+            room -= cost
+            args += ["--rename-section", f"{name}=.late.{table}"]
+    return args
+
+
+def app_image(boot, late):
+    """The boot decoder has already checked boot in isolation. Never let its stream spill into late data."""
+    if len(boot) > BOOT_SLOT:
+        raise SystemExit(f"build: code and packed RAM exceed physical 0x93000 by {len(boot) - BOOT_SLOT} B")
+    if len(late) > APP_SLOT - BOOT_SLOT:
+        raise SystemExit("build: late data overlaps SDK configuration")
+    print(f"Boot image: {len(boot)} B ({BOOT_SLOT - len(boot)} B free); "
+          f"late data: {len(late)} B ({APP_SLOT - BOOT_SLOT - len(late)} B free)")
+    return boot.ljust(BOOT_SLOT, b"\xff") + late if late else boot
+
+
 def build_app(stem, layout):
     """the app of one image: `layout` its FM1_LAYOUT (LAYOUTS), `stem` its files' names in OUT"""
     for switch in ("ENG_AOT", "ENG_RAMCODE", "ENG_BUF_REUSE", "M1_BENCH"):
@@ -483,7 +530,8 @@ def build_app(stem, layout):
     # build before #798). Each function and variable in a section of its own: the link drops those nothing uses
     speed = os.environ.get("FELUCCA_SPEED", SPEED)
     size = speed != "0"
-    sflags = [f for f in flags if f != "-Os"] + [speed, "-fdata-sections"] if size else flags
+    flags.append("-fdata-sections")
+    sflags = [f for f in flags if f != "-Os"] + [speed] if size else flags
     cmain = (("cc", *sflags, "-S", "-emit-llvm", "-Xclang", "-disable-llvm-optzns", "-c",
               FW / "src" / "modular.c", "-o", OUT / f"{stem}.ll") if size else
              ("cc", *flags, "-c", FW / "src" / "modular.c", "-o", OUT / f"{stem}.o"))
@@ -501,6 +549,7 @@ def build_app(stem, layout):
     # variables' blocks to their members' alignment (size_fns.py merged_align); the toolchain's objcopy can do none of them
     fix = [a for f in FAST_TEXT for a in ("--rename-section", f".text.{f}=.fast_text.{f}")]
     fix += size_fns.near_fast(OUT / f"{stem}.o", FAST_TEXT)
+    fix += late_sections(OUT / f"{stem}.o")
     if size:
         fix += size_fns.merged_align(OUT / f"{stem}.o", (OUT / f"{stem}_size.ll").read_text())
     if fix:
@@ -510,9 +559,10 @@ def build_app(stem, layout):
     libm = [str(lib / "libm.a")] if os.environ.get("M1_BENCH") == "1" else []   # the benchmark's sinf, expf, ...
     tc("pi32v2/bin/ld", "--gc-sections", "-e", "_start", "-T", FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o",
        OUT / "fm1_isr.o", OUT / "fm1_cpu1.o", OUT / f"{stem}.o", *libm, str(lib / "libcompiler-rt.a"), "-o", elf)
-    for sect in ("text.bin", "data.bin", "ramtext.bin", "c1text.bin", "fasttext.bin"):
+    for sect in ("text.bin", "late.bin", "data.bin", "ramtext.bin", "c1text.bin", "fasttext.bin"):
         (OUT / sect).unlink(missing_ok=True)
     *_, syms, dis, rt, c1 = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),
+                                   ("common/bin/objcopy", "-O", "binary", "-j", ".late", elf, OUT / "late.bin"),
                                    ("common/bin/objcopy", "-O", "binary", "-j", ".data", elf, OUT / "data.bin"),
                                    ("common/bin/objcopy", "-O", "binary", "-j", ".ram_text", elf, OUT / "ramtext.bin"),
                                    ("common/bin/objcopy", "-O", "binary", "-j", ".c1_text", elf, OUT / "c1text.bin"),
@@ -529,7 +579,10 @@ def build_app(stem, layout):
     text = (OUT / "text.bin").read_bytes()
     # .text stays in place. The boot decoder uses it as a dictionary and unpacks the rest into the pool before the
     # pool's clear. Match main.c's four word copies exactly: even padding before START would shift a copy (#1072).
-    if symv("_app_start") != APP_XIP or symv("_app_limit") != APP_XIP + APP_SLOT or symv("_etext") != APP_XIP + len(text):
+    late = (OUT / "late.bin").read_bytes()
+    if (symv("_app_start") != APP_XIP or symv("_etext") != APP_XIP + len(text)
+            or symv("_app_limit") != APP_XIP + BOOT_SLOT or symv("_late_start") != APP_XIP + BOOT_SLOT
+            or symv("_late_end") != APP_XIP + BOOT_SLOT + len(late)):
         raise SystemExit("build: app.ld and the packed image disagree on the XIP addresses")
     sections = [(APP_XIP, text)]
     raw = bytearray()
@@ -547,7 +600,8 @@ def build_app(stem, layout):
     check_jump_tables(syms, sections)
     if len(raw) != symv("_ram_bytes") or len(raw) > symv("_pool_end") - symv("_pool_start"):
         raise SystemExit("build: RAM image size disagrees with app.ld or exceeds the pool")
-    img = pack_ram.pack(text, bytes(raw), crc16(raw, 0xFFFF), OUT, toolchain() / "pi32v2" / "bin" / "clang")
+    boot = pack_ram.pack(text, bytes(raw), crc16(raw, 0xFFFF), OUT, toolchain() / "pi32v2" / "bin" / "clang")
+    img = app_image(boot, late)
     (OUT / f"{stem}.bin").write_bytes(img)
     return img, syms, dis, (rt, c1)
 

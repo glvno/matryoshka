@@ -110,6 +110,12 @@ WASM_IMPORT("voice") void js_voice(uint32_t mod, const uint8_t *at);
 #define HOST_VOICE_HOOK
 #define host_voice_notify(mod, v) js_voice(mod, v)
 
+/* Like a connected FM-1 in Live, the tab can select tracks but cannot replace the editor's graph:
+ * its event callbacks address modules by their indices in the last patch the editor sent. */
+#define UI_PREVIEW_LIB
+#define MT_EDITOR_ONLY
+#include "../src/mt_api.h"
+static int editor_live(void) { return 1; }      /* the editor's Undo owns changes; Save changes? never asks here */
 #include "../test/host_ui.h"
 
 /* what panel.c asks of proto.c and audio.c */
@@ -169,6 +175,7 @@ static void ui_steps_chord_button(uint32_t track, uint32_t b, int down)
 #undef eng_chord_button
 #undef eng_note_on
 #undef eng_note_off
+#include "../src/mt_runtime.h"
 
 /* the hooks: the LEDs as main.c lights them on the device, into the host's LED arrays (host_ui.h), which the page
  * reads as bits (fm1w_led); the rest goes to the page. Lighting after X0X (charlesvestal/fm1-x0x, GPL-3.0-only):
@@ -217,9 +224,6 @@ static void midi_send_play(uint32_t b, uint32_t spp)   /* PLAY's Start / Continu
     js_midi(b & 0xFFu, 0u, 0u);
 }
 static void preset_step(int32_t d) { js_preset(d); }
-/* (the FM-1 tab plays the editor's patch, which the editor's own Undo keeps (D-580): Save changes? never asks here, as
- * under the editor's Live, and the next slot is the page's) */
-static int editor_live(void) { return 1; }
 static uint32_t preset_peek(int32_t d, char *name) { (void)d; name[0] = 0; return UINT32_MAX; }
 static void save_state(void) { js_save(); }
 static void settings_store(void) {}             /* (the quick start is the FM-1's, after power-on: not here) */

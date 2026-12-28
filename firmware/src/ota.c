@@ -12,13 +12,12 @@
  *     then write the UPDATA_PARM record (flash 0xE4F00 + RAM 0x01C7FD88) and
  *     reset. The SPL runs the loader, which installs the package.
  * Nothing is committed before the host's "success"; a failure after the
- * staging began erases the staging area, and Felucca carries on. A package
- * whose flash.bin is not exactly this board's size (OTA_FL_LEN: another
- * board's package) is refused in step 1, before anything is erased.
+ * staging began erases the staging area, and Felucca carries on. The original
+ * flash.bin length (OTA_FL_LEN) remains the limit for M-VAVE's loader.
  * (Matryoshka change, #183: except a shorter one with M-VAVE's loader whose head equals ours: Official Open's.)
  * (Matryoshka change, #264: "equals" lets the chip key's block differ when both decode to the same key.)
- * (Matryoshka change, D-189: and except a longer one, whole sectors up to the bank at 0x97000, with a Felucca-family
- * loader: a later release's larger app area, which that package's own loader writes.)
+ * (Matryoshka change, D-189: only an app-only loader may write a longer image.
+ * Match its advertised size before staging, including on a downgrade.)
  *
  * Portable core: the firmware (felucca.c) and the Mac test (ota_test.c)
  * supply these hooks:
@@ -33,16 +32,11 @@
 #define OTA_AREA 0x000E0000u                     /* staged loader, 5 x 4 KiB */
 #define OTA_AREA_LEN 0x5000u
 #define OTA_RES (OTA_AREA + OTA_AREA_LEN - 0x100u)  /* 0xE4F00 = 4K boundary - 256: SPL scan */
-#define OTA_FL_LEN 0x93000u                      /* flash.bin = [0, the PRCT end): the head and this board's app area,
-                                                  * the size the update loader writes (ldr_core.c LDR_APP_HI) */
+#define OTA_FL_LEN 0x93000u                      /* stock V15 and legacy app-only loader; never raise this limit */
 /* Matryoshka change (#183): M-VAVE Official Open's flash.bin is shorter (0x6F000 in V12, 0x73000 in V14); a shorter one
  * is whole 4 KiB sectors past the 16 KiB head */
 #define OTA_FL_SHORT_OK(n) ((n) < OTA_FL_LEN && (n) > 0x4000u && !((n) & 0xFFFu))
-/* Matryoshka change (D-189): a later release's flash.bin may be longer, whole 4 KiB sectors up to the bank (0x97000,
- * slotstore.c), its app area grown over the font area's first run; only with a Felucca-family loader (the package's
- * own, which writes the app area alone and checks the size itself), never M-VAVE's, which writes the whole flash.bin */
-#define OTA_FL_MAX 0x97000u
-#define OTA_FL_LONG_OK(n) ((n) > OTA_FL_LEN && (n) <= OTA_FL_MAX && !((n) & 0xFFFu))
+#define OTA_FL_MAX 0x97000u                      /* expanded app-only loader; bank starts here */
 #define OTA_LDR_HCRC 0xEBAAu                     /* official update loader (usb_hid_ota.bin) */
 #define OTA_LDR_DCRC 0x5881u
 #define OTA_LDR_LEN 0x4DE1u
@@ -279,10 +273,14 @@ static int ota_ufw(uint8_t *hdr, uint32_t *fl_off, uint32_t *fl_len, uint32_t *o
         uint8_t *e = hdr + 0x40 + i * 0x50u;
         ota_jl_enc(e, 0x50);
         if (ota_rd16(e) == 0) {                             /* flash.bin */
+            if (*fl_off || !ota_rd32(e + 8))
+                return -2;
             *fl_off = ota_rd32(e + 8);
             *fl_len = ota_rd32(e + 12);
         }
         if (ota_rd16(e) == 100) {                           /* ota.bin */
+            if (*ota_off || !ota_rd32(e + 8))
+                return -2;
             *ota_off = ota_rd32(e + 8);
             *ota_len = ota_rd32(e + 12);
         }
@@ -331,6 +329,15 @@ static int ota_key_of(const uint8_t *blob, uint32_t *key)
     return 0;
 }
 
+/* Remove the resume record first. If that fails, don't erase the loader under it. */
+static int ota_unstage(void)
+{
+    for (uint32_t i = OTA_AREA_LEN; i; i -= 0x1000u)
+        if (ota_erase(OTA_AREA + i - 0x1000u))
+            return -8;
+    return 0;
+}
+
 /* ota_stage's buffers, 2 KiB in the pool: idle outside an update session, so the app's MIDI clock-in log (clock_in.h,
  * modular.c CIN_LOG_RING, #870) shares them; an update session empties that log */
 static union {
@@ -355,7 +362,7 @@ static int ota_stage(void)                       /* steps 1..6; 0 = host said su
     /* Matryoshka change (#183): a shorter flash.bin (M-VAVE Official Open's) is let through to step 2, which takes
      * it only with the official loader and only when the whole head equals ours; (D-189) a longer one only with a
      * Felucca-family loader; any other size: as Felucca */
-    if (fl_len != OTA_FL_LEN && !OTA_FL_SHORT_OK(fl_len) && !OTA_FL_LONG_OK(fl_len))
+    if (fl_len != OTA_FL_LEN && !OTA_FL_SHORT_OK(fl_len) && fl_len != OTA_FL_MAX)
         return -15;                                         /* another board's package: nothing staged, nothing erased */
     /* 2. which loader: the official one (known CRCs; it rewrites the whole flash.bin
      *    including the head) or Felucca's own (app area only, checks the chip key) */
@@ -367,14 +374,19 @@ static int ota_stage(void)                       /* steps 1..6; 0 = host said su
         ota_rd32(b + 0x20 + 8) != 0x01C0A800u)
         return -7;
     official = ota_rd16(b) == OTA_LDR_HCRC && ota_rd16(b + 2) == OTA_LDR_DCRC && len == OTA_LDR_LEN;
-    for (i = 0x48, own = 0; i + 16u <= 0x48u + 64u && !own; i++)    /* first LZ4 literals: crt0_ldr.S */
-        own = ota_memeq(b + i, (const uint8_t *)"FELUCCA-LOADER-1", 16) && ota_rd32(b + 0x20 + 4) <= 0x14000u;
-    if (!official && !own)
-        return -7;
-    if (OTA_FL_SHORT_OK(fl_len) && !official)
-        return -15;                                         /* Matryoshka (#183): a shorter one only with M-VAVE's loader */
-    if (OTA_FL_LONG_OK(fl_len) && !own)
-        return -15;                                         /* Matryoshka (D-189): a longer one only with our loader */
+    c = ota_rd16(b + 2);                                    /* pin the checked loader's body CRC before staging */
+    if (official) {
+        if (fl_len > OTA_FL_LEN)
+            return -15;
+    } else {
+        for (i = 0x48, own = 0; i + 16u <= 0x48u + 64u && !own; i++)    /* first LZ4 literals: crt0_ldr.S */
+            if (ota_memeq(b + i, (const uint8_t *)"FELUCCA-LOADER-1", 16))
+                own = ota_memeq(b + i + 16, (const uint8_t *)":97000", 6) ? OTA_FL_MAX : OTA_FL_LEN;
+        if (!own || ota_rd32(b + 0x20 + 4) > 0x14000u)
+            return -7;
+        if (fl_len != own)
+            return -15;                                     /* do not park in a loader that cannot finish this image */
+    }
     if (official) {                    /* the official loader writes the head: it must equal ours */
         /* Matryoshka change (#264): apart from the chip key's block and its entry's CRCs, when both blocks hold the
          * same key: the head the loader writes then starts this chip the same way */
@@ -402,12 +414,8 @@ static int ota_stage(void)                       /* steps 1..6; 0 = host said su
     }
     /* 4. stage the package's loader: erase, body, verify, head last */
     ota_show(3, 0);
-    if (ota_read(ota_off, b, 512))
-        return -6;
-    c = ota_rd16(b + 2);                                    /* outer dcrc of the body */
-    for (i = 0; i < OTA_AREA_LEN; i += 0x1000u)
-        if (ota_erase(OTA_AREA + i))
-            return -8;
+    if (ota_unstage())
+        return -8;
     {
         uint32_t crc = 0;
         for (i = 0; i < len; i += n) {
@@ -437,13 +445,6 @@ static int ota_stage(void)                       /* steps 1..6; 0 = host said su
         if (!ota_read(0xE0000000u, b, 8) && ota_memeq(b, (const uint8_t *)"success", 8))
             return 0;
     return -13;
-}
-
-static void ota_unstage(void)
-{
-    uint32_t i;
-    for (i = 0; i < OTA_AREA_LEN; i += 0x1000u)
-        ota_erase(OTA_AREA + i);
 }
 
 /* returns only when nothing was committed (refused, failed, or dry run) */
@@ -503,7 +504,7 @@ static int ota_boot_cleanup(void)
         used |= a[i] != 0xFFu;
     for (i = 0; i < 8u; i++)
         used |= r[i] != 0xFFu;
-    if (used)
-        ota_unstage();
+    if (used && ota_unstage())
+        return -1;
     return (int)used;
 }

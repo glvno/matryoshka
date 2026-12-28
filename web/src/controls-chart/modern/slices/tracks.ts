@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // S2 TRACKS (the environment page): the tracks on the keys. Its rows do its work (a black key with REC arms, with SEL
-// solos, with PLAY mutes, with SEQ picks a pattern; SELECT and PRESET the next track, ALGO the track's first or second
+// solos, with PLAY mutes, with SEQ picks a pattern; SELECT the next track, PRESET its tone, ALGO the track's first or second
 // four on K1..K4; OCT the drum bank where the keys play a drum map in banks). ENV tapped on STEPS or
 // SONG opens it with that page a step on the trail: ENV or HOME then goes back there (tracks_jump, home_tap, D-1981).
 // CLEAR ALL (K4 on the track's second four) turned right is armed for 5 s, as the menu's rows that take a hold (S7): GLO
@@ -105,7 +105,6 @@ export function tracks(a: Alphabet): Slice {
       'edges.record': { slice: 'S6', entry: 'take' },
       'edges.tracks_jump': back({ slice: 'S1', entry: 'page' }),
       'keys.loop_key': 'pattern n',
-      'knobs.track_preset': [{ if: '@tracks', exit: 'track' }],
       'keys.pattern_copy': 'pattern copy',
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },

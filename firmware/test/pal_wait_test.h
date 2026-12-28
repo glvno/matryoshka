@@ -150,7 +150,7 @@ static void pal_wait_suite(void)
         uint32_t hb;
         cfg.layout = (uint8_t)lay;
         ctl_switched();
-        hb = ctl_modern ? BTN_ENV : BTN_HOME;       /* (the palette's held button) */
+        hb = ctl_modern ? BTN_GLO : BTN_HOME;       /* (the palette's held button) */
         if (ct_load("ORACLE V")) {
             check("pal_wait: ORACLE V loads", 0);
             continue;

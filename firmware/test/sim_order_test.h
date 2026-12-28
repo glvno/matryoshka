@@ -295,7 +295,7 @@ static void preset_seq_suite(void)
     later(1600u);
     enc(6, 1);
     later(100u);
-    check("  PRESET alone still says PATTERNS: HOLD SEQ", msg_until && !strcmp(msg_text, "PATTERNS: HOLD SEQ"));
+    check("  PRESET alone stays on this track and pattern", page == PAGE_SEQ && seq_trk == 0u && eng_pattern() == 0);
     later(1600u);
     tap(BTN_ENV);
     later(1600u);
@@ -370,8 +370,7 @@ static void hand_hold_suite(void)
     ct_reset();
 }
 
-/* PRESET on TRACKS picks the track as on STEPS (the owner 2026-12-20, D-1997): the next track down the list, armed, the
- * track's first four on K1..K4, as SELECT there; round from the last to the first; with one track PATTERNS: HOLD SEQ */
+/* On TRACKS, ENV + black selects and arms the track. PRESET changes tone without navigating. */
 static void preset_tracks_suite(void)
 {
     int ok, mod0, mod1;
@@ -384,23 +383,24 @@ static void preset_tracks_suite(void)
     mod0 = eng_steps_module(0);
     mod1 = eng_steps_module(1);
     df_pg = 1;
-    enc(6, 1);
+    ct_pick_track(1);
     later(100u);
-    ok = page == PAGE_ENV && seq_trk == 1u && seq_mod_armed(mod1) && !seq_mod_armed(mod0) && df_pg == 0u && !msg_until;
-    check("MODERN TRACKS: PRESET one click shows the next track, armed, on its first four, the page staying (D-1997)", ok);
-    enc(6, 1);
+    ok = page == PAGE_ENV && seq_trk == 1u && seq_mod_armed(mod1) && !seq_mod_armed(mod0) && df_pg == 0u;
+    check("MODERN TRACKS: ENV + black key 2 shows and arms the second track, on its first four", ok);
+    ct_pick_track(0);
     later(100u);
-    check("  PRESET on the last track: round to the first, armed", page == PAGE_ENV && seq_trk == 0u && seq_mod_armed(mod0)
+    check("  ENV + black key 1: back to the first, armed", page == PAGE_ENV && seq_trk == 0u && seq_mod_armed(mod0)
           && !seq_mod_armed(mod1));
+    ct_pick_track(1);
     enc(6, -1);
     later(100u);
-    check("  PRESET back: the last again", seq_trk == 1u && seq_mod_armed(mod1));
+    check("  PRESET leaves the second track selected and armed", seq_trk == 1u && seq_mod_armed(mod1) && !seq_mod_armed(mod0));
     if (!ct_load("808 KIT")) {
         g1_set(2, 0);
         enc(6, 1);
         later(100u);
-        check("  a patch of one Steps track: PRESET on TRACKS says PATTERNS: HOLD SEQ, the track stays", page == PAGE_ENV
-              && seq_trk == 0u && msg_until && !strcmp(msg_text, "PATTERNS: HOLD SEQ"));
+        check("  one track: PRESET stays on TRACKS without selecting another pattern", page == PAGE_ENV
+              && seq_trk == 0u && eng_pattern() == 0);
     }
     cfg.layout = 0;
     ct_reset();

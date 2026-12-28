@@ -94,19 +94,27 @@ export function sheetLines(): { lines: SheetLine[]; tabs: number[][][][]; unlist
     const neg = r.when.startsWith('!');
     return { cond: CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1, neg: neg ? 1 : 0 };
   };
+  // States with identical words for the same gesture share a line. Keep the row identity for the panel driver.
+  const variants = (r: ControlRow, row: number, key: string, heading: number[]) => {
+    const byText = new Map<string, number>();
+    for (const s of Object.keys(r.doesIn ?? {}) as HelpState[]) {
+      const spec = rowSpec(r, s);
+      if (!byText.has(spec)) byText.set(spec, lines.push({ spec, row, ...condOf(r) }) - 1);
+      lineOf.set(`${key}@${s}`, [...heading, byText.get(spec)!]);
+    }
+  };
   all.forEach((r, i) => {
     const c = condOf(r), at: number[] = [];
     if (r.heading) at.push(lines.push({ spec: `t:${r.heading}`, row: i, ...c }) - 1);
     at.push(lines.push({ spec: rowSpec(r), row: i, ...c }) - 1);
     lineOf.set(`${i}`, at);
-    for (const s of Object.keys(r.doesIn ?? {}))
-      lineOf.set(`${i}@${s}`, [...at.slice(0, -1), lines.push({ spec: rowSpec(r, s as HelpState), row: i, ...c }) - 1]);
+    if (r.doesIn) variants(r, i, `${i}`, at.slice(0, -1));
   });
   const own = new Map<ControlRow, number[]>();          // MODERN's sheet-only lines (D-1950): no row of the table, row 255
   for (const r of modernSheetLines()) {
     const c = condOf(r), at = [lines.push({ spec: rowSpec(r), row: 255, ...c }) - 1];
     own.set(r, at);
-    for (const s of Object.keys(r.doesIn ?? {})) lineOf.set(`${r.id}@${s}`, [lines.push({ spec: rowSpec(r, s as HelpState), row: 255, ...c }) - 1]);
+    if (r.doesIn) variants(r, 255, r.id, []);
   }
   const patch = lines.push({ spec: null, row: 255, cond: 0, neg: 0 }) - 1;
   if (lines.length >= 255) throw new Error('controls: more than 254 lines');

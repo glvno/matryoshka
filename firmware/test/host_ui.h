@@ -35,7 +35,7 @@ static uint64_t bank_mask = 0x3FFFu;     /* slotstore.c: the occupied slots (the
 #define M1_PATCH_MAX 7680u                 /* (proto.c's) */
 static uint8_t pv_bin[M1_PATCH_MAX];       /* the previewed patch (proto.c's m1_cur) */
 static uint32_t pv_len;
-#define FELUCCA_VERSION "v1.46.1-DEV"
+#define FELUCCA_VERSION "v1.47.0-DEV"
 #define FM1_TICKS_PER_US 24u
 
 /* lcd.c's two line buffers (#377) and their rule: on the device the DMA reads the one just sent until the next transfer

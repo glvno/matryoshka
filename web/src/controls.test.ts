@@ -45,14 +45,16 @@ describe('the controls table (#553)', () => {
     for (const kept of ['held-velocity', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step and the row's feel offset as CLASSIC's, owner and DiveAudit 2026-12-14)
     const g = (id: string): string => gestureText(modern.find((r) => r.id === id)!.gesture);
     // G1, "thing, verb" (D-1914..D-1921, D-1930..D-1934): SEQ jumps to STEPS (on STEPS to SONG), ENV to TRACKS (D-1981); SELECT
-    // down, ALGO sideways; a verb held + key n is thing n; SEL + white key n takes step n in hand; ENV held + PRESET the patches;
+    // down, ALGO sideways; a verb held + key n is thing n; SEL + white key n takes step n in hand; GLO held + PRESET the patches;
     // on SONG the keys alone as STEPS' (no cursor), an entry held or in hand, and PLAY + a key (D-1982, D-1983)
     expect([g('tracks-page'), g('track'), g('track-page'), g('steps-page'), g('hand'), g('lock-devices'), g('patch')]).toEqual([
-      'ENV tapped', 'SELECT', 'ALGO', 'ALGO', 'SEL held + a white key', 'a held step + SELECT', 'ENV held + PRESET']);
+      'ENV tapped', 'SELECT', 'ALGO', 'ALGO', 'SEL held + a white key', 'a held step + SELECT', 'GLO held + PRESET']);
+    expect([g('track-key'), g('track-instrument'), g('track-delete'), g('music-clear')]).toEqual([
+      'ENV held + a black key', 'ENV held + PRESET', 'ENV held + LFO', 'ENV held + REC twice']);
     expect([g('song-pages'), g('song-cursor-key'), g('song-pattern-key'), g('song-cue'), g('song-sel'), g('song-pen'), g('song-shift')]).toEqual([
       'ALGO', 'a white key', 'a black key', 'PLAY held + a white key', 'PLAY held + a black key', 'K1..K3', 'a held step + K2']);
     expect([g('env'), g('palette'), g('mute'), g('arm'), g('song-mute'), g('fx-switch'), g('pattern-copy'), g('pattern-pick')]).toEqual([
-      'SEQ', 'ENV held + a black key tapped', 'PLAY held + a black key', 'REC held + a black key', 'SEQ held + a black key',
+      'SEQ', 'GLO held + a black key tapped', 'PLAY held + a black key', 'REC held + a black key', 'SEQ held + a black key',
       'FX held + a black key', 'SAVE held + a black key', 'SEQ held + a black key']);
     expect([g('undo'), g('redo'), g('sr-note'), g('erase-key')]).toEqual(['EDIT held + OCT-', 'EDIT held + OCT+', 'LFO held + any key', 'LFO held + any key']);
     expect([g('held-ratchet'), g('accent'), g('sr-accent'), g('fill')]).toEqual([

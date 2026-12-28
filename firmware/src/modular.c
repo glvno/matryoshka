@@ -8,7 +8,7 @@
 #define FELUCCA_ID "FM-1_7000000"  /* package identity (build.py: the .fwsc marker string): FM-1_7MMmmpp, 7000000 dev / CI */
 #endif
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v1.46.1-DEV"
+#define FELUCCA_VERSION "v1.47.0-DEV"
 #endif
 #define FELUCCA_FLASH 1
 #define FELUCCA_OTA 1
@@ -245,6 +245,9 @@ _Static_assert(PT_MAX == M1_PATTERN_MAX, "PAT_PUT and the pattern store agree");
 #endif
 #define UI_POOL __attribute__((section(".pool")))
 #include "ui.c"
+#if FM1_LAYOUT
+#include "mt_api.h"
+#endif
 #include "pages_ui.c"
 #include "sandbox_ui.c"
 static const uint8_t *pages_src(uint32_t *len) { *len = m1_cur_len; return m1_cur_len ? m1_cur : 0; }

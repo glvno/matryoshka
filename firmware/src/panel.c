@@ -266,8 +266,14 @@ static void screen_back(void)
     pg_list_step = trail[trail_n].lstep;
     pg_list_peek = 0;
     pg_strip_dirty = 1;
-    if ((trail[trail_n].page == 0u || trail[trail_n].page == PAGE_ENV)
-        && pages_focus(trail[trail_n].dev, trail[trail_n].pg))
+    uint32_t d = trail[trail_n].dev;
+    int restore = trail[trail_n].page == 0u || trail[trail_n].page == PAGE_ENV;
+#ifdef MT_CONTROLS
+    /* Keep the way out of a menu or FX dive, not a device on a track we left. */
+    if (ctl_modern && restore && d < pg_ndev && mt_owner[d] < pg_ndev && mt_owner[d] != pages_track_device(seq_module()))
+        restore = 0;
+#endif
+    if (restore && pages_focus(d, trail[trail_n].pg))
         m1_focus_now(pg_cur_dev, pg_cur_page);
     page_show(trail[trail_n].page);
     page_mask();
@@ -526,6 +532,9 @@ static void page_hold_poll(void)
 }
 
 #include "performance_ui.c"
+#ifdef MT_CONTROLS
+#include "multitrack_controls.h"
+#endif
 
 /* A card can take over before ARP comes up. Keys and buttons already taken stay masked until release. */
 static void perf_end(void)
@@ -550,6 +559,9 @@ static void panel_patch_follow(void)
     if (panel_gen == pages_gen())
         return;
     panel_gen = pages_gen();
+#ifdef MT_CONTROLS
+    mt_forget();
+#endif
     if (ctl_modern) perf_close();
     if (help_on == HELP_ASK)                       /* another patch loaded meanwhile (a program change, the editor): Save
                                                      * changes? has nothing left to ask (#1931) */
@@ -562,8 +574,19 @@ static void panel_patch_follow(void)
     dx7_opname[3] = '1';
     pages_ensure();
     page_held = -1;
-    for (i = 0; i < trail_n; i++)
+#ifdef MT_CONTROLS
+    if (ctl_modern)
+        fx_step = 0;
+#endif
+    for (i = 0; i < trail_n; i++) {
         trail[i].lbtn = -1;
+#ifdef MT_CONTROLS
+        if (ctl_modern) {                          /* previous patch's device numbers are no longer meaningful */
+            trail[i].dev = (uint8_t)pg_cur_dev;
+            trail[i].pg = (uint8_t)pg_cur_page;
+        }
+#endif
+    }
     seq_hold_drop();
     if (ctl_modern) {                              /* (MODERN: STEPS' cursor back on step 1, its 16 on screen, D-1998) */
         sr_k = 0;
@@ -774,6 +797,11 @@ static void panel_encoders(int32_t *st)
         return;
     }
     if (ctl_modern && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6])) {
+#ifdef MT_CONTROLS
+        mt_cancel_clear();
+        if (!st[6] || !((panel_held | lay_lock_bit) >> BTN_ENV & 1u))
+            mt_stop_turn();
+#endif
         hl_combo(HL_BAR);
         if (st[1] | st[2] | st[3] | st[4] | st[5])
             hl_glo_knob();
@@ -852,7 +880,7 @@ static int panel_key(uint32_t n, int down, int quick)
     if (n >= 27u || !(keys_now & bit) == !down)
         return 1;
     if (ctl_modern) panel_held &= ~(uint32_t)perf_mask;
-    if (quick && down && !sb_on && !help_on && ((ctl_modern && (panel_held & (PAGER_BTNS | 1u << BTN_ENV | 1u << BTN_ARP)))
+    if (quick && down && !sb_on && !help_on && ((ctl_modern && ((panel_held | lay_lock_bit) & (PAGER_BTNS | 1u << BTN_ENV | 1u << BTN_GLO | 1u << BTN_ARP)))
                                                 || (seq_black(n) >= 0 && (panel_held & (1u << BTN_REC | 1u << BTN_SEQ | 1u << BTN_HOME)))
                                                 || (seq_white(n) >= 0 && (panel_held >> BTN_SEQ & 1u))))
         return 0;
@@ -868,6 +896,18 @@ static int panel_key(uint32_t n, int down, int quick)
         tap_use(panel_held, seq_white(n) >= 0 ? 2 : 1);
     }
     m1_keys_now(n, down);
+#ifdef MT_CONTROLS
+    if (down)
+        mt_cancel_clear();
+    if (down && help_on == HELP_TRACK) {
+        mt_keys_taken |= bit;
+        return 1;
+    }
+    if (!down && (mt_keys_taken & bit)) {
+        mt_keys_taken &= ~bit;
+        return 1;
+    }
+#endif
     if (down && ctl_modern)
         hl_combo(HL_KEYS);                          /* a button held + a key: its held layer keeps its key side alone (D-1901) */
     if (down) {                                     /* a key while a clear asks: not done (#231, #1178); the stored patterns'
@@ -1007,6 +1047,9 @@ static void panel_keys(uint32_t now)
     for (n = 0; n < 27u; n++)
         if ((now ^ keys_now) >> n & 1u)
             (void)panel_key(n, (int)(now >> n & 1u), 0);
+#ifdef MT_CONTROLS
+    mt_drain_key();
+#endif
 }
 
 /* the latched key edges (the HAL's queue, main.c keys_poll; #230) through panel_key in order, while it takes them: peek
@@ -1061,6 +1104,9 @@ static void dev_key(uint32_t n, uint32_t verb)
 {
     uint32_t d = (uint32_t)seq_bk(n), was = pg_cur_dev, wp = pg_cur_page;
     pages_ensure();
+#ifdef MT_CONTROLS
+    d = (uint32_t)mt_device((int)d);
+#endif
     if (d >= pg_ndev)
         return;                                     /* (a key past the devices: grey on the key side) */
     if (verb == BTN_SAVE) {
@@ -1311,6 +1357,9 @@ static void lay_unlock(int down)
 static void ctl_switched(void)
 {
     uint32_t k;
+#ifdef MT_CONTROLS
+    mt_forget();
+#endif
     editor_info_due = 1;
     perf_close();
     lay_unlock(0);
@@ -1537,6 +1586,10 @@ static int pal_edit_fire(uint32_t f, uint32_t p)
     case BF_KEYS_STEP_RECORD_AT: case BF_KEYS_ERASE_KEY: case BF_KEYS_SR_NOTE: case BF_KEYS_COPY_KEY: case BF_KEYS_PATTERN_COPY: case BF_KEYS_LOOP_KEY:
     case BF_KEYS_CUE_KEY:
         return 1;
+#ifdef MT_CONTROLS
+    case BF_KNOBS_TRACK_PRESET: case BF_KNOBS_TRACK_INSTRUMENT: case BF_EDGES_TRACK_DELETE: case BF_EDGES_MUSIC_CLEAR:
+        return 1;
+#endif
     case BF_KNOBS_DEVICE_PRESET: return !sb_on;          /* (sandbox mode: the editor's presets) */
     case BF_EDGES_RECORD: return !seq_rec;               /* (a take's start; its end goes on) */
     case BF_EDGES_STEP_RECORD: return !sr_on;
@@ -1781,6 +1834,14 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel, uint3
                 menu_fire();
             }
             break;
+#ifdef MT_CONTROLS
+        BF_CASE(BF_EDGES_TRACK_DELETE)
+        BF_CASE(BF_EDGES_MUSIC_CLEAR)
+            mt_question(r->fire == BF_EDGES_MUSIC_CLEAR);
+            if (help_on == HELP_TRACK)
+                lay_unlock(1);            /* The card consumed the locked gesture, even after physical release. */
+            break;
+#endif
         BF_CASE(BF_EDGES_CLEAR_ALL) seq_clear_all_press(); break;   /* (#1178, asked first) */
         BF_CASE(BF_EDGES_LEARN) learn_mode(!learn_live()); break;   /* (D-939) */
         BF_CASE(BF_EDGES_LEARN_END) learn_mode(0); break;           /* (D-243, D-939: the page stays) */
@@ -1924,10 +1985,23 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             if (!ctl_modern)
                 seq_pattern_step(st[6]);
             break;
-        BF_CASE(BF_KNOBS_TRACK_PRESET)               /* (MODERN: TRACKS the track, as STEPS, D-1997) */
-        BF_CASE(BF_KNOBS_LEVEL) seq_level(st[6]); break;   /* (MODERN: STEPS and TRACKS the track, SONG the song, D-1997) */
+#ifdef MT_CONTROLS
+        BF_CASE(BF_KNOBS_TRACK_INSTRUMENT) mt_instrument_turn(st[6]); break;
+#endif
+        BF_CASE(BF_KNOBS_TRACK_PRESET)
+        BF_CASE(BF_KNOBS_LEVEL)
+#ifdef MT_CONTROLS
+            if (mt_panel_tone(st[6]))
+                break;
+#endif
+            seq_level(st[6]);
+            break;
         BF_CASE(BF_KNOBS_DEVICE_PRESET)              /* the focused device's presets (#198; a module has none), loaded as it
                                                      * turns; in sandbox mode the editor's Live holds it */
+#ifdef MT_CONTROLS
+            if (mt_panel_tone(st[6]))
+                break;
+#endif
             if (sb_on)
                 preset_step(st[6]);
             else if (dev_preset_step(st[6]))
@@ -2212,12 +2286,23 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
         BF_CASE(BF_KEYS_MUTE) seq_mute_key(n); break;
         BF_CASE(BF_KEYS_SOLO) seq_solo_key(n); break;           /* (D-849) */
         BF_CASE(BF_KEYS_STEP_RECORD_AT) sr_rec_white(n); break;   /* (D-804: the key writes and sounds nothing) */
+#ifdef MT_CONTROLS
+        BF_CASE(BF_KEYS_TRACK_KEY)
+            mt_frame_used |= 1u << BTN_ENV;
+            mt_keys_taken |= 1u << n;
+            mt_request = (int8_t)seq_black(n);
+            break;
+#endif
         BF_CASE(BF_KEYS_PALETTE)                     /* (#1196) taken, nothing sounds or goes out (every key, sandbox mode too);
                                                      * black keys 1..8 are the palette's: a tap switches, a 1 s hold saves
-                                                     * (pal_ui.c, from panel_status); HOME's release (MODERN: ENV's) then goes
+                                                     * (pal_ui.c, from panel_status); HOME's release (MODERN: GLO's) then goes
                                                      * nowhere */
+#ifdef MT_CONTROLS
+            if (ctl_modern)
+                mt_frame_used |= 1u << BTN_GLO;
+#endif
             if (pal_key_down(n))
-                bind_mark(ctl_modern ? BTN_ENV : BTN_HOME);
+                bind_mark(ctl_modern ? BTN_GLO : BTN_HOME);
             break;
         /* (MODERN; G1: a verb held + key n, thing n of the set on screen, D-1915) */
         BF_CASE(BF_KEYS_ERASE_KEY)
@@ -2316,6 +2401,14 @@ static void panel_edges(uint32_t p, uint32_t rel)
     uint32_t oct_rel, accent = 0;
     int pair = 0;
     panel_patch_follow();
+#ifdef MT_CONTROLS
+    uint32_t key_combo = mt_frame_used & p;
+    mt_frame_used = 0;
+    /* An unlock press is still an intervening press. A locked layer can
+     * consume both ENV edges before the command dispatcher sees them. */
+    if ((p & ~(1u << BTN_REC)) || (rel >> BTN_ENV & 1u))
+        mt_cancel_clear();
+#endif
     /* D-1948: cancel on the physical edge, before a locked layer or the OCT pair can take it. */
     int clear_cancelled = ctl_modern && ((p & ~(1u << BTN_REC)) || (rel & (1u << BTN_SEQ))) && seq_clear_cancel();
     if (ctl_modern) {
@@ -2409,7 +2502,7 @@ static void panel_edges(uint32_t p, uint32_t rel)
     }
     if (ctl_modern) {
         hl_press(p);                                /* the held layers (held_ui.c, D-1900, MODERN): a button held alone a moment
-                                                     * shows one (HOME's: the palette, #1196); another button meanwhile keeps its
+                                                     * shows one (GLO's: the palette, #1196); another button meanwhile keeps its
                                                      * bar alone; the release closes it, before the button's own job draws */
         hl_release(rel);
         if ((p | rel) & PAGER_BTNS)
@@ -2422,8 +2515,24 @@ static void panel_edges(uint32_t p, uint32_t rel)
         if ((p & ~(1u << BTN_HOME)) && (panel_held >> BTN_HOME & 1u))
             pal_combo();
     }
-    if (rel & (1u << (ctl_modern ? BTN_ENV : BTN_HOME)))
-        pal_home_up();                              /* (MODERN: ENV holds the palette, G1) */
+    if (rel & (1u << (ctl_modern ? BTN_GLO : BTN_HOME)))
+        pal_home_up();
+#ifdef MT_CONTROLS
+    if (ctl_modern) {
+        if (p)
+            mt_stop_turn();
+        if (rel >> BTN_ENV & 1u)
+            mt_finish_turn();
+        if (help_on == HELP_TRACK) {
+            panel_release_quiet(rel);
+            if (p) {
+                tap_use(p, 0);
+                mt_answer(p);
+            }
+            return;
+        }
+    }
+#endif
     if (!ctl_modern) {
         if (p & (1u << BTN_SEQ))                    /* SEQ's sidebar (help_ui.c, D-1489): SEQ held alone a moment shows it; its
                                                      * release closes it, before SEQ's own job draws */
@@ -2460,6 +2569,10 @@ static void panel_edges(uint32_t p, uint32_t rel)
         rel &= own;
     }
     bind_edges(p & ~accent, (rel & ~(uint32_t)OCT_BTNS) | oct_rel, scanned, clear_cancelled);
+#ifdef MT_CONTROLS
+    if (key_combo)
+        tap_use(key_combo, 1);                      /* a same-scan press's fresh row cleared the key's mark */
+#endif
     if (ctl_modern && (rel >> BTN_ARP & 1u) && perf_stage)
         perf_end();
     if (p & (1u << BTN_REC)) {                      /* REC's and PLAY's hints (#582, panel_status): timed from the press */
@@ -2758,6 +2871,10 @@ static void panel_draw_now(void)
         seq_side_draw();                            /* SEQ's sidebar (help_ui.c, D-1489, CLASSIC) */
     seq_lock_follow();                              /* the SEQ page's lock view: on or off as the held step asks (#1213) */
     help_follow();                                  /* a card first (help_ui.c), then the page: under it, a dim frame */
+#ifdef MT_CONTROLS
+    if (help_due && help_on == HELP_TRACK)
+        mt_question_draw();
+#endif
     if (help_due)
         help_draw();
     if (ctl_modern && msg_until && !help_on) {   /* a message ends when the header it covers
@@ -2846,7 +2963,11 @@ static void panel_align(const uint8_t *g)
         rec_held_used = 0;
     if (off & OCT_BTNS)
         oct_used &= (uint8_t)~(off & OCT_BTNS);
-    if (off >> (ctl_modern ? BTN_ENV : BTN_HOME) & 1u)
+#ifdef MT_CONTROLS
+    if (off >> BTN_ENV & 1u)
+        mt_forget();
+#endif
+    if (off >> (ctl_modern ? BTN_GLO : BTN_HOME) & 1u)
         pal_home_up();                              /* (the palette's overview goes, a palette key's hold is no longer timed) */
     if (sr_on && !sr)                               /* (before the page: step record ends with it) */
         sr_stop();

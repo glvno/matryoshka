@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
 /* MODERN's sequencer pages as the owner confirmed them on 2026-12-18 (build/design/triage/select-track/grill.md,
- * D-1997..D-2003): PRESET the level above the grid (STEPS the track, armed; SONG the song shown), SELECT the rows, ALGO the
+ * D-1997..D-2003): ENV + black the track, PRESET the tone or song shown, SELECT the rows, ALGO the
  * cursor a step a click, always on screen, step record at it; the header's left names SELECT's row, the band under the
  * grid the track with a dash per track; OCT the octave alone. Each click redraws only what changed, and the screen it
  * leaves is the screen drawn whole. Included by panel_test.c after song_test.h (song_whole_diff, song_cell) */
@@ -147,17 +147,17 @@ static void seq_cursor_suite(void)
     tap(BTN_OCT_DOWN);
     later(100u);
 
-    /* PRESET: the next track, armed; its first step the cursor; back */
+    /* ENV + black key 2: the next track, armed; its first step the cursor; back */
     sr_k = 5;
     ui_full = 1;
     later(100u);
-    enc(6, 1);
+    ct_pick_track(1);
     later(NUDGE_MS + 100u);
     head_layout(&h);
     n = band_dashes(&lit);
     seq_name(seq_trk, nm);
     held_snap("sc-roll");
-    snprintf(m, sizeof m, "  PRESET one click: the next track (%s), armed (its arm circle in the band), its second dash lit; the "
+    snprintf(m, sizeof m, "  ENV + black key 2: the next track (%s), armed (its arm circle in the band), its second dash lit; the "
              "roll, its selected pitch named at the header's left (%s); the cursor on its first step", band_text(), h.a);
     seq_note_name(nm + 20, seq_grid_note(-1, seq_row))[0] = 0;
     check(m, seq_trk == 1u && seq_map() < 0 && seq_mod_armed(seq_module()) && !seq_mod_armed(mod) && on_screen(nm)
@@ -182,12 +182,12 @@ static void seq_cursor_suite(void)
     enc(1, 3);
     later(100u);
     check("  the roll: ALGO the cursor too (step 4)", sr_k == 3u && sc_tick(3));
-    enc(6, 1);
+    ct_pick_track(0);
     later(NUDGE_MS + 100u);
-    check("  PRESET on the last track: round to the first (the drum grid), armed", seq_trk == 0u && seq_map() >= 0
+    check("  ENV + black key 1: back to the first track (the drum grid), armed", seq_trk == 0u && seq_map() >= 0
           && seq_mod_armed(mod));
 
-    /* one track: PATTERNS: HOLD SEQ */
+    /* A tone change leaves the grid and its track indicator in place. */
     if (!ct_load("808 KIT")) {
         ct_seq(0, 0, 0);
         later(NUDGE_MS + 100u);
@@ -195,8 +195,8 @@ static void seq_cursor_suite(void)
         later(100u);
         n = band_dashes(&lit);
         held_snap("sc-one-track");
-        check("  a patch of one Steps track: PRESET says PATTERNS: HOLD SEQ, the track stays; one dash in the band, lit "
-              "(D-1997, D-2004)", seq_trk == 0u && msg_until && !strcmp(msg_text, "PATTERNS: HOLD SEQ") && n == 1u && lit == 0);
+        check("  one track: PRESET keeps the drum grid and its single lit dash",
+              page == PAGE_SEQ && seq_trk == 0u && seq_map() >= 0 && n == 1u && lit == 0);
         later(NUDGE_MS + 100u);
     }
 
@@ -430,8 +430,8 @@ static void size_turn(uint32_t t, int32_t d)
 {
     if (page != PAGE_SEQ)
         ct_seq(0, 0, 0);
-    if (t != seq_trk) {                                 /* (PRESET picks the track in view, D-1997) */
-        enc(6, (int32_t)t - (int32_t)seq_trk);
+    if (t != seq_trk) {
+        ct_pick_track(mt_key_of(t));
         later(100u);
     }
     size_trk = seq_trk;

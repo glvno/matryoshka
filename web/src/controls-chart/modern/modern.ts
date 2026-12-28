@@ -40,12 +40,13 @@ export const MINI = chart('mini', "MODERN's S1 STEPS and S2 TRACKS with the spik
  *  the independence check (independence.ts, independence.test.ts) requires; the others never meet in a rule:
  *  - layers: the lowest layer held is the one HOME locks; ALGO turns GLO's and EDIT's layer page;
  *  - keys: a drum grid's step key with SAVE (a copy), LFO (erase), FX (accent or ratchet), PLAY + FX (fill) or ARP;
+ *    GLO also owns the palette keys, whose confirmation shares the track cards' input rules;
  *  - verbs: PLAY's locked layer tapped closed keeps the keys' page while SAVE, another verb, is held;
  *  - history: EDIT + OCT must take precedence over paging on PLAY, FX and SAVE */
 export const CORE = ['SEQ', 'REC', 'SEL', 'HOME', 'ENV', 'OCT-', 'OCT+'];
 export const GROUPS: Record<string, string[]> = {
   '': [], play: ['PLAY', 'FX', 'ARP'], tempo: ['GLO', 'PLAY', 'ARP'], layers: ['FX', 'LFO', 'EDIT', 'GLO', 'SAVE', 'ARP'],
-  keys: ['FX', 'LFO', 'SAVE', 'ARP', 'PLAY'], verbs: ['SAVE', 'PLAY'],
+  keys: ['FX', 'LFO', 'GLO', 'SAVE', 'ARP', 'PLAY'], verbs: ['SAVE', 'PLAY'],
   history: ['EDIT', 'PLAY', 'FX', 'SAVE'],
 };
 const alphabetOf = (g: string, slice = ''): Alphabet => ({ ...FULL_ALPHABET, buttons: FULL_ALPHABET.buttons.filter((b) => CORE.includes(b) || GROUPS[g].includes(b)),
@@ -139,7 +140,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       const up = (b: string) => (st(b).endsWith('used') ? 1 : 0);
       const o: Partial<Obs> = {
         page: ({ DEVICE: 0, HOST: 0, SANDBOX: 0, STEPS: 1, STEPREC: 1, TRACKS: 2, SONG: 3, MENU: 4 } as Record<string, number>)[st('page')],
-        help: ({ closed: 0, sheet: 1, ask: 2, quick: 3 } as Record<string, number>)[st('help')],
+        help: ({ closed: 0, sheet: 1, ask: 2, quick: 3, delete: 4, music: 4 } as Record<string, number>)[st('help')],
         sr: st('page') === 'STEPREC' ? (st('srun') === 'running' ? 1 : 2) : 0, take: st('take') === 'on' ? 1 : 0,
         step: ({ none: 0, 'held.W1': 1, 'held.W1.used': 2, 'held.W2': 3, 'held.W2.used': 4, 'hand.W1': 5, 'hand.W2': 6, 'hand.off': 7 } as Record<string, number>)[st('step') || 'none'],
         clear: st('clear') === 'asking' || st('srclear') === 'asking' || st('tclear') === 'asking' ? 1 : 0,
@@ -291,12 +292,12 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       { name: 'mutes', changed: (a, b) => a.mutes !== b.mutes, must: [], may: ['keys.mute', 'keys.solo', 'knobs.device_preset', 'edges.undo_only', 'edges.redo'] },
       { name: 'octave', changed: (a, b) => a.octave !== b.octave, must: [], may: ['edges.octave'] },
       { name: 'drum bank', changed: (a, b) => a.bank !== b.bank, must: [], may: ['edges.drum_bank', 'knobs.row'] },
-      { name: 'arms', changed: (a, b) => a.arms !== b.arms, must: ['keys.arm'], may: ['edges.seq_set', 'edges.tracks_jump', 'edges.home', 'knobs.track_pick', 'keys.dev_key'] },
-      { name: 'track', changed: (a, b) => a.track !== b.track, must: [], may: ['edges.seq_set', 'edges.tracks_jump', 'edges.home', 'knobs.track_pick'] },
+      { name: 'arms', changed: (a, b) => a.arms !== b.arms, must: ['keys.arm'], may: ['edges.seq_set', 'edges.tracks_jump', 'edges.home', 'knobs.track_pick', 'keys.dev_key', 'keys.track_key'] },
+      { name: 'track', changed: (a, b) => a.track !== b.track, must: [], may: ['edges.seq_set', 'edges.tracks_jump', 'edges.home', 'knobs.track_pick', 'keys.track_key'] },
       { name: 'parameters', changed: (a, b) => a.params !== b.params, must: [],
         may: ['knobs.track_knobs', 'knobs.page_rows', 'knobs.held_knobs', 'knobs.layer_knobs', 'knobs.edit_knobs', 'knobs.lock', 'edges.row_offset',
           // Processor availability belongs to the patch, not the chart. White keys, ALGO and PRESET never edit.
-          'knobs.device_preset', 'keys.dev_key', 'knobs.home_knobs', 'edges.perf_tap', 'keys.perf_key', 'knobs.perf_knobs'] },
+          'knobs.device_preset', 'knobs.level', 'knobs.track_preset', 'keys.dev_key', 'knobs.home_knobs', 'edges.perf_tap', 'keys.perf_key', 'knobs.perf_knobs'] },
       // (S8: a palette place saved)
       { name: 'palette saved', changed: (a, b) => a.palSaved !== b.palSaved, must: ['pal_save'], may: [] },
       // (the song shown: S4's edits)
@@ -304,7 +305,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         may: ['song_clear', 'keys.copy_key', 'knobs.song_knobs', 'edges.song_take', 'edges.undo_only', 'edges.redo', 'clear_all'] },
       // (device focus: S3, or HOME's instrument header over S1)
       { name: 'focus', changed: (a, b) => a.focus !== b.focus, must: [],
-        may: ['knobs.device_focus', 'edges.home', 'fx_open', 'fx_back', 'home_show', 'knobs.home_knobs'] },
+        may: ['knobs.device_focus', 'edges.home', 'fx_open', 'fx_back', 'home_show', 'knobs.home_knobs', 'keys.track_key', 'knobs.track_pick'] },
       // (S7: UPDATE MODE, FACTORY RESET, the pad map cleared)
       { name: 'wipe', changed: (a, b) => a.wipe !== b.wipe, must: ['menu_update', 'menu_reset', 'menu_pads'], may: ['knobs.page_rows'] },
       { name: 'notes out', changed: (_a, b) => b.notesOut > 0, must: [], may: ['note', 'row_pick', 'play_toggle', 'edges.play', 'hand_note', 'sr_chord', 'keys.sr_note'] },
@@ -339,6 +340,8 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       'S8:learn': (a, b) => a.page === 4 && b.page === 0 && b.sb === 1 && b.learn === 1,
       // (another patch: PRESET's, or a palette place's, S8: palette.c pal_request)
       'new patch': (a, b) => a.preset !== b.preset || a.palReq !== b.palReq,
+      'confirm delete': (a, b) => a.help === 4 && !b.help && !b.run && b.trackCount < a.trackCount,
+      'confirm music': (a, b) => a.help === 4 && !b.help && !b.run && !b.notes && !b.locks,
       pattern: (a, b) => a.pattern !== b.pattern,
       track: (a, b) => a.track !== b.track,
       // SEQ + black selects a pattern. SAVE + black never selects its destination or interrupts playback.
@@ -375,7 +378,7 @@ const stepsTest: AgreeSpec['test'] = (c, k) => stateOf(k, c, 'plen') !== 'change
   && (stateOf(k, c, 'pnotes') !== 'changed' || !stateOf(k, c, 'step').startsWith('hand'));
 /** the fixtures (statechart_agree.c FIXTURES): their data, where they start */
 export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Record<string, string>; test?: AgreeSpec['test'] }> = {
-  // (tracks: more than one Steps track, so PRESET on STEPS shows another, D-1997: the 808 Kit, the drum grid's and TRACKS'
+  // (tracks: more than one Steps track: the 808 Kit, the drum grid's and TRACKS'
   // patch, has one; <7PH, the roll's, two)
   'steps-drum': { env: DRUM_DATA, test: stepsTest },
   'steps-drum-run': { env: DRUM_DATA, start: { transport: 'running' }, test: stepsTest },

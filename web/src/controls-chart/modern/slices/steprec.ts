@@ -102,7 +102,7 @@ export function steprec(a: Alphabet): Slice {
       // (the keys play into the chord, not notes)
       ...Object.fromEntries(keys.map((k) => [`slice.keys@down ${k}`, and(ON, noHelp)])),
       // the held layers in step record (controls.h HL_START for STEP RECORD)
-      ...Object.fromEntries(['SEQ', 'ENV', 'SEL', 'REC', 'SAVE', 'EDIT', 'LFO', 'PLAY'].map((b) => [`hasLayer:${b}`, ON])),
+      ...Object.fromEntries(['SEQ', 'GLO', 'SEL', 'REC', 'SAVE', 'EDIT', 'LFO', 'PLAY'].map((b) => [`hasLayer:${b}`, ON])),
     },
     effects: [
       { id: 'sr_ask_clear', kind: 'side', doc: 'CLEAR P01? REC AGAIN (3 s), beside the track' },
@@ -120,7 +120,6 @@ export function steprec(a: Alphabet): Slice {
       'edges.seq_set': { slice: 'S4', entry: 'page' },
       'edges.tracks_jump': { slice: 'S2', entry: 'fromSteps' },
       'edges.play': [{ if: 'transport:stopped', exit: { slice: 'S6', entry: 'steps' } }],
-      'knobs.level': [{ if: '@tracks', exit: 'track' }],
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },
     entries: {

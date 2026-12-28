@@ -415,6 +415,7 @@ static void candidate_track_home(void)
     enc(1, 1);
     tap(BTN_SEQ);
     tap(BTN_ENV);
+    focus_dev = focus_pg = -1;                       /* selecting PATTERN restores its editor page */
     enc(0, 1);
     tap(BTN_ENV);
     ct_down(BTN_SEL);
@@ -423,7 +424,6 @@ static void candidate_track_home(void)
     int held = hand_on();
     tap(BTN_HOME);
     check("  HOME releases a selected step without leaving PATTERN", held && !hand_on() && page == PAGE_SEQ && seq_trk == 1u);
-    focus_dev = focus_pg = -1;
     tap(BTN_HOME);
     check("  HOME again restores Silver Box page 2, including in the editor",
           page == 0u && pg_cur_dev == bass && pg_cur_page == 1u && focus_dev == (int)bass && focus_pg == 1);

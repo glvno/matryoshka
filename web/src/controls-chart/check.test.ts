@@ -31,6 +31,50 @@ it('HOME + SAVE on the quick start changes only the setting, not the patch', () 
   expect(send('release HOME').effects).not.toContain('edges.home');
 });
 
+describe('MODERN track controls', () => {
+  it('keeps track selection and instrument choice separate from palette and patch changes', () => {
+    const send = play('S1/layers', 'steps-drum');
+    send('press ENV');
+    expect(send('turn PRESET').effects).toEqual(['knobs.track_instrument']);
+    expect(send('down B1').effects).toEqual(['keys.track_key']);
+    send('up B1');
+    expect(send('release ENV').exit).toBeNull();
+    send('press GLO');
+    expect(send('turn PRESET').obs.help).toBe(2);
+  });
+
+  it('expires the first REC press and lets HOME dismiss the question without navigating', () => {
+    const send = play('S1', 'steps-drum');
+    send('press ENV');
+    send('press REC');
+    send('release REC');
+    send('after music3s');
+    expect(send('press REC').obs.help).toBe(0);
+    send('release REC');
+    expect(send('press REC').obs.help).toBe(4);
+    send('release REC');
+    send('release ENV');
+    expect(send('press HOME').obs.help).toBe(0);
+    expect(send('release HOME').exit).toBeNull();
+  });
+
+  it.each(['delete', 'music'])('requires a separate SEL press to confirm %s', (job) => {
+    const send = play('S1/layers', 'steps-drum');
+    send('press ENV');
+    if (job === 'music') {
+      expect(send('press REC').obs.help).toBe(0);
+      expect(send('release REC').exit).toBeNull();
+    }
+    const button = job === 'music' ? 'REC' : 'LFO';
+    expect(send(`press ${button}`).obs.help).toBe(4);
+    send(`release ${button}`);
+    expect(send('press SEL').obs.help).toBe(4);
+    send('release SEL');
+    send('release ENV');
+    expect(send('press SEL').exit).toBe(`confirm ${job}`);
+  });
+});
+
 describe('MODERN ARP performance controls', () => {
   it.each([
     ['S1/play', 'steps-drum'], ['S2/play', 'tracks'], ['S3/play', 'device'],
@@ -86,9 +130,9 @@ describe('MODERN ARP performance controls', () => {
   it.each(['pending', 'shown'])('the palette question takes over while ARP is %s', (stage) => {
     for (const answer of ['HOME', 'SAVE', 'REC']) {
       const send = play('S8/layers', 'cards');
-      send('press ENV');
+      send('press GLO');
       send('down B1');
-      send('release ENV');
+      send('release GLO');
       expect(send('press ARP').obs.perf).toBe(1);
       if (stage === 'shown') expect(send('after tapARP').effects).toEqual(['perf_show']);
       expect(send('up B1').obs).toMatchObject({ help: 2, perf: 0 });
@@ -106,7 +150,7 @@ describe('MODERN ARP performance controls', () => {
 
   it('keeps a HOME press taken by ARP from dismissing the palette question on release', () => {
     const send = play('S8/layers', 'cards');
-    for (const e of ['press ENV', 'down B1', 'release ENV', 'press ARP', 'press HOME', 'up B1', 'release ARP']) send(e);
+    for (const e of ['press GLO', 'down B1', 'release GLO', 'press ARP', 'press HOME', 'up B1', 'release ARP']) send(e);
     expect(send('release HOME')).toMatchObject({ effects: [], obs: { help: 2, perf: 0 } });
     send('press HOME');
     expect(send('release HOME').effects).toEqual(['ask_cancel']);

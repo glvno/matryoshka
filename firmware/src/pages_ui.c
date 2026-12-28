@@ -264,6 +264,13 @@ static int32_t poly_top(const ppage_t *pg, uint32_t k)
 #define DP_PH_ENG 1u
 #define DP_PH_BIN 2u
 static uint8_t dp_ph;
+#ifdef MT_CONTROLS
+/* Keep the timing of embedded Steps tracks too, including a card row's further
+ * bindings. The same row walker writes the live device and rebuilt drawers. */
+static uint8_t dp_tone;
+#else
+#define dp_tone 0
+#endif
 
 /* a row's further parameters take its value (#357): the engine and the running binary; the editor follows the first and
  * sets the others itself */
@@ -273,7 +280,7 @@ static void more_set(const uint8_t *x, int32_t v)
     for (i = 0; x && i < x[0]; i++) {
         uint32_t m = x[1u + 2u * i], j = x[2u + 2u * i];
         const def_t *d;
-        if (m >= (uint32_t)eng_nmodules() || eng_type(m) < 0 || j >= DEFS[eng_type(m)].npar)
+        if (m >= (uint32_t)eng_nmodules() || eng_type(m) < 0 || j >= DEFS[eng_type(m)].npar || (dp_tone && eng_type(m) == T_STEPS))
             continue;
         d = &DEFS[eng_type(m)];
         if (dp_ph != DP_PH_BIN)
@@ -658,6 +665,63 @@ static __attribute__((noinline)) void pages_dx7_cards(void)
     }
 }
 
+#ifdef MT_CONTROLS
+static int seq_module(void);
+static void mt_fresh(void);
+static uint32_t pages_dev_of(uint32_t bin);
+static uint32_t fx_drawer_at(uint32_t bin);
+
+/* Navigation alone: a Steps card owns itself and a drawer follows its instrument.
+ * Keep the actual drivers (arming, HOME holds and lock routing) untouched. */
+static uint8_t mt_owner[PG_DEVS] UI_POOL;
+/* A processor need not have a driver in the extras. Follow its key chain in either
+ * direction (a Harmonizer can precede Steps), or SC OUT's gate back to its kit.
+ * A source feeding several tracks stays shared. */
+static uint8_t mt_processor_owner(uint32_t m)
+{
+    int type = eng_type(m);
+    if (type == T_NOUT) {
+        uint32_t i, from, fp, to, tp;
+        for (i = 0; i < (uint32_t)eng_ncables(); i++) {
+            eng_cable(i, &from, &fp, &to, &tp);
+            if (to == m && tp == NOUT_I_GATE && eng_type(from) == T_DRUMMAP)
+                break;
+        }
+        if (i == (uint32_t)eng_ncables())
+            return ENG_NO_TRACK;
+        m = from;
+    } else if (type != T_HARM && type != T_ARP)
+        return ENG_NO_TRACK;
+    eng_mset_t chain = eng_arms(m);
+    uint8_t owner = ENG_NO_TRACK;
+    for (uint32_t d = 0; d < pg_ndev; d++) {
+        int t = pg_track_mod(d);
+        if (t < 0 || (!mset_has(chain, (uint32_t)t) && !mset_has(eng_arms((uint32_t)t), m)))
+            continue;
+        if (owner != ENG_NO_TRACK)
+            return ENG_NO_TRACK;
+        owner = (uint8_t)d;
+    }
+    return owner;
+}
+static void mt_owners(void)
+{
+    for (uint32_t d = 0; d < pg_ndev; d++) {
+        mt_owner[d] = pg_track_mod(d) >= 0 ? (uint8_t)d : pg_dev[d].track;
+        if (mt_owner[d] >= pg_ndev && pg_dev[d].module >= 0)
+            mt_owner[d] = mt_processor_owner((uint32_t)pg_dev[d].module);
+    }
+    for (uint32_t r = 0; r < eng_rack_count(); r++) {
+        uint32_t owner = pages_dev_of(eng_rack_owner(r)), first = eng_rack_first(r);
+        for (uint32_t e = first; e < first + eng_rack_len(r); e++) {
+            uint32_t d = pages_dev_of(eng_fx_device(e));
+            if (d < pg_ndev)
+                mt_owner[d] = owner < pg_ndev ? mt_owner[owner] : ENG_NO_TRACK;
+        }
+    }
+}
+#endif
+
 /* read the device pages of the running patch again (another patch, or its binary moved: a step value added) */
 static void pages_build(void)
 {
@@ -759,6 +823,9 @@ static void pages_build(void)
                     pg_page[g].name = pg_dev[d].name, pg_page[g].nlen = pg_dev[d].nlen;
         }
     pages_dx7_cards();
+#ifdef MT_CONTROLS
+    mt_owners();
+#endif
     if (pg_cur_dev >= pg_ndev)
         pg_cur_dev = 0;
     if (pg_ndev && pg_cur_page >= pg_dev[pg_cur_dev].npg)
@@ -774,16 +841,6 @@ static int pages_frame(uint32_t d, int track)
     return t == T_FM1 || t == T_STEPS || t == T_ARP || t == T_HARM || t == T_OUTPUT || (track && t == T_DRUMMAP);
 }
 
-/* where a fresh patch's focus goes: the first device that is no frame, else the first */
-static uint32_t pages_home(void)
-{
-    uint32_t d;
-    for (d = 0; d < pg_ndev; d++)
-        if (!pages_frame(d, 0))
-            return d;
-    return 0;
-}
-
 /* The device whose track drives the lock pages and HOME's instrument, pg_ndev if none. */
 static uint32_t pages_track_device(int mod)
 {
@@ -793,6 +850,67 @@ static uint32_t pages_track_device(int mod)
             if (pg_track_mod(e) == mod)
                 return e;
     return pg_ndev;
+}
+
+#ifdef MT_CONTROLS
+/* The same device order for SELECT, its dashes, and the numbered shortcuts. Shared
+ * processors and the Output drawer follow the track. No track pages: ordinary canvas. */
+static uint32_t mt_list(uint8_t *list)
+{
+    uint32_t track = pages_track_device(seq_module()), n = 0;
+    if (track < pg_ndev)
+        for (uint32_t d = 0; d < pg_ndev; d++)
+            if (mt_owner[d] == track)
+                list[n++] = (uint8_t)d;
+    for (uint32_t d = 0; d < pg_ndev; d++)
+        if (track == pg_ndev || mt_owner[d] >= pg_ndev)
+            list[n++] = (uint8_t)d;
+    return n;
+}
+
+static int mt_device(int n)
+{
+    uint8_t list[PG_DEVS];
+    return (uint32_t)n < mt_list(list) ? list[n] : -1;
+}
+
+/* A preset belongs to an instrument, never the Steps frame or an effect. Prefer the
+ * last instrument on a layered track; never borrow one from another track. */
+static int mt_tone_device(void)
+{
+    uint32_t track = pages_track_device(seq_module());
+    int first = -1;
+    if (track < pg_ndev)
+        for (uint32_t d = 0; d < pg_ndev; d++)
+            if (pg_dev[d].track == track && pg_dev[d].structure && fx_drawer_at(pg_dev[d].bin) == UINT32_MAX) {
+                if ((uint32_t)pg_dev[track].last - pg_dev[d].pg0 < pg_dev[d].npg)
+                    return (int)d;
+                if (first < 0)
+                    first = (int)d;
+            }
+    return first;
+}
+#endif
+
+/* HOME and a fresh patch: the track's first instrument, else its Steps page.
+ * Without a track, open the first device that is no frame, else the first. */
+static uint32_t pages_home(void)
+{
+#ifdef MT_CONTROLS
+    if (ctl_modern) {
+        uint32_t track = pages_track_device(seq_module());
+        if (track < pg_ndev) {
+            for (uint32_t d = 0; d < pg_ndev; d++)
+                if (pg_dev[d].track == track && !pages_frame(d, 1))
+                    return d;
+            return track;
+        }
+    }
+#endif
+    for (uint32_t d = 0; d < pg_ndev; d++)
+        if (!pages_frame(d, 0))
+            return d;
+    return 0;
 }
 
 /* the Steps track (its index among the patch's tracks) the device in focus is, -1 when it is none (#196) */
@@ -903,6 +1021,10 @@ static void pages_ensure(void)
             pg_names_fresh = 1;
         pages_build();
         if (fresh) {                                    /* another patch: its home device's first page, no list */
+#ifdef MT_CONTROLS
+            if (ctl_modern)
+                mt_fresh();
+#endif
             dn_rebase();                                /* (its values as loaded: what SAVE compares with) */
             pg_cur_dev = pages_home();
             pg_cur_page = 0;
@@ -1117,6 +1239,17 @@ static __attribute__((noinline)) int pages_select(int32_t s)
     pages_ensure();
     if (!pg_ndev || !s)
         return 0;
+#ifdef MT_CONTROLS
+    if (ctl_modern) {
+        uint8_t list[PG_DEVS];
+        int32_t n = (int32_t)mt_list(list), at = 0;
+        while (at < n && list[at] != pg_cur_dev)
+            at++;
+        if (at == n && s > 0)                          /* (leaving an explicit page list or editor jump) */
+            at = -1;
+        return pages_focus(list[(at + s % n + n) % n], 0);
+    }
+#endif
     return pages_focus((uint32_t)(((int32_t)pg_cur_dev + s % (int32_t)pg_ndev + (int32_t)pg_ndev) % (int32_t)pg_ndev), 0);
 }
 
@@ -1565,9 +1698,9 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
     if (r == 0u)
         scr_pend(x, text_w(f, s, -1), f->h, s, -1);
     for (k = 0; s[k]; k++) {
-        uint32_t c = (uint8_t)s[k], gw, j;
+        uint32_t c = (uint8_t)s[k], j;
         const fglyph_t *g;
-        int32_t nb;
+        uint8_t cov[FONT_MAX_WIDTH];
         uint8_t gi = c >= 0x20u && c < 0x7Fu ? f->map[c - 0x20u] : 255u;
         if (c - 1u < 4u) {                              /* a knob (font_bc.c knob_row) */
             knob_row(row, w, f, r, c - 1u, px);
@@ -1596,13 +1729,12 @@ static void text_onto(uint16_t *row, uint32_t w, const font_t *f, uint32_t r, co
         if (gi == 255u)
             continue;
         g = &f->g[gi];
-        gw = g->w;
-        nb = glyph_row(g, r);
-        for (j = 0; nb >= 0 && j < gw; j++) {
-            uint32_t a = glyph_a(f->bits, (uint32_t)nb + j), at = px + (uint32_t)((int32_t)j + g->x);
-            if (a && at < w)
-                row[at] = mix565(fg, row[at], a + (a > 7u ? 1u : 0u));
-        }
+        if (coverage_row(f, g, r, cov))
+            for (j = 0; j < g->w; j++) {
+                uint32_t a = cov[j], at = px + (uint32_t)((int32_t)j + g->x);
+                if (a && at < w)
+                    row[at] = mix565(fg, row[at], a + (a > 7u ? 1u : 0u));
+            }
         px += g->adv;
         if (px >= w)
             break;
@@ -1754,6 +1886,14 @@ static void head_layout(head_t *h)
         h->mode = HM_DEV;
         h->nd = (uint8_t)pg_ndev;
         h->cd = (uint8_t)pg_cur_dev;
+#ifdef MT_CONTROLS
+        if (ctl_modern) {
+            uint8_t list[PG_DEVS];
+            h->nd = (uint8_t)mt_list(list);
+            for (h->cd = 0; h->cd < h->nd && list[h->cd] != pg_cur_dev; h->cd++)
+                ;
+        }
+#endif
         for (i = 0; i < np; i++) {
             if (i == 0u || pg_page[g0 + i].part == 0u) {
                 h->ng++;
@@ -3451,9 +3591,19 @@ static uint32_t fx_target(void)
     uint32_t r = UINT32_MAX, d, e;
     if (pg_cur_dev < pg_ndev && (r = fx_drawer_at(pg_dev[pg_cur_dev].bin)) == UINT32_MAX)
         r = fx_drawer_full(pg_dev[pg_cur_dev].bin);
-    for (d = 0; r == UINT32_MAX && d < pg_ndev; d++)
-        if (env_armed(d))
-            r = fx_drawer_full(pg_dev[d].bin);
+#ifdef MT_CONTROLS
+    uint32_t track = ctl_modern ? pages_track_device(seq_module()) : pg_ndev;
+    if (track < pg_ndev) {
+        if (pg_cur_dev < pg_ndev && mt_owner[pg_cur_dev] < pg_ndev && mt_owner[pg_cur_dev] != track)
+            r = UINT32_MAX;
+        for (d = 0; r == UINT32_MAX && d < pg_ndev; d++)
+            if (mt_owner[d] == track)
+                r = fx_drawer_full(pg_dev[d].bin);
+    } else
+#endif
+        for (d = 0; r == UINT32_MAX && d < pg_ndev; d++)
+            if (env_armed(d))
+                r = fx_drawer_full(pg_dev[d].bin);
     if (r == UINT32_MAX)
         r = fx_drawer_full(ENG_RACK_OUTPUT);
     for (e = r == UINT32_MAX ? 0u : eng_rack_first(r); r != UINT32_MAX && e < eng_rack_first(r) + eng_rack_len(r); e++)
@@ -3840,7 +3990,7 @@ static void pb_more(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
     uint32_t i;
     for (i = 0; (x = ds_more(s, mod, par)) && i < x[0]; i++) {   /* (found again each time: a grown record moved them) */
         uint32_t m = x[1u + 2u * i], p = x[2u + 2u * i];
-        if (!ds_row_ok(s, m, p) || (p & POLY_ROW))
+        if (!ds_row_ok(s, m, p) || (p & POLY_ROW) || (dp_tone && s->type[m] == T_STEPS))
             continue;
         pb_param(s, m, p, clampi(v, def_pmin(&DEFS[s->type[m]], p), DEF_TOP(&DEFS[s->type[m]], p)));
     }
@@ -4914,7 +5064,7 @@ static void dp_more_set(uint32_t d, uint32_t mod, uint32_t par, int32_t value)
     const uint8_t *x = dev_row_more(d, mod, par);
     for (i = 0; x && i < x[0]; i++) {
         uint32_t m = x[1u + 2u * i], p = x[2u + 2u * i];
-        if (!row_ok(m, p) || (p & POLY_ROW)) continue;
+        if (!row_ok(m, p) || (p & POLY_ROW) || (dp_tone && eng_type(m) == T_STEPS)) continue;
         if (dp_param_set(m, p, clampi(value, def_pmin(&DEFS[eng_type(m)], p), DEF_TOP(&DEFS[eng_type(m)], p))))
             x = dev_row_more(d, mod, par);             /* a grown record moved the row extras too */
     }
@@ -5061,6 +5211,8 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
             continue;
         }
         t = ds_type(s, mod);
+        if (dp_tone && t == T_STEPS)
+            continue;
         if (t < 0 || par >= DEFS[t].npar || ds_tempo_row(s, mod, par) || DEF_FIXED((uint32_t)t, par))   /* (a preset
                                                      * leaves the global tempo, D-907, and a row set when the patch loads) */
             continue;
@@ -5136,6 +5288,10 @@ static uint32_t dp_dc_swap(uint32_t *st, uint32_t n, const uint32_t *from, const
  * song of the preset, no drawer rebuild: such a preset does not load). dp_take reads entry e and checks it for device d
  * (its name into nm, 17 bytes): how many values load, -1 none, DP_REBUILD the drawer rebuilds instead (*raw values) */
 #define DP_SCENE 1u
+#define DP_TONE 2u                                      /* keep all music, allow a different FX drawer */
+#if defined(MT_CONTROLS) && !defined(UI_PREVIEW_LIB)
+static void drw_unwait(void);
+#endif
 #define DP_REBUILD (-2)
 static __attribute__((noinline)) int dp_take(uint32_t d, uint32_t e, uint32_t how, char *nm, int *raw)   /* (its checks
                                                          * off the frames of drw_preset's callers: pal_scene_resolve) */
@@ -5156,7 +5312,7 @@ static __attribute__((noinline)) int dp_take(uint32_t d, uint32_t e, uint32_t ho
     }
     if ((n = dp_validate(d, n)) <= 0)
         return -1;
-    return pr_structure != pg_dev[d].structure && !dp_room(d, nm, !(e & PR_USER)) ? -1 : n;
+    return pr_structure != pg_dev[d].structure && !dp_room(d, nm, how != DP_TONE && !(e & PR_USER)) ? -1 : n;
 }
 static int dp_load_e(uint32_t d, uint32_t e, uint32_t how)
 {
@@ -5166,8 +5322,14 @@ static int dp_load_e(uint32_t d, uint32_t e, uint32_t how)
     dp_at_t s;
     dp_kept = 0;
     if ((n = dp_take(d, e, how, nm, &raw)) == DP_REBUILD) {
-        if (how)
+        if (how == DP_SCENE)
             return -1;
+#ifdef MT_EDITOR_ONLY
+        if (how == DP_TONE) {                   /* the tab can report row edits but not a new graph */
+            ui_msg("CHANGE FX IN EDITOR", 1500);
+            return -1;
+        }
+#endif
         dp_short = 0;
         return drw_preset(d, nm, raw);
     }
@@ -5176,6 +5338,10 @@ static int dp_load_e(uint32_t d, uint32_t e, uint32_t how)
     key = pr_key;
     scoped = pr_structure != pg_dev[d].structure;
     if (scoped && !dp_prepare_scoped(d)) return -1;
+#if defined(MT_CONTROLS) && !defined(UI_PREVIEW_LIB)
+    if (how == DP_TONE)
+        drw_unwait();                                   /* a later in-place tone supersedes a rebuild waiting on the bar */
+#endif
     if (!how && !(e & PR_USER)) {                       /* (a scene keeps the pattern playing, D-1800) */
         dp_pattern(d, nm);
         pages_ensure(); /* Notes precede page metadata; growth or shrink can move every row pointer. */
@@ -5810,22 +5976,21 @@ static void dp_none_msg(uint32_t d)
 
 /* PRESET on a device page (#395), PRESET or ALGO on the environment (#198): the focused device's next / previous preset,
  * loaded as you turn, its name in the bar; a device without presets: nothing (a short message) */
-static int dev_preset_step(int32_t st)
+static int dp_step(uint32_t d, int32_t st, uint32_t how)
 {
     uint32_t n;
     int c;
     char m[32], t[20];
-    pages_ensure();
-    if (!st || pg_cur_dev >= pg_ndev)
+    if (!st || d >= pg_ndev)
         return 0;
-    n = dp_list(pg_cur_dev);
+    n = dp_list(d);
     if (!n) {
-        dp_none_msg(pg_cur_dev);
+        dp_none_msg(d);
         return 0;
     }
-    c = dp_current(pg_cur_dev, n);
+    c = dp_current(d, n);
     c = c < 0 ? (st > 0 ? 0 : (int)n - 1) : (int)(((int32_t)c + st % (int32_t)n + (int32_t)n) % (int32_t)n);
-    if (dp_load(pg_cur_dev, (uint32_t)c))
+    if (dp_load_e(d, pr_list[c], how))
         return 0;
     if (dp_kept)                                        /* (a pattern or song kept back for an edit, D-1677, or the drawer not
                                                          * rebuilt: that message stays) */
@@ -5834,11 +5999,30 @@ static int dev_preset_step(int32_t st)
         ui_msg(MSG_STORED_SHORT, 1500);                 /* (the bar's 26 characters) */
         return 1;
     }
-    caps(t, pg_pname[pg_cur_dev], str_len(pg_pname[pg_cur_dev]), 16);
+    caps(t, pg_pname[d], str_len(pg_pname[d]), 16);
     put_ab0(m, MSG_PRESET, t);
     ui_msg(m, 1000);
     return 1;
 }
+
+static int dev_preset_step(int32_t st)
+{
+    pages_ensure();
+    return dp_step(pg_cur_dev, st, 0);
+}
+
+#ifdef MT_CONTROLS
+static int mt_tone_step(uint32_t d, int32_t delta)
+{
+    pages_ensure();
+    if (d >= pg_ndev)
+        return -1;
+    dp_tone = 1;
+    int changed = dp_step(d, delta, DP_TONE);
+    dp_tone = 0;
+    return changed;
+}
+#endif
 
 /* ---- the sound's name on the FM-1 (N7, D-1694; the owner's naming rules N1-N4, build/design/presets133/decisions.md):
  * an engine (a device with presets that is no effect of an FX drawer) is named by the preset it is set to, with an

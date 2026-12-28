@@ -14,14 +14,11 @@
  *   2b. reads the whole flash.bin once and checks it against the CRC16 of its
  *      UFW entry (the vendor tools' check), keeping each app sector's CRC16:
  *      a damaged or truncated package is refused before anything is erased;
- *   3. writes ONLY the app area [0x4000, 0x93000), sector by sector, skipping
+ *   3. writes ONLY the app area [0x4000, 0x97000), sector by sector, skipping
  *      sectors that are already equal, and verifies each one; a sector that
  *      comes in different from the checked pass is read again, never written;
  *      the flash head (SPL, isd_config) is never written;
- *   4. asks 0xF0000000 ("success"), then invalidates the update record (RAM
- *      and flash: 4K boundary - 256 between 0x93000 and 0xFC000, outside
- *      Felucca's store, where only user data lives) so the SPL boots the new
- *      app, and resets.
+ *   4. invalidates the update records, asks 0xF0000000 ("success") and resets.
  * Power loss during 3: the record is still there, the SPL runs the loader
  * again on the next power-on and the host can resume.
  *
@@ -31,11 +28,7 @@
  *   ldr_progress(done, total)
  * plus the ota.c hooks (frames, time, idle). */
 #define LDR_APP_LO 0x4000u
-#define LDR_APP_HI 0x93000u
-#define LDR_REC_LO 0x93000u                     /* update records live above the app ... */
-#define LDR_REC_HI 0xFC000u                     /* ... and below Felucca's globals (Felucca's records: 0xE4F00, */
-#define LDR_DATA_LO 0x97000u                    /* the stock firmware's: 0xE8F00), never in Felucca's store, whose */
-#define LDR_DATA_HI 0xE0000u                    /* bytes (user samples) the host writes */
+#define LDR_APP_HI OTA_FL_MAX
 #define LDR_NSEC ((LDR_APP_HI - LDR_APP_LO) >> 12)
 
 static int ldr_fread(uint32_t off, void *p, uint32_t n);
@@ -43,7 +36,20 @@ static int ldr_erase(uint32_t off);
 static int ldr_prog(uint32_t off, const void *p, uint32_t n);
 static void ldr_record_clear(void);
 static void ldr_progress(uint32_t done, uint32_t total);
-#include "ldr_record.h"                         /* ldr_records_clear: step 4's flash records (#915: shared with factory.c) */
+#include "ldr_record.h"
+
+/* Only the two known slots. Clear just the CRC: never erase stock VM alongside its record,
+ * or damage the staged loader if power fails while its own record is being retired. */
+static int ldr_retire(uint32_t off)
+{
+    uint8_t r[LDR_REC_LEN];
+    if (ldr_fread(off, r, sizeof r))
+        return -1;
+    if (!ldr_is_record(r))
+        return 0;
+    r[0] = r[1] = 0;
+    return ldr_prog(off, r, 2) || ldr_fread(off, r, 2) || ota_rd16(r);
+}
 
 /* SFC cipher: per 32-byte block, key ^ (block offset >> 2) */
 static void ldr_sfc(uint8_t *p, uint32_t n, uint32_t base_off, uint32_t key)
@@ -99,6 +105,10 @@ static int ldr_check(uint32_t fl_off, uint32_t fl_size, uint32_t want, uint16_t 
         if (ota_read(fl_off + i, b, n))
             return -7;
         crc = ota_crc16(b, n, crc);
+        /* The old SPL/loader scan includes the reclaimed font sectors. On downgrade
+         * the old package leaves these bytes in place. Check the raw NOR image. */
+        if (i >= OTA_FL_LEN && (i & 0xFFFu) == 0xE00u && ldr_is_record(b + 0x100u))
+            return -15;
         if (i >= LDR_APP_LO && i < LDR_APP_HI) {     /* (512-byte reads from 0: never across a sector) */
             uint32_t k = (i - LDR_APP_LO) >> 12;
             sc[k] = (uint16_t)ota_crc16(b, n, (i & 0xFFFu) ? sc[k] : 0u);
@@ -167,11 +177,13 @@ static int ldr_session(void)
         done += 0x1000u;
         ldr_progress(done, LDR_APP_HI - LDR_APP_LO);
     }
-    /* 4. finish: the host confirms, the record goes, the SPL boots the app */
+    /* 4. Only after every sector verified. Keep the app's resume record to the last
+     * flash write; never announce success if a record could not be retired. */
+    if (ldr_retire(0xE8F00u) || ldr_retire(OTA_RES))
+        return -16;
+    ldr_record_clear();
     for (i = 0; i < 4u; i++)
         if (!ota_read(0xF0000000u, sec, 8))
             break;
-    ldr_record_clear();
-    ldr_records_clear();                         /* flash records: 4K boundary - 256 */
     return 0;
 }

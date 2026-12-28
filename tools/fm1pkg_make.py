@@ -27,8 +27,8 @@ import os
 import struct
 from pathlib import Path
 
-APP_SLOT = 0x8DFBC
-FLASH_SIZE = 0x93000
+FLASH_SIZE = 0x97000                      # exclusive: first user bank sector
+APP_SLOT = FLASH_SIZE - 0x4000 - 0x120 - 0xF24  # head, directory, SDK configuration
 KEY = 0x980F
 # flash header: JieLi SDK defaults (burner_size 544, VID "0.01", flash_size 0xFF000,
 # fs_ver 0x10, PID "AC791N_STORY"), plain, without its CRC
@@ -136,7 +136,7 @@ def flash_image(app, key):
     ents = [entry(crc16(app), 0x120, APP_SLOT, 0x82, 0xFF, 0, "app.bin"),
             entry(crc16(cfg_tool), 0x120 + APP_SLOT, len(cfg_tool), 0x82, 0xFF, 0, "cfg_tool.bin"),
             # region descriptors; the bytes after the names are SDK packer fields (VM size, "CODE", "AUTO")
-            entry(0xFFFF, 0x93000, 352256, 0x12, 0x80, 0, bytes.fromhex("564d00ffffffffffffffffff00800000")),
+            entry(0xFFFF, FLASH_SIZE, 0xE9000 - FLASH_SIZE, 0x12, 0x80, 0, bytes.fromhex("564d00ffffffffffffffffff00800000")),
             entry(0xFFFF, 0, FLASH_SIZE, 0x92, 0x82, 0, bytes.fromhex("5052435400ffffffffffffff434f4445")),
             entry(0xFFFF, 0xE9000, 0x1000, 0x92, 0x80, 0, bytes.fromhex("4254494600ffffffffffffff4155544f")),
             entry(0xFFFF, 0xEA000, 0x12000, 0x92, 0x81, 1, "USR")]
@@ -147,12 +147,22 @@ def flash_image(app, key):
     cfg_body = eq_e + eq
     cfg = entry(crc16(cfg_body), 0x20, 0x20 + len(cfg_body), 0x83, 0xFF, 1, "cfg") + cfg_body
     region = bytearray(area + cfg)
+    if 0x4000 + len(region) > FLASH_SIZE:
+        raise SystemExit("SDK configuration extends into the patch bank")
     sfc(region, 0, len(region), 0, key)
     f[0x4000:0x4000 + len(region)] = region
     return bytes(f)
 
 
 def ufw(flash, ota, product):
+    if len(flash) != FLASH_SIZE or b"FELUCCA-LOADER-1:97000" not in ota[0x48:0x88]:
+        raise SystemExit("the extended app needs the matching 0x97000 update loader and flash image")
+    # Old loaders scan these four sectors for update records (ldr_record.h).
+    # Check the actual bytes on flash, including SDK data and padding.
+    for off in range(0x93F00, FLASH_SIZE, 0x1000):
+        record = flash[off:off + 80]
+        if record[6:8] == b"AT" and any(record[:2]) and crc16(record[2:]) == int.from_bytes(record[:2], "little"):
+            raise SystemExit(f"app bytes at {off:#x} look like an update record")
     files = [(0, "flash.bin", flash), (100, "ota.bin", ota)]
     off, ents, data = 0x400, [], bytearray()
     for i, (typ, name, d) in enumerate(files):

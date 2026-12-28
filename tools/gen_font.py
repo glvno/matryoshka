@@ -8,7 +8,8 @@ row of text is one block of `h` rows; a glyph stores its ink columns (w), where 
 rows only (from the first, y, to the last: the line box's other rows are empty, which keeps the brand type about 17 KB
 smaller in the flash), and 4-bit coverage per pixel (two per byte, high nibble first; a glyph's rows follow each other with
 no padding, so an odd-width row may start in a byte's low nibble, and only the glyph's last byte may end in an unused
-nibble: D-195). Each size's glyph list ends
+nibble: D-195). The external flash image losslessly codes those same rows in independently readable groups.
+Each size's glyph list ends
 with an entry no character maps to, whose offset ends the last glyph's rows. The firmware blends coverage between the
 text's ink and paper colours (font_bc.c); the emulator's text reader (tools/emu/src/font.rs) parses this file to find
 strings.
@@ -22,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TTF = ROOT / "web/public/fonts/BarlowCondensed-SemiBold.ttf"
 OUT = ROOT / "firmware/src/font_bc.h"
-AREA_BIN = ROOT / "web/public/firmware/matryoshka-font.bin"
+AREA_BIN = ROOT / "firmware/src/font_area.bin"
 ASCII = "".join(chr(c) for c in range(0x20, 0x7F))
 CAPS = "".join(chr(c) for c in range(0x20, 0x60))      # space .. _: capitals, digits, signs (a lowercase letter draws as its capital)
 # name, pixels per em, the characters it carries (others draw as nothing). The device page's sizes (FONT_F .. FONT_T) are
@@ -44,12 +45,12 @@ SS = 4
 # MODERN's key labels, moved there on 2026-12-18 (D-184, D-195). Tables with the same bytes (the character maps of the
 # sizes that carry the same characters) are stored once.
 AREA = ["FONT_XS", "FONT_M", "FONT_L", "FONT_F", "FONT_H", "FONT_N", "FONT_V", "FONT_T"]
-# its flash sectors (offset / 4096, run length; D-184): 0x93..0x96 between the firmware's area and the bank, never written
-# before; 0xD0..0xD2, the three lowest sectors of the bank's old range that the pattern store's 1.26 layout leaves out
+# Flash sectors (offset / 4096, run length): 0xD0..0xD2, the three lowest sectors of the bank's old range that
+# the pattern store's 1.26 layout leaves out
 # (slotstore.c: the font area's only once the bank fits 48 slots); 0xFC..0xFE between the factory region and the flash
 # chip's key sector (0xFF), Felucca's globals. Never 0xE7..0xE9: the stock firmware's VM (the radio's calibration) and
 # Bluetooth address are there. A table stays inside one run.
-AREA_RUNS = [(0x93, 4), (0xD0, 3), (0xFC, 3)]
+AREA_RUNS = [(0xD0, 3), (0xFC, 3)]
 # the magics the bank's and the pattern store's scans take at a sector's start (slotstore.c "M1S2", "M1SL"; patstore.c
 # "PTS1"): an image sector in their sectors must not begin with one
 STORE_MAGICS = (b"M1S2", b"M1SL", b"PTS1")
@@ -305,6 +306,70 @@ def glyph_data(f, px, chars):
     return h, base, cmap, glyphs, bits
 
 
+# Canonical prefix lengths indexed by coverage. Fully clear and fully opaque pixels tend to occur in runs,
+# so the previous pixel selects one of three codebooks: clear (also row start), intermediate, opaque.
+CODE_LENGTHS = (
+    (1, 5, 5, 5, 4, 5, 5, 6, 4, 6, 6, 4, 6, 6, 6, 4),
+    (2, 5, 5, 5, 4, 6, 6, 6, 3, 6, 6, 4, 6, 5, 5, 2),
+    (5, 6, 6, 6, 4, 6, 6, 5, 4, 5, 6, 4, 5, 5, 4, 1),
+)
+GROUP_ROWS = 10
+
+
+def coverage_codes():
+    """The encoder's (code, length) pairs and font_bc.c's six-bit lookup (length above coverage)."""
+    codes, lookup = [], []
+    for lengths in CODE_LENGTHS:
+        book = [None] * 16
+        start = len(lookup)
+        for length, pixel in sorted((n, p) for p, n in enumerate(lengths)):
+            span = 1 << (6 - length)
+            code, remainder = divmod(len(lookup) - start, span)
+            assert not remainder
+            book[pixel] = (code, length)
+            lookup.extend([length << 4 | pixel] * span)
+        assert len(lookup) == start + 64
+        codes.append(book)
+    return codes, lookup
+
+
+def encode_group(rows, codes):
+    """MSB first. A set bit repeats the previous row; a clear bit introduces one code per pixel."""
+    bits = count = 0
+    previous = None
+    for row in rows:
+        bits = bits << 1 | (row == previous)
+        count += 1
+        if row == previous:
+            continue
+        previous = row
+        left = 0
+        for pixel in row:
+            code, length = codes[0 if left == 0 else 2 if left == 15 else 1][pixel]
+            bits = bits << length | code
+            count += length
+            left = pixel
+    return (bits << (-count % 8)).to_bytes((count + 7) // 8, "big")
+
+
+def encode_area(glyphs, bits, codes):
+    """Keep each glyph's metrics, replacing its offset with the start of its coded rows."""
+    metrics, body = bytearray(), bytearray()
+    for (w, adv, x, y, off), end in zip(glyphs, glyphs[1:]):
+        metrics.extend(struct.pack("<BBbBH", w, adv, x, y, len(body)))
+        pixels = [p for b in bits[off:end[4]] for p in (b >> 4, b & 15)]
+        rows = [pixels[i:i + w] for i in range(0, len(pixels) - w + 1, w)] if w else []
+        body.append(len(rows))
+        for i in range(0, len(rows), GROUP_ROWS):
+            group = encode_group(rows[i:i + GROUP_ROWS], codes)
+            if i + GROUP_ROWS < len(rows):
+                body.append(len(group) + 1)       # byte distance to the next group, including this byte
+            body.extend(group)
+    metrics.extend(struct.pack("<BBbBH", 0, 0, 0, 0, len(body)))
+    body.append(0)                                # decoder reads two bytes for a six-bit prefix
+    return bytes(metrics), bytes(body)
+
+
 def crc16_rec(b):
     """CRC-16, poly 0x1021, init 0 (firmware/loader/ldr_record.h ldr_rec_crc16)"""
     c = 0
@@ -369,12 +434,14 @@ def pack_area(tables):
 def main():
     f = Font(TTF.read_bytes())
     sizes = [(name, px, *glyph_data(f, px, chars)) for name, px, chars in SIZES]
+    codes, lookup = coverage_codes()
+    max_width = max(g[0] for _, _, _, _, _, glyphs, _ in sizes for g in glyphs)
     tables = []
     for name, px, h, base, cmap, glyphs, bits in sizes:
         if name in AREA:
             lname = name.lower()
-            tables += [(f"{lname}_map", bytes(cmap), 1), (f"{lname}_g", b"".join(struct.pack("<BBbBH", *g) for g in glyphs), 2),
-                       (f"{lname}_bits", bytes(bits), 1)]
+            metrics, body = encode_area(glyphs, bits, codes)
+            tables += [(f"{lname}_map", bytes(cmap), 1), (f"{lname}_g", metrics, 2), (f"{lname}_bits", body, 1)]
     img, crc, secs, phys = pack_area(tables)
     lines = [
         "/* The glyph bitmaps below are derived from Barlow Condensed SemiBold, Copyright 2017 The Barlow Project Authors",
@@ -382,7 +449,8 @@ def main():
         " * The surrounding code (tools/gen_font.py's output format): GPL-3.0-only. */",
         "/* generated by tools/gen_font.py: do not edit. 4-bit coverage, two pixels per byte (high nibble first), a glyph's rows",
         " * one after another with no padding (pixel j of row i is nibble i * w + j from off); a glyph keeps only its ink rows:",
-        " * rows y.. while inside its bits (up to the next glyph's off; a last entry ends them) */",
+        " * rows y.. while inside its bits (up to the next glyph's off; a last entry ends them). In the external image",
+        " * only, off instead points to the row count and prefix-coded groups (font_bc.c coverage_row). */",
         "#pragma once",
         "#include <stdint.h>",
         "",
@@ -398,8 +466,15 @@ def main():
         f"#define FA_LEN {len(img)}u",
         f"#define FA_SECTORS {len(secs)}u",
         f"#define FA_SECTOR_LIST {{{', '.join(f'0x{s:X}u' for s in secs)}}}",
+        f"#define FONT_MAX_WIDTH {max_width}u",
         "#if FONT_AREA",
+        "#ifndef FM1_XIP",
         '#include "fm1_xip.h"',
+        "#endif",
+        f"#define FA_GROUP_ROWS {GROUP_ROWS}u",
+        "static const uint8_t coverage_codes[] = {",
+        *("    " + ", ".join(map(str, lookup[i:i + 16])) + "," for i in range(0, len(lookup), 16)),
+        "};",
         "#endif",
         "",
     ]
@@ -420,7 +495,7 @@ def main():
             lines.append("    " + ",".join(str(b) for b in bits[i:i + 24]) + ",")
         lines.append("};")
         if name in AREA:
-            lines.append("#else                                           /* the same tables in the font area */")
+            lines.append("#else                                           /* coded glyphs in the font area */")
             for t, ty in (("map", "uint8_t"), ("g", "fglyph_t"), ("bits", "uint8_t")):
                 lines.append(f"#define {lname}_{t} ((const {ty} *)FM1_XIP(0x{phys[f'{lname}_{t}']:05X}u))")
             lines.append("#endif")
@@ -432,7 +507,7 @@ def main():
         moved += size if name in AREA else 0
     OUT.write_text("\n".join(lines))
     AREA_BIN.write_bytes(img)
-    print(f"wrote {OUT.relative_to(ROOT)}: {total} bytes, {moved} of them in the font area")
+    print(f"wrote {OUT.relative_to(ROOT)}: {total} bytes uncompressed, {moved} of them encoded in the font area")
     print(f"wrote {AREA_BIN.relative_to(ROOT)}: {len(img)} of {len(secs) * SECTOR} bytes, id 0x{crc:08X}")
 
 

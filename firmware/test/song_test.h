@@ -540,7 +540,7 @@ static void song_suite(void)
         (void)eng_song_delete(2, 0);
     (void)eng_song_put(2, 0, 5, 0);                     /* (song 3: P06, P07) */
     (void)eng_song_put(2, 1, 6, 0);
-    for (e = 7; e > 0 && eng_song_len((uint32_t)e) > 0; e--)
+    for (e = 4; e > 0 && eng_song_len((uint32_t)e) > 0; e--)   /* an empty song in the visible octave */
         ;
     held_down(BTN_PLAY, 40u);
     later(HL_VIEW_MS + 100u);
@@ -548,7 +548,8 @@ static void song_suite(void)
         char s0[24], s1[24], s2[24];
         uint32_t on = hl_label("song", 0, 0, 0, s0), three = hl_label("song", 0, 0, 2, s2), off = hl_label("song", 0, 0, (uint32_t)e, s1);
         ok = hl_b == HL_PLAY && on == KM_ON && !strcmp(s0, "S1") && three == KM_PLAIN && !strcmp(s2, "S3") && e > 0 && off == KM_OFF
-             && on_screen_whole("S1") && on_screen_whole("S8");
+             && hk_octave() && on_screen_whole("S1") && on_screen_whole("S3") && on_screen_whole("S5")
+             && hk_black(0) == help_pct(P_SKY, 75u) && hk_black(2) == P_NIGHT && hk_black((uint32_t)e) == P_DIM;
     }
     held_snap("song-play-held");
     ct_key(ct_black(2), 1);
@@ -598,14 +599,13 @@ static void song_suite(void)
     later(100u);
     k = eng_pattern_playing((uint32_t)seq_module());
     n0 = (int)seq_trk;
-    enc(6, 1);
+    ct_pick_track(mt_key_of((seq_trk + 1u) % (uint32_t)eng_steps_count()));
     later(100u);
     ok = (int)seq_trk == (n0 + 1) % eng_steps_count() && seq_mod_armed(seq_module());
-    enc(6, -1);
+    ct_pick_track(mt_key_of((uint32_t)n0));
     later(100u);
-    check("  STEPS, the song playing: PRESET one click shows the next track, armed, and back (D-1997); the song plays on, no "
-          "pattern queued", ok && (int)seq_trk == n0 && eng_song() == 1 && eng_pattern_queued((uint32_t)seq_module()) < 0
-          && !msg_until);
+    check("  STEPS, the song playing: ENV + black switches tracks and back without queuing a pattern",
+          ok && (int)seq_trk == n0 && eng_song() == 1 && eng_pattern_queued((uint32_t)seq_module()) < 0);
     later(1600u);
     e = k == 2 ? 3 : 2;
     held_down(BTN_SEQ, 40u);
@@ -614,7 +614,8 @@ static void song_suite(void)
         char s0[24], s1[24];
         uint32_t on = hl_label("pattern", 0, 0, (uint32_t)k, s0), off = hl_label("pattern", 0, 0, 7u, s1);
         snprintf(pt, sizeof pt, "P%02d", k + 1);
-        ok = hl_b == HL_SEQ && on_screen_whole("P01") && on_screen_whole("P08") && on == KM_ON && !strcmp(s0, pt)
+        ok = hl_b == HL_SEQ && hk_octave() && on_screen_whole("P01") && on_screen_whole("P05") && on == KM_ON && !strcmp(s0, pt)
+             && (uint32_t)k < 5u && hk_black((uint32_t)k) == help_pct(P_SKY, 75u)
              && !strcmp(s1, "P08") && (eng_pattern_has((uint32_t)seq_module(), 7u) || off == KM_OFF) && !msg_until;
     }
     held_snap("steps-seq-held");
@@ -622,7 +623,7 @@ static void song_suite(void)
     ct_key(ct_black(e), 0);
     later(100u);
     snprintf(pt, sizeof pt, "PATTERN %02d NEXT", e + 1);
-    snprintf(m, sizeof m, "  STEPS, the song playing: SEQ held names the patterns on its keys (P01..P08, P%02d lit); + black "
+    snprintf(m, sizeof m, "  STEPS, the song playing: SEQ held names the patterns on its keys (P01..P05 etc., P%02d lit); + black "
              "key %d: %s, the song left at the end of the pass", k + 1, e + 1, msg_until ? msg_text : "-");
     check(m, ok && eng_song() == 0 && eng_pattern_queued((uint32_t)seq_module()) == e && msg_until && !strncmp(msg_text, pt, strlen(pt)));
     held_snap("steps-seq-pick-next");
@@ -852,7 +853,7 @@ static void song_suite(void)
         later(1600u);
         enc(6, 1);
         later(100u);
-        ok = !strcmp(msg_text, MSG_PATTERNS_M) && eng_pattern() == 0;
+        ok = seq_trk == 0u && page == PAGE_ENV && eng_pattern() == 0;
         later(1600u);
         held_down(BTN_SEQ, 40u);
         ct_key(ct_black(1), 1);
@@ -860,7 +861,7 @@ static void song_suite(void)
         later(100u);
         held_up(BTN_SEQ);
         later(100u);
-        check("  TRACKS as STEPS: PRESET says where patterns are, PATTERNS: HOLD SEQ (#2048); SEQ + black key 2 picks pattern 2 (PATTERN 02)",
+        check("  TRACKS: PRESET keeps the pattern; SEQ + black key 2 picks pattern 2 (PATTERN 02)",
               ok && eng_pattern() == 1 && !strncmp(msg_text, "PATTERN 02", 10) && !eng_transport_running());
         later(1100u);
         held_down(BTN_SEQ, HL_VIEW_MS + 1u);

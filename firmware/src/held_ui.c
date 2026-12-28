@@ -8,8 +8,8 @@
  * in the palette's design (pal_ui.c, D-942): the legend band, the white key ends and the black keys, each key named by what
  * it acts on (a track, a drum row, a step, a pitch), sky when on (armed, soloed), grey when muted, grey and blank with
  * nothing behind it, plain and blank when it keeps its own job; key n is thing n of the set on screen (a device on SOUND, a
- * track, a drum row, a pattern on TRACKS, a step, a song entry), OCT under the verb its next ones (g1s.verb_pg, D-1919). ENV's
- * key side is the palette itself. A layer shows its key side or its bar, never both (D-1913, controls-h.ts). The other rows are
+ * track, a drum row, a pattern on TRACKS, a step, a song entry), OCT under the verb its next ones (g1s.verb_pg, D-1919). ENV
+ * shows tracks and a free key. GLO shows the palette until a knob opens its bar. The other rows are
  * the bottom bar's entries, flowed as the hint lines are after a tag (SEQ +). Both sides are overlays over the page,
  * which draws at its full size under them, plain (lcd_ovl.h OVL_HELD): the key side from the top bar down to its last
  * key with a name (a black one: the white key under it too), at least the first seven keys (D-1972), the page under it
@@ -32,7 +32,7 @@
 #define KS_W (240u - OVL_SX)                        /* the key side: 96 px (controls-h.ts HL_KEYS_W) */
 #define KS_Y0 (OVL_SY0 + 16u)                       /* .. its keys, under the legend band */
 #define KS_P 16u                                    /* a white key: F3 .. A4 whole, B4 in part */
-#define KS_WE 40u                                   /* the white key ends' width; the black keys from there to the edge */
+#define KS_WE 30u                                   /* the white key ends' width; the black keys from there to the edge */
 #define KS_BT 14u                                   /* a black key's thickness: FONT_S's line */
 static const uint8_t KS_AT[8] = {1, 2, 3, 5, 6, 8, 9, 10};   /* black key i: on white key KS_AT[i]'s top edge (pal_ui.c
                                                      * PK_AT) */
@@ -403,7 +403,13 @@ static uint32_t hl_rows(uint32_t b, uint8_t *it, uint32_t *sides, uint32_t *sig)
 {
     uint32_t s = help_state(), k = b * HS_COUNT + s, n = 0, c, i, m;   /* (MODERN's layers alone: D-1912) */
     const uint8_t *l = HL_LIST;
-    char eb[HV_EB], tg[HV_TAG], *e = hl_entries(b, eb, tg), *q;
+    char eb[HV_EB], tg[HV_TAG], *e, *q;
+    if (b == HL_GLO && hl_cand == HL_GLO && !(hl_shut & HL_KEYS) && page != PAGE_MENU) {
+        *sides = HL_KEYS;
+        *sig = 0;
+        return 0;
+    }
+    e = hl_entries(b, eb, tg);
     *sides = e != eb || tg[0] ? HL_BAR : 0u;
     m = b;                                          /* (a signature of the bar's entries and tag) */
     for (q = eb; q < e; q++)
@@ -412,6 +418,10 @@ static uint32_t hl_rows(uint32_t b, uint8_t *it, uint32_t *sides, uint32_t *sig)
         m = m * 33u + (uint8_t)*q;
     m = s + m * 977u + g1s.verb_pg * 7u + page + (uint32_t)hv_locked * 131u + hv_pc * 13u + hv_pn;   /* (OCT under the verb, the
                                                      * set: its keys again; the locks, the four showing) */
+#ifdef MT_CONTROLS
+    if (b == HL_ENV)
+        m = m * 61u + (uint32_t)(mt_current() + 1);
+#endif
     if (b == HL_SEQ || b == HL_SAVE || (b == HL_PLAY && page == PAGE_SONG))
         m = m * 61u + seq_pat_state();
     if (b == HL_STEP) {
@@ -650,6 +660,12 @@ static __attribute__((noinline)) uint32_t hv_krow_sig(void)   /* (not inlined: i
     return m | 1u;
 }
 
+#ifdef MT_CONTROLS
+/* Show physical slots through the next empty one. A high key starts the view one octave later. */
+static uint8_t hl_free_track, hl_track_base;
+static int hl_selected_track;
+#endif
+
 /* white key i (0..9: F3 .. A4) or black key i (0..7: F#3 .. A#4) on the key side: its name into s (24 bytes) and its mark.
  * row: the word of the row for that colour (0: none, the key keeps its job); key: SEL's rows for any key (its pitch) */
 static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *s)
@@ -679,10 +695,26 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
             k += seq_pg * 16;
             if (k >= seq_len(seq_module()))
                 return KM_NONE;
-            fmt_int(put(s, "step "), k + 1);
+            fmt_int(s, k + 1);
         }
         return KM_PLAIN;
     }
+#ifdef MT_CONTROLS
+    if (hl_b == HL_ENV) {
+        i += hl_track_base;
+        if (i >= 11u)
+            return KM_NONE;
+        const char *name = mt_label((int)i);
+        if (!name && i != hl_free_track)
+            return KM_NONE;
+        char *p = put(put_int(s, (int)i + 1), " ");
+        if (name)
+            caps(p, name, str_len(name), 19u);
+        else
+            put0(p, "+");
+        return !name ? KM_OFF : (int)i == hl_selected_track ? KM_ON : KM_PLAIN;
+    }
+#endif
     if ((hl_b == HL_SEQ || hl_b == HL_SAVE) && (page == PAGE_SEQ || page == PAGE_ENV)) {
         if (k >= (int)ENG_PATTERNS)
             return KM_NONE;
@@ -708,6 +740,10 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
         return KM_PLAIN;
     }
     if (!page && hl_b != HL_PLAY) {                 /* FX, SEL and SAVE name devices; PLAY always names tracks here */
+#ifdef MT_CONTROLS
+        if ((k = mt_device(k)) < 0)
+            return KM_NONE;
+#endif
         if (k >= (int)pg_ndev)
             return KM_NONE;
         if (hl_b == HL_FX && dev_gate_label((uint32_t)k, s))
@@ -725,7 +761,10 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
         on = seq_solo == (int8_t)seq_trk && seq_solo_row == (int8_t)k;
         off = eng_steps_row_muted((uint32_t)mod, seq_list_note((uint32_t)k));
     } else {                                        /* the tracks: armed (REC) or soloed (SEL) sky, muted grey */
-        if (k >= eng_steps_count())
+#ifdef MT_CONTROLS
+        k = mt_ordinal(k);
+#endif
+        if (k < 0 || k >= eng_steps_count())
             return KM_NONE;
         seq_name((uint32_t)k, s);
         mod = eng_steps_module((uint32_t)k);
@@ -735,14 +774,11 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
     return hl_b == HL_PLAY || hl_b == HL_SEQ ? (off ? KM_OFF : KM_PLAIN) : on ? KM_ON : KM_PLAIN;
 }
 
-/* a key's name s in its tile, from (x, y), room px wide and th high: in FONT_S when it fits, else in FONT_XS, the next
- * size down, cut at a whole letter only when even that does not fit (D-1902) */
+/* Keep the labels legible even for long names. */
 static void hl_tile_text(uint32_t x, uint32_t y, uint32_t th, uint32_t room, char *s, uint16_t ink, uint16_t bg)
 {
-    const font_t *f = text_w(&FONT_S, s, -1) <= room ? &FONT_S : &FONT_XS;
-    if (f == &FONT_XS)
-        fit(s, f, room);
-    text_bc(f, x, y + (th - f->h) / 2u, s, ink, bg, room, TA_LEFT);
+    fit(s, &FONT_S, room);
+    text_bc(&FONT_S, x, y + (th - FONT_S.h) / 2u, s, ink, bg, 0, TA_LEFT);
 }
 
 /* the key side's words of rows it[0..n): the black keys' row's (*lb), the white keys' (*lw), SEL's for any key (*lk) */
@@ -751,6 +787,16 @@ static void hl_legend(const uint8_t *it, uint32_t n, const char **lb, const char
     const char *k;
     uint32_t i;
     *lb = *lw = *lk = 0;
+#ifdef MT_CONTROLS
+    if (hl_b == HL_ENV) {
+        int t = mt_current();
+        hl_selected_track = t < 0 ? -1 : mt_key_of((uint32_t)t);
+        hl_free_track = 0;
+        while (hl_free_track < 11u && mt_label(hl_free_track))
+            hl_free_track++;
+        hl_track_base = hl_selected_track >= 8 || (hl_free_track >= 8u && hl_free_track < 11u) ? 5u : 0u;
+    }
+#endif
     for (i = 0; i < n; i++)
         if (HL_COND[it[i]] & HL_KEYROW) {
             k = hl_key(it[i]);
@@ -767,18 +813,27 @@ static uint32_t hl_foot(const uint8_t *it, uint32_t n)
 {
     const char *lb, *lw, *lk;
     char s[24];
-    uint32_t i, m, last = 3u;
+    uint32_t i, m, last = hl_b == HL_ENV ? 0u : 3u;
     hl_legend(it, n, &lb, &lw, &lk);
-    for (i = 8u; i-- > 0u && KS_AT[i] > last;)
+    int numbered = (hl_b == HL_SAVE && page) || (hl_b == HL_SEQ && page != PAGE_SONG)
+        || (hl_b == HL_PLAY && page == PAGE_SONG) || lk || (hl_b == HL_SEL && page == PAGE_SEQ && seq_map() < 0);
+    for (i = numbered ? 5u : 8u; i-- > 0u && KS_AT[i] > last;)
         if ((m = hl_label(lb, lk != 0, 0, i, s)) != KM_SAME && m != KM_NONE)
             last = KS_AT[i];
-    for (i = 10u; i-- > last;)
+    for (i = 7u; i-- > last;)
         if ((m = hl_label(lw, lk != 0, 1, i, s)) != KM_SAME && m != KM_NONE)
             last = i;
+    if (last == 6u) {
+        m = hl_label(lw, lk != 0, 1, 7u, s);
+        if (numbered && (m == KM_SAME || m == KM_NONE))
+            m = hl_label(lb, lk != 0, 0, 5u, s);
+        if (m != KM_SAME && m != KM_NONE)
+            last = 7u;
+    }
     return last >= 10u ? OVL_SY1 : KS_Y0 + (last + 1u) * KS_P + 1u;
 }
 
-/* the key side (not HOME's: the palette): the legend band (a black key's swatch and word, a white key's; SEL's word alone),
+/* the key side (not GLO's: the palette): the legend band (a black key's swatch and word, a white key's; SEL's word alone),
  * the white keys' ends and edges, the black keys over them to the edge, each key named and marked (hl_label), down to
  * its foot (lcd_ovl_ky1, hl_foot): the white keys above it, the black keys on their edges */
 static void hl_keys(const uint8_t *it, uint32_t n)
@@ -791,9 +846,14 @@ static void hl_keys(const uint8_t *it, uint32_t n)
     hl_legend(it, n, &lb, &lw, &lk);
     lcd_ovl_self = 1;
     lcd_fill(OVL_SX, OVL_SY0, KS_W, KS_Y0 - OVL_SY0, P_SKY);
-    if (lk)
-        text_bc(&FONT_S, cx, OVL_SY0 + 1u, lk, P_NIGHT, P_SKY, 240u - cx, TA_LEFT);
-    for (i = 0; !lk && i < 2u; i++) {
+    const char *title = lk;
+#ifdef MT_CONTROLS
+    if (hl_b == HL_ENV && hl_selected_track >= 0)
+        title = "LFO: Delete track";
+#endif
+    if (title)
+        text_bc(&FONT_S, cx, OVL_SY0 + 1u, title, P_NIGHT, P_SKY, 240u - cx, TA_LEFT);
+    for (i = 0; !title && i < 2u; i++) {
         k = i ? lw : lb;
         if (!k)
             continue;
@@ -808,8 +868,12 @@ static void hl_keys(const uint8_t *it, uint32_t n)
     for (i = 1; i <= 10u && i <= last + 1u; i++)    /* the white keys' edges */
         lcd_fill(OVL_SX, KS_Y0 + i * KS_P, KS_W, 1, P_DIM);
     for (i = 0; i < 10u && i <= last; i++) {
-        m = hl_label(lw, lk != 0, 1, i, s);
         y = KS_Y0 + i * KS_P;
+        if (i == 7u && last == 7u) {
+            text_bc(&FONT_S, OVL_SX + 3u, y + 1u, "etc.", P_NIGHT, P_SAND, KS_WE - 4u, TA_LEFT);
+            continue;
+        }
+        m = hl_label(lw, lk != 0, 1, i, s);
         if (m == KM_SAME)
             continue;
         bg = m == KM_ON ? help_pct(P_SKY, 75u) : m == KM_PLAIN ? P_SAND : P_DIM;
@@ -823,7 +887,7 @@ static void hl_keys(const uint8_t *it, uint32_t n)
         bg = m == KM_ON ? help_pct(P_SKY, 75u) : m == KM_PLAIN || m == KM_SAME ? P_NIGHT : P_DIM;
         lcd_fill(OVL_SX + KS_WE, y, KS_W - KS_WE, KS_BT, bg);
         if (m == KM_PLAIN || m == KM_ON || m == KM_OFF)
-            hl_tile_text(OVL_SX + KS_WE + 4u, y, KS_BT, KS_W - KS_WE - 6u, s, bg == P_NIGHT ? P_INK : P_NIGHT, bg);
+            hl_tile_text(OVL_SX + KS_WE + 2u, y, KS_BT, KS_W - KS_WE - 3u, s, bg == P_NIGHT ? P_INK : P_NIGHT, bg);
     }
     lcd_ovl_self = 0;
 }
@@ -838,20 +902,20 @@ static uint32_t hl_by(uint32_t sides)
     n = hl_rows(hl_b, it, &all, &sig);
     return 240u - hl_bar(it, n, 0, sides & HL_KEYS ? OVL_SX : 240u, 0);
 }
-/* the key side's foot for these sides: to the screen's foot beside the bar, the palette's (ENV's) whole, else hl_foot */
+/* The key side fills the screen beside the bar, the palette fills the band; otherwise stop at the last useful key. */
 static uint32_t hl_ky(uint32_t sides)
 {
     uint8_t it[HL_MAX];
     uint32_t n, all, sig;
     if (sides & HL_BAR)
         return 240u;
-    if (!(sides & HL_KEYS) || hl_b == HL_ENV)
+    if (!(sides & HL_KEYS) || hl_b == HL_GLO)
         return OVL_SY1;
     n = hl_rows(hl_b, it, &all, &sig);
     return hl_foot(it, n);
 }
 
-/* the layer shows these sides (0: none): the overlay's shape, the palette for HOME's key side, the sides drawn again.
+/* the layer shows these sides (0: none): the overlay's shape, the palette for GLO's key side, the sides drawn again.
  * From the page or another shape of the sides (MODERN), the page stays: what the sides leave is drawn again alone
  * (lcd_ovl_move, D-1972); else (a card, a CLASSIC sidebar) the whole screen at the next panel_draw, below the top bar */
 static void hl_set(uint32_t sides)
@@ -872,7 +936,7 @@ static void hl_set(uint32_t sides)
     if (hl_b == HL_SEQ && (seq_headed() || vp_kind()))
         ui_rows();                                  /* the clear hint takes the header, outside the key side's window */
     hl_side = (uint8_t)sides;
-    pal_view = (uint8_t)(hl_b == HL_ENV && (sides & HL_KEYS));
+    pal_view = (uint8_t)(hl_b == HL_GLO && (sides & HL_KEYS));
     pal_due = pal_view;
     lcd_ovl = ovl;
     lcd_ovl_kx = (uint8_t)kx;
@@ -920,14 +984,14 @@ static void hl_show_now(void)
 
 /* the first combination's rule (D-1901), from panel.c: another control used while the button is held, keep the side it
  * belongs to (HL_KEYS: a key, HL_BAR: a knob or another button). Before the layer shows it never opens this hold, but
- * HOME + a key (a palette key held to save) still opens the palette alone, as D-942 does */
+ * ENV and GLO still show their keys after a key press */
 static void hl_combo(uint32_t keep)
 {
     lay_msg_end();                                  /* (a locked layer's button is not in panel_held under a knob or a key) */
     if (hl_cand == HL_NONE || !(panel_held >> HL_BTN[hl_cand] & 1u))
         return;
     if (hl_b == HL_NONE || hl_b == HL_STEP) {       /* (its layer not open: it opens no more this hold) */
-        if (hl_cand == HL_ENV && keep == HL_KEYS)
+        if ((hl_cand == HL_ENV || hl_cand == HL_GLO) && keep == HL_KEYS)
             hl_shut |= HL_BAR;
         else
             hl_used = 1;
@@ -950,8 +1014,13 @@ static void hl_glo_knob(void)
 {
     uint8_t it[HL_MAX];
     uint32_t sides, sig;
-    if (!(panel_held >> HL_BTN[HL_GLO] & 1u) || hl_b == HL_GLO || help_on || sb_on)
+    if (!((panel_held | lay_lock_bit) >> HL_BTN[HL_GLO] & 1u) || (hl_b == HL_GLO && (hl_side & HL_BAR)) || help_on || sb_on)
         return;
+    if (hl_cand == HL_GLO) {
+        hl_shut |= HL_KEYS;
+        if (hl_b == HL_GLO)
+            hl_close();
+    }
     (void)hl_rows(HL_GLO, it, &sides, &sig);
     if (!(sides & HL_BAR))
         return;
@@ -1065,7 +1134,7 @@ static uint32_t hl_poll(void)
     return b + 1u;
 }
 
-/* from panel_draw_now: the sides asked for (HOME's key side: pal_ui.c pal_follow) */
+/* from panel_draw_now: the sides asked for (GLO's key side: pal_ui.c pal_follow) */
 static __attribute__((noinline)) void hl_draw(void)   /* (not inlined: its rows off panel_draw's frame, #1452) */
 {
     uint8_t it[HL_MAX];
@@ -1074,7 +1143,7 @@ static __attribute__((noinline)) void hl_draw(void)   /* (not inlined: its rows 
     if (hl_b == HL_NONE)
         return;
     n = hl_rows(hl_b, it, &sides, &hl_sig);
-    if ((due & hl_side & HL_KEYS) && hl_b != HL_ENV) {
+    if ((due & hl_side & HL_KEYS) && hl_b != HL_GLO) {
         if (!(hl_side & HL_BAR) && hl_foot(it, n) != lcd_ovl_ky1) {   /* (a key's job named more keys or fewer: D-1972) */
             hl_set(hl_side);
             due |= hl_due;

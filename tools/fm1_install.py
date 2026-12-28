@@ -47,9 +47,8 @@ install finishes the write, when that loader may write this package. Needs mido 
 Exit codes: 0 done, 1 cancelled or other error, 2 bad arguments or package,
 3 FM-1 not found, 4 connection lost or the device stopped, 5 timeout (no
 loader / no restart), 6 wrong model, or another identity after the install,
-7 the FM-1 waits in an update loader that must not write this package (an
-M-VAVE loader only gets M-VAVE's packages, and only the one it was writing; a
-Felucca-type one everything else), 8 the FM-1's boot code is not the one in this M-VAVE package (nothing was sent),
+7 the FM-1 needs an intermediate release or waits in an update loader that must not write this package,
+8 the FM-1's boot code is not the one in this M-VAVE package (nothing was sent),
 9 --rig: the FM-1 at the rig's USB location is not the rig (no mark, another mark, or in update mode; nothing was sent),
 10 a package of Matryoshka 1.26 or later (48 slots) and a running FM-1 whose bank holds more than 48 patches (nothing
 was sent: free slots in the editor's Library > Patches first, #1202), 11 a Matryoshka package older than 1.26 and a
@@ -79,6 +78,7 @@ install is finished only with the same package (--sure: you know which one it wa
 """
 import argparse
 import base64
+import binascii
 import hashlib
 import json
 import os
@@ -86,6 +86,7 @@ import queue
 import re
 import sys
 import time
+import zlib
 
 HS_QUERY = bytes([0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7])
 UPGRADE = bytes([0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7])
@@ -104,6 +105,13 @@ MVAVE_LOADER_SHA256 = "ef1f2db89b011fa53e71df363f0122de0ea896618c53fb53e8da67632
 OPEN_HEAD_SHA256 = "2981ccf8d12a132c82d8b5e959c2d27d62f13bc51419225cacc87a6e82d58171"
 V15_HEAD_SHA256 = "d9f43191777656de01c7bed4f9e9ba2e34e94832c5d2ed02c3fc7ab7a6d9bd67"
 FL_LEN = 0x93000
+EXTENDED_LEN = 0x97000
+EXTENDED_MARK = LOADER_MARK + b":97000"
+EXTENDED_LOADER = "ota-FM-1_701"
+BRIDGE = ("This larger package needs Matryoshka 1.40 or later running on the FM-1. "
+          "Install Matryoshka 1.46.0 first: download the .fwsc, its .json and the matching -font.bin from "
+          "https://github.com/glvno/matryoshka/releases/tag/v1.46.0 into one folder. "
+          "Run fm1_install.py with that .fwsc, let the FM-1 restart, then retry this package.")
 OPEN_RELEASES = "https://github.com/m-vave/fm1_open/releases"
 TARGET_FILE = os.path.join(os.path.expanduser("~"), ".config", "matryoshka", "fm1-mvave-target")
 PORT_RE = re.compile(r"fm-1|felucca|matryoshka|modular|ota|composite|sinco|usb-midi", re.I)   # never probe other gear
@@ -350,11 +358,13 @@ def is_mvave(product):
     return product == STOCK_PRODUCT or OPEN_PRODUCT_RE.fullmatch(product) is not None
 
 
-def loader_fits(loader, product):
+def loader_fits(loader, product, extended=False):
     """may this waiting loader finish a write of this package? (as web/src/flasher/fm1ota.js loaderFits)
     M-VAVE's loader (ota-FM-1_015) writes the flash head from the package: only M-VAVE's packages (V15, Official Open).
-    Felucca-lineage loaders (ota-FM-1_7XX ours since #79, _8XX ours before, _9XY Felucca; three digits; ours reports ota-FM-1_700 for release
-    builds too) never write the head: every other package. Unknown loaders: nothing."""
+    Felucca-lineage loaders never write the head. The larger app and loader 701 require each other;
+    the earlier loaders take the original size. Unknown loaders: nothing."""
+    if extended or loader == EXTENDED_LOADER:
+        return extended and loader == EXTENDED_LOADER and matryoshka_version(product) is not None
     if is_mvave(product):
         return loader == "ota-" + STOCK_PRODUCT
     return re.fullmatch(r"ota-FM-1_[789]\d\d", loader) is not None
@@ -464,6 +474,30 @@ def editor_ask(link, cmd, payload, want, first=None, tries=3):
     return None
 
 
+def check_update_path(dev, product, extended):
+    """Check both a parked loader and the one that reappears after the firmware stages the update."""
+    if dev.id.loader:
+        if loader_fits(dev.id.text, product, extended):
+            return
+        hint = "Finish the interrupted update with its original package."
+        if extended:
+            hint += " " + BRIDGE
+    elif extended:
+        v = matryoshka_version(dev.id.text)
+        if v and v != "dev" and v[:2] >= (1, 40):
+            return
+        # The dev identity is shared with pre-1.40 builds. Format 83 and its capacity fields came later.
+        if dev.id.text == "FM-1_7000000":
+            info = editor_ask(dev.link, C_HELLO, (), R_INFO)
+            if info and len(info) >= 33 and info[8] >= 83:
+                return
+        hint = BRIDGE
+    else:
+        return
+    dev.link.close()
+    raise InstallError("otherloader", f"Cannot send {product} to {dev.id.text}. {hint}")
+
+
 def small_bank_package(product):
     """a package whose bank has 48 slots: Matryoshka 1.26 or later, or a dev or CI build (made from the current source)"""
     v = matryoshka_version(product)
@@ -492,15 +526,13 @@ def moves_text(moving):
             f"slot{'' if one else 's'} {slot_list(moving)} to free slots below {BANK_SLOTS + 1}.")
 
 
-def wide_package(path, raw):
-    """Dev packages share one identity. Trust only the capacity recorded for these exact bytes."""
+def package_meta(path):
     try:
         with open(os.path.splitext(path)[0] + ".json") as f:
             meta = json.load(f)
     except (OSError, ValueError):
-        return False
-    return (isinstance(meta, dict) and meta.get("patchBytes") == 7680
-            and meta.get("sha256") == hashlib.sha256(raw).hexdigest())
+        return {}
+    return meta if isinstance(meta, dict) else {}
 
 
 def check_wide_slots(dev, product, wide):
@@ -832,7 +864,7 @@ class Updater:
         step("done", back.id.text)
         return back.id.text
 
-    def install(self, dev, image, product, step=lambda *a: None, target=None, sure=False, state=None):
+    def install(self, dev, image, product, step=lambda *a: None, target=None, sure=False, state=None, extended=False):
         """running firmware -> loader -> new firmware; dev from find(). A device already in
         update mode only needs the write. target: "v15" / "open" for M-VAVE's packages (kept in `state` until
         the FM-1 is back, so a cut-off install is finished only with the same one)."""
@@ -840,13 +872,7 @@ class Updater:
         if model_of(dev.id.text) != model_of(product):
             dev.link.close()
             raise InstallError("model", f"the device is {dev.id.text}, the package is for {product}")
-        if dev.id.loader and not loader_fits(dev.id.text, product):
-            dev.link.close()
-            hint = ("finish it with the official V15 (FM-1.fwsc)" if dev.id.text == "ota-" + STOCK_PRODUCT else
-                    "finish it with the Felucca / Matryoshka package that was being installed"
-                    if re.fullmatch(r"ota-FM-1_[789]\d\d", dev.id.text) else "finish it with the tool that started it")
-            raise InstallError("otherloader", f"the FM-1 waits in the update loader {dev.id.text} from an unfinished "
-                                              f"update, which must not be given {product}: nothing was sent; {hint}")
+        check_update_path(dev, product, extended)
         if target and dev.id.loader and dev.id.text == "ota-" + STOCK_PRODUCT:
             was = remembered_target(state)
             if was and was != target:
@@ -863,6 +889,8 @@ class Updater:
         if target:
             remember_target(target, state)
         ota = dev if dev.id.loader else self.check(dev, image, step)
+        if ota is not dev:
+            check_update_path(ota, product, extended)
         self.write(ota, image, step)
         back = self.verify(product, step)
         if target:
@@ -887,6 +915,46 @@ def jl_dec(b):
         b[i] ^= k & 0xFF
         k = ((k << 1) ^ (0x1021 if k & 0x8000 else 0)) & 0xFFFF
     return b
+
+
+def extended_image(image, product):
+    """Read the same UFW entries as ota.c. A marker somewhere in the app is not a loader."""
+    h = jl_dec(image[:0x40])
+    n = int.from_bytes(h[8:10], "little")
+    if (not 0 < n <= 11 or crc16(h[2:]) != int.from_bytes(h[:2], "little")
+            or crc16(image[0x40:0x40 + n * 0x50]) != int.from_bytes(h[2:4], "little")):
+        raise InstallError("badpkg", "the package header does not check out")
+    parts = {}
+    for i in range(n):
+        e = jl_dec(image[0x40 + i * 0x50:0x90 + i * 0x50])
+        typ = int.from_bytes(e[:2], "little")
+        if typ not in (0, 100):
+            continue
+        off, size = int.from_bytes(e[8:12], "little"), int.from_bytes(e[12:16], "little")
+        if typ in parts or off < 0x400 or not size or off + size > len(image):
+            raise InstallError("badpkg", "invalid firmware or loader entry")
+        parts[typ] = off, size, int.from_bytes(e[4:6], "little")
+    if len(parts) != 2:
+        raise InstallError("badpkg", "missing firmware or loader")
+    f, size, _ = parts[0]
+    o, length, _ = parts[100]
+    if size not in (FL_LEN, EXTENDED_LEN) or (f < o + length and o < f + size):
+        raise InstallError("badpkg", f"invalid firmware image size or placement ({size:#x} bytes)")
+    for off, count, checksum in parts.values():
+        if binascii.crc_hqx(memoryview(image)[off:off + count], 0) != checksum:
+            raise InstallError("badpkg", "the firmware or loader checksum does not match")
+    if size == EXTENDED_LEN:
+        if n != 2 or f != 0x400 or o != f + size or o + length != len(image) or length < 512:
+            raise InstallError("badpkg", "the larger firmware and its loader do not fit the package")
+        # Old loaders scan the four extra sectors for update records during a downgrade (ldr_record.h).
+        for offset in range(f + FL_LEN + 0xF00, f + size, 0x1000):
+            rec = image[offset:offset + 80]
+            if rec[6:8] == b"AT" and any(rec[:2]) and crc16(rec[2:]) == int.from_bytes(rec[:2], "little"):
+                raise InstallError("badpkg", "the larger firmware would interfere with a later downgrade")
+    marked = EXTENDED_MARK in image[o + 0x48:o + min(length, 0x88)]
+    if marked != (size == EXTENDED_LEN) or (marked and matryoshka_version(product) is None):
+        raise InstallError("badpkg", "the update loader does not match the firmware image size or identity")
+    return marked
 
 
 def open_problem(raw):
@@ -943,7 +1011,7 @@ def workbench_packages(raw):
 
 
 def load_package(path, force):
-    """-> (product, logical image, target, supports large patches)."""
+    """-> (product, logical image, target, supports large patches, extended, screen font)."""
     try:
         raw = open(path, "rb").read()
     except OSError as e:
@@ -952,7 +1020,7 @@ def load_package(path, force):
     for pkg in workbench_packages(raw):
         why = open_problem(pkg)
         if why is None:
-            return product_of(pkg), logical_image(pkg), "open", False
+            return product_of(pkg), logical_image(pkg), "open", False, False, None
     if is_page(raw):
         raise InstallError("badpkg", f"{path}: no M-VAVE Official Open in this page ({why or 'no packages'})")
     product = product_of(raw)
@@ -965,7 +1033,18 @@ def load_package(path, force):
         raise InstallError("badpkg", f"{path}: no Felucca update loader in this package; only Felucca's own "
                                      "packages, the unmodified official V15 (FM-1.fwsc) and M-VAVE Official Open "
                                      "are installed (--force overrides)")
-    return product, logical_image(raw), "v15" if official else None, wide_package(path, raw)
+    image = logical_image(raw)
+    if official:
+        return product, image, "v15", False, False, None
+    extended = extended_image(image, product)
+    meta = package_meta(path)
+    # Dev packages share one identity. Trust only capacity and extended layout data for these exact bytes.
+    matched = meta.get("sha256") == hashlib.sha256(raw).hexdigest()
+    if extended and (not matched or meta.get("product") != product
+                     or meta.get("size") != len(raw) or meta.get("font") is None):
+        raise InstallError("badpkg", f"{path}: this larger package needs its matching .json file beside it")
+    font = package_font(path, meta, 6 if extended else 10) if product.startswith("FM-1_7") else None
+    return product, image, None, matched and meta.get("patchBytes") == 7680, extended, font
 
 
 def not_found(up):
@@ -1077,11 +1156,7 @@ def package_image(path):
     """a Matryoshka package's image (D-1962): (its layout as --controls names it, its factory region image's path), from
     its sidecar NAME.json (tools/build.py "layout", "factory": beside it, else web/public/firmware); (None, None) for a
     package from before the two images (one image with every layout it had: today's factory region image)"""
-    try:
-        with open(os.path.splitext(path)[0] + ".json") as f:
-            side = json.load(f)
-    except (OSError, ValueError):
-        return None, None
+    side = package_meta(path)
     lay = next((k for k, (v, _) in CONTROLS.items() if v == side.get("layout")), None)
     fact = side.get("factory")
     if lay is None or not isinstance(fact, str) or os.path.basename(fact) != fact:
@@ -1122,49 +1197,54 @@ FONT_BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web",
                         "matryoshka-font.bin")         # this checkout's screen font (tools/gen_font.py, #602)
 
 
+EXTENDED_FONT_BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "src", "font_area.bin")
+FONT_RUNS = bytes.fromhex("d000 d100 d200 fc00 fd00 fe00")
+FONT_MAPS = {6: FONT_RUNS, 10: bytes.fromhex("9300 9400 9500 9600") + FONT_RUNS}
+
+
 def font_image_id(img):
-    """the id of the font in a font area image (its header's CRC-32, #602), None when img is not one"""
-    return int.from_bytes(img[12:16], "little") if len(img) >= 64 and img[:4] == b"MFN1" else None
+    """Validate MFN1 before BEGIN erases the current header. The sector map is part of the CRC, the count is not."""
+    if (len(img) < 64 or img[:5] != b"MFN1\x01" or img[5] not in FONT_MAPS
+            or img[5] != (len(img) + 4095) // 4096 or int.from_bytes(img[8:12], "little") != len(img)
+            or not img.startswith(FONT_MAPS[img[5]], 16)):
+        return None
+    fid = int.from_bytes(img[12:16], "little")
+    return fid if zlib.crc32(memoryview(img)[16:]) == fid else None
 
 
-def package_font(path):
+def package_font(path, meta, sectors):
     """#602: the screen font a Matryoshka package needs: (path, image), or None when it is not known here. The build puts
     <name>-font.bin beside <name>.fwsc and names its id in <name>.json ("font"); with that id named, an image of another
     font is not taken and the install is refused before anything is written (a firmware without its font shows only the
     small type). Without a sidecar the image beside the package or this checkout's is taken, and the installed firmware
     says after the install whether it is the one it needs"""
     stem = os.path.splitext(path)[0]
-    want = None
-    try:
-        with open(stem + ".json") as f:
-            want = json.load(f).get("font")
-    except (OSError, ValueError):
-        pass
-    found = []
-    for p in (stem + "-font.bin", stem.replace("matryoshka-legacy", "matryoshka", 1) + "-font.bin", FONT_BIN):   # (the
-        # LEGACY image's font: the one both images share, beside it as matryoshka[-X.Y.Z]-font.bin)
-        try:
-            with open(p, "rb") as f:
-                img = f.read()
-        except OSError:
-            continue
-        if font_image_id(img) is not None:
-            found.append((p, img))
-    if want is None:
-        return found[0] if found else None
+    want = meta.get("font")
+    fallback = EXTENDED_FONT_BIN if sectors == 6 else FONT_BIN
     # the release sidecar names the id as hex ("528f1926"), the web bundle's matryoshka.json as a number
-    if isinstance(want, int) and not isinstance(want, bool) and 0 <= want <= 0xFFFFFFFF:
+    if want is None:
+        want_id = None
+    elif isinstance(want, int) and not isinstance(want, bool) and 0 <= want <= 0xFFFFFFFF:
         want_id = want
     elif isinstance(want, str) and len(want) == 8 and all(c in "0123456789abcdefABCDEF" for c in want):
         want_id = int(want, 16)
     else:
         raise InstallError("nofont", f"{stem}.json names screen font {want!r}, which is neither an 8-digit hex string "
                                      f"nor a 32-bit number: nothing was written")
-    for p, img in found:
-        if font_image_id(img) == want_id:
+    shared = stem.replace("matryoshka-legacy", "matryoshka", 1) + "-font.bin"
+    for p in dict.fromkeys((stem + "-font.bin", shared, fallback)):
+        try:
+            with open(p, "rb") as f:
+                img = f.read()
+        except OSError:
+            continue
+        fid = font_image_id(img)
+        if fid is not None and img[5] == sectors and (want_id is None or fid == want_id):
             return p, img
-    raise InstallError("nofont", f"{path} needs screen font {want}, and neither {stem}-font.bin nor this checkout's "
-                                 f"{os.path.relpath(FONT_BIN)} is that font: nothing was written")
+    if want is None:
+        return None
+    raise InstallError("nofont", f"{path} needs the matching {sectors}-sector screen font {want}. "
+                                 f"Put it beside the package as {stem}-font.bin: nothing was written")
 
 
 def install_font(a, out, font):
@@ -1234,10 +1314,9 @@ def run(a, backend, out, ask, factory=None, font_step=None):
             print(f"saved to {a.save_head} ({len(head)} bytes)", file=out)
         return 0
     def take(path, picked=False):                         # (the package, its font, its image's layout and factory
-        nonlocal product, image, target, font, wide
-        product, image, target, wide = load_package(path, a.force)
+        nonlocal product, image, target, font, wide, extended
+        product, image, target, wide, extended, font = load_package(path, a.force)
         print(f"package: {product}  ({path})", file=out)
-        font = package_font(path) if product.startswith("FM-1_7") else None   # (#602: refused here, before any write)
         if font:
             print(f"screen font: {font[0]} (font {font_image_id(font[1]):08x})", file=out)
         lay, a.factory_bin = package_image(path) if product.startswith("FM-1_7") else (None, None)
@@ -1248,7 +1327,7 @@ def run(a, backend, out, ask, factory=None, font_step=None):
         if lay:
             print(f"controls: the {lay} layout (its factory region: {os.path.basename(a.factory_bin)})", file=out)
     product = image = target = font = None
-    wide = False
+    wide = extended = False
     if a.package:
         take(a.package)
     dev = up.find()
@@ -1276,6 +1355,7 @@ def run(a, backend, out, ask, factory=None, font_step=None):
         except InstallError:
             dev.link.close()
             raise
+    check_update_path(dev, product, extended)
     if wide and not dev.id.loader and matryoshka_version(dev.id.text) is not None:
         print("Before upgrading, copy your patches from the FM-1 into Library > Patches. This firmware stores larger "
               "patches, but some older patches with long delays or many effects may no longer fit in memory.", file=out)
@@ -1297,7 +1377,7 @@ def run(a, backend, out, ask, factory=None, font_step=None):
         return 1
     prog = Progress(out)
     try:
-        up.install(dev, image, product, prog, target=target, sure=a.sure)
+        up.install(dev, image, product, prog, target=target, sure=a.sure, extended=extended)
     finally:
         prog.end()
     try:

@@ -24,25 +24,22 @@ static void ask_turn(int32_t d)
     loop();
 }
 
-/* MODERN's patch change: ENV held + PRESET (D-1934) */
+/* MODERN's patch change: GLO held + PRESET */
 static void ask_turn_modern(int32_t d)
 {
-    panel_held |= 1u << BTN_ENV;
-    panel_edges(1u << BTN_ENV, 0);
+    ct_down(BTN_GLO);
     enc(6, d);
-    panel_held &= ~(1u << BTN_ENV);
-    panel_edges(0, 1u << BTN_ENV);
-    loop();
+    ct_up(BTN_GLO);
 }
 
-/* ENV released first leaves a palette tap waiting for black key 1 to come up. */
+/* GLO released first leaves a palette tap waiting for black key 1 to come up. */
 static void ask_arp_down(void)
 {
     m1_edited = 1;
     pal_requests = 0;
-    ct_down(BTN_ENV);
+    ct_down(BTN_GLO);
     ct_key(ct_black(0), 1);
-    ct_up(BTN_ENV);
+    ct_up(BTN_GLO);
     ct_down(BTN_ARP);
 }
 

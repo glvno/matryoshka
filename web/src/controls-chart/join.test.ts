@@ -70,10 +70,10 @@ it('returns from the menu to each source page, including step record to STEPS an
 });
 
 it('a second palette tap over a running page cancels the wait instead of starting a new one', () => {
-  const k = compile(joinParts('play').find((p) => p.id === 'S1')!.chart, { askToSave: true });
+  const k = compile(joinParts('tempo').find((p) => p.id === 'S1')!.chart, { askToSave: true });
   let c = withStates(k, k.init, { transport: 'running' });
   for (const effect of ['pal_wait', 'pal_cancel']) {
-    for (const e of ['press ENV', 'down B1', 'release ENV', 'up B1']) {
+    for (const e of ['press GLO', 'down B1', 'release GLO', 'up B1']) {
       const r = step(k, c, k.eventIx.get(e)!);
       expect(r.exit).toBeNull();
       if (e === 'up B1') expect(r.effects.map((i) => k.effects[i].id)).toContain(effect);

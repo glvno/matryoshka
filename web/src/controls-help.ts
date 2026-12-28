@@ -12,7 +12,7 @@ const NOTES_MODERN = [
   { keys: 'tap or hold', text: 'tap for less than 0.6 seconds. Hold a button to see its combinations. Releasing after a hold or a combination never taps the button' },
   { keys: 'numbered keys', text: 'with a button held, black keys choose items and white keys choose positions. Where there are more, tap OCT- or OCT+ to page by eight black keys or sixteen white keys' },
   { keys: 'FX on STEPS', text: 'order matters. Hold FX before playing a key for an accent. Hold or select a step first, then tap FX to repeat the hit. In step record, tap FX at the cursor. For a fill, hold PLAY first, then hold FX or tap it to fill to the end of the pass' },
-  { keys: 'save changes?', text: 'before switching patches with ENV + PRESET or the palette, SAVE saves and switches, REC switches without saving and HOME cancels' },
+  { keys: 'save changes?', text: 'before switching patches with GLO + PRESET or the palette, SAVE saves and switches, REC switches without saving and HOME cancels' },
   ...FM1_NOTES.filter((n) => n.keys === 'quick start' || n.keys === 'SAVE held at power-on'),
 ];
 

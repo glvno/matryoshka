@@ -2,9 +2,9 @@
  * Copyright (C) 2026 glvno */
 /* The font area (#602, firmware/src/font_area.c) on the host, over a whole flash chip in RAM that behaves like NOR (an
  * erase sets 0xFF, a write only clears bits):
- *   - today's image (web/public/firmware/matryoshka-font.bin, tools/gen_font.py) placed in its sectors is this firmware's
+ *   - today's image (firmware/src/font_area.bin, tools/gen_font.py) placed in its sectors is this firmware's
  *     font; a blank area, a changed byte in any of the image's sectors or another font's header is not (FONT_S draws);
- *   - the image holds font_bc.h's tables of every size it carries, at the place each table's FONT_AREA define reads;
+ *   - every glyph read through the device addresses matches the host's raw glyph; fallback draws FONT_S;
  *   - the link's install (FONT BEGIN, WRITE, SUM, COMMIT) and its refusals;
  *   - a power cut after every byte the install programs and inside every erase: the next boot finds the font or none,
  *     never the font before its header's magic; the install run again from a cut finishes it;
@@ -17,8 +17,8 @@
 #include <stdint.h>
 #include "../src/engine.h"
 
-static uint8_t flash[0x100000];
-#define LDR_REC_LO 0x93000u
+static _Alignas(uint16_t) uint8_t flash[0x100000];
+#define LDR_REC_LO 0x97000u
 #define LDR_REC_HI 0xFC000u
 #define LDR_DATA_LO 0x97000u
 #define LDR_DATA_HI 0xE0000u
@@ -81,15 +81,20 @@ static int st_prog(uint32_t off, const void *src, uint32_t n)
 }
 #include "../src/factory.c"
 
-/* font_bc.c's flag and main.c's hook */
-static uint8_t font_ok;
+/* Use the device renderer, mapping its XIP addresses into the flash under test. */
+#define FONT_AREA 1
+#define FM1_XIP(off) (flash + (off))
+extern const uint8_t FONT5X7[59][5];
+extern uint16_t *lcd_line;
+extern void lcd_line_out(uint32_t, uint32_t, uint32_t);
+extern void scr_pend(uint32_t, uint32_t, uint32_t, const char *, int32_t);
+#include "../src/font_bc.c"
 static uint32_t font_changes;
 static void m1_font_changed(void) { font_changes++; }
-/* slotstore.c's: the bank's claim left the font area's second run alone (0: a bank of more than 48 patches keeps it) */
+/* slotstore.c's: the bank's claim left the font area's first run alone (0: a bank of more than 48 patches keeps it) */
 static int font_room = 1;
 static int sl_font_room(void) { return font_room; }
-#include "../src/font_bc.h"
-#define FA_PTR(off) ((const uint8_t *)flash + (off))
+#define FA_PTR(off) FM1_XIP(off)
 #include "../src/font_area.c"
 
 static int fails;
@@ -182,25 +187,44 @@ static void boot_probe(void)
     }
 }
 
-/* table t (n bytes) of font_bc.h is in the flash, its first and last bytes in the font area's sectors (a FONT_AREA build
- * reads it there; the image keeps a table inside one run of sectors) */
-static int table_ok(const char *name, const void *t, uint32_t n)
+/* The host and wasm use uncompressed glyphs, compiled separately so the device definitions above are real. */
+extern const font_t *const raw_fonts[];
+
+static int glyphs_match(void)
 {
-    uint32_t o, s, in;
-    for (o = 0x93000u; o + n <= sizeof flash; o++)
-        if (!memcmp(flash + o, t, n)) {
-            for (in = 0, s = 0; s < FA_SECTORS; s++)
-                in += fa_addr(s) == (o & ~0xFFFu) || fa_addr(s) == ((o + n - 1u) & ~0xFFFu);
-            if (in == 2u || (in == 1u && (o >> 12) == ((o + n - 1u) >> 12)))
-                return 1;
+    const font_t *const sizes[] = { &FONT_S, &FONT_XS, &FONT_M, &FONT_L, &FONT_F, &FONT_H, &FONT_N, &FONT_V, &FONT_T };
+    for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        font_t fb;
+        const font_t *f = font_use(sizes[i], &fb), *raw = raw_fonts[font_ok ? i : 0];
+        if (f->h != raw_fonts[i]->h || f->base != raw_fonts[i]->base || memcmp(f->map, raw->map, 95))
+            return 0;
+        for (unsigned c = 0; c < 95; c++) {
+            if (raw->map[c] == 255)
+                continue;
+            const fglyph_t *g = f->g + f->map[c], *ref = raw->g + raw->map[c];
+            if (g->adv != ref->adv || g->x != ref->x || g->y != ref->y || g->w != ref->w || g->w > FONT_MAX_WIDTH)
+                return 0;
+            for (unsigned r = 0; r < f->h; r++) {
+                uint8_t cov[FONT_MAX_WIDTH];
+                memset(cov, 0xFF, sizeof cov);
+                int present = coverage_row(f, g, r, cov);
+                int32_t n = glyph_row(ref, r);
+                for (unsigned j = 0; j < g->w; j++) {
+                    unsigned expected = n < 0 ? 0 : glyph_a(raw->bits, (uint32_t)n + j);
+                    if ((present ? cov[j] : 0u) != expected) {
+                        printf("  (size %u, '%c', row %u column %u)\n", i, c + 32, r, j);
+                        return 0;
+                    }
+                }
+            }
         }
-    printf("  (%s not found in the font area)\n", name);
-    return 0;
+    }
+    return 1;
 }
 
 int main(int argc, char **argv)
 {
-    FILE *fp = fopen(argc > 1 ? argv[1] : "web/public/firmware/matryoshka-font.bin", "rb");
+    FILE *fp = fopen(argc > 1 ? argv[1] : "firmware/src/font_area.bin", "rb");
     uint8_t other[FA_HDR];
     uint32_t s, k, st, ne;
     int ok;
@@ -217,20 +241,19 @@ int main(int argc, char **argv)
     for (ok = 1, s = 0; s < FA_SECTORS; s++)
         ok &= img[16u + 2u * s] == fa_sec[s] && img[17u + 2u * s] == 0;
     check("its header lists FA_SECTOR_LIST", ok);
+    static const uint8_t sectors[] = {0xD0, 0xD1, 0xD2, 0xFC, 0xFD, 0xFE};
+    check("only the six sectors outside the expanded app", sizeof fa_sec == sizeof sectors && !memcmp(fa_sec, sectors, sizeof sectors));
 
     fa_scan();
-    check("a blank area: no font (FONT_S draws)", !font_ok);
+    check("a blank area: FONT_S draws in each size's line box", !font_ok && glyphs_match());
     place();
     fa_scan();
     check("today's image in its sectors: this firmware's font", font_ok);
-    /* every table of the area's sizes, found where the image puts it (gen_font.py writes both from one layout) */
-    ok = 1;
-#define T(x) ok &= table_ok(#x, x, sizeof x)
-    T(font_xs_map); T(font_xs_g); T(font_xs_bits); T(font_m_map); T(font_m_g); T(font_m_bits); T(font_l_map); T(font_l_g);
-    T(font_l_bits); T(font_f_map); T(font_f_g); T(font_f_bits); T(font_h_map); T(font_h_g); T(font_h_bits); T(font_n_map);
-    T(font_n_g); T(font_n_bits); T(font_v_map); T(font_v_g); T(font_v_bits); T(font_t_map); T(font_t_g); T(font_t_bits);
-#undef T
-    check("the image holds every table of FONT_XS and FONT_M .. FONT_T (font_bc.h's bytes)", ok);
+    check("every device character map, glyph metric and coverage pixel matches the host", font_ok && glyphs_match());
+    at(0)[5] = 10;
+    fa_scan();
+    check("a ten-sector header cannot enable decoding", !font_ok);
+    *at(5) = FA_SECTORS;
     for (ok = 1, s = 0; s < FA_SECTORS; s++) {
         uint32_t o = s * 0x1000u + 0x10u + (s * 997u) % 0xFE0u;  /* (a byte of each sector, header bytes 16.. included) */
         if (o >= img_len)
@@ -253,7 +276,7 @@ int main(int argc, char **argv)
     {
         uint8_t p[5];
         m1_font_info(p);
-        check("no room (the bank keeps the second run): no font though the image is whole; INFO bit 3", !font_ok && (p[0] & 8u));
+        check("no room (the bank keeps the first run): no font though the image is whole; INFO bit 3", !font_ok && (p[0] & 8u));
         check("no room: FONT BEGIN refused (S_BANK), nothing erased", m1_font_begin() == S_BANK && !memcmp(at(0), img, FA_HDR));
     }
     font_room = 1;
@@ -282,6 +305,9 @@ int main(int argc, char **argv)
     check("WRITE across a page: refused", m1_font_write(1, 0xF0, img, 32) == S_RANGE);
     check("SUM past the area's sectors: none", m1_font_sum(FA_SECTORS, &k) != 0);
     check("COMMIT of another font's header: refused (S_LOAD)", m1_font_commit(other) == S_LOAD);
+    memcpy(other, img, FA_HDR);
+    other[5] = 10;
+    check("COMMIT of a ten-sector header: refused (S_LOAD)", m1_font_commit(other) == S_LOAD);
     *at(0x2000u + 5u) ^= 0x10u;                            /* (a bit set again where the image has it clear: as if damaged) */
     st = m1_font_commit(img);
     check("COMMIT over a damaged sector: S_CRC, no font", st == S_CRC && !font_ok);
