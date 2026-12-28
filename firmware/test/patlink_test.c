@@ -678,7 +678,7 @@ static void links(void)
     }
     OK(m1_pat_clean() == 0 && inline_has(p) == 1);
     nreplies = 0;
-    pl_commit("LOCKS", 0);                           /* (no slot links the entry: written over in place) */
+    pl_commit("LOCKS");                           /* (no slot links the entry: written over in place) */
     n = encode(p, pay);
     OK(!pt_read(id, want, sizeof want, &in) && in.len == n && !memcmp(want, pay, n) && pl_hash[p] == in.hash);
     OK(link_told(p, id) && m1_pat_clean() == (uint64_t)1u << p && inline_has(p) == 0);
@@ -691,7 +691,7 @@ static void links(void)
     OK(eng_pattern_set_notes((uint32_t)eng_steps_module(0), p, notes_one(), 1u));
     m1_patch_track((uint32_t)eng_steps_module(0));
     nreplies = 0;
-    pl_commit("LOCKS", 0);
+    pl_commit("LOCKS");
     OK(pl_link(p) && pl_link(p) != id && inline_has(p) == 0 && link_told(p, pl_link(p)) && m1_pat_clean() == (uint64_t)1u << p);
     printf("patlink: links left out, loaded from the store, written back at SAVE\n");
 }
@@ -724,7 +724,7 @@ static void seq_page(void)
         uint32_t hash = in.hash;
         OK(eng_pattern_set_notes((uint32_t)eng_steps_module(0), p, notes_one(), 1u));
         m1_patch_track((uint32_t)eng_steps_module(0));
-        pl_commit("LOCKS", 0);
+        pl_commit("LOCKS");
         OK(pl_link(p) && pl_link(p) != id && !pt_stat(id, &in) && in.kept && in.hash == hash);
         OK(!pt_stat(pl_link(p), &in) && !in.kept);
     }
@@ -978,11 +978,10 @@ static int load_slot(uint32_t s)
     uint32_t len;
     return sl_read(s, b, &len, 0) || load_patch(b, len);
 }
-/* SAVE of slot 5's patch with pattern p edited (the write-back, then the slot), cut at every byte it programs: after the
- * next boot the slot loads, and p plays as it was or as edited */
+/* Cut SAVE at every programmed byte. Pattern 1 and the stored pattern must change together. */
 static void cut_save(const char *what, uint32_t p)
 {
-    static uint8_t was[PT_MAX + 64u], now[PT_MAX + 64u];
+    static uint8_t was[24576], now[24576], got[24576];
     uint32_t wn, nn, n, cut, old = 0, edited = 0;
     int o, e;
     memcpy(nor_saved, nor, sizeof nor);
@@ -991,7 +990,8 @@ static void cut_save(const char *what, uint32_t p)
         OK(!"the slot loads with its pattern");
         return;
     }
-    wn = encode(p, was);
+    wn = all_payloads(was, sizeof was);
+    OK(wn < sizeof was);
     for (cut = 0;; cut++) {
         memcpy(nor, nor_saved, sizeof nor);
         boot();
@@ -999,11 +999,13 @@ static void cut_save(const char *what, uint32_t p)
             OK(!"the slot loads before the cut");
             break;
         }
+        edit(0);
         edit(p);
-        nn = encode(p, now);
+        nn = all_payloads(now, sizeof now);
+        OK(nn < sizeof now && (nn != wn || memcmp(was, now, wn)));
         cut_hit = 0;
         cut_after = (long)cut;
-        pl_commit("CUT", 5);
+        pl_commit("CUT");
         (void)sl_write(5, "CUT", m1_cur, m1_cur_len);
         boot();
         if (load_slot(5) || !has(p)) {
@@ -1011,9 +1013,9 @@ static void cut_save(const char *what, uint32_t p)
             OK(!"the slot plays its pattern after the cut");
             break;
         }
-        n = encode(p, pay);
-        o = n == wn && !memcmp(pay, was, n);
-        e = n == nn && !memcmp(pay, now, n);
+        n = all_payloads(got, sizeof got);
+        o = n == wn && !memcmp(got, was, n);
+        e = n == nn && !memcmp(got, now, n);
         OK(o || e);
         old += (uint32_t)o;
         edited += (uint32_t)e;
@@ -1027,7 +1029,7 @@ static void cut_save(const char *what, uint32_t p)
 static void cuts(void)
 {
     uint32_t c, p, id = 0, wn;
-    /* a user link: SAVE writes the edited pattern over its stored entry, then the slot */
+    /* One slot owns the only link. An in-place update could expose the new pattern with old pattern 1. */
     memset(nor, 0xFF, sizeof nor);
     boot();
     for (c = 0; c < N_PATTERN_CASES && strcmp(PATTERN_CASES[c].name, "LOCKS P2"); c++)
@@ -1093,7 +1095,7 @@ static void store(void)
     notes_at(4, 5, 50u);
     OK(inline_has(2) == 1 && inline_has(4) == 1);
     nreplies = 0;
-    OK(pl_commit("Store Test", 0) == 0);
+    OK(pl_commit("Store Test") == 0);
     id3 = pl_link(2);
     id5 = pl_link(4);
     OK(id3 && pl_link(3) == id3 && id5 && id5 != id3 && pl_link(1) && link_told(4, id5));
@@ -1106,13 +1108,14 @@ static void store(void)
     /* the copy edited: its own entry at SAVE, the original keeps its pattern */
     OK(!load_slot(1));
     edit(4);
-    OK(pl_commit("B", 1) == 0 && (idc = pl_link(4)) != id5 && idc);
+    OK(pl_commit("B") == 0 && (idc = pl_link(4)) != id5 && idc);
     OK(!sl_write(1, "B", m1_cur, m1_cur_len));
     OK(!load_slot(0) && encode(4, b5) == n5 && !memcmp(a5, b5, n5) && pl_link(4) == id5);
-    /* edited again: only B links its entry now, which is written over */
+    /* B alone links its entry. Keep that version until the replacement slot commits. */
     OK(!load_slot(1));
     notes_at(4, 2, 70u);
-    OK(pl_commit("B", 1) == 0 && pl_link(4) == idc);
+    OK(pl_commit("B") == 0 && pl_link(4) && pl_link(4) != idc);
+    idc = pl_link(4);
     OK(!sl_write(1, "B", m1_cur, m1_cur_len));
     /* With only the spare sector left, a wide SAVE can fail after relinking. The old slot must still play its
      * original pattern even when it had the only reference to the edited entry. */
@@ -1121,14 +1124,14 @@ static void store(void)
         OK(!sl_write(p, "FILL", PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
     OK(!sl_room(1, M1_PATCH_MAX));
     notes_at(4, 4, 90u);
-    OK(!pl_commit("B", sl_commit_owner(1)) && pl_link(4) != idc);
+    OK(!pl_commit("B") && pl_link(4) != idc);
     OK(!load_slot(1) && pl_link(4) == idc && encode(4, b5) == n5 && !memcmp(a5, b5, n5));
     for (p = 2; p < bank_slots; p++)
         OK(!sl_erase(p));
     /* two patterns of one patch alike: one edited splits off */
     OK(!load_slot(0));
     notes_at(2, 4, 40u);
-    OK(pl_commit("A", 0) == 0 && pl_link(2) != id3 && pl_link(3) == id3);
+    OK(pl_commit("A") == 0 && pl_link(2) != id3 && pl_link(3) == id3);
     OK(!sl_write(0, "A", m1_cur, m1_cur_len));
     /* an entry no slot links goes; the running patch's stay */
     OK(!load_slot(1));
@@ -1148,11 +1151,11 @@ static void store(void)
     OK(!sl_write(3, "OLD TOO", PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
     OK(!load_slot(2) && inline_has(p) == 1 && !pl_link(p));
     n2 = encode(p, w2);
-    OK(pl_commit("OLD", 2) == 0 && pl_link(p) && m1_edited && m1_valid(m1_cur, m1_cur_len));
+    OK(pl_commit("OLD") == 0 && pl_link(p) && m1_edited && m1_valid(m1_cur, m1_cur_len));
     OK(m1_cur_len < PATTERN_CASES[c].patch_len && !sl_write(2, "OLD", m1_cur, m1_cur_len));
     id3 = pl_link(p);
     OK(!load_slot(2) && has(p) && inline_has(p) == 0 && encode(p, b5) == n2 && !memcmp(b5, w2, n2) && pl_link(p) == id3);
-    OK(!load_slot(3) && pl_commit("OLD TOO", 3) == 0 && pl_link(p) == id3 && !sl_write(3, "OLD TOO", m1_cur, m1_cur_len));
+    OK(!load_slot(3) && pl_commit("OLD TOO") == 0 && pl_link(p) == id3 && !sl_write(3, "OLD TOO", m1_cur, m1_cur_len));
     printf("patlink: 1.25's inline patterns move to the store, two alike share one entry\n");
 
     /* #1199, #1292: pattern 1 past the binary's room goes to the store as 2..64 do; with the store off it is refused (the
@@ -1170,7 +1173,7 @@ static void store(void)
      * keeps that entry */
     OK(!load_patch(bin, len) && !grow_one(m, &cnt) && pl_link(0));
     OK(pl_copy(0, 24, 0) == 0 && (idc = pl_link(24)) && (pl_priv >> 24 & 1u));
-    OK(pl_commit("808 Kit", 0) == 0 && pl_link(24) == idc && !pl_priv);
+    OK(pl_commit("808 Kit") == 0 && pl_link(24) == idc && !pl_priv);
     pl_name(name, "a very long patch name", 63);
     OK(!strcmp(name, "A VERY LONG P64"));
     printf("patlink: a full patch stores pattern 1 as the others, refuses its edit with the store off (#1199, #1292)\n");
@@ -1300,7 +1303,7 @@ static void copy_capacity(void)
     OK(eng_pattern_set_notes(m, 3, w, TRACK_NOTES_MAX) && eng_pattern_set_notes(m2, 3, w, 2));
     OK(!eng_pattern_shape(m2, 3, 13, 0x52) && !eng_swing8_set(m2, 3, 1));
     OK(!eng_lock_set(m2, 3, 4, (uint32_t)eng_find(T_CONST), 0, 0, 12345, 1));
-    OK(!pl_commit("COPY", 0));
+    OK(!pl_commit("COPY"));
     OK((id = pl_link(3)) != 0);
     n = encode(3, dest);
     eng_undo_begin(0);
@@ -1472,7 +1475,7 @@ static void pattern1_spill(void)
     OK(pl_double(0, &most, 0, (uint32_t)eng_steps_count()) == 0 && most == 32u && (id = pl_link(0)) != 0u && link_told(0, id) && m1_valid(m1_cur, m1_cur_len));
     na = state(a);
     nw = all_payloads(was, sizeof was);
-    OK(pl_commit("909 KIT", 7) == 0 && (id = pl_link(0)) != 0u && !sl_write(7, "909 KIT", m1_cur, m1_cur_len));
+    OK(pl_commit("909 KIT") == 0 && (id = pl_link(0)) != 0u && !sl_write(7, "909 KIT", m1_cur, m1_cur_len));
     OK(!load_slot(7) && pl_link(0) == id);
     nb = state(b);
     OK(na == nb && !memcmp(a, b, na));
@@ -1488,7 +1491,7 @@ static void pattern1_spill(void)
     OK(eng_pattern_set_notes((uint32_t)eng_steps_module(0), 0, notes_one(), 1u));
     m1_patch_track((uint32_t)eng_steps_module(0));
     OK(m1_patch_locks());
-    OK(pl_commit("909 KIT", 7) == 0 && !pl_link(0) && !sl_write(7, "909 KIT", m1_cur, m1_cur_len));
+    OK(pl_commit("909 KIT") == 0 && !pl_link(0) && !sl_write(7, "909 KIT", m1_cur, m1_cur_len));
     na = state(a);
     OK(content(m1_cur, m1_cur_len, b) != 0u && !memcmp(a, b, na));
     OK(!load_slot(7) && !pl_link(0));
@@ -1546,7 +1549,7 @@ static void scoped_copy(void)
         w[j] = NW(j % 16u, 1u, 30u + j / 16u, 90u, 0u);
     OK(!eng_pattern_shape(a, 1, 15, 0x53) && !eng_swing8_set(a, 1, 1));
     OK(eng_pattern_set_notes(b, 3, w, 0) && !eng_pattern_shape(b, 3, 7, 0xFF));
-    OK(!pl_commit("SCOPE", 0));
+    OK(!pl_commit("SCOPE"));
     id = pl_link(3);
     old = pl_hash_of(3);
     OK(id && pl_hash[3] == old);
@@ -1682,7 +1685,7 @@ static uint32_t migrate(void)
     for (s = 0; s < bank_slots; s++) {
         if (!(bank_mask >> s & 1u) || sl_read(s, b, &len, name) || !pl_slot_due(b, len) || load_patch(b, len))
             continue;
-        (void)pl_commit(name, s);
+        (void)pl_commit(name);
         if (m1_edited && !sl_write(s, name, m1_cur, m1_cur_len))
             n++;
     }
@@ -1718,7 +1721,7 @@ static void legacy(void)
         OK(old >= 11u && !pl_slot_due(bin, len));
         m1_patch_patterns();                            /* (rewritten as it came: the links stay) */
         OK(m1_patch_locks() && m1_cur_len == len && !memcmp(m1_cur, bin, len));
-        OK(pl_commit(names[i], 7) == 0 && pt_count() == 0u);   /* (SAVE keeps them: links this FM-1 cannot resolve) */
+        OK(pl_commit(names[i]) == 0 && pt_count() == 0u);   /* (SAVE keeps them: links this FM-1 cannot resolve) */
         (void)pl_links(&got);
         OK(got == n);
         printf("patlink: %s as 1.25 saved it: its %u links to the legacy factory patterns kept, those patterns empty\n",
@@ -1801,7 +1804,7 @@ static void slot_get(void)
     notes_at(2, 3, 40u);
     notes_at(3, 5, 50u);
     notes_at(4, 2, 60u);
-    OK(pl_commit("SG", 4) == 0 && pl_link(2) && !sl_write(4, "SG", m1_cur, m1_cur_len));
+    OK(pl_commit("SG") == 0 && pl_link(2) && !sl_write(4, "SG", m1_cur, m1_cur_len));
     OK(!load_slot(4));
     nw = all_payloads(was, sizeof was);
     for (c = 0; c < N_PATTERN_CASES && strcmp(PATTERN_CASES[c].name, "SHORT WORDS"); c++)
@@ -1870,7 +1873,7 @@ static void slot_get(void)
      * them, including the last chunk. A larger pattern set still fits with links, but not as a backup. */
     OK(slot_all(4, 1, st, &total) == len && !eng_raise(st, &len, sizeof st, ENG_CABLE16));
     OK(add_matrices(st, len, M1_PATCH_MAX - len) == M1_PATCH_MAX && !load_patch(st, M1_PATCH_MAX));
-    OK(pl_commit("BIG", 6) == 0 && pl_link(2) && m1_cur_len > SL_HALF && m1_cur_len < M1_PATCH_MAX);
+    OK(pl_commit("BIG") == 0 && pl_link(2) && m1_cur_len > SL_HALF && m1_cur_len < M1_PATCH_MAX);
     OK(!sl_write(6, "BIG", m1_cur, m1_cur_len) && !load_slot(0));
     OK(slot_all(6, 1, got, &total) == M1_PATCH_MAX && !memcmp(got, st, M1_PATCH_MAX));
     OK(!slot_bk && m1_cur_len == rlen && !memcmp(m1_cur, run, rlen) && !snd_muted && eng_run);
@@ -1882,7 +1885,7 @@ static void slot_get(void)
         if (!eng_pattern_set_notes((uint32_t)eng_steps_module(0), p, words, 64u))
             break;
     }
-    OK(p > 20u && pl_commit("BIG", 6) == 0 && m1_valid(m1_cur, m1_cur_len) && !sl_write(6, "BIG", m1_cur, m1_cur_len));
+    OK(p > 20u && pl_commit("BIG") == 0 && m1_valid(m1_cur, m1_cur_len) && !sl_write(6, "BIG", m1_cur, m1_cur_len));
     OK(!load_slot(0));
     OK(slot_all(6, 1, got, &total) == 0 && total == 0xFFFEu && !slot_bk && m1_cur_len == rlen && !memcmp(m1_cur, run, rlen)
        && !m1_edited && !snd_muted && eng_run);

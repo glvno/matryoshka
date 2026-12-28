@@ -928,7 +928,7 @@ static int m1_store(const uint8_t *patch, uint32_t len)
         name[i] = 0;
     for (i = 0; i < M1_NAME && src[i]; i++)
         name[i] = src[i];
-    rc = pl_commit(name, sl_commit_owner(cur_preset));
+    rc = pl_commit(name);
     if (!sl_room(cur_preset, m1_cur_len))
         return -3;
     if (store_write(cur_preset, name, m1_cur, m1_cur_len))
@@ -1523,7 +1523,7 @@ static const char *bank_patterns(const char **then)
         fm1_wdt_feed();
         if (m1_apply(bank_buf, len) || m1_set_current(bank_buf, len))
             continue;
-        full |= pl_commit(name, sl_commit_owner(s)) != 0;
+        full |= pl_commit(name) != 0;
         if (m1_edited && !store_write(s, name, m1_cur, m1_cur_len))
             moved = 1;
     }

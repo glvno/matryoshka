@@ -705,9 +705,9 @@ static void pl_ids(uint16_t *ids)
             ids[e[0]] = (uint16_t)((uint32_t)e[1] | (uint32_t)e[2] << 8);
 }
 
-/* bit p: the user entry pattern p links (ids[p]) is linked by another pattern of this patch, or by a saved slot other than
- * self (each slot's bytes read into sl_buf) */
-static uint64_t pl_shared(const uint16_t *ids, uint32_t self)
+/* Protect every saved reference, including the slot about to be replaced. Until its new header commits,
+ * a restart must see the old inline notes and their matching linked patterns together. */
+static uint64_t pl_shared(const uint16_t *ids)
 {
     sl_hdr_t h;
     uint64_t m = 0;
@@ -717,7 +717,7 @@ static uint64_t pl_shared(const uint16_t *ids, uint32_t self)
             if (q != p && ids[q] == ids[p])
                 m |= (uint64_t)1u << p;
     for (s = 0; s < bank_slots; s++) {
-        if (s == self || sl_head(s, &h, 1) || !(sl_buf[7] & ENG_FLAG_LINKS) || !(at = eng_links_at(sl_buf, h.len)))
+        if (sl_head(s, &h, 1) || !(sl_buf[7] & ENG_FLAG_LINKS) || !(at = eng_links_at(sl_buf, h.len)))
             continue;
         for (k = 0; k < sl_buf[at]; k++) {
             id = (uint32_t)sl_buf[at + 2u + 3u * k] | (uint32_t)sl_buf[at + 3u + 3u * k] << 8;
@@ -748,18 +748,18 @@ static int pl_put(uint32_t p, uint32_t *id, const char *patch, uint32_t *h)
     *h = s.h;
     return rc;
 }
-/* SAVE (main.c m1_store, before the running patch goes into slot self; main.c's boot for each slot that holds patterns
+/* SAVE (main.c m1_store, before writing the slot; main.c's boot for each slot that holds patterns
  * 2..64 in its binary, #1202): every pattern 2..64 the running patch has goes to the
  * store and the patch links it, so the slot keeps pattern 1, the songs and the links. A pattern whose link to a user
  * entry is clean keeps it. Any other takes an entry whose bytes are the same (by hash
- * and length: shared), else is written over the user entry it links when no other slot and no other pattern of this
+ * and length: shared), else is written over the user entry it links when no saved slot and no other pattern of this
  * patch links that one, else into a new entry named after the patch (`patch`, pl_name): an edited shared pattern splits
  * off its own copy. A link to a pattern no track has goes (one this FM-1 cannot resolve stays). The store full (or a
  * pattern larger than an entry, or the ids used up): that pattern stays in the binary. Pattern 1 linked (#1292, the
  * binary had no room for it) comes back inline when the binary can hold it now (an empty one always); else it keeps a
  * clean link, or goes to the store as a pattern 2..64 does. 0 done, -2 some pattern stayed in the binary, -3 the binary
  * could not take the links (it is as it was) */
-static int pl_commit(const char *patch, uint32_t self)
+static int pl_commit(const char *patch)
 {
     uint16_t ids[ENG_PATTERNS], uids[ENG_PATTERNS];
     int32_t at[ENG_PATTERNS];
@@ -818,7 +818,7 @@ static int pl_commit(const char *patch, uint32_t self)
         }
         id = ids[p] <= PT_ID_MAX && at[p] >= 0 ? ids[p] : 0u;
         if (id && !known) {
-            shared = pl_shared(ids, self);
+            shared = pl_shared(ids);
             known = 1;
         }
         if (id && (shared >> p & 1u))
@@ -841,7 +841,7 @@ static int pl_commit(const char *patch, uint32_t self)
             if (id <= PT_ID_MAX && at[0] >= 0 && (s.h == pl_hash[0] || s.h == hash[0])) {
                 pl_hash[0] = s.h;                     /* (clean: the link stays) */
             } else {
-                id = id <= PT_ID_MAX && at[0] >= 0 && !((known ? shared : pl_shared(ids, self)) & 1u) ? id : 0u;
+                id = id <= PT_ID_MAX && at[0] >= 0 && !((known ? shared : pl_shared(ids)) & 1u) ? id : 0u;
                 if (s.n > PT_MAX || pl_put(0, &id, patch, &h)) {
                     full = 1;                         /* (inline, as an edited copy of its link) */
                 } else {
