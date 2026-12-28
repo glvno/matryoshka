@@ -62,7 +62,10 @@ static void mt_instrument_turn(int32_t delta)
     int key = mt_focus_key();
     if (mt_turn_key != key)
         mt_stop_turn();
-    if (mt_recording_now() || eng_transport_running()) {
+    if (learn_live()) {
+        mt_stop_turn();
+        ui_msg("HOME: END MIDI LEARN", 1500);
+    } else if (mt_recording_now() || eng_transport_running()) {
         mt_stop_turn();
         ui_msg("STOP BEFORE SWAPPING", 1200);
     } else if (key < 0)
@@ -77,7 +80,7 @@ static void mt_finish_turn(void)
 {
     if (mt_turn_key < 0)
         return;
-    if (help_on || sb_on || pal_refuse() || mt_recording_now() || eng_transport_running() || mt_focus_key() != mt_turn_key)
+    if (help_on || sb_on || learn_live() || pal_refuse() || mt_recording_now() || eng_transport_running() || mt_focus_key() != mt_turn_key)
         mt_stop_turn();
     else {
         /* Reloading the graph resets the patch UI. We are still editing the same

@@ -119,7 +119,7 @@ const PATTERN_CLEARS = ['clear_pattern', 'tclear_pattern', 'sr_clear_pattern'];
 // The installed slot must be the one previewed, including None, not just any new patch.
 function instrumentCommit(a: Obs, b: Obs, event: string) {
   return event === 'release ENV' && a.pendingInstrument > 0 && a.pendingInstrument !== a.instrument
-    && !a.run && !a.sr && !a.take && !a.srec && !a.help && !a.sb
+    && !a.run && !a.sr && !a.take && !a.srec && !a.help && !a.sb && !a.learn
     && b.graph !== a.graph && !b.pendingInstrument && b.instrument === a.pendingInstrument;
 }
 
@@ -201,7 +201,7 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
     },
     also(k, c, got, before, event, fx) {
       if (fx.includes('knobs.track_instrument')) {
-        const eligible = !before.run && !before.sr && !before.take && !before.srec && before.track < before.trackCount;
+        const eligible = !before.run && !before.sr && !before.take && !before.srec && !before.learn && before.track < before.trackCount;
         if (got.graph !== before.graph || !!got.pendingInstrument !== eligible) return 'instrument preview did not match the stopped track';
       } else if (got.pendingInstrument && got.pendingInstrument !== before.pendingInstrument)
         return 'instrument preview changed without ENV + PRESET';

@@ -32,6 +32,8 @@ function record(charts: string[], fixture: string, ...paths: string[]) {
 }
 const clear = 'press REC, release REC, press REC';
 const lockedEnv = 'press ENV, press HOME, release ENV, release HOME';
+record(['S3'], 'device-learn', 'press ENV, turn PRESET, release ENV',
+  'press ENV, down B1, turn PRESET, release ENV, up B1');
 record(['S3/keys'], 'device', `${lockedEnv}, press LFO, release LFO, press HOME, release HOME`,
   `${lockedEnv}, ${clear}, release REC, press HOME, release HOME`);
 record(['mini'], 'steps-drum', `press SEQ, ${clear}, release REC, ${clear}`,
