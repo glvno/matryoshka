@@ -13800,8 +13800,8 @@ static void dly_aa(float *lp, const float *c, const esig_t *in, uint32_t n, uint
 /* dly_pack of dly_soft: within +-1, so the clamp never acts (Tape's loop) */
 #define DLY_PACK_SOFT(x) ((int16_t)((dly_soft(x) + 4) >> 3))
 
-/* dly_slow's loop while the time stands (rdi, rdf: its distance in line samples, Q16, rounded up), for pp and swell known
- * at the call, so that each case keeps its state in registers */
+/* dly_slow's loop while the time stands (rdi, rdf: its distance in line samples, Q16, rounded up). Specialise only
+ * for ping-pong: swell matters only at a line write, once per k samples. */
 HOT void slow_fast(const int pp, const int swell, int16_t *buf, uint32_t nl, uint32_t sh, uint32_t *wp, uint32_t *php,
                    int32_t rdi, int32_t rdf, const esig_t *in, const int32_t *yp, esig_t *out, esig_t *outr, uint32_t n,
                    int32_t fb, int32_t mix)
@@ -13867,13 +13867,10 @@ static void __attribute__((noinline)) dly_slow(inst_t *it, const esig_t *in, esi
     rdi = (int32_t)(rd >> 16);
     rdf = (int32_t)(rd & 0xffff);
     if (!moving) {
-        if (pp) {
-            if (swell) slow_fast(1, 1, buf, nl, sh, &w, &ph, rdi, rdf, in, ys, out, outr, n, fb, mix);
-            else slow_fast(1, 0, buf, nl, sh, &w, &ph, rdi, rdf, in, ys, out, outr, n, fb, mix);
-        } else {
-            if (swell) slow_fast(0, 1, buf, nl, sh, &w, &ph, rdi, rdf, in, ys, out, outr, n, fb, mix);
-            else slow_fast(0, 0, buf, nl, sh, &w, &ph, rdi, rdf, in, ys, out, outr, n, fb, mix);
-        }
+        if (pp)
+            slow_fast(1, swell, buf, nl, sh, &w, &ph, rdi, rdf, in, ys, out, outr, n, fb, mix);
+        else
+            slow_fast(0, swell, buf, nl, sh, &w, &ph, rdi, rdf, in, ys, out, outr, n, fb, mix);
         n = 0;
     }
     for (i = 0; i < n; i++) {
