@@ -103,8 +103,19 @@ export function instruments(): readonly Instrument[] {
 /** A single factory part, wired exactly as in a group. No fit search: keep every effect and the stock voices. */
 export function stockPart(name: string, arp: boolean): Patch | undefined {
   const group = prepare([{ name, arp, keepFx: true, minVoices: 0 }], false);
-  if (typeof group === 'string' || !group.parts[0].harmony) return;
+  if (typeof group === 'string' || !(group.parts[0].harmony || group.parts[0].drums)) return;
   return build(group, { mask: group.original, inserts: 0, shared: false, score: 0 }).set(group.stock, 'single', false);
+}
+
+/** The row wiring of a stock kit, before its module ids and pitches change. */
+export function kitDefinition(name: string, label: string): AssemblyDef | undefined {
+  const spec = specs.get(name);
+  if (!spec?.drums) return;
+  const def = spec.own.def, short = initials(name);
+  // A swap label is checked against the actual keyboard by kitRoute. Otherwise
+  // accept only a stock label (including the builder's numbered compact ones).
+  if (label.includes('@') || [label, label.replace(/ \d+$/, '')].some(s => s === name || s === def.name) ||
+    label === short || label.startsWith(short) && /^[2-4]$/.test(label.slice(short.length))) return def;
 }
 
 /** Builder labels can be compact or numbered. The library name survives both. */

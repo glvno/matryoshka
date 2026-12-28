@@ -10,7 +10,7 @@ import { BLOCK, Engine } from './engine';
 import { Editor, type EditorEvents } from './editor';
 import { DeviceLink } from './device';
 import { instrumentMenu } from './groove-instruments';
-import { solveGroup } from './groove-pair';
+import { solveGroup, stockPart } from './groove-pair';
 import { swapTracks } from './groove-swap';
 import type { MenuList } from './menu';
 import { DEFS } from './modules';
@@ -96,6 +96,31 @@ const letters = (e: Editor): string[] => e.snaps.list.map((s) => s.letter);
 const movable = (p: Patch): ModuleInst => p.modules.find((x) => !MUTATE_SKIP[x.type] && DEFS[x.type].params.some((d) => d.max > d.min && !d.fixed && !d.screen && !d.onScreen))!;
 
 describe('candidates in the editor (D-970, D-1425)', () => {
+  it('warns about silent rows before changing kits and restores the beat through the same menu', async () => {
+    const p = stockPart('909 Kit', false)!;
+    steps(p).notes = [53, 54, 55].map((note, at) => ({ note, at, vel: 90, len: 1 }));
+    const { editor, fm1 } = rig(p);
+    const original = sound(editor.patch);
+    const link = new DeviceLink();
+    const choices = async () => {
+      const shown: MenuList[] = [];
+      instrumentMenu(editor, link, swapTracks(editor.patch)[0].card, list => shown.push(list), () => {});
+      const [list] = shown;
+      return Array.isArray(list) ? list : list.load(() => true);
+    };
+    const kits = await choices();
+    expect(kits.some(k => k.text === 'Silver Box')).toBe(false);
+    const light = kits.find(k => k.text === 'Light Kit')!;
+    expect(light.key).toContain('1 silent row');
+    light.run();
+    expect(swapTracks(fm1())[0].canonical).toBe('Light Kit');
+    expect(steps(fm1()).notes).toEqual(steps(p).notes);
+    (await choices()).find(k => k.text === 'Restore 909 Kit')!.run();
+    expect(sound(fm1())).toBe(original);
+    editor.undo();
+    expect(swapTracks(fm1())[0].canonical).toBe('Light Kit');
+  });
+
   it('swaps a sound in one step, restores it without rebuilding the music, and keeps sound history local to a candidate', async () => {
     const p = solveGroup(['Basic Poly', 'Mono Lead'].map(name => ({ name, minVoices: 1, keepFx: true }))).patch!;
     const { editor, log, fm1 } = rig(p);

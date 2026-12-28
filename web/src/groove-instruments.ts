@@ -10,7 +10,11 @@ import { deviceBudget, overText, withPatchCapacity } from './patchbin';
 
 type Track = ReturnType<typeof swapTracks>[number];
 type Previous = ReturnType<Editor['previousInstruments']>;
-type Choice = { patch: Patch; cpu: number; voices?: number } | { refusal: string };
+type Choice = { patch: Patch; cpu: number; voices?: number; parked?: number } | { refusal: string };
+
+function silentRows(n?: number): string {
+  return n ? `${n} silent ${n === 1 ? 'row' : 'rows'} · ` : '';
+}
 
 /** Check the actual open patch, not a newly built lineup. Never trade another track's voices or effects for space. */
 function prepare(p: Patch, track: Track, name: string, previous: Previous, device: DeviceLink): Choice {
@@ -37,7 +41,8 @@ function prepare(p: Patch, track: Track, name: string, previous: Previous, devic
   const over = budget.over.filter(i => i.key !== 'cpu');
   if (over.length) return { refusal: over.map(overText).join(', ') };
   if (budget.playbackLines.wtSine) return { refusal: 'Not enough memory for the wave tables.' };
-  return { patch: next, cpu: Math.ceil(budget.cpu.use * 100), voices: alloc?.params.voices };
+  return { patch: next, cpu: Math.ceil(budget.cpu.use * 100), voices: alloc?.params.voices,
+    parked: 'parked' in result ? result.parked : undefined };
 }
 
 export function instrumentMenu(editor: Editor, device: DeviceLink, card: number | undefined,
@@ -48,7 +53,7 @@ export function instrumentMenu(editor: Editor, device: DeviceLink, card: number 
   const open = (track: Track) => {
     if (!current()) return changed();
     if (track.refusal) return say(track.refusal);
-    show({ pending: `Checking instruments for ${track.name}…`, load: async visible => {
+    show({ pending: `Checking ${track.drums ? 'kits' : 'instruments'} for ${track.canonical ?? track.name}…`, load: async visible => {
       try {
         return await choices(track, visible);
       } catch (error) {
@@ -60,7 +65,8 @@ export function instrumentMenu(editor: Editor, device: DeviceLink, card: number 
   const choices = async (track: Track, visible: () => boolean): Promise<MenuItem[]> => {
     const from = track.canonical ?? track.name;
     const previous = editor.previousInstruments(track.track);
-    const names = new Set([...previous.keys(), ...instruments().filter(i => !i.drums && i.harmony).map(i => i.name)]);
+    const names = new Set(previous.keys());
+    for (const i of instruments()) if (track.drums ? i.drums : !i.drums && i.harmony) names.add(i.name);
     names.delete(from);
     const choose = (name: string) => {
       const read = () => prepare(patch, track, name, previous, device);
@@ -78,16 +84,20 @@ export function instrumentMenu(editor: Editor, device: DeviceLink, card: number 
       }
       const cpu = `CPU ${option.cpu}%`;
       const voices = option.voices && option.voices > 1 ? `${option.voices} voices · ` : '';
-      fits.push({ text: previous.has(name) ? `Restore ${name}` : name, key: `${voices}${option.cpu > 100 ? 'High ' : ''}${cpu}`, run: () => {
+      const parked = option.parked;
+      fits.push({ text: previous.has(name) ? `Restore ${name}` : name, key: `${silentRows(parked)}${voices}${option.cpu > 100 ? 'High ' : ''}${cpu}`, run: () => {
         // MIDI may have edited the current object or a different device may have connected while the menu was open.
         if (!current()) return changed();
         const next = choose(name);
         if ('refusal' in next) return say(next.refusal);
+        if ((next.parked ?? 0) > (parked ?? 0)) return changed();
         if (!editor.changeInstrument(next.patch, { track: track.track, from, to: name })) return changed();
-        say(`${trackLabel(next.patch, track.track)}: ${name}${next.cpu > 100 ? ` · CPU estimate ${next.cpu}%` : ''}`);
+        const silent = next.parked ? ' · Unmatched hits kept silent' : '';
+        say(`${trackLabel(next.patch, track.track)}: ${name}${silent}${next.cpu > 100 ? ` · CPU estimate ${next.cpu}%` : ''}`);
       } });
     }
-    if (blocked.length) fits.push({ text: 'Why are other instruments unavailable?', rule: true, run: () => show(blocked) });
+    if (blocked.length) fits.push({ text: track.drums ? 'Why are other kits unavailable?' : 'Why are other instruments unavailable?',
+      rule: true, run: () => show(blocked) });
     return fits;
   };
   if (card !== undefined) {
@@ -95,5 +105,5 @@ export function instrumentMenu(editor: Editor, device: DeviceLink, card: number 
     return current ? open(current) : say('Choose an instrument played by one Steps track.');
   }
   if (!tracks.length) return say('Open a patch with a Steps track first.');
-  show(tracks.map((t, i) => ({ text: `${i + 1}. ${trackLabel(patch, t.track)}`, key: t.name, run: () => open(t) })));
+  show(tracks.map((t, i) => ({ text: `${i + 1}. ${trackLabel(patch, t.track)}`, key: t.drums ? t.canonical ?? t.name : t.name, run: () => open(t) })));
 }

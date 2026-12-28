@@ -5,19 +5,20 @@ import {
 } from './assembly';
 import { renumber } from './drawer-align';
 import { drawerOutput } from './fx-drawer';
+import { kitRoute, retuneKit, type KitRoute } from './groove-kit-swap';
 import { partControl, partName, stockPart } from './groove-pair';
 import { SENDS_HEAD, taps, type Tap } from './groove-sends';
 import { keyReach } from './key-routing';
 import { cableScaled, removeModule, sameEnd, SIDE_KEYS, trackLabel, type Cable, type ModuleInst, type Patch } from './patch';
 import { fixLocks, type Pattern } from './track';
 
-type Track = { track: number; card: number; name: string; canonical?: string; refusal?: string };
+type Track = { track: number; card: number; name: string; canonical?: string; drums?: boolean; refusal?: string };
 type Send = { bus: AssemblyInst; module: number; port: string };
 type Route = {
   card: AssemblyInst; members: Set<number>; matrices: Set<number>; player: ModuleInst;
-  main: ModuleInst; out: ModuleInst; sends: Send[];
+  main: ModuleInst; out: ModuleInst; sends: Send[]; kit?: KitRoute;
 };
-const kit = 'Kits and Drum maps use notes to select sounds. Choose a bass or poly track.';
+const kit = 'Choose a drum kit for a drum track, or a bass or poly instrument for a melodic track.';
 const custom = 'This instrument has custom routing that a swap cannot keep.';
 const ambiguous = 'The track needs to play one instrument card.';
 
@@ -38,7 +39,7 @@ function sendBus(p: Patch, c: Cable): AssemblyInst | undefined {
   if (/^in[1-4]$/.test(port) && bus.params.some(r => r.module === module && r.param === `l${port.slice(2)}`)) return bus;
 }
 
-function boundary(p: Patch, card: AssemblyInst, player: ModuleInst, members: Set<number>, canonical?: string): Route | string {
+function boundary(p: Patch, card: AssemblyInst, player: ModuleInst, members: Set<number>, canonical?: string, drums?: KitRoute): Route | string {
   const main = p.modules.find(m => m.type === 'fm1'), out = p.modules.find(m => m.type === 'output');
   if (!main || !out) return custom;
   // Briefcase's patch bay sits outside the card. Never take a matrix shared with another instrument.
@@ -63,6 +64,7 @@ function boundary(p: Patch, card: AssemblyInst, player: ModuleInst, members: Set
     const { from, to } = c;
     if (members.has(from.module) === members.has(to.module)) continue;
     if (from.module === player.id && from.port === 'keys' && to.port === 'keys') continue;
+    if (drums && to.module === player.id && (to.port === 'p1' || to.port === 'p2')) continue;
     if (from.module === main.id && from.port !== 'keys' && !cableScaled(c) && partControl(canonical, members, c, true)) continue;
     if (to.module === out.id && (to.port === 'l' || to.port === 'r') && !cableScaled(c)) {
       const channel = outputs[to.port === 'l' ? 0 : 1];
@@ -82,7 +84,7 @@ function boundary(p: Patch, card: AssemblyInst, player: ModuleInst, members: Set
     sends.push({ bus, ...to });
   }
   if (!left || !right) return custom;
-  return { card, members, matrices, player, main, out, sends };
+  return { card, members, matrices, player, main, out, sends, kit: drums };
 }
 
 function inspect(p: Patch, steps: ModuleInst): { info: Track; route?: Route } {
@@ -97,12 +99,20 @@ function inspect(p: Patch, steps: ModuleInst): { info: Track; route?: Route } {
   if (!card || card.chain || card.drawer) return refuse(ambiguous);
   info.canonical = partName(card);
   const members = new Set(allModules(p, card));
-  if (p.modules.some(m => members.has(m.id) && (m.type === 'drummap' || m.type === 'steps'))) return refuse(kit);
+  let drums: KitRoute | undefined;
+  if (p.modules.some(m => members.has(m.id) && (m.type === 'drummap' || m.type === 'steps'))) {
+    info.drums = true;
+    const result = kitRoute(p, card, steps, members, info.canonical);
+    if (typeof result === 'string') return refuse(result);
+    drums = result;
+    // The track is never deleted, even when its grid belongs to the kit's card.
+    members.delete(track);
+  }
   if (p.modules.some(m => members.has(m.id) && (m.type === 'fm1' || m.type === 'output'))) return refuse(custom);
   const inputs = p.cables.filter(c => c.to.port === 'keys' && members.has(c.to.module) && !members.has(c.from.module));
   const player = players.find(m => m.id === inputs[0]?.from.module);
   if (!player || inputs.some(c => c.from.module !== player.id)) return refuse(ambiguous);
-  const result = boundary(p, card, player, members, info.canonical);
+  const result = boundary(p, card, player, members, info.canonical, drums);
   return typeof result === 'string' ? refuse(result) : { info, route: result };
 }
 
@@ -139,17 +149,18 @@ function restoreLocks(p: Patch, snapshot: Patch, members: Set<number>, ids: Map<
   return true;
 }
 
-export function swapInstrument(p: Patch, track: number, name: string, restore?: Patch): { patch: Patch } | { refusal: string } {
+export function swapInstrument(p: Patch, track: number, name: string, restore?: Patch): { patch: Patch; parked?: number } | { refusal: string } {
   const steps = p.modules.find(m => m.type === 'steps' && m.id === track);
   if (!steps) return { refusal: 'This track is no longer in the patch.' };
   const { info, route } = inspect(p, steps);
   if (!route) return { refusal: info.refusal! };
   const src = restore ?? stockPart(name, route.player.type === 'arp');
-  if (!src) return { refusal: 'Choose an available bass or poly instrument, not a kit.' };
+  if (!src) return { refusal: kit };
   const sourceTrack = src.modules.find(m => m.type === 'steps' && (!restore || m.id === track));
   if (!sourceTrack) return { refusal: ambiguous };
   const { route: part, info: sourceInfo } = inspect(src, sourceTrack);
   if (!part) return { refusal: sourceInfo.refusal! };
+  if (!!part.kit !== !!route.kit) return { refusal: kit };
   if (restore && name !== sourceInfo.name && name !== sourceInfo.canonical) return { refusal: 'This is a different instrument.' };
   const { members, card, player, main, out } = part;
   const clocksArp = src.cables.some(c => members.has(c.from.module) && c.to.module === player.id && c.to.port === 'clk');
@@ -162,17 +173,36 @@ export function swapInstrument(p: Patch, track: number, name: string, restore?: 
     cables: src.cables.filter(c => members.has(c.to.module) || members.has(c.from.module) &&
       (c.to.module === out.id || c.to.module === player.id)) };
   const incoming = restore ? structuredClone(fragment) : fragment;
+  const replacement = assembliesOf(incoming).find(a => a.id === card.id)!;
+  let parked: number | undefined;
+  if (route.kit && part.kit) {
+    const result = retuneKit(steps, route.kit, part.kit, incoming, replacement, restore ? sourceTrack : undefined);
+    if (typeof result === 'string') return { refusal: result };
+    parked = result;
+  }
   const patch = structuredClone(p);
   const at = patch.modules.findIndex(m => route.members.has(m.id));
   const oldTree = new Set([route.card, ...descendants(p, route.card)]);
   const pos = assembliesOf(p).findIndex(a => oldTree.has(a));
+  if (route.kit) {
+    const old = assembliesOf(patch).find(a => a.id === route.card.id)!;
+    old.modules = old.modules.filter(id => id !== track);
+    // Steps keeps its performance, id and track order. The 808/909's scale and shuffle
+    // controls, including their pin assignments, travel with the kit instead.
+    const live = patch.modules.find(m => m.id === track)!;
+    live.x = sourceTrack.x + route.card.x - card.x;
+    live.y = sourceTrack.y + route.card.y - card.y;
+    live.map = structuredClone(sourceTrack.map);
+    live.att = structuredClone(sourceTrack.att);
+    if (sourceTrack.range) live.range = structuredClone(sourceTrack.range);
+    else delete live.range;
+  }
   deleteAssembly(patch, route.card.id);
   for (const id of route.matrices) removeModule(patch, id);
   const ids = collisions(patch.modules, incoming.modules), asms = collisions(assembliesOf(patch), assembliesOf(incoming));
   ids.set(player.id, route.player.id);
   ids.set(main.id, route.main.id);
   ids.set(out.id, route.out.id);
-  const replacement = assembliesOf(incoming).find(a => a.id === card.id)!;
   const dx = route.card.x - card.x, dy = route.card.y - card.y;
   for (const item of [...incoming.modules, ...assembliesOf(incoming)]) { item.x += dx; item.y += dy; }
   renumber(incoming, ids, asms);
@@ -190,5 +220,5 @@ export function swapInstrument(p: Patch, track: number, name: string, restore?: 
       for (const { from, gain } of sources) patch.cables.push({ from: { ...from }, to: { module, port }, ...(gain === 1 ? {} : { gain }) });
     }
   }
-  return { patch };
+  return parked === undefined ? { patch } : { patch, parked };
 }
