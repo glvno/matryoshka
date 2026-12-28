@@ -1025,64 +1025,13 @@ static int preset_load(uint32_t n)
  * switch, a preset load's glides there end first (bank_claim), and none starts while it waits (m1_glide_area). Every
  * other claimer of bank_buf drops it first (bank_claim: drw_unwait); SAVE and a mode 1 SLOT_GET leave bank_buf to it, as
  * to a waiting palette switch */
-static uint32_t drw_len ENG_POOL;                   /* a rebuilt patch of drw_len bytes waits in bank_buf, 0 none */
+#include "drawer_switch.h"
 static uint8_t *drw_buf(uint32_t *cap)
 {
     bank_claim();                                   /* (a preset load's glides end, an earlier rebuild waits no more) */
     pal_cancel();                                   /* (a palette switch waiting in bank_buf is called off) */
     *cap = M1_PATCH_MAX;
     return bank_buf;
-}
-static void drw_switch(uint32_t len)
-{
-    int32_t bar = eng_run ? eng_next_bar(PAL_LEAD_SAMPLES) : -1;
-    drw_len = len;
-    if (eng_run || pal_fade_st)
-        pal_fade_arm(bar);                          /* (armed already: the earlier bar line stays) */
-}
-/* the waiting rebuild dropped: the old patch comes back up (it was never unloaded) unless a palette switch has the fade */
-static void drw_unwait(void)
-{
-    if (!drw_len)
-        return;
-    drw_len = 0;
-    if (pal_next == PAL_NONE)
-        pal_fade_cancel();
-}
-/* the main loop, beside pal_switch_poll: the engine stopped on the bar (or at once): the rebuilt patch loads */
-static void drw_poll(void)
-{
-    uint64_t priv = pl_priv;
-    uint32_t len = drw_len;
-    int rc, faded;
-    if (!len)
-        return;
-    if (pal_next != PAL_NONE) {                     /* (a palette switch asked for since: it has bank_buf) */
-        drw_len = 0;
-        return;
-    }
-    if (!pal_fade_stopped() && (eng_run || pal_fade_st))
-        return;
-    drw_len = 0;
-    faded = pal_fade_stopped();
-    rc = m1_engine_load(bank_buf, len);
-    if (rc)
-        (void)m1_engine_load(m1_cur, m1_cur_len);   /* (never: the old patch plays on) */
-    if (faded)
-        pal_fade_resume();
-    else
-        eng_resume();
-    if (rc) {
-        ui_msg(MSG_DRAWER_KEPT, 1500);
-        return;
-    }
-    memcpy(m1_cur, bank_buf, len);
-    m1_cur_len = len;
-    m1_pat_load();                                  /* (the engine loaded the binary again: its linked patterns from the store) */
-    pl_priv = priv;
-    m1_edited = 1;
-    drw_commit();
-    ui_full = 1;
 }
 
 /* ---- EFFECTS (proto.c, feature bit 43): the built-in effects (the factory region's, factory.c fc_effect), then the effect
