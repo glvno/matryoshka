@@ -22,7 +22,8 @@
 static uint8_t gt_patch;                 /* TEMPO: 0 GLOBAL, 1 PATCH */
 static uint16_t gt_bpm;                  /* the global tempo, kept while PATCH too (0: not known: the running patch's) */
 static uint8_t gt_meter = METER_DEFAULT; /* TIME SIG: the index into METER_NAME (#1011) */
-static uint32_t gt_due;                  /* the settings record is due at this time (ms, never 0); 0 = nothing to write */
+#define GT_WHEN_QUIET 2u                 /* #2171: distinct from zero (clean) and every timed deadline (odd) */
+static uint32_t gt_due;
 
 /* the setting onto the engine */
 static void gt_apply(void)
@@ -56,7 +57,8 @@ static void gt_unpack(const uint8_t *d, uint32_t len)
 /* the record is to be written GT_SAVE_MS from now */
 static void gt_changed(uint32_t now)
 {
-    gt_due = (now + GT_SAVE_MS) | 1u;
+    if (gt_due != GT_WHEN_QUIET)         /* a tempo change must not postpone Row Preview */
+        gt_due = (now + GT_SAVE_MS) | 1u;
 }
 
 /* TEMPO set (the menu, the editor): mode 0 GLOBAL, 1 PATCH; bpm 20..300, 0 keeps the global tempo as it is */
@@ -101,7 +103,7 @@ static uint32_t gt_poll(uint32_t now, int quiet)
         gt_changed(now);
         r |= 1u;
     }
-    if (gt_due && (int32_t)(now - gt_due) >= 0 && quiet) {
+    if (quiet && gt_due && (gt_due == GT_WHEN_QUIET || (int32_t)(now - gt_due) >= 0)) {
         gt_due = 0;
         r |= 2u;
     }

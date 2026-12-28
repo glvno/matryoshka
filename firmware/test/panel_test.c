@@ -2256,12 +2256,14 @@ int main(void)
         check("ROW PREVIEW reads ON as made (#1636)", !cfg.row_quiet && on_screen("ROW PREVIEW") && setting_bar(MR_ROW_PREVIEW, 70u) == 70u);
         gt_due = 0;
         enc(3, -1);
-        check("K2 left: ROW PREVIEW OFF, kept 5 s later without SAVE", cfg.row_quiet == 1u && setting_bar(MR_ROW_PREVIEW, 70u) == 0u && gt_due);
-        gt_due = 0;
+        check("K2 left: ROW PREVIEW OFF, no write during playback", cfg.row_quiet == 1u && setting_bar(MR_ROW_PREVIEW, 70u) == 0u
+              && !(gt_poll(fm1_ms, 0) & 2u));
+        gt_changed(fm1_ms);                          /* a concurrent tempo change must not postpone it */
+        check("  OFF is saved on the first quiet poll without SAVE (#2171)", gt_poll(fm1_ms, 1) & 2u);
         enc(3, -1);
         check("  stays OFF, nothing more to keep", cfg.row_quiet == 1u && !gt_due);
         enc(3, 1);
-        check("K2 right: ON again", !cfg.row_quiet && gt_due);
+        check("K2 right: ON again, saved without the five-second delay", !cfg.row_quiet && (gt_poll(fm1_ms + 1u, 1) & 2u));
         enc(3, -1);
         cfg_defaults();
         check("  FACTORY RESET's defaults: ROW PREVIEW ON", !cfg.row_quiet);
