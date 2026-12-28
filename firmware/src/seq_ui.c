@@ -698,7 +698,7 @@ static void seq_view_track(uint32_t t)
 }
 
 #ifdef MT_CONTROLS
-static void mt_focus(uint32_t ordinal);
+static void mt_focus(uint32_t ordinal, int arm);
 
 /* A new patch's own arms decide where it opens. Don't turn an unarmed patch
  * into an armed one or collapse layers just by loading it. */
@@ -723,7 +723,7 @@ static void seq_select(uint32_t t)
 {
 #ifdef MT_CONTROLS
     if (ctl_modern) {
-        mt_focus(t);
+        mt_focus(t, 1);
         return;
     }
 #endif
@@ -2194,7 +2194,7 @@ static void seq_arm_shown(int opening)
 #ifdef MT_CONTROLS
 /* Move the keyboard, the recording destination and SOUND together, not the transport.
  * A chord still held belongs to the old track. Its releases still owe note-offs there. */
-static void mt_focus(uint32_t ordinal)
+static void mt_focus(uint32_t ordinal, int arm)
 {
     if (!ctl_modern || ordinal >= (uint32_t)eng_steps_count())
         return;
@@ -2211,7 +2211,10 @@ static void mt_focus(uint32_t ordinal)
             sr_k = 0;
         seq_view_track(ordinal);
     }
-    seq_arm_shown(0);
+    if (arm)
+        seq_arm_shown(0);
+    else
+        seq_armed_gen = pages_gen();             /* same track, rebuilt graph: keep its restored arming */
     uint32_t track = pages_track_device(seq_module());
     if (track < pg_ndev && mt_owner[pg_cur_dev] != track && pages_track_home(seq_module(), 0, 0))
         m1_focus_now(pg_cur_dev, pg_cur_page);

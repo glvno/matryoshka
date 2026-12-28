@@ -91,11 +91,16 @@ static void mt_panel_suite(void)
           preview && eng_steps_count() == 2 && eng_nmodules() == base + 1 && mt_focus_key() == 1 && mt_tone_device() < 0
           && eng_steps_note(seq_module(), 3, 67) == lead && eng_song_len(0) == 1 && eng_song_get(0, 0) == 1
           && eng_pattern_notes(seq_module(), 1, &notes) == 1 && notes[0] == bass);
+    eng_mset_t layer = eng_arms(eng_steps_module(0)), second = eng_arms(seq_module());
+    mset_or(&layer, &second);
+    seq_arm_set(layer);
     ct_down(BTN_ENV);
     enc(6, 1);
     ct_up(BTN_ENV);
     check("Assigning the instrument again brings back the same phrase", mt_tone_device() >= 0
           && eng_steps_note(seq_module(), 3, 67) == lead && sr_notes(seq_module()) == 1);
+    check("Changing one instrument keeps both tracks armed and the second in view",
+          mt_focus_key() == 1 && seq_mod_armed(eng_steps_module(0)) && seq_mod_armed(seq_module()));
 
     ct_pick_track(0);
     ct_down(BTN_ENV);
@@ -125,6 +130,49 @@ static void mt_panel_suite(void)
     check("Clear music empties the phrase and song but keeps Monolith D playable on black 2",
           !help_on && eng_steps_count() == 1 && eng_nmodules() == modules && mt_panel_home(1, "MONOLITH D")
           && !sr_notes(seq_module()) && !eng_pattern_notes(seq_module(), 1, &notes) && !eng_song_len(0));
+
+    /* P03 is still an unedited copy of P02, not a copy of P01. */
+    eng_pattern_set_notes(seq_module(), 1, &lead, 1);
+    seq_pattern_to(1);
+    blocks(2);
+    seq_pattern_to(2);
+    seq_arm_set(mset_none());
+    ct_down(BTN_ENV);
+    enc(6, -1);
+    ct_up(BTN_ENV);
+    blocks(2);
+    check("Removing the instrument keeps an unarmed track unarmed", mt_tone_device() < 0
+          && !mset_any(eng_arm_mask_get()));
+    check("Switching to None keeps the selected pattern and its unedited source",
+          eng_pattern() == 2 && eng_pattern_playing(seq_module()) == 2 && eng_pattern_slice(seq_module()) == 1
+          && !eng_pattern_has(seq_module(), 2) && eng_steps_note(seq_module(), 3, 67) == lead);
+
+    /* A live edit can outgrow the note counts of the original kit's format.
+     * The selected pattern and the off-screen cowbell must both survive. */
+    if (ct_load("808 KIT")) {
+        check("808 Kit loads for the drum swap", 0);
+        goto done;
+    }
+    uint32_t hits[ENG_NOTES_1_26 + 1u], bell = NW(10, 1, 65, 100, 0);
+    unsigned count = sizeof hits / sizeof *hits;
+    for (unsigned i = 0; i < count; i++)
+        hits[i] = NW(i / 9, 1, 80 + i % 9, 97, 0);
+    eng_steps_set_notes(seq_module(), &bell, 1);
+    eng_pattern_set_notes(seq_module(), 1, hits, count);
+    seq_pattern_to(1);
+    blocks(2);
+    ct_down(BTN_ENV);
+    enc(6, 1);
+    ct_up(BTN_ENV);
+    check("Changing kits keeps a long live pattern selected and remaps the other pattern",
+          !strcmp(mt_label(0), "909 KIT") && eng_pattern() == 1
+          && eng_steps_notes(seq_module(), &notes) == (int)count && !memcmp(notes, hits, sizeof hits)
+          && eng_pattern_notes(seq_module(), 0, &notes) == 1 && NW_NOTE(notes[0]) == 69);
+    ct_down(BTN_ENV);
+    enc(6, -1);
+    ct_up(BTN_ENV);
+    check("Returning to the 808 restores the original drum pitches",
+          !strcmp(mt_label(0), "808 KIT") && eng_pattern_notes(seq_module(), 0, &notes) == 1 && notes[0] == bell);
 done:
     ct_reset();
     cfg.layout = 0;

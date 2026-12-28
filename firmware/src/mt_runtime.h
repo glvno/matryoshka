@@ -92,7 +92,6 @@ static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot
     }
     q.old.p = m1_cur;
     q.old.len = m1_cur_len;
-    if (m1_cur[1] < ENG_WIDE && eng_raise(m1_cur, &q.old.len, sizeof m1_cur, ENG_WIDE)) return -2;
     int rc = mt_plan_build(&q);
     if (!rc) rc = mt_core(&out, &q);
     if (!rc) rc = mt_music(&out, &q);
@@ -111,13 +110,19 @@ static __attribute__((noinline)) int mt_prepare(unsigned target, int key, int sl
 {
     unsigned old = m1_cur_len, edited = m1_edited;
     memcpy(m1_up, m1_cur, old);
+    /* Widen before writing live notes: the old format may not hold the take. */
+    int len = -2;
+    if (m1_cur[1] >= ENG_WIDE || !eng_raise(m1_cur, &m1_cur_len, sizeof m1_cur, ENG_WIDE)) {
 #ifdef UI_PREVIEW_LIB
-    host_steps_sync();
-    int len = mt_build(target, key, slot, remove);
+        if (host_steps_sync()) len = mt_build(target, key, slot, remove);
+        /* Only the host keeps edits in the engine alone. Keep its synchronized
+         * image available for rollback until the replacement has loaded. */
+        if (len > 0) return len;
 #else
-    static const uint16_t none[ENG_PATTERNS];
-    int len = pl_relink(none) ? mt_build(target, key, slot, remove) : -2;
+        static const uint16_t none[ENG_PATTERNS];
+        if (pl_relink(none)) len = mt_build(target, key, slot, remove);
 #endif
+    }
     memcpy(m1_cur, m1_up, old);
     m1_cur_len = old;
     m1_edited = edited;
@@ -159,6 +164,9 @@ static void mt_change(int key, int slot, int remove)
     int removed = t;
     if (!m1_cur_len || (remove && t < 0)) return;
     if (t < 0) t = n;
+#ifdef UI_PREVIEW_LIB
+    unsigned old = pv_len;
+#endif
     int len = mt_prepare(t, key, slot, remove);
 #ifndef UI_PREVIEW_LIB
     if (len > 0 && !m1_valid(bank_buf, len)) len = -1;
@@ -168,10 +176,14 @@ static void mt_change(int key, int slot, int remove)
         return;
     }
     uint64_t priv = pl_priv;
-    eng_mset_t arms = eng_arm_mask_get();
-    unsigned muted = 0, rows[ENG_MAX_TRACKS][4];
+    eng_mset_t arms = eng_arm_mask_get(), restored = mset_none();
+    eng_pattern_view_t views[ENG_MAX_TRACKS];
+    int swap = !remove && t < n;
+    unsigned armed = 0, muted = 0, rows[ENG_MAX_TRACKS][4];
     for (int i = 0; i < n; i++) {
         unsigned mod = eng_steps_module(i);
+        views[i] = eng_pattern_view(i);
+        if (mset_has(arms, mod)) armed |= 1u << i;
         if (eng_steps_muted(mod)) muted |= 1u << i;
         eng_steps_row_mutes_get(mod, rows[i]);
     }
@@ -183,6 +195,10 @@ static void mt_change(int key, int slot, int remove)
 #endif
             return;
         }
+#ifdef UI_PREVIEW_LIB
+        memcpy(pv_bin, m1_up, old);
+        pv_len = old;
+#endif
         m1_pat_load();
         pl_priv = priv;
         eng_arm_mask(arms);
@@ -212,16 +228,23 @@ static void mt_change(int key, int slot, int remove)
         unsigned from = i + (!failed && remove && i >= removed);
         if (from >= (unsigned)n) continue;
         unsigned mod = eng_steps_module(i);
+        eng_pattern_restore_view(i, views[from]);
+        /* Module numbers and the instrument's key chain can both change. */
+        if (swap && !failed && (armed & (1u << from))) {
+            eng_mset_t chain = eng_arms(mod);
+            mset_or(&restored, &chain);
+        }
         eng_steps_mute(mod, (muted >> from) & 1u);
         eng_steps_row_mutes(mod, rows[from]);
     }
+    if (swap && !failed) seq_arm_set(restored);
 #ifndef UI_PREVIEW_LIB
     eng_resume();
     leds_avail();
 #endif
     if (failed) { ui_msg("NO ROOM: TRACK KEPT", 1600); return; }
     panel_patch_follow();
-    if (t >= 0) mt_focus(t);
+    if (t >= 0) mt_focus(t, !swap);
     ui_full = 1;
     ui_msg(remove ? "TRACK DELETED" : slot < 0 ? "ENV + PRESET: INSTRUMENT" : mt_name(slot), 1500);
 #endif
@@ -236,7 +259,7 @@ static void mt_change(int key, int slot, int remove)
 static void mt_choose(int key)
 {
     int t = mt_ordinal(key);
-    if (t >= 0) mt_focus(t);
+    if (t >= 0) mt_focus(t, 1);
     else mt_change(key, -1, 0);
 }
 static void mt_cancel(void) { mt_pending = -2; }

@@ -99,11 +99,15 @@ static int name_ix(const char *const *names, int n, const char *s)
 static int btn_of(const char *s) { return name_ix(BTN_ID, 14, s); }
 static uint32_t key_of(const char *s) { return s[0] == 'B' ? ct_black(s[1] - '1') : !strcmp(s, "W1") ? W1 : W2; }
 
+static int64_t expected_swap_notes(void);
+static int64_t swap_notes = -1;
+
 /* event ev ("press SEQ", "down W1", "turn K2", "after T") after dt ms */
 static void apply(const char *ev, uint32_t dt)
 {
     char verb[16], what[16];
     int32_t st[7] = {0};
+    swap_notes = -1;
     if (sscanf(ev, "%15[^_]_%15s", verb, what) != 2)
         return;
     mlen = 0;
@@ -120,6 +124,8 @@ static void apply(const char *ev, uint32_t dt)
     if (!strcmp(verb, "press") || !strcmp(verb, "release")) {
         uint32_t b = 1u << btn_of(what);
         int press = verb[0] == 'p';
+        if (!press && b == (1u << BTN_ENV) && mt_turn_key >= 0 && mt_pending >= -1)
+            swap_notes = expected_swap_notes();
         held_btn = press ? held_btn | b : held_btn & ~b;
         pass(press ? b : 0, press ? 0 : b, 0);
     } else if (!strcmp(verb, "down") || !strcmp(verb, "up")) {
@@ -144,6 +150,46 @@ static uint32_t fnv32(uint32_t h, const void *p, uint32_t n)
         h = (h ^ *b++) * 0x01000193u;
     return h;
 }
+/* Predict the post-swap hash from the live words BEFORE release, not from the rewritten
+ * patch. Only the target track's drum pitches move. Preserve every other bit, including
+ * the order of simultaneous hits and their condition and timing words. */
+static int64_t expected_swap_notes(void)
+{
+    uint8_t incoming[sizeof sl_buf], pitch[128];
+    int retune = 0;
+    if (mt_pending >= 0) {
+        int len = mt_source(mt_pending, incoming, sizeof incoming);
+        if (len <= 0)
+            return -1;
+        /* The plan reads current-format drum names. Older fixtures must be
+         * widened on a copy, without changing the patch under test. */
+        uint8_t current[sizeof pv_bin];
+        memcpy(current, pv_bin, pv_len);
+        mt_plan_t q = { .target = seq_trk, .old = { .p = current, .len = pv_len },
+                        .add = { .p = incoming, .len = (unsigned)len } };
+        if ((current[1] < ENG_WIDE && eng_raise(current, &q.old.len, sizeof current, ENG_WIDE))
+            || (incoming[1] < ENG_WIDE && eng_raise(incoming, &q.add.len, sizeof incoming, ENG_WIDE))
+            || mt_plan_build(&q))
+            return -1;
+        retune = mt_pitches(&q, pitch);
+    }
+    uint32_t nh = 0x811C9DC5u;
+    for (int k = 0; k < eng_steps_count(); k++) {
+        const uint32_t *ws;
+        int n = eng_steps_notes(eng_steps_module(k), &ws);
+        uint32_t h = 0x811C9DC5u;
+        if (retune && (unsigned)k == seq_trk) {
+            for (int i = 0; i < n; i++) {
+                uint32_t w = (ws[i] & ~(127u << 12)) | (uint32_t)pitch[NW_NOTE(ws[i])] << 12;
+                h = fnv32(h, &w, sizeof w);
+            }
+        } else
+            h = fnv32(h, ws, (uint32_t)n * sizeof *ws);
+        nh = fnv32(nh, &h, sizeof h);
+    }
+    return nh;
+}
+
 static uint32_t pattern_hash(uint32_t pattern)
 {
     const uint32_t *notes = 0;
@@ -272,7 +318,9 @@ static void observe(int64_t id)
              sr_on ? seq_len(seq_module()) : 0, target, entry, (unsigned)(song_pen | (uint8_t)song_pen_sh << 8), k1_lock,
              !!perf_stage, !!(oct_used & OU_ARP), perf_stage >= 2u, !!(perf_keys & key_sounding),
              perf_stage && perf_target[PF_ARP] != 255u && pal_next == PAL_NONE, eng_steps_count(), track_mutes,
-             track_pattern, selected_notes, selected_locks, other, eng_undo_state(), target_locks
+             track_pattern, selected_notes, selected_locks, other, eng_undo_state(), target_locks,
+             pages_gen(), mt_turn_key < 0 ? 0 : mt_pending + 2, /* 0 idle, 1 None, 2+ factory slot */
+             seq_trk < (unsigned)eng_steps_count() && mt_gen == pages_gen() ? mt_slots[seq_trk] + 2 : 0, swap_notes
     };
     /* Build backwards: at most a space, a sign and ten digits per 32-bit field. Keep one write per observation,
      * including in forked children, without parsing a long printf format on every transition. */

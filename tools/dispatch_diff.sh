@@ -16,6 +16,7 @@ T=build/dispatch_diff
 rm -rf "$T" && mkdir -p "$T/base"
 git archive "$BASE" firmware | tar -x -C "$T/base"
 src="$T/base/firmware/src"
+legacy=web/public/firmware/matryoshka-factory-legacy.bin
 CF="-O1 -w -Wno-macro-redefined -DFM1_LAYOUT=0"
 if grep -q '^#define BI_NOT ' "$src/controls.h"; then
     # Across the 1.44 -> two-image boundary, compare dispatch, not two different sets
@@ -35,13 +36,24 @@ if grep -q '^#define BI_NOT ' "$src/controls.h"; then
     } > "$T/reference.c"
     cp -R firmware/src firmware/test "$T/base/firmware/"
     mv "$T/reference.c" "$src/panel.c"
+    mkdir -p "$T/base/$(dirname "$legacy")"
+    cp "$legacy" "$T/base/$legacy"
+else
+    # The HELP signature covers the combined line index, even for MODERN-only
+    # additions. Give each LEGACY panel the image built with its own index.
+    git archive "$BASE" "$legacy" | tar -x -C "$T/base"
 fi
+# Compare every SYSTEM pixel with the same displayed build label.
+host="$T/base/firmware/test/host_ui.h"
+version=$(grep '^#define FELUCCA_VERSION ' firmware/test/host_ui.h)
+sed "s/^#define FELUCCA_VERSION .*/$version/" "$host" > "$T/host_ui.h"
+mv "$T/host_ui.h" "$host"
 cp firmware/test/dispatch_diff.c "$T/base/firmware/test/"
 gcc $CF -o "$T/base_dd" "$T/base/firmware/test/dispatch_diff.c" -lm & b=$!
 gcc $CF -DDD_BIND_COUNT -o "$T/new_dd" firmware/test/dispatch_diff.c -lm & n=$!
 wait $b
 wait $n
-"$T/base_dd" "$SEEDS" "$PASSES" "$T/base.log" & b=$!
+(cd "$T/base" && ../base_dd "$SEEDS" "$PASSES" ../base.log) & b=$!
 "$T/new_dd" "$SEEDS" "$PASSES" "$T/new.log" "$T/cover.txt" & n=$!
 wait $b
 wait $n

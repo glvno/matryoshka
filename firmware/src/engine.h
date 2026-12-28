@@ -1150,6 +1150,11 @@ int eng_pattern_slice(uint32_t module);              /* the pattern whose notes 
 int eng_pattern(void);                               /* the selected pattern (0-based), -1 no patch */
 int eng_pattern_playing(uint32_t module);            /* the pattern a track plays (0-based; one it has not got plays its first), -1 */
 int eng_pattern_queued(uint32_t module);             /* the pattern a track plays from the end of its pass, -1 none */
+/* Across a stopped graph rebuild only: the patch stores the selection, not the
+ * playing pattern or the source of an unedited MODERN copy. Use track ordinals. */
+typedef struct { uint8_t playing, source, queued, from_view; } eng_pattern_view_t;
+eng_pattern_view_t eng_pattern_view(uint32_t track);
+void eng_pattern_restore_view(uint32_t track, eng_pattern_view_t view);
 int eng_pattern_has(uint32_t module, uint32_t p);    /* the track has pattern p (pattern 0 always) */
 int eng_pattern_rate(uint32_t module, uint32_t p);   /* its own length / rate, 0 / -1 the track's */
 int eng_pattern_rt(uint32_t module, uint32_t p);     /* its own swing level << 4 | its own rate, 15 each the track's (0xFF:

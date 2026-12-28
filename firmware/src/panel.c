@@ -1991,8 +1991,13 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
         BF_CASE(BF_KNOBS_TRACK_PRESET)
         BF_CASE(BF_KNOBS_LEVEL)
 #ifdef MT_CONTROLS
-            if (mt_panel_tone(st[6]))
+            /* A modified or blocked tone turn must not fall through to the
+             * old track selector: it would move the recording destination. */
+            if (ctl_modern && page != PAGE_SONG) {
+                if (!mt_panel_tone(st[6]) && (panel_held & (1u << BTN_SEQ)))
+                    patterns_where(1000);
                 break;
+            }
 #endif
             seq_level(st[6]);
             break;

@@ -80,8 +80,23 @@ static void mt_finish_turn(void)
     if (help_on || sb_on || pal_refuse() || mt_recording_now() || eng_transport_running() || mt_focus_key() != mt_turn_key)
         mt_stop_turn();
     else {
+        /* Reloading the graph resets the patch UI. We are still editing the same
+         * Steps track, but a lock page from the old instrument is no longer valid. */
+        uint32_t gen = pages_gen();
+        uint8_t cursor = sr_k, key = seq_held_key;
+        int held = seq_held;
         mt_turn_key = -1;
         mt_commit();
+        if (page == PAGE_SEQ && gen != pages_gen()) {
+            sr_k = cursor;
+            seq_clamp();
+            if (held >= 0 && held < seq_len(seq_module())) {
+                seq_held = (int8_t)held;
+                seq_held_key = key;
+                seq_held_turned = 1;
+                seq_lpg = 0;
+            }
+        }
     }
 }
 

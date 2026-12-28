@@ -115,6 +115,14 @@ export const allButtons = (id: string): Chart =>
 const stateOf = (k: Compiled, c: Cfg, r: string): string => { const i = k.regions.findIndex((x) => x.id === r); return i < 0 ? '' : k.regions[i].states[c[i]]; };
 const PATTERN_CLEARS = ['clear_pattern', 'tclear_pattern', 'sr_clear_pattern'];
 
+// A turn only previews an instrument. A refused or cancelled choice leaves the graph alone.
+// The installed slot must be the one previewed, including None, not just any new patch.
+function instrumentCommit(a: Obs, b: Obs, event: string) {
+  return event === 'release ENV' && a.pendingInstrument > 0 && a.pendingInstrument !== a.instrument
+    && !a.run && !a.sr && !a.take && !a.srec && !a.help && !a.sb
+    && b.graph !== a.graph && !b.pendingInstrument && b.instrument === a.pendingInstrument;
+}
+
 /** a chart of MODERN's slices against the firmware from one fixture: its data (the patch edited, its keys' drum map in
  *  two banks, a drum grid or not), where it starts (the transport running, the quick start); ASK TO SAVE on, as the
  *  firmware has it. A legacy patch assignment never changes the buttons' jobs. */
@@ -192,6 +200,20 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       return o;
     },
     also(k, c, got, before, event, fx) {
+      if (fx.includes('knobs.track_instrument')) {
+        const eligible = !before.run && !before.sr && !before.take && !before.srec && before.track < before.trackCount;
+        if (got.graph !== before.graph || !!got.pendingInstrument !== eligible) return 'instrument preview did not match the stopped track';
+      } else if (got.pendingInstrument && got.pendingInstrument !== before.pendingInstrument)
+        return 'instrument preview changed without ENV + PRESET';
+      if (event === 'release ENV') {
+        if (got.pendingInstrument) return 'instrument still pending after ENV release';
+        if (got.graph !== before.graph) {
+          if (!instrumentCommit(before, got, event)) return 'ENV installed an unexpected instrument';
+          if (got.trackCount !== before.trackCount || got.pattern !== before.pattern || got.trackPattern !== before.trackPattern
+            || got.notes !== before.notes || got.notesHash !== got.swapNotesHash)
+            return 'instrument change did not preserve the music by drum role';
+        }
+      }
       if (before.step && swapsHistory(before, fx) && got.history !== 3 - before.history)
         return 'history did not swap';
       if (fx.includes('clear_locks')) {
@@ -280,7 +302,8 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         may: ['row_pick', 'knobs.held_knobs', 'knobs.edit_knobs', 'knobs.row', 'edges.ratchet_btn', 'edges.undo_only', 'edges.redo', 'knobs.lock', 'knobs.lock_dev', 'knobs.lock_page',
           'keys.copy_key', 'knobs.device_preset', 'sr_write', 'edges.sr_lfo', 'knobs.sr_select', 'knobs.sr_step', 'sr_chord', 'keys.erase_key'],
         // (LFO + a key in a take: its notes go as the playhead passes them)
-        mayIf: (k, c) => !['', 'none'].includes(stateOf(k, c, 'erase')) },
+        mayIf: (k, c, a, b, event) => !['', 'none'].includes(stateOf(k, c, 'erase'))
+          || (instrumentCommit(a, b, event) && a.notes === b.notes && b.notesHash === b.swapNotesHash) },
       // A rest or tie advances exactly once. Editing a pitch, arming or holding LFO alone must not move the cursor.
       { name: 'step-record cursor', changed: (a, b) => !!a.sr && !!b.sr && a.cursor !== b.cursor, must: ['edges.sr_lfo'],
         may: ['sr_write', 'keys.sr_jump', 'keys.step_record_at', 'knobs.sr_select', 'knobs.edit_knobs', 'knobs.held_knobs'] },
@@ -305,7 +328,8 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         may: ['song_clear', 'keys.copy_key', 'knobs.song_knobs', 'edges.song_take', 'edges.undo_only', 'edges.redo', 'clear_all'] },
       // (device focus: S3, or HOME's instrument header over S1)
       { name: 'focus', changed: (a, b) => a.focus !== b.focus, must: [],
-        may: ['knobs.device_focus', 'edges.home', 'fx_open', 'fx_back', 'home_show', 'knobs.home_knobs', 'keys.track_key', 'knobs.track_pick'] },
+        may: ['knobs.device_focus', 'edges.home', 'fx_open', 'fx_back', 'home_show', 'knobs.home_knobs', 'keys.track_key', 'knobs.track_pick'],
+        mayIf: (_k, _c, a, b, event) => instrumentCommit(a, b, event) },
       // (S7: UPDATE MODE, FACTORY RESET, the pad map cleared)
       { name: 'wipe', changed: (a, b) => a.wipe !== b.wipe, must: ['menu_update', 'menu_reset', 'menu_pads'], may: ['knobs.page_rows'] },
       { name: 'notes out', changed: (_a, b) => b.notesOut > 0, must: [], may: ['note', 'row_pick', 'play_toggle', 'edges.play', 'hand_note', 'sr_chord', 'keys.sr_note'] },
