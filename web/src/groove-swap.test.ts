@@ -97,10 +97,10 @@ describe('changing the instrument on a Steps track', () => {
     expect(p).toEqual(snapshot);
   });
 
-  it('keeps duplicate labels distinct and refuses an embedded kit or a custom external route', () => {
+  it('keeps duplicate labels distinct and refuses a kit on a melodic track or a custom external route', () => {
     const p = solveGroup([choice('808 Kit'), choice('Mono Lead'), choice('Mono Lead')]).patch!;
     const [kit, lead, second] = swapTracks(p);
-    expect(kit.refusal).toMatch(/kit/i);
+    expect(kit.drums).toBe(true);
     expect(second).toMatchObject({ name: 'Mono Lead 2', canonical: 'Mono Lead' });
     expect(swapInstrument(p, kit.track, 'Basic Poly')).toHaveProperty('refusal');
     expect(swapInstrument(p, lead.track, '909 Kit')).toHaveProperty('refusal');
