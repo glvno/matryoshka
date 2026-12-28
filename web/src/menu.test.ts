@@ -35,6 +35,15 @@ describe('the patch menu (popMenu, #152)', () => {
     expect(a.getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('a dismissed fit check cannot replace a later menu', async () => {
+    const a = anchor();
+    popMenu({ pending: 'Checking…', load: async () => items() }, a);
+    key('Escape');
+    popMenu([{ text: 'New choice', run: vi.fn() }], a);
+    await Promise.resolve();
+    expect(menu()?.textContent).toBe('New choice');
+  });
+
   it('the arrows, Home and End move the focus, round the ends', () => {
     popMenu(items(), anchor());
     key('ArrowDown');

@@ -8,6 +8,7 @@
 
 - **FM-1:** Some patches with little memory left can keep a two-core execution plan. See the [scheduler rule](docs/ledger/engine.md#D-1145).
 - **Build a groovebox** now lets you ask for more voices than an instrument starts with. For example, you can choose eight voices for Hera 6 if the patch fits your FM-1.
+- **Groovebox preview:** In an open patch, choose **Patch → Change track instrument** to change a bass or poly sound without starting the patterns over. Choose **Restore** in the same menu to bring back a previous sound and its recorded knob moves while the change is still in Undo.
 
 ## 1.46.0 — 2026-12-26
 

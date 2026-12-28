@@ -74,7 +74,7 @@ import { buildCommunitySection, migrateArchivedTitles } from './library-communit
 import { differsFromSaved, isSaved, onSavedChange, putBackSaved, removeSaved, restoreSaved, savedPatches, savePatch as keepPatch, unsavedChanges, type SavedPatch } from './saved';
 import { catchUpOffer, convertOpen, convertSaved, drawerOpen, updateOpen, type CatchUpPorts } from './catch-up';
 import { showAction, showToast, showUndo } from './toast';
-import { popMenu, type MenuItem } from './menu';
+import { popMenu, type MenuItem, type MenuList } from './menu';
 import type { CapabilityInspector } from './capability-inspector';
 import { initStatusline, offerStatus, pinStatus } from './statusline';
 import { buildAssembliesSection, setLibraryEffectMode, storeAssembly, storeTutorialAssembly } from './assemblies';
@@ -1314,7 +1314,21 @@ if (migrateUserPresets([firstPatch, ...savedPatches().map((s) => s.patch)]) === 
 // patch's tempo
 tempo.set(readTempo((() => { try { return localStorage.getItem(TEMPO_KEY); } catch { return null; } })(), patchTempo(firstPatch)));
 let capabilityInspector: CapabilityInspector | null = null;
+/** Keep both track operations behind the builder preview. */
+const grooveboxPreview = new URLSearchParams(location.search).get('groovebox') === '1';
+// The preview is an optional entry point. Don't load the instrument catalogue in ordinary editor sessions.
+const grooveTools = () => import('./groovebox');
+async function changeInstrument(card: number | undefined, show: (items: MenuList) => void): Promise<void> {
+  const patch = editor.patch;
+  const { instrumentMenu } = await grooveTools();
+  if (patch !== editor.patch) return;
+  instrumentMenu(editor, device, card, show, text => {
+    status.textContent = text;
+    showToast(text);
+  });
+}
 const editor = new Editor($('canvas'), firstPatch, {
+  onChangeInstrument: grooveboxPreview ? changeInstrument : undefined,
   onStructure(p, glide) {
     capabilityInspector?.sync();
     $<HTMLInputElement>('patch-name').value = p.name;
@@ -1869,9 +1883,7 @@ async function openCapabilityInspector(): Promise<void> {
   capabilityInspector.open();
 }
 const capabilityExperiment = new URLSearchParams(location.search).get('capabilities') === '1';
-/** Build a groovebox (#2137) stays out of the menu until the owner makes it public: open the editor with `?groovebox=1` */
-const grooveboxPreview = new URLSearchParams(location.search).get('groovebox') === '1';
-const patchMenu = (): MenuItem[] => {
+const patchMenu = (anchor: HTMLElement): MenuItem[] => {
   const name = editor.patch.name.trim();
   const items: MenuItem[] = [
     { text: 'Share\u2026', run: () => shareSheet.open() },
@@ -1884,10 +1896,11 @@ const patchMenu = (): MenuItem[] => {
     { text: 'Save scene…', run: () => void saveScene($('patch-menu-btn')), disabled: sceneHint() },
     { text: 'FM-1 & MIDI settings\u2026', run: () => $<HTMLDialogElement>('device-bar').showModal(), rule: true },
   ];
-  if (grooveboxPreview) items.push({ text: 'Build a groovebox…', run: () => void import('./groovebox').then((m) => m.openGroovebox({
+  if (grooveboxPreview) items.push({ text: 'Build a groovebox…', run: () => void grooveTools().then((m) => m.openGroovebox({
     open: (p) => loadNamed(p, { once: true }), save: savePatch, device, connect: () => connectFm1(false, false), live, away: fm1Away,
     store: async (link, p) => (await storePatch(link, p))?.said ?? 'Nothing was stored.',
   })), rule: true });
+  if (grooveboxPreview) items.push({ text: 'Change track instrument…', run: () => void changeInstrument(undefined, list => popMenu(list, anchor)) });
   if (capabilityExperiment) items.push({ text: 'Inspect assembly capabilities…', run: () => void openCapabilityInspector(), rule: true });
   // only while the open patch's name is one of Your patches; the open patch stays open
   if (name && isSaved(name)) items.push({ text: 'Delete from Your patches', run: () => deleteSaved(name), danger: true, rule: true });
@@ -1895,7 +1908,7 @@ const patchMenu = (): MenuItem[] => {
 };
 for (const id of ['patch-menu-btn', 'mobile-patch-menu']) {
   const btn = $<HTMLButtonElement>(id);
-  btn.onclick = () => popMenu(patchMenu(), btn);
+  btn.onclick = () => popMenu(patchMenu(btn), btn);
 }
 /** the FM-1 budget meter at the right of the status line: memory (the fullest limit) and CPU as bars; open, a card above the deck with every limit and the costliest modules */
 /** a meter row: name, bar, percent; `near` / `over` colour it */

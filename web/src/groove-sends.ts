@@ -16,10 +16,10 @@ const EIGHTH = Math.round(DELAY_TIME_MIN + DELAY_DIVS.findIndex(d => d.name === 
 
 type Part = { card: AssemblyInst; label: string };
 /** where a part's sound leaves for the Output, and the gain its send cable takes */
-type Tap = { from: Endpoint; gain: number };
+export type Tap = { from: Endpoint; gain: number };
 
 /** A part's sounds into the Output, each once. A stereo part's two sides meet in one mono send, so each counts half. */
-function taps(p: Patch, card: AssemblyInst, output: ModuleInst): Tap[] {
+export function taps(p: Patch, card: AssemblyInst, output: ModuleInst): Tap[] {
   const members = new Set(allModules(p, card));
   const list: (Tap & { sides: Set<string> })[] = [];
   for (const c of p.cables) {

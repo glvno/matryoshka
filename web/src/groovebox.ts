@@ -12,6 +12,8 @@ import { newPart, patchesFor, type Lineup, type Plan } from './groove-plan';
 import type { Job, Reply } from './groove-worker';
 import './groovebox.css';
 
+export { instrumentMenu } from './groove-instruments';
+
 const kinds: { name: string; add: string; takes: (a: Instrument) => boolean }[] = [
   { name: 'Drums', add: 'Add drums', takes: a => a.drums },
   { name: 'Bass', add: 'Add a bass or lead', takes: a => a.voices === 1 },

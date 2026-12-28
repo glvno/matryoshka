@@ -17,7 +17,7 @@ import { buttonEditor } from './button-editor';
 import { arpChoices, arpFree, arpJackless, type ArpChoice } from './arp-button';
 import { showAction, showToast, showUndo } from './toast';
 import { closeFloat, closeOrphanFloat, floatOpen, openFloat, positionPopover } from './popover';
-import { popMenu, type MenuItem } from './menu';
+import { popMenu, type MenuItem, type MenuList } from './menu';
 import { askName, askNameAndCheck } from './name-prompt';
 import { cableLabel, cableScaleItems, cableTitle, parseScale, scaleEntryText } from './cable-scale';
 import { parameterInputs, connectParameter, setInputRoute } from './parameter-routing';
@@ -220,7 +220,8 @@ function kindMark(kind: ButtonKind | 'main'): SVGSVGElement {
 const HISTORY = 40;
 /** an undo step: the patch (Editor.snap). Each candidate has its own steps (owner 2026-11-24): a switch is not a step.
  *  `made`: the candidate's original before the step, when the step changed it (a preset loaded, presetChange) */
-type UndoStep = { s: string; made?: string };
+type InstrumentChange = { track: number; from: string; to: string };
+type UndoStep = { s: string; made?: string; instrument?: InstrumentChange };
 /** a logarithmic slider's value rounded to the parameter's step (a glide time to the ms, a cutoff to the Hz), not to a whole number */
 function snapTo(pd: ParamDef, v: number): number {
   const step = pd.step ?? 0;
@@ -318,6 +319,7 @@ export interface EditorEvents {
   onForked?(name: string, copied: number, undo: () => void): void;
   /** "save" on an assembly: put this definition into the library */
   onSaveAssembly(def: AssemblyDef): void;
+  onChangeInstrument?(card: number, show: (items: MenuList) => void): void;
   /** an assembly's Use as an effect… set `mode` (null: no longer an effect); the library's copy of that name follows (main.ts) */
   onEffectMode?(name: string, mode: ChainMode | null): void;
   /** undo or redo happened (the tutorial counts them) */
@@ -707,6 +709,7 @@ export class Editor {
     this.report(fixAssemblies(this.patch, DEFS));
     this.history = [];
     this.future = [];
+    this.lastSwap = undefined;
     this.stacks.clear();
     this.snaps = set ? Snapshots.of(set) : Snapshots.fresh(this.patch);
     this.snaps.shown.patch = JSON.stringify(this.patch);
@@ -1012,12 +1015,19 @@ export class Editor {
   /** one undo step from `before` (a snap) to now, if anything changed; inside an open gesture the gesture's step covers it,
    *  inside Quick patch's open chain the chain's step does (beginStep). A step that changed an instrument's structure
    *  records it as a new version of that instrument (instrument.ts recordEdits, D-1651) */
-  private commit(before: string): boolean {
-    if (before === this.snap()) return false;
+  private commit(before: string, instrument?: InstrumentChange): boolean {
+    const after = this.snap();
+    if (before === after) return false;
     if (this.gesture !== null || this.chain !== null) return true;
-    this.history.push({ s: before });
+    const step = { s: before, instrument };
+    this.history.push(step);
     if (this.history.length > HISTORY) this.history.shift();
     this.future = [];
+    // A different instrument is not a new revision of the one it replaced.
+    if (instrument) {
+      this.lastSwap = { step, after };
+      return true;
+    }
     try {
       recordEdits(JSON.parse(before) as Patch, this.patch);
     } catch {
@@ -1113,12 +1123,47 @@ export class Editor {
    *  puts it back, and the step back keeps the one it replaces */
   private stepBack(e: UndoStep): UndoStep {
     const now: UndoStep = { s: this.snap() };
+    if (e.instrument) {
+      const { track, from, to } = e.instrument;
+      now.instrument = { track, from: to, to: from };
+    }
     if (e.made !== undefined) {
       now.made = this.snaps.shown.original;
       this.snaps.shown.original = e.made;
       this.madeNow = null;
     }
     return now;
+  }
+
+  /** Only this candidate's undo steps can supply earlier sounds. Revive on demand, not for every menu entry. */
+  previousInstruments(track: number) {
+    const sounds = new Map<string, () => { patch: Patch; exact: boolean }>();
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      const step = this.history[i];
+      if (step.instrument?.track !== track || sounds.has(step.instrument.from)) continue;
+      sounds.set(step.instrument.from, () => ({
+        patch: this.revive(step.s),
+        exact: this.lastSwap?.step === step && this.lastSwap.after === this.snap(),
+      }));
+    }
+    return sounds;
+  }
+
+  // Only an untouched A → B → A may restore the entire snapshot, including module and cable order.
+  private lastSwap?: { step: UndoStep; after: string };
+
+  /** Install an already checked graph with the same redraw and Live notification as Undo. */
+  changeInstrument(patch: Patch, instrument: InstrumentChange): boolean {
+    if (this.chain || this.gesturePointer && this.gesture !== null) return false;
+    const before = this.mark();
+    const current = this.patch;
+    this.patch = patch;
+    if (!this.commit(before, instrument)) {
+      this.patch = current;
+      return false;
+    }
+    this.restore(patch);
+    return true;
   }
 
   /** a structural change from outside (the tutorial's "do it for me"): undoable like the editor's own */
@@ -1146,12 +1191,12 @@ export class Editor {
     this.rebuild();
   }
 
-  private restore(s: string): void {
+  private restore(s: string | Patch): void {
     this.endSweeps();
     this.fxMarks.clear();
     this.dropNote();
     this.dropGesture();
-    this.patch = this.revive(s);
+    this.patch = typeof s === 'string' ? this.revive(s) : s;
     if (!this.patch.slackFrom) this.slackMod = 0;
     // an assembly the undo closed again tidies on its next first expansion (its tidied layout went with the step)
     for (const a of assembliesOf(this.patch)) if (!a.open) this.expandedOnce.delete(a.id);
@@ -4714,6 +4759,9 @@ export class Editor {
   private assemblyMenu(a: AssemblyInst, at: MenuAt): void {
     this.popMenu([
       { text: a.open ? 'Collapse' : 'Expand', key: a.open ? '▾' : '▸', run: () => this.toggleOpen(a) },
+      ...(!this.ev.onChangeInstrument || parentOf(this.patch, a.id) || a.drawer || a.chain ? [] : [
+        { text: 'Change instrument…', run: () => this.ev.onChangeInstrument!(a.id, items => this.popMenu(items, at)) },
+      ]),
       { text: 'Choose what the card shows', run: () => {
         if (!a.open) this.toggleOpen(a);
         this.pickAsm = a.id;
@@ -4894,7 +4942,7 @@ export class Editor {
   }
 
   /** a card's menu (menu.ts, the rule of every menu: popover.ts): under the button that opened it, else at a canvas point */
-  private popMenu(items: MenuItem[], at: MenuAt): void {
+  private popMenu(items: MenuList, at: MenuAt): void {
     if (at.from) {
       const r = at.from.getBoundingClientRect();
       return popMenu(items, at.from, at.end ? { x: r.right, y: r.bottom + 4, end: true } : undefined);

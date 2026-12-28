@@ -100,6 +100,33 @@ export function instruments(): readonly Instrument[] {
   return catalogue = list;
 }
 
+/** A single factory part, wired exactly as in a group. No fit search: keep every effect and the stock voices. */
+export function stockPart(name: string, arp: boolean): Patch | undefined {
+  const group = prepare([{ name, arp, keepFx: true, minVoices: 0 }], false);
+  if (typeof group === 'string' || !group.parts[0].harmony) return;
+  return build(group, { mask: group.original, inserts: 0, shared: false, score: 0 }).set(group.stock, 'single', false);
+}
+
+/** Builder labels can be compact or numbered. The library name survives both. */
+export function partName(card: AssemblyInst): string | undefined {
+  instruments();
+  const matches = catalogue!.filter(s => specs.get(s.name)!.own.def.name === card.name);
+  if (matches.length === 1) return matches[0].name;
+  const label = card.label.replace(/ \d+$/, '');
+  return (matches.length ? matches : catalogue!).find(s => card.label === s.name || label === s.name)?.name;
+}
+
+/** The factory's Main controls and its clock out to Arp, not extra modulation a player has patched in. */
+export function partControl(name: string | undefined, members: Set<number>, cable: Cable, panel: boolean): boolean {
+  const source = name && specs.get(name)?.own.source;
+  if (!source) return false;
+  const ids = allModules(source.patch, source.card);
+  const id = ids[[...members].indexOf(panel ? cable.to.module : cable.from.module)];
+  const external = source.patch.modules.find(m => m.type === (panel ? 'fm1' : 'arp'));
+  return source.patch.cables.some(c => c.from.port === cable.from.port && c.to.port === cable.to.port &&
+    c.from.module === (panel ? external?.id : id) && c.to.module === (panel ? id : external?.id));
+}
+
 type Role = 'drums' | 'fills' | 'touch' | 'bass' | 'lead' | 'pad';
 function roles(parts: Spec[]): Role[] {
   const bass = (s: Spec) => s.name === 'Silver Box' ? 5 : s.name === 'Monolith D' ? 4 : s.name === 'Shush 101' ? 3
