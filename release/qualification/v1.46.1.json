@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "version": "v1.46.1",
+  "firmware_product": "FM-1_7014601",
+  "source_commit": "2296a940840ebf0c7a11881067e631ec8d60ce60",
+  "source_tree": "05d8a88491d697bb0d7091d9f5cd3b39e7b631a5",
+  "frozen_commit": "2296a940840ebf0c7a11881067e631ec8d60ce60",
+  "editor_commit": "2296a940840ebf0c7a11881067e631ec8d60ce60",
+  "patch_format": 83,
+  "status": "Targeted patch release only. Not full candidate qualification.",
+  "build_manifest_sha256": "e6389f8e8bf3ace39be8694cb11ca09740c3cc4ea96e05bedc515275ea1f21cb",
+  "build": {
+    "workflow": "release.yml",
+    "run": 52380110872,
+    "attempt": 1,
+    "artifact": "matryoshka-release-1.46.1",
+    "archive_sha256": "8a48e7d1b919105ec18fc876836cbcd85c7d4a24d6c62e5bec6671c75424e4a0",
+    "options": {
+      "ENG_AOT": 0,
+      "ENG_RAMCODE": 1,
+      "ENG_BUF_REUSE": 1,
+      "FELUCCA_SPEED": "-O2",
+      "defines": {
+        "ENG_AOT": "0",
+        "ENG_BUF_REUSE": "1"
+      },
+      "FELUCCA_USB_LAYOUT": null
+    }
+  },
+  "artifacts": {
+    "modern": {
+      "package": {
+        "name": "matryoshka-1.46.1.fwsc",
+        "size": 610615,
+        "sha256": "0161ef5200f991294bfb79a9670e85cd03da4cc3b8870a4ce1a4ef3b29e6480c"
+      },
+      "app": {
+        "name": "matryoshka-1.46.1-app.bin",
+        "size": 581080,
+        "sha256": "d67eb650ccc3a624108c9bafdaeb8b1826d906500c72543db5080d39bec2203b"
+      },
+      "bridge": {
+        "name": "matryoshka-emu.bin",
+        "size": 575412,
+        "sha256": "7fd2e9801520387ffa7adaca2c9354c9d7d15d1599c81f762550e9aabd1db89f"
+      },
+      "sidecar": {
+        "name": "matryoshka-1.46.1.json",
+        "size": 508,
+        "sha256": "b30165b6dab328a969d116b0dc638b87c96745994f4c688e7ac750ab76909632"
+      },
+      "bundled_sidecar_sha256": "c9d1b1589dc348d2a29f1a376dc0f8cde882561d9f9adf20a8f95e96281436b1",
+      "factory": {
+        "name": "matryoshka-factory.bin",
+        "sha256": "d0630cc2bf62188f9d87ac2d3166c398a74a311f66628b8d080f657ab353a6df"
+      },
+      "flash_free": 484
+    },
+    "legacy": {
+      "package": {
+        "name": "matryoshka-legacy-1.46.1.fwsc",
+        "size": 610615,
+        "sha256": "fbd2be085f918456f2b900953854305e27f1728d9845485d8007c052ec2f91ad"
+      },
+      "app": {
+        "name": "matryoshka-legacy-1.46.1-app.bin",
+        "size": 556508,
+        "sha256": "2862d098c3972716c6ab27826ab70af9cced0f3170cc143f5b6d366ad9311330"
+      },
+      "bridge": {
+        "name": "matryoshka-legacy-emu.bin",
+        "size": 551256,
+        "sha256": "b2f0e4da84322a4911f38e266c5bc4345f47e08ed216d26545734a519ce91599"
+      },
+      "sidecar": {
+        "name": "matryoshka-legacy-1.46.1.json",
+        "size": 515,
+        "sha256": "92d73c271f510d8f9917bf30340cb99cb257599418c6d0b33b396a869832a154"
+      },
+      "bundled_sidecar_sha256": "83cbd2b75dfa943d66fc66841a16ad6fb311e14240ff07f5b1e679c978e9d8e6",
+      "factory": {
+        "name": "matryoshka-factory-legacy.bin",
+        "sha256": "69fd61da0af8ee61c730567e27e96d8d10c0dde79330344d632b4a39c6b62617"
+      },
+      "flash_free": 25056
+    }
+  },
+  "factory_content": {
+    "version": 35,
+    "set": "5fb9dc"
+  },
+  "host": [
+    "tools/panel_test.sh including the concurrent tempo and quiet guard regression",
+    "device_identity_test: settings extension and atomic persistence",
+    "proto_test: protocol fixture and render parity"
+  ],
+  "coverage": "release/coverage/v1.46.1 (historical v1.46.0, display only)",
+  "emulator": "Each final package: GLO > TIME > RECORD, K2 left, cold restart after 1020 ms with the same flash, check OFF, K2 right, cold restart after 1080 ms, check ON. Both LCDs and settings bytes with CRC passed on MODERN and LEGACY.",
+  "checks": [
+    "release.yml package mode",
+    "SHA256SUMS, package identities, sidecars, font and bundled bytes",
+    "ledger_check.py --fix"
+  ],
+  "release_approval": "Owner requested publication with minimal checks for #2171 and accepted the MODERN reserve of approximately 488 B for 1.46.1 only (484 B actual). Full qualification, physical hardware and owner play checks not performed."
+}
