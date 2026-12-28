@@ -522,10 +522,10 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         }
         break;
     case MR_ROW_PREVIEW:                                /* ROW PREVIEW (#1636): OFF, a black key picks a drum row on the SEQ
-                                                         * page silently (seq_ui.c seq_key); kept 5 s later without SAVE */
+                                                         * page silently. Save as soon as quiet, not after the knob delay (#2171). */
         if ((uint32_t)!up != cfg.row_quiet) {
             cfg.row_quiet = (uint8_t)!up;
-            gt_changed(fm1_ms);
+            gt_due = GT_WHEN_QUIET;
         }
         break;
     case MR_ASK:                                        /* ASK TO SAVE (D-908): OFF, a patch change on the panel loads without
