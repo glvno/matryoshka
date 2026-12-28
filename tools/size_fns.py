@@ -111,6 +111,15 @@ MIN_SIZE = frozenset((
 # (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
 LOAD_SPEED = ("wt_build",)
 
+# Large single-caller helpers that clang still folds into the main loop, patch loader and message handlers at
+# -Oz (#1904). Separate calls shorten live ranges and share function exits. Never impose these boundaries on an
+# interrupt or change the code built for speed. Check both layouts when changing the list.
+MAIN_OUTLINE = frozenset((
+    "ble_poll", "patch_boot", "po_tick", "seq_poll",
+    "sb_parse", "clk_in_take",
+    "bufs_place", "fx_load", "idle_index", "rest_build", "sparse_build",
+))
+
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
                     re.M)
@@ -263,6 +272,10 @@ def main(src, dst, *keep_out):
     if [f for f in OS_KEEP if f not in body]:
         raise SystemExit(f"size_fns: OS_KEEP names a function the IR does not define: {', '.join(OS_KEEP)}")
     timing = speed_set(ir, OS_KEEP) | set(keep_out) | keep_callers
+    hot = speed | speed_set(ir, TIMING_ROOTS) | set(keep_out)
+    unexpected = MAIN_OUTLINE - (body.keys() - hot - timing)
+    if unexpected:
+        raise SystemExit(f"size_fns: not a main-loop helper: {', '.join(sorted(unexpected))}")
 
     def mark(m):
         name = m.group(2)
@@ -291,9 +304,8 @@ def main(src, dst, *keep_out):
                                                   r"extern_weak|common)", head):
             head = "define internal " + head[len("define "):]
             local.append(name)
-        return head + " optsize minsize" + m.group(3)
+        return head + " optsize minsize" + (" noinline" if name in MAIN_OUTLINE else "") + m.group(3)
     out = IR_DEF.sub(mark, ir)
-    hot = speed | speed_set(ir, TIMING_ROOTS) | set(keep_out)
     out = IR_BODY.sub(lambda m: inline_calls(m.group(0)) if m.group(1) in hot else m.group(0), out)
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")
