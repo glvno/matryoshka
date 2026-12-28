@@ -8,6 +8,7 @@
 
 - **FM-1:** Some patches with little memory left can keep a two-core execution plan. See the [scheduler rule](docs/ledger/engine.md#D-1145).
 - **FM-1:** If power fails during SAVE, a patch no longer mixes an older first pattern with newer linked patterns.
+- **FM-1:** When a preset replaces effects, your tracks keep their place in the pattern and song. You may hear a short gap. Release and press held keys again to sound them.
 - **Build a groovebox** now lets you ask for more voices than an instrument starts with. For example, you can choose eight voices for Hera 6 if the patch fits your FM-1.
 - **Groovebox preview:** In an open patch, choose **Patch → Change track instrument** to change a bass or poly sound without starting the patterns over. Choose **Restore** in the same menu to bring back a previous sound and its recorded knob moves while the change is still in Undo.
 - **Groovebox preview:** Choose a drum track in **Patch → Change track instrument** to change its kit. The menu shows how many rows will go silent. Those hits stay in your patterns so the original kit can play them again.
