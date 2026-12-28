@@ -320,7 +320,8 @@ static void observe(int64_t id)
              perf_stage && perf_target[PF_ARP] != 255u && pal_next == PAL_NONE, eng_steps_count(), track_mutes,
              track_pattern, selected_notes, selected_locks, other, eng_undo_state(), target_locks,
              pages_gen(), mt_turn_key < 0 ? 0 : mt_pending + 2, /* 0 idle, 1 None, 2+ factory slot */
-             seq_trk < (unsigned)eng_steps_count() && mt_gen == pages_gen() ? mt_slots[seq_trk] + 2 : 0, swap_notes
+             seq_trk < (unsigned)eng_steps_count() && mt_gen == pages_gen() ? mt_slots[seq_trk] + 2 : 0, swap_notes,
+             msg_until && !strcmp(msg_text, "CAN'T SEPARATE TRACK"), mod0 >= 0 && mset_has(am, (uint32_t)mod0)
     };
     /* Build backwards: at most a space, a sign and ten digits per 32-bit field. Keep one write per observation,
      * including in forked children, without parsing a long printf format on every transition. */

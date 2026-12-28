@@ -212,7 +212,7 @@ export const FIELDS = ['page', 'help', 'sr', 'take', 'step', 'clear', 'cursor', 
   'mpg', 'armed', 'wipe', 'sb', 'palSaved', 'palReq', 'erase', 'replace', 'destination', 'steps', 'target', 'entry', 'pen', 'k1Lock',
   'perf', 'arpUsed', 'perfShown', 'perfSounding', 'arpAvailable', 'trackCount', 'trackMutes',
   'trackPattern', 'selectedNotes', 'selectedLocks', 'otherHash', 'history', 'targetLocks',
-  'graph', 'pendingInstrument', 'instrument', 'swapNotesHash'] as const;
+  'graph', 'pendingInstrument', 'instrument', 'swapNotesHash', 'cannotSeparate', 'fixtureArmed'] as const;
 export type Obs = Record<(typeof FIELDS)[number], number>;
 
 /** what a chart says the firmware shows: the fixture to start from, the data conditions there, the fields a

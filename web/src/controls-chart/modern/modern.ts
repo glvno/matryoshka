@@ -263,8 +263,10 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       if (got.locks !== before.locks && (fx.includes('knobs.home_knobs') || fx.includes('knobs.page_rows'))
         && (!before.take || (before.page === 0 ? !env.liveRec : before.page !== 1)))
         return 'knob motion recorded outside a take on an armed instrument';
+      // FX + black can disarm the recording track without changing the page.
+      // LFO must leave that track's manual lock alone until it is armed again.
       if (fixture === 'take-device' && event === 'turn K1' && before.take && before.k1Lock
-        && !!got.k1Lock === fx.includes('knobs.erase_locks'))
+        && !!got.k1Lock === (!!before.fixtureArmed && fx.includes('knobs.erase_locks')))
         return got.k1Lock ? 'LFO left the manual lock in place' : 'a turn without a valid LFO erase removed a manual lock';
       if (fx.includes('edges.sr_lfo') && got.cursor !== (before.cursor + 1) % before.steps)
         return `rest or tie went from ${before.cursor} to ${got.cursor} in ${before.steps} steps`;
@@ -364,7 +366,10 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
       'S8:learn': (a, b) => a.page === 4 && b.page === 0 && b.sb === 1 && b.learn === 1,
       // (another patch: PRESET's, or a palette place's, S8: palette.c pal_request)
       'new patch': (a, b) => a.preset !== b.preset || a.palReq !== b.palReq,
-      'confirm delete': (a, b) => a.help === 4 && !b.help && !b.run && b.trackCount < a.trackCount,
+      'confirm delete': (a, b) => a.help === 4 && !b.help && !b.run && (env.sharedChain
+        ? !!b.cannotSeparate && a.graph === b.graph && a.trackCount === b.trackCount && a.track === b.track
+          && a.arms === b.arms && a.notes === b.notes && a.notesHash === b.notesHash && a.locks === b.locks && a.song === b.song
+        : !b.cannotSeparate && b.trackCount === a.trackCount - 1),
       'confirm music': (a, b) => a.help === 4 && !b.help && !b.run && !b.notes && !b.locks,
       pattern: (a, b) => a.pattern !== b.pattern,
       track: (a, b) => a.track !== b.track,
@@ -386,7 +391,9 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
 export const MINI_AGREE = modernAgree('steps-drum', { drum: true });
 
 // (S4: what the song's content says until the first edit, after which no transition is tested)
-const SONG_ENV = { drum: false, tracks: true, w1: true, w2: true, w1Row: false, w2Row: false, more: true, past16: false };
+// <7PH's two Steps players share modules. Neither track can be removed independently.
+const SHARED = { tracks: true, sharedChain: true };
+const SONG_ENV = { drum: false, ...SHARED, w1: true, w2: true, w1Row: false, w2Row: false, more: true, past16: false };
 const songTest: AgreeSpec['test'] = (c, k) => stateOf(k, c, 'edit') !== 'yes';
 // ENG_UNDO_UNDO = 1, ENG_UNDO_REDO = 2. The fixtures have room for both sides of the swap.
 function swapsHistory(before: Obs, effects: string[]) {
@@ -397,7 +404,7 @@ function swapsHistory(before: Obs, effects: string[]) {
 // None of the three representative pitch keys is lit on either step. Both patterns are 16 steps long.
 const STEPS_DATA = { move2: false, litPitch: false, movePitch: false, copyOpen: false, past16: false, doubles: true };
 const DRUM_DATA = { ...STEPS_DATA, move1: true, drum: true, tracks: false, store: true };
-const ROLL_DATA = { ...STEPS_DATA, move1: false, drum: false, tracks: true, store: true };
+const ROLL_DATA = { ...STEPS_DATA, move1: false, drum: false, ...SHARED, store: true };
 const stepsTest: AgreeSpec['test'] = (c, k) => stateOf(k, c, 'plen') !== 'changed'
   && (stateOf(k, c, 'pnotes') !== 'changed' || !stateOf(k, c, 'step').startsWith('hand'));
 /** the fixtures (statechart_agree.c FIXTURES): their data, where they start */
@@ -411,20 +418,20 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   'steps-roll-run': { env: ROLL_DATA, start: { transport: 'running' }, test: stepsTest },
   // (TRACKS by ENV on STEPS, controls_test.h ct_enter: STEPS its step back, D-1981)
   tracks: { env: { drum: true, tracks: false }, start: { page: 'TRACKS', back: 'steps' } },
-  'tracks-multi': { env: { drum: true, tracks: true, octBanks: false }, start: { page: 'TRACKS', back: 'steps' } },
+  'tracks-multi': { env: { drum: true, ...SHARED, octBanks: false }, start: { page: 'TRACKS', back: 'steps' } },
   'tracks-replace': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', back: 'steps' } },
   'tracks-run': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', transport: 'running', back: 'steps' } },
   'tracks-quick': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', help: 'quick', back: 'steps' } },
   // (S6: a live take on the drum grid, on the roll (a note on every step), on a device page recording locks)
   'take-drum': { env: { drum: true, tracks: false, repeat: false }, start: { take: 'on', transport: 'running' } },
-  'take-roll': { env: { drum: false, tracks: true, repeat: false, firstTrack: false }, start: { take: 'on', transport: 'running' } },
+  'take-roll': { env: { drum: false, ...SHARED, repeat: false, firstTrack: false }, start: { take: 'on', transport: 'running' } },
   // (.. on TRACKS: the 808 Kit, its drums armed by the SEQ page, PLAY then REC there)
   'take-tracks': { env: { drum: true, tracks: false }, start: { page: 'TRACKS', take: 'on', transport: 'running', back: 'steps' } },
   // (once the focus moved, whether the page shown records is another page's data: not tested)
   'take-device': { env: { drum: true, tracks: false, liveRec: true }, start: { page: 'DEVICE', take: 'on', transport: 'running' },
     test: (c, k) => stateOf(k, c, 'away') === 'no' },
   // (S5: step record on <7PH's empty roll, on the 808 Kit's empty drum grid, there begun with the transport running)
-  'steprec-roll': { env: { drum: false, tracks: true, repeat: false, firstTrack: false, litPitch: false }, start: { page: 'STEPREC' } },
+  'steprec-roll': { env: { drum: false, ...SHARED, repeat: false, firstTrack: false, litPitch: false }, start: { page: 'STEPREC' } },
   'steprec-drum': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC' } },
   'steprec-quick': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC', help: 'quick' } },
   'steprec-live': { env: { drum: true, tracks: false, repeat: false }, start: { page: 'STEPREC', srun: 'running', transport: 'running' } },
@@ -439,7 +446,7 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   device: { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE' } },
   'device-quick': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE', help: 'quick' } },
   'device-run': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'DEVICE', transport: 'running' } },
-  'device-tracks': { env: { drum: false, tracks: true, octBanks: false }, start: { page: 'DEVICE' } },
+  'device-tracks': { env: { drum: false, ...SHARED, octBanks: false }, start: { page: 'DEVICE' } },
   'device-fx': { env: { drum: false, tracks: false, steps: false, octBanks: false, fxTarget: true }, start: { page: 'DEVICE' } },
   // (learn mode: once the focus moved, the row K2 picks is another page's, which the run does not know: not tested)
   // (S7: <7PH, the menu opened from its first device page with GLO: TIME > TEMPO, as GLO opens it)

@@ -58,6 +58,12 @@ const takeHistory = [
     ];
   }),
 ];
+record(['S3+S6/layers'], 'take-device', 'press LFO, turn K1',
+  'press FX, down B1, release FX, press LFO, turn K1');
+record(['S4/layers'], 'song', 'press ENV, press LFO, release ENV, release LFO, press SEL');
+const stopAndDelete = 'press REC, release REC, press ENV, press PLAY, release PLAY, press LFO, release ENV, release LFO, press SEL';
+record(['S1+S6/keys'], 'take-roll', stopAndDelete);
+record(['S1+S6/keys'], 'take-drum', stopAndDelete);
 record(['S1+S6/history'], 'take-roll', ...takeHistory);
 record(['S1+S6/layers'], 'take-roll', ...takeHistory, 'press OCT-, turn PRESET',
   ...['W1', 'W2'].map((key) => `press FX, press SEL, release FX, press LFO, release LFO, down ${key}, turn PRESET`),
