@@ -544,10 +544,11 @@ describe('the FM-1 UI as WebAssembly', () => {
     expect(ui.load(encodePatch(FM1_PRESETS[kit]()), '808 KIT')).toBe(0);
     let t = 10_000;
     // the sidebar's black keys 1 and 2 (pal_ui.c: x 164 to the edge, from y 39 and 58, 14 px each)
-    const sidebar = (name: string, preset: string): string[] => {
-      ui.palette([{ state: 1, slot: 0, pattern: 0, name: 'MONOLITH D' }, { state: 1, slot: 1, pattern: 0, name, preset }], 0, null);
-      ui.button(BUTTONS.home, true);
-      ui.tick((t += 400));
+    const sidebar = (name: string, preset: string, multitrack = false): string[] => {
+      const button = ui.layout === 'modern' ? BUTTONS.glo : BUTTONS.home;
+      ui.palette([{ state: 1, slot: 0, pattern: 0, name: 'MONOLITH D' }, { state: 1, slot: 1, pattern: 0, name, preset, multitrack }], 0, null);
+      ui.button(button, true);
+      ui.tick((t += 700)); // MODERN's held layer opens at 600 ms
       const fb = ui.rgba();
       const key = (y0: number): string => {
         const px: number[] = [];
@@ -555,7 +556,7 @@ describe('the FM-1 UI as WebAssembly', () => {
         return px.join();
       };
       const r = [key(39), key(58)];
-      ui.button(BUTTONS.home, false);
+      ui.button(button, false);
       ui.tick((t += 100));
       return r;
     };
@@ -565,5 +566,9 @@ describe('the FM-1 UI as WebAssembly', () => {
     expect(named[1]).not.toBe(plain[1]);   // BRIGHT PAD
     expect(sidebar('SILVER BOX', 'BRIGHT PAD')[1]).toBe(named[1]);   // (the preset alone: no patch name)
     expect(sidebar('808 KIT', '')[1]).toBe(plain[1]);
+    ui.setLayout('modern');
+    const patch = sidebar('NIGHT TRAIN', '')[1];
+    expect(sidebar('NIGHT TRAIN', 'BRIGHT PAD')[1]).not.toBe(patch);
+    expect(sidebar('NIGHT TRAIN', 'BRIGHT PAD', true)[1]).toBe(patch);
   }, 30_000);
 });

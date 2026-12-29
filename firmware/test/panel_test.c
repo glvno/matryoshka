@@ -607,6 +607,7 @@ static uint32_t panel_buttons_at(void)
     return at;
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
+#include "play_targets_test.h"
 #include "mt_panel_test.h"
 #include "mt_mixer_test.h"
 #include "mt_capacity_test.h"
@@ -622,11 +623,13 @@ static uint32_t panel_buttons_at(void)
 #include "roll_undo_test.h"                         /* MODERN: EDIT's SHIFT and ROW undone (roll-guide audit) */
 #include "roll_clear_test.h"                        /* MODERN: the clear's P-locks, the cursor on a load (roll-guide audit) */
 #include "candidate_factory_test.h"
+#include "arp_keys_test.h"
 #include "candidate_rec_test.h"
 #include "plock_test.h"                             /* #1213: P-lock paging shows the device's real pages until release */
 #include "undo_test.h"                              /* #333: one level of undo, SEQ held + GLO */
 #include "report_test.h"                            /* #549: KEYS_NOW, GUIDE_NOW, panel_align */
 #include "pal_panel_test.h"                         /* #1196: the palette's keys, its overview, the bar's NEXT: */
+#include "mt_palette_test.h"
 #include "held_load_test.h"                         /* #1339: a button or key held through a patch load lets go of it there */
 #include "ask_test.h"                               /* #1931: Save changes? before a panel patch change, the edited dot */
 #include "tap_rule_test.h"                          /* MODERN: the tap rule, uniform (D-2041, the consistency matrix) */
@@ -8085,6 +8088,7 @@ int main(void)
     steprec_suite();
     host_pt_init();                                     /* (the pattern store on: the SEQ page's pattern rows show, #901) */
     controls_suite();
+    play_targets_suite();
     pal_wait_sweep();                                   /* (a palette switch waiting refuses every edit, the owner 2026-12-20) */
     pal_wait_suite();                                   /* (the owner's case: K1 during the wait, both layouts) */
     held_modern_suite();                                /* (#552: every binding on MODERN's held layers, in the controls fixtures) */
@@ -8128,8 +8132,10 @@ int main(void)
     tracks_clear_suite();                               /* (SEQ + REC twice on TRACKS: the track in view, D-1948: roll_clear_test.h) */
     mt_panel_suite();
     mt_mixer_suite();
+    mt_palette_suite();
     mt_capacity_suite();
     candidate_factory_suite();
+    arp_keys_suite();
     candidate_rec_suite();
     plock_suite();
     lrec_suite();                                       /* (#519 Q2: live P-lock recording) */

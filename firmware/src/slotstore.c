@@ -92,8 +92,16 @@ static int sl_font_room(void)
 
 static uint32_t sl_tail(uint32_t s) { return sl_live[s] > 1u ? sl_live[s] - 2u : SL_NONE; }
 
+#if FM1_LAYOUT
+#include "mt_palette.h"
+#endif
 static void sl_mark(uint32_t s, const sl_hdr_t *h)
 {
+#if FM1_LAYOUT
+    /* Both scan and write have just verified this record into sl_buf. */
+    if (h->id < M1_SLOTS && h->magic != SL_MAGIC_SMP)
+        mt_index_slot(h->id, sl_buf, h->len);
+#endif
     sl_live[s] = 1;
     if (h->magic == SL_HEAD) {
         uint32_t t = h->rsv[0] & 255u;

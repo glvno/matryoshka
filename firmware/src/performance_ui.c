@@ -13,6 +13,8 @@ static void perf_select(int32_t step)
     eng_mset_t listeners;
     memset(perf_target, 0xff, sizeof perf_target);
     for (d = 0; d < pg_ndev; d++) {
+        /* Main's gate works even on a patch without a playable instrument. */
+        if (dev_gate_label(d, 0)) perf_target[PF_GATE] = (uint8_t)d;
         if (pages_frame(d, 0) || !mset_any(env_listeners(d))) continue;
         uint32_t rank = step ? d == perf_dev : !page && d == pg_cur_dev ? 4u :
             track < pg_ndev && pg_dev[d].track == track ? 3u : env_armed(d) ? 2u : 1u;
@@ -31,7 +33,6 @@ static void perf_select(int32_t step)
         int type = eng_type((uint32_t)m);
         if ((type == T_ARP || type == T_HARM) && mset_has(listeners, (uint32_t)m))
             perf_target[type == T_HARM ? PF_HARM : PF_ARP] = (uint8_t)m;
-        if (type == T_FM1 && dev_gate_label(i, 0)) perf_target[PF_GATE] = (uint8_t)i;
     }
     if (dev_keys_input(d)) {
         uint32_t f, fp, t, tp, j;
@@ -95,45 +96,58 @@ static void perf_knobs(const int32_t *st)
     }
 }
 
-static void perf_text(uint32_t x, uint32_t y, const char *s, uint16_t ink)
+/* The sidebar and physical keys show the same switches. A missing switch stays in its numbered slot. */
+static const uint8_t perf_key[PF_COUNT] = {1, 3, 5, 8, 10};
+static uint16_t perf_lit;
+static uint32_t perf_key_label(uint32_t k, char *s)
 {
-    text_bc(&FONT_S, x, y, s, ink, C_BG, 240u - x, TA_LEFT);
+    int on = perf_lit >> perf_key[k] & 1u;
+    if (k == PF_GATE) {
+        dev_gate_label(perf_target[k], on ? s : put(s, "HOLD "));
+        if (on) append(s, MSG_ON);
+    } else {
+        put0(put(put_int(s, k + 1u), " "), perf_label[k]);
+        if (perf_target[k] == 255u) {
+            append(s, " -");
+            return KM_OFF;
+        }
+        append(s, on ? MSG_ON : MSG_OFF);
+    }
+    return on ? KM_ON : KM_PLAIN;
+}
+
+static void perf_text(uint32_t y, const char *s, uint16_t ink)
+{
+    text_bc(&FONT_S, 9, y, s, ink, C_BG, OVL_SX - 9u, TA_LEFT);
 }
 
 static void perf_draw(void)
 {
-    static const uint8_t key[] = {1, 3, 5, 8, 10};
-    uint32_t lit = 0, dim = 0, m = perf_target[PF_ARP];
+    uint32_t dim = 0, m = perf_target[PF_ARP];
     char s[40];
     lcd_fill(0, 0, 240, 240, C_BG);
-    perf_text(9, 12, "PERFORMANCE", C_FG);
+    perf_text(12, "PERFORMANCE", C_FG);
     if (perf_dev < pg_ndev) caps(s, pg_dev[perf_dev].name, pg_dev[perf_dev].nlen, 16);
     else put0(s, "NO INSTRUMENT");
-    perf_text(9, 40, s, P_SKY);
-    perf_text(9, 64, "BLACK KEYS", C_DIM);
+    perf_text(40, s, P_SKY);
+    perf_lit = 0;
     for (uint32_t k = 0; k < PF_COUNT; k++) {
-        int has = perf_target[k] != 255u, on = has && perf_on(k);
-        char *p = put(put_int(s, k + 1u), " ");
-        if (k < PF_GATE) put0(p, perf_label[k]);
-        else if (has) dev_gate_label(perf_target[k], p);
-        else continue;
-        if (has) {
-            append(s, on ? MSG_ON : k == PF_GATE ? " HOLD" : MSG_OFF);
-            if (on) lit |= 1u << key[k]; else dim |= 1u << key[k];
-        } else append(s, " -");
-        perf_text(9, 86u + k * 21u, s, !has ? C_HINT : on ? P_SKY : C_FG);
+        if (perf_target[k] == 255u) continue;
+        if (perf_on(k)) perf_lit |= 1u << perf_key[k];
+        else dim |= 1u << perf_key[k];
     }
-    keys_light(lit, 0, dim);
+    keys_light(perf_lit, 0, dim);
+    hl_keys(0, perf_target[PF_GATE] == 255u ? PF_GATE : PF_COUNT);
     if (m != 255u) {
         for (uint32_t k = 0; k < 4u; k++) {
             char *p = put(put_int(put(s, "K"), k + 1u), " ");
             put0(p, def_pname(&DEFS[T_ARP], k));
-            perf_text(129, 64u + k * 33u, s, C_DIM);
+            perf_text(64u + k * 33u, s, C_DIM);
             put_param(s, &DEFS[T_ARP], k, eng_get_param(m, k));
-            perf_text(129, 79u + k * 33u, s, C_FG);
+            perf_text(79u + k * 33u, s, C_FG);
         }
     }
-    perf_text(9, 201, "SELECT: INSTRUMENT", C_DIM);
+    perf_text(201, "SELECT: INSTRUMENT", C_DIM);
     perf_stage = 3;
     leds_panel();
 }

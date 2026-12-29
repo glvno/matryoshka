@@ -488,6 +488,9 @@ describe('the palette on the wire (#1196)', () => {
     expect(now.positions[0]).toEqual({ state: 1, slot: 0, pattern: 1, hash: 0x9b74, len: 2758, name: 'MONOLITH D' });
     expect(now.positions[1].state).toBe(2);
     expect(now.positions[7].state).toBe(0);
+    const extended = parsePaletteNow([...payload, 1])!;
+    expect(extended.positions[0]).toEqual({ ...now.positions[0], multitrack: true });
+    expect(extended.positions.slice(1)).toEqual(now.positions.slice(1));
     expect(parsePaletteNow(payload.slice(0, 221))).toBeNull();
     expect(parsePaletteNow([2, ...payload.slice(1)])).toBeNull();
     expect(parsePaletteEntry([5, ...KIT_BYTES])).toEqual({ pos: 5, entry: KIT });

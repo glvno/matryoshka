@@ -1098,15 +1098,13 @@ static void sel_open(void)
     }
 }
 
-/* MODERN (G1, D-1915): a verb held + black key n on SOUND, device n (OCT under the verb: n + 8 ..). SEL: it alone takes the
- * keys; FX: an effect on or off (as SEL on its page, D-947), an instrument into the keys' set or out of it (a layer);
- * SAVE: its values as its preset. The device in view stays */
+/* Use exactly the list shown for this hold: playable destinations, effects or devices to save. */
 static void dev_key(uint32_t n, uint32_t verb)
 {
     uint32_t d = (uint32_t)seq_bk(n), was = pg_cur_dev, wp = pg_cur_page;
     pages_ensure();
 #ifdef MT_CONTROLS
-    d = (uint32_t)mt_device((int)d);
+    d = (uint32_t)(verb == BTN_SAVE ? mt_device((int)d) : mt_play_device((int)d, verb == BTN_ACC));
 #endif
     if (d >= pg_ndev)
         return;                                     /* (a key past the devices: grey on the key side) */
@@ -1116,12 +1114,10 @@ static void dev_key(uint32_t n, uint32_t verb)
     }
     pg_cur_dev = d;
     pg_cur_page = 0;
-    if (verb != BTN_ACC || !dev_gate_down(d, n)) {
-        if (verb == BTN_ACC && fx_sel_effect() != UINT32_MAX)
-            sel_open();
-        else
-            dev_arm(verb == BTN_ACC);
-    }
+    if (verb == BTN_ACC)
+        sel_open();
+    else
+        dev_arm(0);
     pg_cur_dev = was;
     pg_cur_page = wp;
     ui_rows();
@@ -2450,8 +2446,6 @@ static void panel_edges(uint32_t p, uint32_t rel)
                 accent = p & (1u << BTN_ACC);
         }
         fx_key_frame = 0;
-        if (rel >> BTN_ACC & 1u)
-            dev_gate_up(27u);
         if (!page && ((p | rel) >> BTN_LFO & 1u || (p && lfo_mode == 2u)))
             ui_rows();                              /* ERASE? replaces only reachable knob values */
         if (p >> BTN_LFO & 1u)

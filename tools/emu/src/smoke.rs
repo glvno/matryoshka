@@ -70,6 +70,7 @@ const EDIT: u8 = 6;
 const BLACK1: u8 = 14 + 1;
 const BLACK2: u8 = 14 + 3;
 const BLACK3: u8 = 14 + 5;
+const BLACK5: u8 = 14 + 10;
 const ARP: u8 = 10;
 const SEQ: u8 = 11;
 const REC: u8 = 13;
@@ -1162,20 +1163,20 @@ fn panel(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8
     let p = hold(&mut m, true)?;
     if t.modern {
         // MODERN's FX and ARP don't press a patch's assigned buttons. The saved ARP output stays high;
-        // FX + Main's black key holds the cabled gate (D-2054). ARP switches an actual arpeggiator.
+        // Hold ARP and black key 5 for the cabled gate. Tap ARP to switch an arpeggiator.
         t.check("panel: FX alone does not open the VCA", p < QUIET, format!("peak {p}"));
         m.tap(ARP, 120, 300)?;
         t.message(&m, "panel: ARP does not toggle the saved patch button", "NO ARPEGGIATOR");
-        m.key(FX, true);
+        m.key(ARP, true);
         m.run_for(150)?;
-        let p = note_peak(&mut m, BLACK1, 300)?;
-        t.check("panel: FX + Main opens both VCAs (ARP still saved on)", p > LOUD, format!("peak {p}"));
+        let p = note_peak(&mut m, BLACK5, 300)?;
+        t.check("panel: ARP + black 5 opens both VCAs (ARP still saved on)", p > LOUD, format!("peak {p}"));
         m.run_for(150)?;
         let mk = m.mark();
         m.run_for(300)?;
         let p = m.peak_since(mk);
-        t.check("panel: letting go of Main closes the VCA while FX stays down", p < QUIET, format!("peak {p}"));
-        m.key(FX, false);
+        t.check("panel: letting go of black 5 closes the VCA while ARP stays down", p < QUIET, format!("peak {p}"));
+        m.key(ARP, false);
         m.run_for(300)?;
         m.midi(&[0xC0, 1], 500)?;
         t.screen(&m, "panel: Silver Box loads", "SILVER BOX");

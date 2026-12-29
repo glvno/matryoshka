@@ -117,10 +117,11 @@ static int pal_here(uint32_t pos)
         && (cur_from_editor ? pal_name_eq(pal_live_name, x->name) : cur_preset == x->slot);
 }
 
-/* PALETTE_NOW's payload (6 + 8 x 27 bytes) */
+/* PALETTE_NOW: after the original 6 + 8 x 27 bytes, an optional position mask
+ * so the FM-1 tab can name multitrack sounds even without a copy of the slot. */
 static uint32_t pal_now_payload(uint8_t *p)
 {
-    uint32_t i, k, w = 6;
+    uint32_t i, k, w = 6, multi = 0;
     uint16_t seq = pal_side == PAL_NONE ? 0u : pal_seq;
     p[0] = 1;
     p[1] = pal_cur;
@@ -130,6 +131,8 @@ static uint32_t pal_now_payload(uint8_t *p)
     p[5] = (uint8_t)(seq >> 8);
     for (i = 0; i < PAL_N; i++) {
         const pal_ix_t *x = &pal_ix[i];
+        if (x->rsv & PAL_IX_MULTI)
+            multi |= 1u << i;
         p[w++] = x->state;
         p[w++] = x->slot;
         p[w++] = x->pattern;
@@ -140,12 +143,14 @@ static uint32_t pal_now_payload(uint8_t *p)
         for (k = 0; k < PAL_NAME; k++)
             p[w++] = (uint8_t)x->name[k];
     }
+    if (multi)
+        p[w++] = (uint8_t)multi;
     return w;
 }
 /* PALETTE_NOW, once the editor asked since its HELLO (an older editor never gets it unasked) */
 static void pal_now_send(void)
 {
-    uint8_t p[6u + PAL_N * 27u];
+    uint8_t p[7u + PAL_N * 27u];
     pal_now_due = 0;
     if (m1_pal_asked)
         m1_reply_long(R_PALETTE_NOW, p, pal_now_payload(p));

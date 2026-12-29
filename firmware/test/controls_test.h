@@ -912,10 +912,10 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
             later(2100);
         ct_key(k, 0);
         break;
-    case CK_BLACK:                                      /* (REC / SEQ held: track 1; MODERN's PLAY + a device's key: the device
-                                                         * in view, an effect in the fixture; else a second row; b:N black key N) */
+    case CK_BLACK:                                      /* (MODERN device SEL / FX: first instrument / effect;
+                                                         * REC / SEQ: track 1; else a second row; b:N black key N) */
         k = p->n ? ct_black(p->n - 1) : ct_eff == CE_TRACK_KEY ? ct_black(ct_track_key) : ct_eff == CE_ARP_SWITCH ? ct_black(0)
-            : ct_eff == CE_FX_SWITCH && ctl_modern ? ct_black((int)pg_cur_dev)
+            : ctl_modern && (ct_eff == CE_FX_SWITCH || ct_eff == CE_ARM) ? ct_black(0)
             : ct_black(ctl_modern && ct_eff == CE_PATTERN_COPY ? 5 : (hold == BTN_REC || (hold == BTN_SEQ && !ctl_modern)) ? 0 : 1);
         ct_key(k, 1);
         if (how == CW_HOLD1S || how == CW_HOLD2S)       /* (HOME + a black key held 1 s: the palette's save; MODERN's REC + a
@@ -972,7 +972,7 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
             int32_t mode = eng_get_param(m, ARP_P_MODE);
             if (ct_eff == CE_ARP_PANEL) {
                 later(HL_VIEW_MS + 100u);
-                ct_performed = on_screen("BLACK KEYS") && on_screen("1 ARP OFF");
+                ct_performed = on_screen("Switch") && on_screen("1 ARP OFF");
             } else if (r->hold == BTN_ARP) {
                 ct_part(&r->alt[alt], r->how, dir, r->hold);
                 blocks(12);

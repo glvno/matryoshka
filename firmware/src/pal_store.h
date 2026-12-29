@@ -151,7 +151,7 @@ static int pal_name_eq(const char *a, const char *b)
 }
 
 /* the RAM index again from the record and the bank: each entry's state (OK while its slot holds its name now, else
- * MISSING), scene bits, hash and the slot's length. Returns a bit per position whose state, hash or length changed */
+ * MISSING), scene and multitrack bits, hash and slot length. Returns a bit per changed position */
 static uint32_t pal_check(void)
 {
     uint8_t e[PAL_ENTRY_MAX];
@@ -172,9 +172,13 @@ static uint32_t pal_check(void)
             if (!pal_slot_name(x.slot, name, &len) && pal_name_eq(name, x.name)) {
                 x.state = PAL_OK;
                 x.len = (uint16_t)len;
+#if FM1_LAYOUT
+                if (!(x.rsv & PAL_IX_SCENE) && (mt_multi[x.slot >> 3] >> (x.slot & 7u) & 1u))
+                    x.rsv = PAL_IX_MULTI;
+#endif
             }
         }
-        if (x.state != o->state || x.hash != o->hash || x.len != o->len || x.slot != o->slot || x.pattern != o->pattern)
+        if (x.state != o->state || x.hash != o->hash || x.len != o->len || x.slot != o->slot || x.pattern != o->pattern || x.rsv != o->rsv)
             changed |= 1u << pos;
         *o = x;
     }

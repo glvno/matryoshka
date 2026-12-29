@@ -673,7 +673,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
     static const uint8_t W[10] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16}, B[8] = {1, 3, 5, 8, 10, 13, 15, 17};
     int mod = seq_rows_mod(), on, off = 0, k = (int)i + (white ? 16 : 8) * (int)g1s.verb_pg;   /* (thing k: G1) */
     s[0] = 0;
-    if (key || (!white && hl_b == HL_SEL && page == PAGE_SEQ && mod < 0)) {
+    if (key) {
         int map = seq_map(), pitch = sr_pitch(map, white ? W[i] : B[i]);
         if (pitch < 0)
             return KM_NONE;
@@ -695,7 +695,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
             k += seq_pg * 16;
             if (k >= seq_len(seq_module()))
                 return KM_NONE;
-            fmt_int(s, k + 1);
+            fmt_int(hl_b == HL_SEL ? put(s, "STEP ") : s, k + 1);
         }
         return KM_PLAIN;
     }
@@ -741,17 +741,18 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
     }
     if (!page && hl_b != HL_PLAY) {                 /* FX, SEL and SAVE name devices; PLAY always names tracks here */
 #ifdef MT_CONTROLS
-        if ((k = mt_device(k)) < 0)
+        k = hl_b == HL_SAVE ? mt_device(k) : mt_play_device(k, hl_b == HL_FX);
+        if (k < 0)
             return KM_NONE;
 #endif
         if (k >= (int)pg_ndev)
             return KM_NONE;
-        if (hl_b == HL_FX && dev_gate_label((uint32_t)k, s))
-            return dev_gate_bit ? KM_ON : KM_PLAIN;
         caps(s, pg_dev[k].name, pg_dev[k].nlen, 14u);
-        on = hl_b == HL_FX ? dev_processor_on((uint32_t)k) : -1;
-        if (on < 0)
-            on = env_armed((uint32_t)k);
+#ifdef MT_CONTROLS
+        on = mt_play_on((uint32_t)k, hl_b == HL_FX);
+#else
+        on = env_armed((uint32_t)k);
+#endif
     } else if (mod >= 0 && hl_b != HL_REC) {        /* a drum grid: its rows, the keys' bank (D-1552) and OCT's next; soloed
                                                      * (SEL) sky, muted grey */
         if ((k = drum_key_row(seq_rl_n, (int)i)) < 0)
@@ -836,20 +837,30 @@ static uint32_t hl_foot(const uint8_t *it, uint32_t n)
 /* the key side (not GLO's: the palette): the legend band (a black key's swatch and word, a white key's; SEL's word alone),
  * the white keys' ends and edges, the black keys over them to the edge, each key named and marked (hl_label), down to
  * its foot (lcd_ovl_ky1, hl_foot): the white keys above it, the black keys on their edges */
+static uint32_t perf_key_label(uint32_t i, char *s);  /* ARP uses this keyboard on its own screen (it == 0). */
 static void hl_keys(const uint8_t *it, uint32_t n)
 {
     const char *lb, *lw, *lk, *k;
     char s[24];
     uint32_t i, y, m, cx = OVL_SX + 4u, foot = lcd_ovl_ky1 < OVL_SY1 ? lcd_ovl_ky1 : OVL_SY1;
-    uint32_t last = foot >= OVL_SY1 ? 10u : (foot - 1u - KS_Y0) / KS_P - 1u;   /* (the last white key whole) */
+    uint32_t edge = it && hl_b == HL_SEL && page == PAGE_SEQ ? 45u : KS_WE;
     uint16_t bg;
-    hl_legend(it, n, &lb, &lw, &lk);
+    if (it)
+        hl_legend(it, n, &lb, &lw, &lk);
+    else {
+        foot = KS_Y0 + (KS_AT[n - 1u] + 1u) * KS_P + 1u;
+        lb = "Switch";
+        lw = lk = 0;
+    }
+    uint32_t last = foot >= OVL_SY1 ? 10u : (foot - 1u - KS_Y0) / KS_P - 1u;
     lcd_ovl_self = 1;
     lcd_fill(OVL_SX, OVL_SY0, KS_W, KS_Y0 - OVL_SY0, P_SKY);
     const char *title = lk;
 #ifdef MT_CONTROLS
-    if (hl_b == HL_ENV && hl_selected_track >= 0)
+    if (it && hl_b == HL_ENV && hl_selected_track >= 0)
         title = "LFO: Delete track";
+    if (it && !page && (hl_b == HL_SEL || hl_b == HL_FX) && mt_play_device(0, hl_b == HL_FX) < 0)
+        title = hl_b == HL_FX ? "No effects" : "No key input";
 #endif
     if (title)
         text_bc(&FONT_S, cx, OVL_SY0 + 1u, title, P_NIGHT, P_SKY, 240u - cx, TA_LEFT);
@@ -867,7 +878,7 @@ static void hl_keys(const uint8_t *it, uint32_t n)
     lcd_fill(OVL_SX, KS_Y0, KS_W, foot - KS_Y0, P_SAND);
     for (i = 1; i <= 10u && i <= last + 1u; i++)    /* the white keys' edges */
         lcd_fill(OVL_SX, KS_Y0 + i * KS_P, KS_W, 1, P_DIM);
-    for (i = 0; i < 10u && i <= last; i++) {
+    for (i = 0; it && i < 10u && i <= last; i++) {
         y = KS_Y0 + i * KS_P;
         if (i == 7u && last == 7u) {
             text_bc(&FONT_S, OVL_SX + 3u, y + 1u, "etc.", P_NIGHT, P_SAND, KS_WE - 4u, TA_LEFT);
@@ -877,17 +888,17 @@ static void hl_keys(const uint8_t *it, uint32_t n)
         if (m == KM_SAME)
             continue;
         bg = m == KM_ON ? help_pct(P_SKY, 75u) : m == KM_PLAIN ? P_SAND : P_DIM;
-        lcd_fill(OVL_SX, y + 1u, KS_WE, KS_P - 1u, bg);
+        lcd_fill(OVL_SX, y + 1u, edge, KS_P - 1u, bg);
         if (m != KM_NONE)
-            hl_tile_text(OVL_SX + 3u, y + 1u, KS_P - 1u, KS_WE - 4u, s, P_NIGHT, bg);
+            hl_tile_text(OVL_SX + 3u, y + 1u, KS_P - 1u, edge - 4u, s, P_NIGHT, bg);
     }
     for (i = 0; i < 8u && KS_AT[i] <= last; i++) {
-        m = hl_label(lb, lk != 0, 0, i, s);
+        m = it ? hl_label(lb, lk != 0, 0, i, s) : perf_key_label(i, s);
         y = KS_Y0 + KS_AT[i] * KS_P - KS_BT / 2u;
         bg = m == KM_ON ? help_pct(P_SKY, 75u) : m == KM_PLAIN || m == KM_SAME ? P_NIGHT : P_DIM;
-        lcd_fill(OVL_SX + KS_WE, y, KS_W - KS_WE, KS_BT, bg);
+        lcd_fill(OVL_SX + edge, y, KS_W - edge, KS_BT, bg);
         if (m == KM_PLAIN || m == KM_ON || m == KM_OFF)
-            hl_tile_text(OVL_SX + KS_WE + 2u, y, KS_BT, KS_W - KS_WE - 3u, s, bg == P_NIGHT ? P_INK : P_NIGHT, bg);
+            hl_tile_text(OVL_SX + edge + 2u, y, KS_BT, KS_W - edge - 3u, s, bg == P_NIGHT ? P_INK : P_NIGHT, bg);
     }
     lcd_ovl_self = 0;
 }

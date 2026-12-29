@@ -115,7 +115,8 @@ LOAD_SPEED = ("wt_build",)
 # -Oz (#1904). Separate calls shorten live ranges and share function exits. Never impose these boundaries on an
 # interrupt or change the code built for speed. Check both layouts when changing the list.
 MAIN_OUTLINE = frozenset((
-    "ble_poll", "patch_boot", "po_tick", "seq_poll",
+    "ble_poll", "ble_ll_hw_rx", "patch_boot", "po_tick", "seq_poll",
+    "seq_solo_key", "seq_mute_key", "seq_copy_to",
     "sb_parse", "clk_in_take",
     "bufs_place", "fx_load", "idle_index", "rest_build", "sparse_build",
 ))
