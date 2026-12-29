@@ -18,6 +18,7 @@
 //   SONG do not open in sandbox mode; #2108).
 // What the chart does not follow: a setting's value (a right turn sets or raises it; none changes what a control does
 // here but ASK TO SAVE, which the fixture has on and a right turn keeps on).
+import { MODERN146 } from '../../../modern146.ts';
 import { and } from '../../bindings.ts';
 import type { Exit, Guard, Region, Transition } from '../../format.ts';
 import type { Alphabet } from '../common.ts';
@@ -110,6 +111,7 @@ export function menu(a: Alphabet): Slice {
       // GLO tapped here goes back.
       'sem.gloTaps': ON,
       // the held layers on the menu (controls.h HL_START for MENU: PLAY mutes, EDIT undoes)
+      ...(MODERN146 ? { 'hasLayer:ENV': ON } : {}),
       'hasLayer:GLO': ON, 'hasLayer:PLAY': and(ON, '@steps'), 'hasLayer:EDIT': and(ON, '@steps'),
       // sandbox mode (BI_SB); REC SEQ ENV SEL go out as MIDI, SAVE keeps its job in the menu (panel_edges)
       'cond.sb': sb,

@@ -7,10 +7,13 @@
 #define FALLBACK_NAME "SAFE PATCH"
 #define FC_HELP_SIG_MODERN 0x29d42277u
 #define FC_HELP_SIG_LEGACY 0x90f97705u
+#define FC_HELP_SIG_MODERN146 0xde749ff1u
 #define FC_HELP_SIG_BOTH 0x5766dc2du
 /* the HELP section this firmware reads (help-section.ts, D-1466): its image's (tools/build.py FM1_LAYOUT, D-1962), both
    layouts' in the host tests */
-#if !defined(FM1_LAYOUT)
+#if defined(FM1_MODERN146)
+#define FC_HELP_SIG FC_HELP_SIG_MODERN146
+#elif !defined(FM1_LAYOUT)
 #define FC_HELP_SIG FC_HELP_SIG_BOTH
 #elif FM1_LAYOUT
 #define FC_HELP_SIG FC_HELP_SIG_MODERN

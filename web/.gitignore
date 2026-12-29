@@ -5,6 +5,7 @@ public/ai-prompts.json
 public/coverage.json
 coverage/
 public/fm1-ui.wasm
+public/fm1-ui-modern146.wasm
 public/fm1-engine.wasm
 # clang's temporary object beside public/*.wasm (scripts/fm1-wasm.mjs), left when a build is cut
 *.o.tmp

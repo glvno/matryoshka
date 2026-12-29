@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Builds the FM-1's UI as WebAssembly (firmware/wasm/fm1_ui.c, #109) into public/fm1-ui.wasm, and the FM-1's engine alone
-// (firmware/wasm/fm1_engine.c, #941: the editor's FM-1 engine switch) beside it as fm1-engine.wasm (both git-ignored; the
+// Builds the FM-1's UI (firmware/wasm/fm1_ui.c, #109) into public/fm1-ui.wasm and fm1-ui-modern146.wasm, and its engine
+// (firmware/wasm/fm1_engine.c, #941: the editor's FM-1 engine switch) beside them as fm1-engine.wasm (git-ignored; the
 // Pages workflow builds them). Needs a clang with the wasm32 target and wasm-ld: $CLANG / $WASM_LD, Homebrew's llvm + lld,
 // or a Debian / Ubuntu clang-NN + lld-NN.
-//   npm run fm1-wasm [-- OUT.wasm]      (the engine goes to fm1-engine.wasm in OUT's folder)
+//   npm run fm1-wasm [-- OUT.wasm]      (the alternate panel and engine go in OUT's folder)
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const out = resolve(process.argv[2] ?? resolve(root, 'web/public/fm1-ui.wasm'));
 const engineOut = resolve(dirname(out), 'fm1-engine.wasm');
+const modern146Out = resolve(dirname(out), 'fm1-ui-modern146.wasm');
 
 const runs = (cmd, args) => { try { execFileSync(cmd, args, { stdio: 'pipe' }); return true; } catch { return false; } };
 const usrBin = (re) => (existsSync('/usr/bin') ? readdirSync('/usr/bin').filter((f) => re.test(f)).sort().reverse().map((f) => `/usr/bin/${f}`) : []);
@@ -26,7 +27,7 @@ function findWasmLd() {
 }
 
 /** firmware/wasm/`src` built into `to` */
-function build(src, to) {
+function build(src, to, flags = []) {
   const clang = findClang();
   const ld = findWasmLd();
   if (!clang || !ld) throw new Error(`fm1-wasm: needs clang with the wasm32 target (${clang ?? 'none found'}) and wasm-ld (${ld ?? 'none found'}): set CLANG / WASM_LD`);
@@ -38,7 +39,7 @@ function build(src, to) {
     execFileSync(clang, [
       '--target=wasm32', '-O2', '-ffreestanding', '-nostdlib', '-fno-builtin',
       '-Wall', '-Werror', '-Wno-unused-function', '-Wno-incompatible-library-redeclaration',
-      '-c', '-o', obj, resolve(root, 'firmware/wasm', src),
+      ...flags, '-c', '-o', obj, resolve(root, 'firmware/wasm', src),
     ], { stdio: 'inherit' });
     execFileSync(ld, ['--no-entry', '-z', 'stack-size=262144', '-o', wasm, obj], { stdio: 'inherit' });
     renameSync(wasm, to);
@@ -49,9 +50,11 @@ function build(src, to) {
 }
 
 export const buildFm1Wasm = (to = out) => build('fm1_ui.c', to);
+export const buildModern146Wasm = (to = modern146Out) => build('fm1_ui.c', to, ['-DFM1_MODERN146=1']);
 export const buildFm1EngineWasm = (to = engineOut) => build('fm1_engine.c', to);
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   console.log(`wrote ${buildFm1Wasm()}`);
+  console.log(`wrote ${buildModern146Wasm()}`);
   console.log(`wrote ${buildFm1EngineWasm()}`);
 }

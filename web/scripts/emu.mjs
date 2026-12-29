@@ -6,18 +6,18 @@
 //                                      update mode; with the same commit's M1_EMU_MIDI=1 build (EMU_BIN, else
 //                                      matryoshka-emu.bin or emu-midi/matryoshka-emu.bin next to FIRMWARE, else the CI
 //                                      run's matryoshka-emu-midi artifact) also HELLO / INFO and the update handshake
-// FIRMWARE: a matryoshka.bin or a .fwsc; a matryoshka-legacy* file is the LEGACY image, run with its own factory region
-// (matryoshka-factory-legacy.bin) and link build (matryoshka-legacy-emu.bin; D-1962). Without one: build/matryoshka.bin, else the latest firmware CI artifact of
+// FIRMWARE: a .bin or a .fwsc; -legacy and -modern146 images use their own factory regions and link builds.
+// Without one: build/matryoshka.bin, else the latest firmware CI artifact of
 // glvno/matryoshka's main (needs `gh`), else web/public/firmware/matryoshka.fwsc.
 // fm1-live lists its keys when it starts; every MIDI input plays (TRS MIDI IN; USB is not emulated).
 // The window runs fm1-emu's interpreter at 120 MHz (about 1.4x real time on an M1; the firmware needs ~12 % of
 // 240 MHz): its AArch64 JIT renders our engine wrong. M1EMU_JIT=1 uses the JIT at 240 MHz anyway.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireEmulatorSlot } from './emu-slot.mjs';
-import { factoryFor, runEmulatorProcess } from './emu-process.mjs';
+import { factoryFor, imageSuffix, runEmulatorProcess } from './emu-process.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const EMU = join(ROOT, 'tools/emu');
@@ -82,7 +82,7 @@ if (boot) {
   /** the same commit's M1_EMU_MIDI=1 build, for the link checks: given, next to the firmware, else the CI run's */
   const link = (() => {
     if (linkGiven) return resolve(process.cwd(), linkGiven);
-    const twin = basename(fw).startsWith('matryoshka-legacy') ? 'matryoshka-legacy-emu.bin' : 'matryoshka-emu.bin';   // (its image's)
+    const twin = `matryoshka${imageSuffix(fw)}-emu.bin`;
     const near = [join(dirname(fw), twin), join(dirname(fw), 'emu-midi', twin)].find((f) => existsSync(f));
     if (near) return near;
     if (!ciRun) return undefined;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The dev server's Flash tab installs this checkout's firmware, not the packages the app bundles: firmware/matryoshka.json,
-// .fwsc (MODERN's), matryoshka-legacy.json and .fwsc (LEGACY's, D-1962) and the screen font that goes with it (matryoshka-font.bin, #602) are answered with the firmware CI build of the
+// The dev server's Flash tab installs this checkout's firmware, not the packages the app bundles: each layout's .json
+// and .fwsc (D-1962) and their shared screen font (matryoshka-font.bin, #602) come from the firmware CI build of the
 // checked-out commit (scripts/branch-firmware.mjs: never an older firmware), after emu:smoke passed on it (started on the
 // first request, about four minutes; the tab polls); the font is a 404 when the run has none. The published site and
 // `npm run build` are unchanged. MATRYOSHKA_BUNDLED_FIRMWARE=1 npm run dev serves the bundled one.
@@ -33,8 +33,7 @@ export function branchFirmware(): Plugin {
       if (process.env.MATRYOSHKA_BUNDLED_FIRMWARE) return;
       server.middlewares.use(async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
         const path = (req.url ?? '').split('?')[0];
-        // (each image's, D-1962: matryoshka.* MODERN's, matryoshka-legacy.* LEGACY's)
-        const own = /\/firmware\/(matryoshka(?:-legacy)?)\.(json|fwsc)$/.exec(path), stem = own?.[1] ?? 'matryoshka';
+        const own = /\/firmware\/(matryoshka(?:-legacy|-modern146)?)\.(json|fwsc)$/.exec(path), stem = own?.[1] ?? 'matryoshka';
         const isJson = own?.[2] === 'json';
         const isFont = path.endsWith('/firmware/matryoshka-font.bin');
         if (!own && !isFont) return next();
@@ -49,11 +48,11 @@ export function branchFirmware(): Plugin {
             return send(res, 409, 'text/plain', b.error ?? 'no build');
           }
           const dir: string = await download(b.id);
-          // Both images use the same font. A font request must not start a test of the other layout.
+          // The images share a font. A font request must not start a test of another layout.
           if (isFont) {
             const font = join(dir, 'matryoshka-font.bin');
             if (!existsSync(font)) return send(res, 404, 'text/plain', `run ${b.id} has no screen font`);
-            if (![stem, 'matryoshka-legacy'].some(name => smokeState(dir, name) === 'passed'))
+            if (![stem, 'matryoshka-legacy', 'matryoshka-modern146'].some(name => smokeState(dir, name) === 'passed'))
               return send(res, 409, 'text/plain', 'emu:smoke has not passed on this build');
             return send(res, 200, 'application/octet-stream', readFileSync(font));
           }

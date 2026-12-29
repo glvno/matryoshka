@@ -115,6 +115,18 @@ interface Exports {
 export class Fm1Ui {
   private constructor(private x: Exports, private played: KeyPlay[]) {}
 
+  /** The alternate panel has its own compiled bindings and help, but is still MODERN (layout 1). */
+  static async fetch(url: string, modern146: boolean, ev: Fm1Events, signal: AbortSignal): Promise<Fm1Ui> {
+    const res = await fetch(modern146 ? url.replace(/\.wasm$/, '-modern146.wasm') : url, { signal });
+    if (!res.ok) throw new Error(`${res.status}`);
+    const bytes = await res.arrayBuffer();
+    signal.throwIfAborted();
+    const ui = await Fm1Ui.create(bytes, ev);
+    signal.throwIfAborted();
+    if (modern146) ui.setLayout('modern');
+    return ui;
+  }
+
   /** instantiate from the module's bytes (a fetch of fm1-ui.wasm, or a file in tests) */
   static async create(bytes: BufferSource, ev: Fm1Events = {}): Promise<Fm1Ui> {
     let memory: WebAssembly.Memory | null = null;

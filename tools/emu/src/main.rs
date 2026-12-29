@@ -32,7 +32,7 @@
 //! Every command takes --factory FILE, the factory region's image (default: the checkout's
 //! web/public/firmware/matryoshka-factory.bin); it and the firmware headers m1emu checks against are read when it runs,
 //! from the checkout it runs in (repo.rs).
-//! For smoke and roll, --factory matryoshka-factory-legacy.bin selects LEGACY gestures; the default is MODERN.
+//! For smoke and roll, --factory selects LEGACY or MODERN 1.46.1 gestures by filename; the default is MODERN.
 
 mod boot;
 mod cpu;
@@ -93,8 +93,6 @@ fn main() -> ExitCode {
     if let Some(f) = factory {
         repo::set_factory(f.into());
     }
-    // emu_smoke.sh picks the region from the app filename. Use that same choice for the panel and LCD.
-    let modern = !factory.is_some_and(|f| std::path::Path::new(f).ends_with("matryoshka-factory-legacy.bin"));
     match cmd.as_str() {
         "smoke" => {
             let out = opt(&a, "--out").unwrap_or("build/emu/smoke");
@@ -104,9 +102,9 @@ fn main() -> ExitCode {
                 eprintln!("--only needs a smoke part name");
                 return usage();
             }
-            smoke::run(&app, out, levels.as_deref(), a.iter().any(|x| x == "--strict"), modern, only)
+            smoke::run(&app, out, levels.as_deref(), a.iter().any(|x| x == "--strict"), only)
         }
-        "roll" => smoke::roll_probe(&app, opt(&a, "--out").unwrap_or("build/emu/roll"), modern),
+        "roll" => smoke::roll_probe(&app, opt(&a, "--out").unwrap_or("build/emu/roll")),
         "boot" => {
             let link = match opt(&a, "--link").map(std::fs::read).transpose() {
                 Ok(l) => l,

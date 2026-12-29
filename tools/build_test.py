@@ -98,9 +98,9 @@ class ReleaseBuild(unittest.TestCase):
         self.stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
 
     @staticmethod
-    def compile_app(stem, layout):
+    def compile_app(stem, layout_defines):
         # Distinct binaries, carrying the actual version parameters chosen by main() and the image's layout.
-        img = f"{build.VERSION}/{build.FW_VERSION}/{os.environ['M1_EMU_MIDI']}/{layout}".encode()
+        img = f"{build.VERSION}/{build.FW_VERSION}/{os.environ['M1_EMU_MIDI']}/{layout_defines}".encode()
         (build.OUT / f"{stem}.bin").write_bytes(img)
         (build.OUT / f"{stem}.elf").write_bytes(b"elf:" + img)
         return img, None, None, None
@@ -147,7 +147,7 @@ class ReleaseBuild(unittest.TestCase):
         self.assertEqual(before, {p.relative_to(rel): p.read_bytes() for p in rel.rglob("*") if p.is_file()})
         self.assertEqual(build.GEN, bridge / "gen")
         self.assertEqual(build.LDR, bridge / "loader")
-        for stem in ("matryoshka", "matryoshka-legacy"):
+        for stem in ("matryoshka", "matryoshka-modern146", "matryoshka-legacy"):
             shutil.copy(normal / f"{stem}.elf", rel / f"{stem}-1.13.0-app.elf")
             for src, dst in ((f"{stem}.bin", f"{stem}-emu.bin"), (f"{stem}.elf", f"{stem}-emu.elf"),
                              (f"{stem}-1.13.0.json", f"{stem}-emu.json")):
@@ -165,27 +165,29 @@ class ReleaseBuild(unittest.TestCase):
         font = (normal / "matryoshka-1.13.0-font.bin").read_bytes()
         self.assertEqual(record["files"]["font"]["sha256"], hashlib.sha256(font).hexdigest())
 
-    def test_release_carries_both_images_each_with_its_layout(self):
+    def test_release_carries_all_images_each_with_its_layout(self):
         # D-1962: one image per controls layout, built from the same source, each named by its layout
         normal, bridge = self.pair()
         sums = (normal / "SHA256SUMS").read_text()
         apps = {}
-        for lay, stem in (("modern", "matryoshka"), ("legacy", "matryoshka-legacy")):
+        for lay, stem in (("modern", "matryoshka"), ("modern146", "matryoshka-modern146"), ("legacy", "matryoshka-legacy")):
             record = release_manifest.artifacts("1.13.0", normal, bridge, lay)
             side = json.loads((normal / f"{stem}-1.13.0.json").read_text())
             self.assertEqual((record["layout"], side["layout"]), (lay, lay))
-            self.assertEqual(side["factory"], build.LAYOUTS[lay][2])
+            self.assertEqual(side["factory"], stem.replace("matryoshka", "matryoshka-factory") + ".bin")
+            defines = record["shared_build_options"]["defines"]
+            self.assertEqual(defines["FM1_LAYOUT"], "0" if lay == "legacy" else "1")
+            self.assertEqual(defines.get("FM1_MODERN146"), "1" if lay == "modern146" else None)
             apps[lay] = (normal / f"{stem}-1.13.0-app.bin").read_bytes()
-            self.assertTrue(apps[lay].endswith(f"/{build.LAYOUTS[lay][0]}".encode()))
             for name in (f"{stem}-1.13.0.fwsc", f"{stem}-1.13.0-app.bin"):
                 self.assertIn(f"  {name}\n", sums)
-        self.assertNotEqual(apps["modern"], apps["legacy"])
+        self.assertEqual(len(set(apps.values())), 3)
         with self.assertRaisesRegex(ValueError, "not the LEGACY image"):   # (a sidecar of the other image)
             shutil.copy(normal / "matryoshka-1.13.0.json", normal / "matryoshka-legacy-1.13.0.json")
             release_manifest.artifacts("1.13.0", normal, bridge, "legacy")
 
     def test_release_refuses_one_layout(self):
-        for env in ({"FM1_LAYOUT": "modern"}, {"FM1_LAYOUT": "legacy"}):
+        for env in ({"FM1_LAYOUT": "modern"}, {"FM1_LAYOUT": "modern146"}, {"FM1_LAYOUT": "legacy"}):
             target = self.root / env["FM1_LAYOUT"]
             with self.subTest(**env), patch.dict(os.environ, env), self.assertRaises(SystemExit):
                 self.run_build(target)

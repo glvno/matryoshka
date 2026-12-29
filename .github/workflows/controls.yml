@@ -59,7 +59,9 @@ jobs:
       - name: Require the current MODERN proof with no problems
         if: inputs.mode == 'rc'
         working-directory: web
-        run: npm run chart-join -- --verify
+        run: |
+          npm run chart-join -- --verify
+          MODERN146=1 npm run chart-join -- --verify
       - name: Replay previous failures and try representative panel inputs
         run: npm --prefix web run chart-quick -- --representative
       - name: Exercise the panel on the host

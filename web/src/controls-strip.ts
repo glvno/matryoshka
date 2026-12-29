@@ -14,7 +14,7 @@
 // "+N more" toggle; the choice is remembered per viewer.
 import { kindOf, mainOf, switches } from './buttons';
 import {
-  BUTTON_ID, CONDITIONS, doesText, gestureSpec, HELP_STATE_NAME, knobParts, HELP_STATES, sheetRows, stateRows, stateTitle, stripDoes,
+  BUTTON_ID, CONDITIONS, doesText, gestureSpec, HELP_STATE_NAME, knobParts, HELP_STATES, modern146, sheetRows, stateRows, stateTitle, stripDoes,
   type Button, type Condition, type ControlRow, type HelpState, type LayoutKey,
 } from './controls';
 import { buttonLabel } from './modules';
@@ -123,11 +123,8 @@ export function knobsOnlyHeld(s: HelpState, l: LayoutKey = 'classic'): boolean {
 export function stripView(p: StripInput, patch: StripPatch | null = null, l: LayoutKey = 'classic'): StripView {
   const state = HELP_STATES[p.state] ?? 'device';
   const holds = (r: ControlRow): boolean => conditionHolds(r.when, p.conditions);
-  const tab = (t: 'state' | 'everywhere'): StripRow[] =>
-    sheetRows(state, t, false, l).flatMap((r): StripRow[] => (!('gesture' in r) ? patch?.buttons ?? [] : holds(r) ? [r] : []));
-  const ownAll = tab('state');
-  const own = ownAll.filter(isControl);
-  const everywhere = tab('everywhere').filter(isControl);
+  const tab = (t: 'state' | 'everywhere', all = false): StripRow[] =>
+    sheetRows(state, t, all, l).flatMap((r): StripRow[] => (!('gesture' in r) ? patch?.buttons ?? [] : holds(r) ? [r] : []));
   const base = { state, name: HELP_STATE_NAME[state], title: stateTitle(state, l) };
   const split = (rows: StripRow[]): { rows: StripRow[]; more: StripRow[] } => ({ rows: rows.slice(0, SHEET_ROWS), more: rows.slice(SHEET_ROWS) });
   // on a device page: the names of the rows K1..K4 turn on the page in focus (unknown without the patch)
@@ -135,10 +132,20 @@ export function stripView(p: StripInput, patch: StripPatch | null = null, l: Lay
   const pageKnobs = names ? ([0, 1, 2, 3].map((k) => names[k] ?? '') as [string, string, string, string]) : null;
   // a held step first, then the buttons held: the first whose rows this state lists
   const candidates: Modifier[] = [...(p.stepHeld ? ['step' as const] : []), ...heldButtons(p.held)];
+  // MODERN's sheet summarizes each layer in one line. While held, show the combinations themselves.
+  const held = candidates.length > 0 && l === 'modern';
+  let ownAll = tab('state', held), allEverywhere = tab('everywhere', held);
   for (const m of candidates) {
-    const rows = [...own, ...everywhere].filter((r) => usesModifier(r, m));
+    const matches = (r: StripRow): r is ControlRow => isControl(r) && r.listed !== false && usesModifier(r, m);
+    const rows = ownAll.filter(matches);
+    for (const r of allEverywhere) if (matches(r)) rows.push(r);
     if (rows.length) return { ...base, held: m, ...split(rows), everywhere: [], knobs: pageKnobs ?? knobsOf(rows, state) };
   }
+  if (held) {
+    ownAll = tab('state');
+    allEverywhere = tab('everywhere');
+  }
+  const own = ownAll.filter(isControl), everywhere = allEverywhere.filter(isControl);
   const knobs = pageKnobs ?? (p.stepHeld || knobsOnlyHeld(state, l) ? null : knobsOf(own.filter((r) => !r.gesture.hold), state));
   return { ...base, held: null, ...split(ownAll), everywhere, knobs };
 }
@@ -251,7 +258,7 @@ export class ControlsStrip {
     this.redraw = () => this.draw(p, source, patch, l);
     const v = stripView(p, patch, l);
     this.el.dataset.layout = l;
-    const key = JSON.stringify([source, l, v.state, v.held, v.rows.map((r) => r.id), v.more.map((r) => r.id), v.everywhere.map((r) => r.id),
+    const key = JSON.stringify([source, l, l === 'modern' && modern146, v.state, v.held, v.rows.map((r) => r.id), v.more.map((r) => r.id), v.everywhere.map((r) => r.id),
       v.knobs, patch?.buttons.map((b) => b.does), this.expanded]);
     this.el.hidden = false;
     if (key === this.last) return;

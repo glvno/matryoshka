@@ -1,10 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
 /* MODERN, included by panel.c. The held key belongs to the gesture through its release,
- * even if ENV is let go first or the change replaces the whole patch. */
+ * even if the track button is let go first or the change replaces the whole patch. */
 #define HELP_TRACK 4u
 static uint32_t mt_keys_taken, mt_clear_at;
-static uint8_t mt_frame_used;                       /* keys are scanned before button edges */
+/* Keys are scanned before button edges. PLAY and SEQ are above bit 7. */
+#ifdef FM1_MODERN146
+static uint16_t mt_frame_used;
+#else
+static uint8_t mt_frame_used;
+#endif
 static int8_t mt_request = -1, mt_delete_key, mt_turn_key = -1;
 
 static int mt_focus_key(void)
@@ -69,7 +74,7 @@ static void mt_instrument_turn(int32_t delta)
         mt_stop_turn();
         ui_msg("STOP BEFORE SWAPPING", 1200);
     } else if (key < 0)
-        ui_msg("ENV + BLACK: ADD TRACK", 1200);
+        ui_msg(MSG_TRACK_BTN " + BLACK: ADD TRACK", 1200);
     else {
         mt_turn_key = (int8_t)key;
         mt_turn(delta);
@@ -115,7 +120,7 @@ static int mt_panel_tone(int32_t delta)
     }
     int d = mt_tone_device();
     if (d < 0 && mt_current() >= 0) {
-        ui_msg("ENV + PRESET: INSTRUMENT", 1500);
+        ui_msg(MSG_INSTRUMENT_M, 1500);
         return 1;
     }
     int result = mt_tone_step((uint32_t)d, delta);

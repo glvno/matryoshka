@@ -11,6 +11,7 @@
 // A drum grid's white key plays a row only where its map repeats its rows (@repeat), else it is silent and joins nothing
 // (D-805). A tie that brings a held note round onto its own step (a drone, D-819) needs the pattern's length in LFO
 // presses: the chart's chord stays held.
+import { MODERN146 } from '../../../modern146.ts';
 import { and, not, or } from '../../bindings.ts';
 import type { Guard, Region, Transition } from '../../format.ts';
 import { cancelClear } from '../clear.ts';
@@ -93,6 +94,7 @@ export function steprec(a: Alphabet): Slice {
     regions: [SRUN, CLEAR, HOLD, ...keyRegions],
     defs: {
       'cond.sr': ON, 'cond.sr_roll': and(ON, '!@drum'), 'cond.sr_mapless': and(ON, '!@drum'), 'cond.step_on': ON, 'cond.module': ON,
+      ...(MODERN146 ? { 'cond.drum': and(ON, '@drum'), 'hasLayer:ENV': ON } : {}),
       'cond.roll': and(ON, '!@drum'), 'cond.undo': ON,
       'cond.sr_chord': and(ON, chord, '#sem.lfoTie'),
       'sem.srChord': and(ON, chord),

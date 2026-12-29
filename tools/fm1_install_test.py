@@ -1217,11 +1217,13 @@ class ControlsImages(RigFakes, unittest.TestCase):
         import shutil
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d)
-        for stem, lay in (("matryoshka", "modern"), ("matryoshka-legacy", "legacy")):
+        shutil.copy(fi.FONT_BIN, self.d)
+        for stem, lay, fact in (("matryoshka", "modern", "matryoshka-factory.bin"),
+                                ("matryoshka-legacy", "legacy", "matryoshka-factory-legacy.bin"),
+                                ("matryoshka-modern146", "modern146", "matryoshka-factory-modern146.bin")):
             shutil.copy(OURS, os.path.join(self.d, stem + ".fwsc"))
-            fact = "matryoshka-factory.bin" if lay == "modern" else "matryoshka-factory-legacy.bin"
             with open(os.path.join(self.d, stem + ".json"), "w") as f:
-                json.dump({"layout": lay, "factory": fact}, f)
+                json.dump({**fi.package_meta(OURS), "layout": lay, "factory": fact}, f)
             with open(os.path.join(self.d, fact), "wb") as f:
                 f.write(lay.encode())
         self.old_bundle, fi.BUNDLE = fi.BUNDLE, self.d
@@ -1234,8 +1236,15 @@ class ControlsImages(RigFakes, unittest.TestCase):
         import io
         usb = self.usb((RIG, identity, MARK))
         buf, got = io.StringIO(), []
-        code = fi.main([*args, "--rig", "--yes"], backend=self.backend(usb), out=buf,
-                       factory=lambda a, out: got.append(open(a.factory_bin, "rb").read().decode() if a.factory_bin else "today's"),
+
+        def factory(a, out):
+            if not a.factory_bin:
+                got.append("today's")
+                return
+            with open(a.factory_bin) as f:
+                got.append(f.read())
+
+        code = fi.main([*args, "--rig", "--yes"], backend=self.backend(usb), out=buf, factory=factory,
                        font_step=lambda a, out, img: None)
         return code, buf.getvalue(), got
 
@@ -1246,6 +1255,32 @@ class ControlsImages(RigFakes, unittest.TestCase):
         code, out, got = self.install("FM-1_7014400", "--controls", "new")
         self.assertEqual((code, got), (0, ["modern"]), out)
         self.assertIn(os.path.join(self.d, "matryoshka.fwsc"), out)
+
+    def test_modern146_is_explicit_and_uses_the_shared_font_and_its_own_factory(self):
+        pkg = os.path.join(self.d, "matryoshka-modern146.fwsc")
+        side = fi.package_meta(pkg)
+        del side["factory"]  # the editor's sidecars can omit this field
+        with open(os.path.splitext(pkg)[0] + ".json", "w") as f:
+            json.dump(side, f)
+        code, out, got = self.install("FM-1_015")
+        self.assertEqual((code, got), (0, ["modern"]), out)
+        code, out, got = self.install("FM-1_7014601", "--controls", "modern146")
+        self.assertEqual((code, got), (0, ["modern146"]), out)
+        self.assertIn(pkg, out)
+        self.assertIn(os.path.join(self.d, "matryoshka-font.bin"), out)
+
+    def test_modern146_never_falls_back_to_modern(self):
+        pkg = os.path.join(self.d, "matryoshka-modern146.fwsc")
+        code, out, got = self.install("FM-1_7014601", pkg, "--controls", "new")
+        self.assertEqual((code, got, self.installed), (fi.EXIT["usage"], [], []), out)
+        side = fi.package_meta(pkg)
+        for mismatch in (dict(factory="matryoshka-factory.bin"), dict(sha256="stale"), dict(layout="unknown")):
+            with open(os.path.splitext(pkg)[0] + ".json", "w") as f:
+                json.dump({**side, **mismatch}, f)
+            code, out, got = self.install("FM-1_7014601", pkg)
+            self.assertEqual((code, got, self.installed), (fi.EXIT["badpkg"], [], []), out)
+        code, out, got = self.install("FM-1_7014601", "--controls", "modern146")
+        self.assertEqual((code, got, self.installed), (fi.EXIT["usage"], [], []), out)
 
     def test_a_package_of_the_other_layout_is_refused(self):
         code, out, got = self.install("FM-1_7014400", os.path.join(self.d, "matryoshka.fwsc"), "--controls", "legacy")

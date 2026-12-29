@@ -98,6 +98,8 @@ const FM1_MIN_H = 360;
 export class Fm1View {
   ui: Fm1Ui | null = null;
   private loading: Promise<Fm1Ui | null> | null = null;
+  private modern146 = false;
+  private request = new AbortController();
   private frame = 0;
   private t0 = performance.now();
   private ctx: CanvasRenderingContext2D;
@@ -195,6 +197,32 @@ export class Fm1View {
     ro.observe(e);
   }
 
+  /** Follow the connected FM-1's compiled shortcuts. Before first use, only remember which module to load. */
+  setModern146(enabled: boolean): void {
+    if (enabled === this.modern146) return;
+    this.modern146 = enabled;
+    if (!this.loading) return;
+
+    this.request.abort();
+    this.request = new AbortController();
+    cancelAnimationFrame(this.frame);
+    clearInterval(this.farTimer);
+    this.farTimer = 0;
+    this.farHeld.clear();
+    this.held.clear();
+    this.latched.clear();
+    for (const el of this.btnEls.values()) el.classList.remove('latched', 'down', 'lit', 'dim', 'mid', 'breath');
+    for (const el of this.keyEls.values()) el.classList.remove('down', 'lit', 'dim', 'mid');
+    if (this.ui) this.host.buttonNotes?.(this.ui.keys(0));
+    this.ui = null;
+    this.loading = null;
+    this.t0 = performance.now();
+    this.message(null);
+    this.ctx.clearRect(0, 0, 240, 240);
+    if (this.shown) void this.show();
+    else void this.ensure();
+  }
+
   /** the module, loaded if it is not yet (following an FM-1 needs it while this tab is hidden too) */
   ready(): Promise<Fm1Ui | null> { return this.ensure(); }
 
@@ -276,9 +304,9 @@ export class Fm1View {
   async show(): Promise<void> {
     this.el.hidden = false;
     const ui = await this.ensure();
-    if (!ui || this.el.hidden) return;
+    if (!ui || this.ui !== ui || this.el.hidden) return;
     const step = (): void => {
-      if (this.el.hidden) return;
+      if (this.ui !== ui || this.el.hidden) return;
       ui.tick(performance.now() - this.t0);
       if (ui.takeDirty()) this.paint();
       this.paintLeds();
@@ -370,14 +398,15 @@ export class Fm1View {
 
   private ensure(): Promise<Fm1Ui | null> {
     this.loading ??= (async () => {
+      const { signal } = this.request;
       try {
-        const res = await fetch(this.wasmUrl);
-        if (!res.ok) throw new Error(`${res.status}`);
-        this.ui = await Fm1Ui.create(await res.arrayBuffer(), this.host);
-        this.onReady(this.ui);
-        return this.ui;
+        const ui = await Fm1Ui.fetch(this.wasmUrl, this.modern146, this.host, signal);
+        if (signal.aborted) return null;
+        this.ui = ui;
+        this.onReady(ui);
+        return ui;
       } catch (e) {
-        this.message(`The FM-1 emulator is not built (${(e as Error).message}): run npm run fm1-wasm in web/.`);
+        if (!signal.aborted) this.message(`The FM-1 emulator is not built (${(e as Error).message}): run npm run fm1-wasm in web/.`);
         return null;
       }
     })();

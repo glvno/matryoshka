@@ -25,6 +25,18 @@
       "radio": 3
     },
     {
+      "file": "matryoshka-factory-modern146.bin",
+      "version": 36,
+      "set": "7af091",
+      "layout": 7,
+      "format": 82,
+      "bytes": 73282,
+      "help": [
+        "de749ff1"
+      ],
+      "radio": 3
+    },
+    {
       "file": "factory/matryoshka-factory-v19-1072eb.bin",
       "version": 19,
       "set": "1072eb",

@@ -7,7 +7,7 @@ import { openDeviceSettings } from './device-settings';
 import { openMasterEq } from './master-eq';
 import { MPE_MODES, type MpeMode } from './mpe-input';
 import { renderFm1Help } from './controls-help';
-import type { LayoutKey } from './controls';
+import { setModern146, type LayoutKey } from './controls';
 import { ControlsStrip, stripPatch, type StripPatch } from './controls-strip';
 import { addUserPreset, capturePreset, deletePreset, exportPresets, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, sameName, userPresets, type Preset } from './device-presets';
 import { fm1EntryName, presetEngines, presetsSaved, soundName } from './snapshot-presets';
@@ -576,7 +576,8 @@ device.onEvent = (e) => {
   }
   if (e.kind === 'keys') {   // a key edge the FM-1's panel took (#549): through the copy too, as the FM-1 took it
     if (!panelReported()) return;
-    void emu.ready().then(() => {
+    void emu.ready().then((ui) => {
+      if (!ui || ui !== emu.ui) return;
       fromDevice = true;     // (what the copy does with it is the FM-1's: its track edits come as TRACK_NOW, fm1Event)
       try {
         // (while the keys reach a Harmonizer the browser engine plays what the copy played, not the FM-1's notes: #1053)
@@ -1257,7 +1258,13 @@ const emu = new Fm1View($('fm1-view'), `${import.meta.env.BASE_URL}fm1-ui.wasm`,
   master: (v) => { emuLevel = v; host.setMaster(v); try { localStorage.setItem(MASTER_KEY, String(v)); } catch { /* private mode */ } },
   used: () => { if (!host.running) void startAudio(); },
 }, panelReported, queueEmu), emuMaster);
-emu.onReady = () => { emu.ui?.setLayout(fm1Layout() ?? emuLayout); emuLoad(); };
+emu.onReady = () => {
+  emu.ui?.setLayout(fm1Layout() ?? emuLayout);
+  emuFresh = true;
+  emuLoaded = '';
+  emuLoad();
+  renderPalette();
+};
 // the controls strip under the emulated FM-1 (#554): the connected FM-1's panel state while it reports it (GUIDE_NOW,
 // feature bit 18), else the Emu view's copy's (older firmware, or no FM-1)
 const controlsStrip = new ControlsStrip();
@@ -1275,8 +1282,16 @@ const fm1Layout = (): LayoutKey | null | undefined => (device.connected ? device
 /** the layout the ? card shows: the connected FM-1's, else the Emu FM-1's */
 const shownLayout = (): LayoutKey => { const f = fm1Layout(); return f === undefined ? emu.ui?.layout ?? emuLayout : f ?? 'classic'; };
 let helpLayout: LayoutKey | null = null;
+let earlierShortcuts = false;
 function showLayout(): void {
   const f = fm1Layout();
+  const earlier = f === 'modern' && !!device.info?.modern146;
+  if (earlier !== earlierShortcuts) {
+    earlierShortcuts = earlier;
+    setModern146(earlier);
+    emu.setModern146(earlier);
+    helpLayout = null;
+  }
   if (f && emu.ui && emu.ui.layout !== f) emu.ui.setLayout(f);   // (the copy follows the FM-1's)
   const own = f === undefined ? emu.ui?.layout : null;
   if (own && own !== emuLayout) {   // (CONTROLS turned on the Emu FM-1 itself: kept as its choice)
@@ -1287,6 +1302,7 @@ function showLayout(): void {
   layoutSel.value = l;
   $('layout-note').textContent = `${f !== undefined ? 'Your FM-1’s controls. Each layout has its own firmware: choosing the other one opens Install firmware to install it, which takes about 2 minutes and keeps your patches, the palette and the settings. The Emu FM-1 follows the FM-1.'
     : 'The Emu FM-1’s controls, kept in this browser. With an FM-1 connected, this shows its controls and switches them by installing the other layout’s firmware.'} LEGACY is the controls of Matryoshka 1.44; MODERN gives each button one job and puts the rest on the layers a held button shows. The controls strip and the ? card’s On the FM-1 follow it.`;
+  if (earlier) $('layout-note').textContent = 'Your FM-1 uses MODERN with 1.46.1 shortcuts. To switch to the current MODERN shortcuts, open Install firmware and leave both controls boxes unticked.';
   if (l === helpLayout) return;
   helpLayout = l;
   renderFm1Help($('help-fm1'), l);   // (the FM-1's controls, from the controls table: controls.ts, #553)
@@ -4505,7 +4521,10 @@ let fm1PlayHeld = false;
 const PANEL_OF_ID = new Map<number, number>(PANEL_BUTTONS.map((b, i) => [BUTTONS[b as keyof typeof BUTTONS], i]));
 mirror.onInput = (i) => void mirrorInput(i);
 async function mirrorInput(i: PanelInput): Promise<void> {
-  if (i.t === 'button' || i.t === 'enc') await emu.ready();   // (the panel logic: loaded even while the FM-1 tab is hidden)
+  if (i.t === 'button' || i.t === 'enc') {
+    const ui = await emu.ready();
+    if (!ui || ui !== emu.ui) return;
+  }
   fromDevice = true;
   try {
     switch (i.t) {
@@ -5719,7 +5738,7 @@ if (import.meta.env.DEV) {
       uploadPending: linkBusy(),
       // the controls layout (#552, the MODERN scenarios): the FM-1's as INFO says it (null: not said), FM-1 & MIDI's choice,
       // the ? card's and the controls strip's
-      layout: { fm1: device.info?.layout ?? null, chosen: layoutSel.value, help: helpLayout, strip: controlsStrip.el.dataset.layout ?? null },
+      layout: { fm1: device.info?.layout ?? null, chosen: layoutSel.value, help: helpLayout, strip: controlsStrip.el.dataset.layout ?? null, earlierShortcuts },
       // the factory sounds (D-1503, the scenario factoryOffer): the pinned banner's text (null: hidden), FM-1 & MIDI's line and its button
       factory: { banner: factoryBanner.shown ? factoryBanner.text : null, line: $('dev-factory-text').textContent, action: $('dev-factory-btn').hidden ? null : $('dev-factory-btn').textContent, busy: factoryBusy },
       // the FM-1's presets made on older versions (Q16, the scenario updatePalette): the pinned banner's text (null:

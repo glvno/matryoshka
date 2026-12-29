@@ -17,7 +17,7 @@
  * state (help_follow): rows that do not apply to the device in focus, the patch or the tab are left out (their condition,
  * hc_<name> below), and a patch button is listed by its job in the loaded patch. The quick start's rows are its own. */
 
-#include "controls.h"
+#include "panel_controls.h"
 
 #define HELP_SHEET 1u
 #define HELP_QUICK 2u
@@ -470,9 +470,9 @@ static void help_quick_draw(void)
     static const char *const RL[2][7] = {{"n:SELECT~devices", "n:ALGO~device pages", "n:PRESET~device presets",
                                           "k:HOME|t:+|n:PRESET~patches", "k:PLAY|t:+|n:PRESET~tempo", "c:1234~adjust values",
                                           "k:SEQ|t:+|k:GLO~undo"},
-                                         {"n:SELECT~devices", "n:ALGO~device pages", "k:ENV|t:+ black key~track",
-                                          "k:ENV|t:+|n:PRESET~instrument", "n:PRESET~track presets",
-                                          "k:GLO|t:+|n:PRESET~patches", "c:1234~adjust values"}};
+                                         {"n:SELECT~devices", "n:ALGO~device pages", "k:" MSG_TRACK_BTN "|t:+ black key~track",
+                                          "k:" MSG_TRACK_BTN "|t:+|n:PRESET~instrument", "n:PRESET~track presets",
+                                          "k:" MSG_PATCH_BTN "|t:+|n:PRESET~patches", "c:1234~adjust values"}};
     const char *const *R = RL[CTL_LAYOUT];
     static const char *const F[6] = {"HOME", " dismiss    ", "HOME", "+", "SAVE", " forever"};
     static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};

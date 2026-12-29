@@ -136,38 +136,41 @@ jobs:
         working-directory: web
         run: |
           npm run export-defs
-          git diff --exit-code ../firmware/src/defs.h ../firmware/src/presets.h ../firmware/src/factory_tier.h ../firmware/src/controls.h ../firmware/src/aot_gen.h ../firmware/test/factory_region.h ../firmware/test/choice_names.h public/firmware/matryoshka-factory.bin public/firmware/matryoshka-factory-legacy.bin public/firmware/factory-sets.json ../README.md || { echo "::error::defs.h / presets.h / factory_tier.h / controls.h / aot_gen.h / test/factory_region.h / test/choice_names.h / the factory regions' images and manifest / the README's controls are stale: run 'npm run export-defs' and commit"; exit 1; }
+          git ls-files --error-unmatch ../firmware/src/controls146.h public/firmware/matryoshka-factory-modern146.bin ../firmware/test/factory_region146.h
+          git diff --exit-code ../firmware/src/defs.h ../firmware/src/presets.h ../firmware/src/factory_tier.h ../firmware/src/controls.h ../firmware/src/controls146.h ../firmware/src/aot_gen.h ../firmware/test/factory_region.h ../firmware/test/factory_region146.h ../firmware/test/choice_names.h public/firmware/matryoshka-factory.bin public/firmware/matryoshka-factory-legacy.bin public/firmware/matryoshka-factory-modern146.bin public/firmware/factory-sets.json ../README.md || { echo "::error::defs.h / presets.h / factory_tier.h / controls.h / aot_gen.h / test/factory_region.h / test/choice_names.h / the factory regions' images and manifest / the README's controls are stale: run 'npm run export-defs' and commit"; exit 1; }
       - name: the screen type and the font area's image are current (#602)
         run: |
           python3 tools/gen_font.py
           git diff --exit-code firmware/src/font_bc.h firmware/src/font_area.bin || { echo "::error::font_bc.h / the font area's image are stale: run 'python3 tools/gen_font.py' and commit"; exit 1; }
-      # D-1962, D-1780: one image per controls layout, MODERN (matryoshka.*) and LEGACY (matryoshka-legacy.*), from the
+      # D-1962, D-1780: one image per controls layout, from the
       # same source, each with its own build checks and log (the budget report measures each)
-      - name: build both images, no warnings, pool headroom >= 8 KB
+      - name: build all three images, no warnings, pool headroom >= 8 KB
         run: |
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
           mkdir -p build
-          for lay in modern legacy; do
-            log=build/build.log; if [ "$lay" = legacy ]; then log=build/build-legacy.log; fi
+          for lay in modern modern146 legacy; do
+            log=build/build.log; if [ "$lay" != modern ]; then log="build/build-$lay.log"; fi
             python3 tools/build.py --layout "$lay" 2>&1 | tee "$log"
             test "${PIPESTATUS[0]}" -eq 0
             if grep -E "warning:" "$log" | grep -v "SDK .* differs"; then echo "::error::compiler warnings ($lay)"; exit 1; fi
           done
-          cp web/public/firmware/matryoshka-factory.bin web/public/firmware/matryoshka-factory-legacy.bin build/
+          cp web/public/firmware/matryoshka-factory.bin web/public/firmware/matryoshka-factory-modern146.bin web/public/firmware/matryoshka-factory-legacy.bin build/
       - name: test the update path with each built package
         run: |
-          for pkg in build/matryoshka.fwsc build/matryoshka-legacy.fwsc; do
+          for pkg in build/matryoshka.fwsc build/matryoshka-modern146.fwsc build/matryoshka-legacy.fwsc; do
             FM1_EXPANDED_FWSC="$pkg" sh tools/ota_test.sh
           done
       - name: each image's space for the budget report (tools/budget_report.py, D-1195)
         run: |
           python3 tools/budget_report.py measure --out build/budget.json
+          python3 tools/budget_report.py measure --log build/build-modern146.log --factory build/matryoshka-factory-modern146.bin --out build/budget-modern146.json
           python3 tools/budget_report.py measure --log build/build-legacy.log --factory build/matryoshka-factory-legacy.bin --out build/budget-legacy.json
       - uses: actions/upload-artifact@v4
         with:
           name: matryoshka-budget
           path: |
             build/budget.json
+            build/budget-modern146.json
             build/budget-legacy.json
           if-no-files-found: error
       - name: Host checks selected for this scope
@@ -179,11 +182,15 @@ jobs:
             build/matryoshka.fwsc
             build/matryoshka.json
             build/matryoshka.bin
+            build/matryoshka-modern146.fwsc
             build/matryoshka-legacy.fwsc
+            build/matryoshka-modern146.json
             build/matryoshka-legacy.json
+            build/matryoshka-modern146.bin
             build/matryoshka-legacy.bin
             build/matryoshka-font.bin
             build/matryoshka-factory.bin
+            build/matryoshka-factory-modern146.bin
             build/matryoshka-factory-legacy.bin
             build/ui-preview.png
           if-no-files-found: error
@@ -193,18 +200,20 @@ jobs:
           path: |
             build/matryoshka.elf
             build/matryoshka.dis
+            build/matryoshka-modern146.elf
             build/matryoshka-legacy.elf
+            build/matryoshka-modern146.dis
             build/matryoshka-legacy.dis
           if-no-files-found: error
-      - name: the emulator bridge's build of both images (M1_EMU_MIDI=1, never installed; docs/EMULATOR.md, #290)
+      - name: the emulator bridge's build of all three images (M1_EMU_MIDI=1, never installed; docs/EMULATOR.md, #290)
         run: |
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
-          sha256sum build/matryoshka.bin build/matryoshka-legacy.bin | tee build/normal.sha256
+          sha256sum build/matryoshka.bin build/matryoshka-modern146.bin build/matryoshka-legacy.bin | tee build/normal.sha256
           M1_EMU_MIDI=1 python3 tools/build.py --out-dir build/bridge 2>&1 | tee build/build-emu.log
           test "${PIPESTATUS[0]}" -eq 0
           if grep -E "warning:" build/build-emu.log | grep -v "SDK .* differs"; then echo "::error::compiler warnings (M1_EMU_MIDI=1)"; exit 1; fi
           mkdir -p build/emu-midi
-          for stem in matryoshka matryoshka-legacy; do
+          for stem in matryoshka matryoshka-modern146 matryoshka-legacy; do
             cp "build/bridge/$stem.bin" "build/emu-midi/$stem-emu.bin"
             cp "build/bridge/$stem.elf" "build/emu-midi/$stem-emu.elf"
           done
@@ -274,10 +283,10 @@ jobs:
       - name: the report
         if: steps.measure.outcome == 'success'
         run: |   # (each image against the same budget, D-1962; main's LEGACY column once main has budget-legacy.json)
-          for img in "" -legacy; do
+          for img in "" -modern146 -legacy; do
             python3 tools/budget_report.py report --current "build/budget$img.json" --main "build/main/budget$img.json" --out "build/budget$img.part"
           done
-          { echo '#### MODERN image (matryoshka.fwsc)'; cat build/budget.part; echo; echo '#### LEGACY image (matryoshka-legacy.fwsc)'; cat build/budget-legacy.part; } > build/budget.md
+          { echo '#### MODERN image (matryoshka.fwsc)'; cat build/budget.part; echo; echo '#### MODERN with 1.46.1 shortcuts (matryoshka-modern146.fwsc)'; cat build/budget-modern146.part; echo; echo '#### LEGACY image (matryoshka-legacy.fwsc)'; cat build/budget-legacy.part; } > build/budget.md
           cat build/budget.md >> "$GITHUB_STEP_SUMMARY"
       - name: the pull request's budget comment
         if: github.event_name == 'pull_request' && steps.measure.outcome == 'success'
@@ -301,7 +310,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [matryoshka, matryoshka-legacy]
+        image: [matryoshka, matryoshka-modern146, matryoshka-legacy]
     environment: emulator   # D-1195: waits for the owner's approval; skipped (passing) when `changes` leaves it out
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -364,7 +373,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4]
-        image: [matryoshka, matryoshka-legacy]
+        image: [matryoshka, matryoshka-modern146, matryoshka-legacy]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -434,7 +443,7 @@ jobs:
           print('### Emulator scenarios on this run\'s bytes (D-1195)\n')
           print('| part | scenarios | checks | failed | wall |\n|---|--:|--:|--:|--:|')
           fails, times, ran = [], {}, 0
-          parts = [f'{image}-{k}' for image in ['matryoshka', 'matryoshka-legacy'] for k in range(1, int(os.environ['PARTS']) + 1)]
+          parts = [f'{image}-{k}' for image in ['matryoshka', 'matryoshka-modern146', 'matryoshka-legacy'] for k in range(1, int(os.environ['PARTS']) + 1)]
           for k in parts:
               d = pathlib.Path(f'parts/emu-scenarios-{k}')
               if not (d / 'timings.json').is_file():
@@ -522,7 +531,7 @@ jobs:
             env "$@" python3 tools/build.py --out-dir "build/fpu-out/$name" 2>&1 | tee "build/fpu-logs/$name.log"
             if grep -E "warning:" "build/fpu-logs/$name.log" | grep -v "SDK .* differs"; then echo "::error::compiler warnings ($name)"; exit 1; fi
             mkdir -p "build/fpu/$name"
-            cp build/fpu-out/$name/matryoshka.{bin,fwsc,json,elf,dis} "build/fpu/$name/"
+            cp "build/fpu-out/$name/matryoshka".{bin,fwsc,json,elf,dis} "build/fpu/$name/"
             if [ "$twin" = 1 ]; then
               env "$@" M1_EMU_MIDI=1 python3 tools/build.py --out-dir "build/fpu-out/$name-emu" 2>&1 | tee "build/fpu-logs/$name-emu.log"
               if grep -E "warning:" "build/fpu-logs/$name-emu.log" | grep -v "SDK .* differs"; then echo "::error::compiler warnings ($name, M1_EMU_MIDI=1)"; exit 1; fi

@@ -15,7 +15,7 @@
  *
  * The state is plain bytes the main loop writes. */
 
-#include "controls.h"                              /* the controls table (web/src/controls.ts, #553): the hint line */
+#include "panel_controls.h"
 
 #ifndef FELUCCA_VERSION
 #define FELUCCA_VERSION "v?"

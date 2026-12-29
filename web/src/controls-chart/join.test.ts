@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest';
 import { join, unreached, type JoinPart } from './join.ts';
 import { compile, step, withStates, type Region, type Transition } from './format.ts';
+import { PALETTE_BUTTON } from '../controls.ts';
 import { GROUPS, joinParts } from './modern/modern.ts';
 
 // Turning K reaches B before a HOME tap reaches exactly the same configuration. B's entry rules
@@ -73,7 +74,7 @@ it('a second palette tap over a running page cancels the wait instead of startin
   const k = compile(joinParts('tempo').find((p) => p.id === 'S1')!.chart, { askToSave: true });
   let c = withStates(k, k.init, { transport: 'running' });
   for (const effect of ['pal_wait', 'pal_cancel']) {
-    for (const e of ['press GLO', 'down B1', 'release GLO', 'up B1']) {
+    for (const e of [`press ${PALETTE_BUTTON}`, 'down B1', `release ${PALETTE_BUTTON}`, 'up B1']) {
       const r = step(k, c, k.eventIx.get(e)!);
       expect(r.exit).toBeNull();
       if (e === 'up B1') expect(r.effects.map((i) => k.effects[i].id)).toContain(effect);

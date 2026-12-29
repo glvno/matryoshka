@@ -19,7 +19,7 @@ import { bankCandidates, knownCopy } from './bank';
 import { backupFile } from './migrate';
 import { savePatch } from './saved';
 import { bufferAllocation } from './signal-buffers';
-import { IMAGE_STEM, LEGACY_LABEL, LEGACY_NOTE, legacyByDefault, type ImageLayout } from './install-layout';
+import { IMAGE_NAME, IMAGE_STEM, LEGACY_LABEL, LEGACY_NOTE, MODERN_NOTE, factoryFile, legacyByDefault, type ImageLayout } from './install-layout';
 
 /** the Install panel's factory sounds box (#915): ticked by default; unticked, this warning shows */
 export const FACTORY_LABEL = ' Install factory instruments and presets (recommended)';
@@ -250,12 +250,13 @@ async function readPatList(link: { send(b: Uint8Array): boolean; read(ms: number
 }
 
 /** a firmware package that comes with this copy of the app (web/public/firmware, made by `npm run firmware`): one per
- *  controls layout (D-1962), matryoshka.json the new layout's, matryoshka-legacy.json LEGACY's */
+ *  controls layout (D-1962, install-layout.ts) */
 interface Bundle {
   version: string;
   product: string;
   /** its controls layout (tools/build.py's sidecar; absent from a package from before the two images) */
   layout?: ImageLayout;
+  factory?: string;
   /** its package's file in ./firmware/ (loadBundles) */
   file: string;
   size: number;
@@ -271,7 +272,7 @@ interface Bundle {
   font?: number;
 }
 
-type PackageInfo = Pick<Bundle, 'sha256' | 'product' | 'size' | 'font'>;
+type PackageInfo = Pick<Bundle, 'sha256' | 'product' | 'size' | 'font' | 'layout' | 'factory'>;
 
 /** A sidecar identifies the package by digest, not by file name or version. The build writes hex, the site a number. */
 export async function checkPackageFiles(raw: Uint8Array, side: PackageInfo | undefined, fontImage: Uint8Array | null) {
@@ -281,6 +282,9 @@ export async function checkPackageFiles(raw: Uint8Array, side: PackageInfo | und
   const { product, expanded } = validateUpdatePackage(raw);
   if (side && (side.product !== product || side.size !== raw.length || side.sha256 !== await sha256hex(raw)))
     throw new Error('The firmware package does not match its .json file or checksum. Nothing was installed.');
+  if (side?.layout !== undefined && (!Object.hasOwn(IMAGE_STEM, side.layout) ||
+      (side.factory !== undefined && side.factory !== factoryFile(side.layout))))
+    throw new Error('The controls layout and factory sounds in the .json file do not match. Nothing was installed.');
   const font = side?.font;
   if (expanded && font === undefined)
     throw new Error('This larger package needs its matching .json and screen font. Select all three files together.');
@@ -295,7 +299,10 @@ async function loadBundle(lay: ImageLayout): Promise<Bundle | null> {
     const r = await fetch(`./firmware/${IMAGE_STEM[lay]}.json`, { cache: 'no-cache' });
     if (!r.ok) return null;
     const b = (await r.json()) as Bundle; // a dev server answers a missing file with the page itself: that is not JSON
-    return b && typeof b.version === 'string' && typeof b.product === 'string' ? { ...b, file: `${IMAGE_STEM[lay]}.fwsc` } : null;
+    if (!b || typeof b.version !== 'string' || typeof b.product !== 'string') return null;
+    // Only the original, unsuffixed release package predates layout metadata. Never substitute another image.
+    if (b.layout !== lay && !(lay === 'modern' && b.layout === undefined && (b.wait || /^v?1\.([0-9]|[1-3]\d|4[0-4])\./.test(b.version)))) return null;
+    return { ...b, file: `${IMAGE_STEM[lay]}.fwsc` };
   } catch {
     return null;
   }
@@ -321,8 +328,8 @@ export const INSTALL_HOLDS_ESCAPE = 'Installing: Escape keeps this panel open un
 /** the bundled images, each layout's (null: not bundled). A matryoshka.json that names no layout is a release from before
  *  the two images (1.44 and older), whose controls are LEGACY's alone */
 async function loadBundles(): Promise<Record<ImageLayout, Bundle | null>> {
-  const [modern, legacy] = await Promise.all([loadBundle('modern'), loadBundle('legacy')]);
-  return modern && !modern.layout && !modern.dev ? { modern: null, legacy: legacy ?? modern } : { modern, legacy };
+  const [modern, legacy, modern146] = await Promise.all([loadBundle('modern'), loadBundle('legacy'), loadBundle('modern146')]);
+  return modern && !modern.layout && !modern.dev ? { modern: null, legacy: legacy ?? modern, modern146 } : { modern, legacy, modern146 };
 }
 
 /** the Install panel's page in `root`; `escapeHeld` is why Escape must leave it open now (shown on the page too), or null;
@@ -351,9 +358,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
   let busy = false;
   /** one of the install runs is going (not Check the connection) */
   let installing = false;
-  let bundles: Record<ImageLayout, Bundle | null> = { modern: null, legacy: null };
-  /** the bundled package shown and polled (the dev server's wait): the new layout's, else LEGACY's */
-  const bundle = (): Bundle | null => bundles.modern ?? bundles.legacy;
+  let bundles: Record<ImageLayout, Bundle | null> = { modern: null, legacy: null, modern146: null };
 
   const ack = el('input', { type: 'checkbox', id: 'ack' });
   // the factory sounds after a Matryoshka install (#915): ticked by default, a warning when unticked
@@ -362,14 +367,26 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
   factoryBox.onchange = () => (factoryWarn.hidden = factoryBox.checked);
   // the controls layout's image (D-194, D-1962): by the FM-1's identity until the box is changed
   const legacyBox = el('input', { type: 'checkbox', id: 'install-legacy' });
-  let legacyChosen = false;
-  legacyBox.onchange = () => (legacyChosen = true, switchNote.hidden = true);
+  const shortcutsBox = el('input', { type: 'checkbox', id: 'install-modern146' });
+  let layoutChosen = false;
+  const selectedLayout = (): ImageLayout => legacyBox.checked ? 'legacy' : shortcutsBox.checked ? 'modern146' : 'modern';
+  const bundle = (): Bundle | null => bundles[selectedLayout()] ?? (layoutChosen ? null : bundles.legacy ?? bundles.modern);
+  const chooseLayout = (layout: ImageLayout): void => {
+    layoutChosen = true;
+    legacyBox.checked = layout === 'legacy';
+    shortcutsBox.checked = layout === 'modern146';
+    switchNote.hidden = true;
+    showBundle();
+  };
+  legacyBox.onchange = () => chooseLayout(legacyBox.checked ? 'legacy' : 'modern');
+  shortcutsBox.onchange = () => chooseLayout(shortcutsBox.checked ? 'modern146' : 'modern');
   /** shown after FM-1 & MIDI › Controls asked for the other layout */
   const switchNote = el('p', { class: 'card warn', hidden: true });
   /** the box as D-194 has it for the FM-1 found, unless it was changed by hand */
   const legacyFor = (fm1: { text: string; loader: boolean } | null): void => {
-    if (!fm1 || legacyChosen) return;
+    if (!fm1 || layoutChosen) return;
     legacyBox.checked = legacyByDefault(fm1.text, fm1.loader);
+    showBundle();
     log(`Use legacy controls layout: ${legacyBox.checked ? 'ticked' : 'unticked'} (this FM-1 ${fm1.loader ? 'waits in update mode' : `runs ${fm1.text}`})`);
   };
   // installing over Felucca (#73): shown once the FM-1 reports a Felucca identity, needed for any non-stock install then
@@ -486,7 +503,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
         if (matryoshka) await checkBank(dev, product, patchBytes, proof);
       }, readInfo);
     }
-    if (matryoshka) await installAfter(fontImage, factory, side?.font);
+    if (matryoshka) await installAfter(fontImage, factory, side?.font, side?.layout);
   };
 
   const readInfo = (dev: OtaDevice) => linkAsk(dev.link)(helloFrame(), (p) => p?.cmd === CMD.info, 800, 2).catch(() => null);
@@ -696,7 +713,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
    *  needs (#602, font-content.ts), always, unless it is there already; then, with `factory` (the box ticked), the
    *  newest factory set it reads (#915, factory-content.ts), unless it holds that one already. `fontImage`: this
    *  site's font, installed only when it is the one the firmware names */
-  const installAfter = async (fontImage: Uint8Array | null, factory: boolean, expectedFont?: number): Promise<void> => {
+  const installAfter = async (fontImage: Uint8Array | null, factory: boolean, expectedFont?: number, layout?: ImageLayout): Promise<void> => {
     const up = await access();
     let dev = null;
     for (let t = 0; t < 10 && !dev; t++) {
@@ -731,7 +748,8 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       log('installing the factory instruments and presets…');
       const fi = await factoryInfo(ask);
       const set = pickSet(await loadFactorySets(), fi);
-      if (!set) throw new Error('no factory sounds for this firmware come with this copy of the app');
+      if (!set || (layout === 'modern146' && set.file !== factoryFile(layout)))
+        throw new Error('no matching factory sounds for this firmware come with this copy of the app');
       const stale = staleFactoryPart(fi, set);
       if (!stale) return log(`factory sounds: current (version ${fi.version})`);
       if (stale !== 'set') log(`factory sounds: current, but the ${stale === 'help' ? 'help text' : 'radio program'} is older: installing`);
@@ -752,9 +770,10 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     void run('install Matryoshka', async () => {
       if (!bundle()) throw new Error('no firmware package is bundled with this copy of the app');
       legacyFor(await foundFm1());                       // (the FM-1 this press installs on: the box's default, D-194)
-      const lay: ImageLayout = legacyBox.checked ? 'legacy' : 'modern', b = bundles[lay];
-      if (!b) throw new Error(`nothing was sent: the ${lay === 'legacy' ? 'legacy controls layout' : 'new controls layout'}'s firmware does not come with this copy of the app`);
-      log(`controls: ${lay === 'legacy' ? 'the legacy layout (LEGACY)' : 'the new layout'}, ${b.file}`);
+      const lay = selectedLayout(), b = bundles[lay];
+      if (!b) throw new Error(`nothing was sent: this copy of the app has no firmware for ${IMAGE_NAME[lay]}`);
+      if (b.wait) throw new Error(`nothing was sent: ${b.wait}`);
+      log(`controls: ${IMAGE_NAME[lay]}, ${b.file}`);
       const r = await fetch(`./firmware/${b.file}?v=${b.sha256}`, { cache: 'no-cache' });
       if (!r.ok) throw new Error('the bundled firmware package could not be loaded');
       const raw = new Uint8Array(await r.arrayBuffer());
@@ -762,22 +781,26 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       switchNote.hidden = true;
     }, true);
   };
-  const showBundle = (got: Record<ImageLayout, Bundle | null>): void => {
-    bundles = got;
-    memoryNote.hidden = !Object.values(got).some((image) => image?.patchBytes === MAX_PATCH_BYTES);
+  const showBundle = (): void => {
+    memoryNote.hidden = !Object.values(bundles).some((image) => image?.patchBytes === MAX_PATCH_BYTES);
     const b = bundle();
     const what = b && `${/^matryoshka/i.test(b.version) ? b.version : `Matryoshka ${b.version}`} (${b.product}, ${Math.round(b.size / 1024)} KB)`;
-    const both = got.modern && got.legacy ? ', with the new controls and with the legacy ones' : got.legacy ? ', with the legacy controls only' : ', with the new controls only';
-    bundleInfo.textContent = !b
+    const available = (Object.keys(bundles) as ImageLayout[]).filter(lay => bundles[lay]).map(lay => IMAGE_NAME[lay]).join(', ');
+    bundleInfo.textContent = !b && available
+      ? `No firmware for ${IMAGE_NAME[selectedLayout()]} comes with this app. Available: ${available}.`
+      : !b
       ? 'No firmware package comes with this copy of the app. Run npm run firmware -- --ci in web/ (the newest CI build) and reload; or choose a .fwsc file below.'
       : b.dev
-        ? `${b.size ? `${what}${both}: ` : ''}${b.dev}.${b.wait ? ` ${b.wait}` : ''}`
-        : `${what} comes with this app${both}. GPL-3.0; three JieLi SDK files inside are Apache-2.0.`;
+        ? `${b.size ? `${what}: ` : ''}${b.dev}.${b.wait ? ` ${b.wait}` : ''}`
+        : `${what} comes with this app. Controls: ${available}. GPL-3.0; three JieLi SDK files inside are Apache-2.0.`;
     setButtons();
-    // (the dev server's smoke test: asked again until it is done)
-    if (b?.wait && /running/.test(b.wait)) setTimeout(() => void loadBundles().then(showBundle), 5000);
   };
-  void loadBundles().then(showBundle);
+  const refreshBundles = async (): Promise<void> => {
+    bundles = await loadBundles();
+    showBundle();
+    if (Object.values(bundles).some(b => b?.wait?.includes('running'))) setTimeout(refreshBundles, 5000);
+  };
+  void refreshBundles();
 
   const findBtn = el('button', { textContent: 'Check the connection' });
   findBtn.onclick = () =>
@@ -818,6 +841,8 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       const f = one('.fwsc'), json = one('.json'), bin = one('.bin');
       if (!f || (bin && !json)) throw new Error('Choose one .fwsc package. To include its screen font, select its .json and .bin too.');
       const side = json ? JSON.parse(await json.text()) : undefined;
+      if (/^matryoshka-modern146[.-]/i.test(f.name) && side?.layout !== 'modern146')
+        throw new Error('Select the matching .json file for MODERN with 1.46.1 shortcuts. Nothing was installed.');
       if (typeof side?.font === 'string' && /^[0-9a-f]{8}$/i.test(side.font)) side.font = Number.parseInt(side.font, 16);
       await install(await readFile(f), factory, side, bin && await readFile(bin));
     }, true);
@@ -878,6 +903,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
 
   function setButtons(): void {
     findBtn.disabled = busy || !supported;
+    legacyBox.disabled = shortcutsBox.disabled = busy;
     installBtn.disabled = busy || !supported || !accepted() || !bundle() || !!bundle()?.wait;
     for (const b of [pkgBtn, stockBtn, stockFileBtn, openBtn]) b.disabled = busy || !supported || !accepted();
   }
@@ -931,7 +957,8 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     feluccaNote,
     // the progress and the log above the buttons, where an install's result is seen without scrolling (#1872)
     el('div', { class: 'card' }, bar, stage, keepOpen, escHeld, logEl),
-    card('Install Matryoshka', bundleInfo, memoryNote, el('label', {}, legacyBox, LEGACY_LABEL), el('p', { class: 'muted', textContent: LEGACY_NOTE }), switchNote,
+    card('Install Matryoshka', bundleInfo, memoryNote, el('label', {}, legacyBox, LEGACY_LABEL), el('p', { class: 'muted', textContent: LEGACY_NOTE }),
+      el('label', {}, shortcutsBox, ` Use ${IMAGE_NAME.modern146}`), el('p', { class: 'muted', textContent: MODERN_NOTE }), switchNote,
       el('label', {}, factoryBox, FACTORY_LABEL), factoryWarn, el('div', { class: 'row' }, installBtn, findBtn), licences),
     card(
       'Return to stock',
@@ -961,9 +988,8 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       return INSTALL_HOLDS_ESCAPE;
     },
     switchControls: (legacy: boolean) => {
-      legacyBox.checked = legacy;
-      legacyChosen = true;
-      switchNote.textContent = `To switch this FM-1 to the ${legacy ? 'legacy' : 'new'} controls, install again: the box above is ${legacy ? 'ticked' : 'unticked'}, so Install Matryoshka firmware puts that layout's firmware and its factory sounds on it. It takes about 2 minutes; your patches, the palette and the settings stay.`;
+      chooseLayout(legacy ? 'legacy' : 'modern');
+      switchNote.textContent = `To switch this FM-1 to ${IMAGE_NAME[selectedLayout()]}, click Install Matryoshka firmware. It takes about 2 minutes; your patches, the palette and the settings stay.`;
       switchNote.hidden = false;
       switchNote.scrollIntoView({ block: 'nearest' });
     },

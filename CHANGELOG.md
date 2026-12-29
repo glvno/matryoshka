@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Keep your MODERN shortcuts:** Choose **MODERN with 1.46.1 shortcuts** when installing to keep ENV for patches and the palette, SEL for solos on TRACKS and drum grids, and PLAY for choosing songs and cueing entries. Use GLO for the new track controls. This choice does not restore removed actions. Leave both controls boxes unticked for the MODERN shortcuts below.
+
 - **Mixing on MODERN:** Hold PLAY and press a black key to mute a track or a white key to solo it, even while recording. On a drum grid the keys control rows instead. Track and row solos stay marked and work independently. Move a solo with another white key. Press the current solo’s key again with PLAY held to restore your earlier mutes, or change a mute to keep the new mix.
 - **SONG on MODERN:** Hold SEQ instead of PLAY to choose a song with a black key or cue an entry with a white key. SEL and a white key still select an entry or step. With SEL held, black keys no longer jump to a pitch or solo a row or track.
 - **MODERN:** On a device page, hold SEL to choose an instrument for the keyboard when there’s more than one choice. Hold FX to switch effects only. Hold ARP to see performance controls over the current page. To play several tracks from the keyboard, hold REC and press their black keys.

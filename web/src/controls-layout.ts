@@ -11,6 +11,7 @@
 // Every row of controls.ts is one of these, so a gesture whose dispatch changes without its row fails export-defs.
 import { BUTTON_ID, ENCODER_ID, LAYOUT_NAME, rowsOf, type Button, type ControlRow, type LayoutKey, type Part } from './controls';
 import { MODERN } from './controls-chart/modern-bindings.ts';
+import { MODERN146 } from './modern146.ts';
 
 /** the firmware's pages (panel.c page): a device page, the menu, the SEQ page, the environment, SONG, any other */
 export const PAGES = ['device', 'menu', 'seq', 'env', 'song', 'other'] as const;
@@ -45,6 +46,7 @@ export const BIND_CONDITIONS = [   // (at most 63: a row keeps one in 6 bits)
   'held_drum', 'held_roll', 'roll', 'module', 'sr_roll', 'menu_page', 'list', 'live_keys', 'rec_white', 'help',
   'layer_held', 'locked', 'step_on', 'lock_page_m', 'take', 'home_view', 'paged', 'verb_held', 'hand', 'keys_free',
   'roll_key', 'sr_chord', 'fx_fill',
+  ...(MODERN146 ? ['drum'] as const : []),
 ] as const;
 
 const ELSEWHERE: Page[] = ['device', 'menu', 'env', 'song', 'other'];
@@ -278,7 +280,7 @@ export function checkOneHeld(l: Layout): void {
  *  cond (BI_ index from 1), fire (index into fires), uses (bits in USES' order; bit 7: the condition must not hold) */
 export function bindRow(t: Table, b: Binding, fires: string[]): number[] {
   const { kind, mask } = trigger(t, b.on);
-  const cond = b.if ? BIND_CONDITIONS.indexOf(b.if.replace(/^!/, '') as (typeof BIND_CONDITIONS)[number]) + 1 : 0;
+  const cond = b.if ? (BIND_CONDITIONS as readonly string[]).indexOf(b.if.replace(/^!/, '')) + 1 : 0;
   const pages = (b.pages ?? []).reduce((m, p) => m | 1 << PAGES.indexOf(p), 0);
   const uses = (b.uses ?? '').split(' ').filter(Boolean).reduce((m, u) => m | 1 << USES.indexOf(u as (typeof USES)[number]), 0);
   return [mask & 255, (mask >> 8) | kind << 6, b.held === undefined ? 15 : BUTTON_ID[b.held], pages, cond, fires.indexOf(`${t}_${b.fire}`), uses | (b.if?.startsWith('!') ? 128 : 0)];

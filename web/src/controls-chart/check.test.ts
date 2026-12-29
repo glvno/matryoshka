@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The checker on the spike's chart: it passes as written, and every broken copy of it is rejected for the right reason.
 import { describe, expect, it } from 'vitest';
+import { MODERN146 } from '../modern146.ts';
+import { TRACK_BUTTON, PALETTE_BUTTON, SONG_BUTTON } from '../controls.ts';
 import { runVariants } from './broken.ts';
 import { checkAll, explore, Space } from './check.ts';
 import { startOf } from './agree.ts';
@@ -35,49 +37,60 @@ describe('MODERN track controls', () => {
   it.each([
     ['S1/play', 'steps-drum'], ['S1/play', 'steps-roll'], ['S2/play', 'tracks'], ['S3/play', 'device'],
     ['S4/play', 'song'], ['S5/play', 'steprec-roll'], ['S1+S6/play', 'take-drum'], ['S1+S6/play', 'take-roll'],
-  ])('%s %s: mix both ways under one hold, release PLAY first without a tap or edit', (name, fixture) => {
+  ])('%s %s: mix under one hold, release PLAY first without a tap or edit', (name, fixture) => {
     const send = play(name, fixture);
-    const { run, take, sr, page } = send('press PLAY').obs;
+    const button = MODERN146 && fixture === 'song' ? 'SEQ' : 'PLAY';
+    const { run, take, sr, page } = send(`press ${button}`).obs;
     expect(send('down B1').effects).toEqual(['keys.mute']);
     send('up B1');
-    expect(send('down W1').effects).toEqual(['keys.solo']);
-    expect(send('release PLAY').obs).toMatchObject({ run, take, sr, page });
+    expect(send('down W1').effects).toEqual([MODERN146 ? 'keys.none' : 'keys.solo']);
+    expect(send(`release ${button}`).obs).toMatchObject({ run, take, sr, page });
     expect(send('up W1').effects).toEqual(['keys.key_up']);
   });
 
-  it('chooses a song and cues an entry under SEQ without leaving SONG', () => {
-    const send = play('S4', 'song');
-    send('press SEQ');
+  it('chooses a song and cues an entry without leaving SONG', () => {
+    const send = play('S4/play', 'song');
+    send(`press ${SONG_BUTTON}`);
     expect(send('down B1').effects).toEqual(['keys.loop_key']);
     send('up B1');
     expect(send('down W1').effects).toEqual(['keys.cue_key']);
-    expect(send('release SEQ').exit).toBeNull();
+    expect(send(`release ${SONG_BUTTON}`).exit).toBeNull();
     expect(send('up W1').effects).not.toContain('song_switch');
   });
 
-  it.each([['S1', 'steps-drum'], ['S2', 'tracks'], ['S4', 'song'], ['S5', 'steprec-roll'], ['S1+S6', 'take-roll']])(
+  it.each([['S1', 'steps-drum'], ['S1', 'steps-roll'], ['S5', 'steprec-drum'], ['S1+S6', 'take-drum'], ['S2', 'tracks'], ['S4', 'song'], ['S5', 'steprec-roll'], ['S1+S6', 'take-roll']])(
     '%s: SEL consumes a black key even when released before it', (name, fixture) => {
       const send = play(name, fixture);
       send('press SEL');
-      expect(send('down B1').effects).toEqual(['keys.none']);
+      const solo = MODERN146 && (fixture === 'tracks' || fixture.endsWith('-drum'));
+      expect(send('down B1').effects).toEqual([solo ? 'keys.solo' : 'keys.none']);
       send('release SEL');
       expect(send('up B1').effects).toEqual(['keys.key_up']);
     });
 
   it('keeps track selection and instrument choice separate from palette and patch changes', () => {
     const send = play('S1/layers', 'steps-drum');
-    send('press ENV');
+    send(`press ${TRACK_BUTTON}`);
     expect(send('turn PRESET').effects).toEqual(['knobs.track_instrument']);
     expect(send('down B1').effects).toEqual(['keys.track_key']);
     send('up B1');
-    expect(send('release ENV').exit).toBeNull();
-    send('press GLO');
+    expect(send(`release ${TRACK_BUTTON}`).exit).toBeNull();
+    send(`press ${PALETTE_BUTTON}`);
     expect(send('turn PRESET').obs.help).toBe(2);
   });
 
+  it.runIf(MODERN146).each(['down B1', 'turn PRESET', 'press REC'])('GLO + %s cannot execute an armed CLEAR ALL', (event) => {
+    const send = play('S2/tempo', 'tracks');
+    send('turn ALGO');
+    expect(send('turn K4').effects).toContain('menu_arm');
+    expect(send('press GLO').obs.glo).toBe(1);
+    expect(send(event).obs.glo).toBe(0);
+    expect(send('after glo2s').effects).not.toContain('clear_all');
+  });
+
   it('expires the first REC press and lets HOME dismiss the question without navigating', () => {
-    const send = play('S1', 'steps-drum');
-    send('press ENV');
+    const send = play('S1/layers', 'steps-drum');
+    send(`press ${TRACK_BUTTON}`);
     send('press REC');
     send('release REC');
     send('after music3s');
@@ -85,14 +98,14 @@ describe('MODERN track controls', () => {
     send('release REC');
     expect(send('press REC').obs.help).toBe(4);
     send('release REC');
-    send('release ENV');
+    send(`release ${TRACK_BUTTON}`);
     expect(send('press HOME').obs.help).toBe(0);
     expect(send('release HOME').exit).toBeNull();
   });
 
   it.each(['delete', 'music'])('requires a separate SEL press to confirm %s', (job) => {
     const send = play('S1/layers', 'steps-drum');
-    send('press ENV');
+    send(`press ${TRACK_BUTTON}`);
     if (job === 'music') {
       expect(send('press REC').obs.help).toBe(0);
       expect(send('release REC').exit).toBeNull();
@@ -102,7 +115,7 @@ describe('MODERN track controls', () => {
     send(`release ${button}`);
     expect(send('press SEL').obs.help).toBe(4);
     send('release SEL');
-    send('release ENV');
+    send(`release ${TRACK_BUTTON}`);
     expect(send('press SEL').exit).toBe(`confirm ${job}`);
   });
 });
@@ -162,9 +175,9 @@ describe('MODERN ARP performance controls', () => {
   it.each(['pending', 'shown'])('the palette question takes over while ARP is %s', (stage) => {
     for (const answer of ['HOME', 'SAVE', 'REC']) {
       const send = play('S8/layers', 'cards');
-      send('press GLO');
+      send(`press ${PALETTE_BUTTON}`);
       send('down B1');
-      send('release GLO');
+      send(`release ${PALETTE_BUTTON}`);
       expect(send('press ARP').obs.perf).toBe(1);
       if (stage === 'shown') expect(send('after tapARP').effects).toEqual(['perf_show']);
       expect(send('up B1').obs).toMatchObject({ help: 2, perf: 0 });
@@ -182,7 +195,7 @@ describe('MODERN ARP performance controls', () => {
 
   it('keeps a HOME press taken by ARP from dismissing the palette question on release', () => {
     const send = play('S8/layers', 'cards');
-    for (const e of ['press GLO', 'down B1', 'release GLO', 'press ARP', 'press HOME', 'up B1', 'release ARP']) send(e);
+    for (const e of [`press ${PALETTE_BUTTON}`, 'down B1', `release ${PALETTE_BUTTON}`, 'press ARP', 'press HOME', 'up B1', 'release ARP']) send(e);
     expect(send('release HOME')).toMatchObject({ effects: [], obs: { help: 2, perf: 0 } });
     send('press HOME');
     expect(send('release HOME').effects).toEqual(['ask_cancel']);

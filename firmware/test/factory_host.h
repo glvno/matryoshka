@@ -7,7 +7,11 @@
  * host_fr(off, n). With HOST_FR_ST the region is the whole flash: st_read / st_erase / st_prog and flash_ok are defined here
  * (preset_pattern_test.c, which has proto.c); HOST_FR_STANDALONE adds m1_crc16, M1_NAME, M1_PATCH_MAX and proto.c's status
  * codes (bank_new_test.c, factory_test.c). No libc. Call fc_scan() after changing the bytes under a scanned factory.c. */
+#ifdef FM1_MODERN146
+#include "factory_region146.h"
+#else
 #include "factory_region.h"
+#endif
 
 #define HOST_FR_BASE 0xEA000u
 #define HOST_FR_SIZE (18u * 0x1000u)
