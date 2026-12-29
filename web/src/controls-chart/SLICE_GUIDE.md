@@ -118,9 +118,10 @@ For pull requests that touch the controls, run `npm run chart-quick -- --represe
 It replays earlier failures and tries every available first input from each starting point.
 Run `sh tools/panel_test.sh` from the repository root for the panel tests.
 
-For a full check, choose `exhaustive` in the controls workflow. The `rc` option also checks that the
-commit matches the frozen release candidate. Both run every chart from scratch with up to three
-controls held. Neither runs nightly or automatically after a merge.
+For a frozen release candidate, choose `rc` in the controls workflow and supply its full commit hash.
+It checks the hash, runs the pull request checks above and verifies the proof record below.
+Only choose `exhaustive` to run every chart from scratch with up to three controls held.
+That run is optional. It does not block a release or run automatically.
 
 Before exporting changed controls, run `npm run chart-join -- --stamp`. It checks every button group with
 ASK TO SAVE both on and off. Commit `proof.json` with the chart. To divide the work, run one command per
