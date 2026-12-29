@@ -3603,14 +3603,14 @@ async function main() {
       await check('roll pen (#549): REC after the pen ends step record, no live take, the transport stays stopped',
         (await emu.waitText(stepsHeading(modern), 2000)) && !(await emu.text('STEP ')) && t.ok, t.why);
       const selectedPitch = async () => (await emu.screen()).texts.find(t => t.y < 36 && /^[A-G]#?-?\d$/.test(t.s))?.s;
-      const before = modern && await selectedPitch();
+      const initialPitch = modern && await selectedPitch();
       await emu.key(B.scl, true);
       await emu.elapse(150);
       await emu.tap(modern ? BLACK[7] : BLACK[0]);
       await emu.key(B.scl, false);
       await emu.elapse(400);
       if (modern) await check('roll pen: SEL + a distant black key leaves the selected pitch and notes alone',
-        before && before !== nm(root + 17) && await selectedPitch() === before && fmt(await trackNotes()) === fmt(ns));
+        initialPitch && initialPitch !== nm(root + 17) && await selectedPitch() === initialPitch && fmt(await trackNotes()) === fmt(ns));
       await emu.tap(B.rec);
       await emu.elapse(600);
       t = await stopped();
