@@ -128,11 +128,43 @@ static void mt_capacity_instruments(void)
     tap(BTN_PLAY);
 }
 
+/* The factory mixer's eight tracks share audio paths. A ninth track doesn't
+ * own any of them, even when we later replace or delete its instrument. */
+static void mt_capacity_shared(void)
+{
+    if (ct_load_factory("SCROUNGE") || eng_steps_count() != 8) {
+        check("Shared mixer fixture loads", 0);
+        return;
+    }
+    int modules = eng_nmodules(), cables = eng_ncables();
+    uint32_t note = mt_capacity_note(3);
+    eng_steps_set_notes(eng_steps_module(0), &note, 1);
+    eng_song_put(0, 0, 1, 0);
+    ct_pick_track(8);
+    int added = eng_steps_count() == 9 && mt_focus_key() == 8 && mt_tone_device() < 0
+             && eng_nmodules() == modules + 1 && eng_ncables() == cables + 1;
+    check("An empty track can sit beside a shared mixer", added);
+    if (!added) return;
+    ct_down(BTN_ENV);
+    enc(6, 1);
+    ct_up(BTN_ENV);
+    check("The independent track can take an instrument", mt_tone_device() >= 0 && eng_steps_count() == 9);
+    mt_delete(8);
+    check("Removing just the independent track preserves the shared mixer, notes and song",
+          eng_steps_count() == 8 && eng_nmodules() == modules && eng_ncables() == cables
+          && eng_steps_note(eng_steps_module(0), 3, 51) == note && eng_song_get(0, 0) == 1);
+    mt_delete(0);
+    check("Removing one of the shared tracks is refused without changing its music",
+          !strcmp(msg_text, "CAN'T SEPARATE TRACK") && eng_steps_count() == 8 && eng_ncables() == cables
+          && eng_steps_note(eng_steps_module(0), 3, 51) == note && eng_song_get(0, 0) == 1);
+}
+
 static void mt_capacity_suite(void)
 {
     cfg.layout = 1;
     mt_capacity_keys();
     mt_capacity_instruments();
+    mt_capacity_shared();
     ct_reset();
     cfg.layout = 0;
 }
