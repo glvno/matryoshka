@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// (in web/) vite-node scripts/controls-chart/quick.ts -- [--chart NAME] [--fixture NAME]
-// No filters: replay earlier failures. Explicit targets without a failure: try every first input.
-// This is local feedback, not a substitute for the agreement walk.
+// (in web/) vite-node scripts/controls-chart/quick.ts -- [--chart NAME] [--fixture NAME] [--representative]
+// Replay earlier failures. With --representative also try each available first input on every selected fixture.
+// An explicit chart or fixture without a saved failure always gets the first inputs.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +15,10 @@ import { buildHarness } from './harness.ts';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const args = process.argv.slice(2);
 if (args[0] === '--') args.shift();
-const { values, tokens } = parseArgs({ args, options: { chart: { type: 'string' }, fixture: { type: 'string' } }, tokens: true });
-if (tokens.length !== Object.keys(values).length) throw new Error('Specify --chart and --fixture at most once each');
+const { values, tokens } = parseArgs({ args, options: {
+  chart: { type: 'string' }, fixture: { type: 'string' }, representative: { type: 'boolean' },
+}, tokens: true });
+if (tokens.length !== Object.keys(values).length) throw new Error('Specify each option at most once');
 
 // One witness per distinct (chart, fixture, path). Keep the entire prefix, even when only the last input differed.
 const witnesses = new Map<string, string[][]>();
@@ -138,7 +140,11 @@ function replay(bin: string, { name, fixture, key, paths }: typeof targets[numbe
   if (k.errors.length) throw new Error(`${key}: ${k.errors.join('; ')}`);
   Object.assign(k.env, spec.env);
   const start = startOf(k, spec), cfgs = [start], nodes: Node[] = [];
-  const cases = paths ?? k.events.flatMap((e, i) => !k.timerOfEvent.has(i) && possible(k, start, i) ? [[e]] : []);
+  const cases = paths ? [...paths] : [];
+  if (!paths || values.representative) {
+    for (const [i, event] of k.events.entries())
+      if (!k.timerOfEvent.has(i) && possible(k, start, i)) cases.push([event]);
+  }
   if (!cases.length) throw new Error(`${key}: no inputs`);
 
   // Depth zero restores the fixture. The harness can play the whole batch in one process without sharing edits.
@@ -194,7 +200,7 @@ function replay(bin: string, { name, fixture, key, paths }: typeof targets[numbe
   for (const id of commits) {
     if (obs.get(id)!.graph === obs.get(nodes[id].parent)!.graph) throw new Error(`${key}: instrument swap did not commit at node ${id}`);
   }
-  console.log(`${key}: ${paths ? 'witnesses' : 'first inputs'}: ${cases.length}, ${tested} edges checked`);
+  console.log(`${key}: ${cases.length} paths, ${tested} edges checked`);
   return { count: cases.length, tested };
 }
 

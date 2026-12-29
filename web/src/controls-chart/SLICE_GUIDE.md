@@ -114,10 +114,13 @@ For a large run, `--part 2/6` replays the second of six parts. Run all six on th
 to cover the whole tree. Each part reports the whole tree's size but counts only the transitions it tests.
 Use `--shards 4` to divide a part among four processes on one machine.
 
-On pull requests, continuous integration splits the longest runs across machines. It can reuse a
-successful part from the same pull request only when the inputs match, including the compiled panel,
-fixtures, chart code, workflow, tools and part number. Nightly checks and checks on the frozen release
-candidate run every part from scratch with up to three controls held.
+For pull requests that touch the controls, run `npm run chart-quick -- --representative` in `web/`.
+It replays earlier failures and tries every available first input from each starting point.
+Run `sh tools/panel_test.sh` from the repository root for the panel tests.
+
+For a full check, choose `exhaustive` in the controls workflow. The `rc` option also checks that the
+commit matches the frozen release candidate. Both run every chart from scratch with up to three
+controls held. Neither runs nightly or automatically after a merge.
 
 Before exporting changed controls, run `npm run chart-join -- --stamp`. It checks every button group with
 ASK TO SAVE both on and off. Commit `proof.json` with the chart. To divide the work, run one command per

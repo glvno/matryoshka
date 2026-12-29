@@ -3,7 +3,7 @@
 // and the FM-1's state after each compared with the chart's. Builds the harness, plans the tree, runs it in SHARDS
 // processes, prints each kind of difference once (with the first path that shows it). Exit 1 on any difference.
 //   (in web/) npm run chart-agree -- [--chart NAME] [--fixture F] [--held N] [--json OUT] [--shards N]
-//   (NAME: a slice of MODERN, e.g. S1, or `spike`; N held: 2 per push, 3 nightly)
+//   (NAME: a slice of MODERN, e.g. S1, or `spike`; N held: 2 by default, 3 for full checks)
 //   --part K/N replays part K of N on this machine, split between its SHARDS processes.
 //   --harness PATH reuses a host binary built from this checkout (compile once for a CI matrix of fixtures).
 import { spawn } from 'node:child_process';
