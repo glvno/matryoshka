@@ -8,7 +8,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Problem } from '../../src/controls-chart/check.ts';
 import { GROUPS, joinParts } from '../../src/controls-chart/modern/modern.ts';
 
-export const PROOF = new URL('../../src/controls-chart/proof.json', import.meta.url);
+import { MODERN146 } from '../../src/modern146.ts';
+
+export const PROOF = new URL(MODERN146 ? '../../src/controls-chart/proof146.json' : '../../src/controls-chart/proof.json', import.meta.url);
 const CODE = ['../../src/controls-chart/check.ts', '../../src/controls-chart/join.ts', '../../src/controls-chart/format.ts',
   '../../src/controls-chart/sets.ts', '../../src/controls-chart/event-sets.ts', '../../src/controls-chart/symbolic.ts',
   './join.ts', './proof.ts'].map((f) => new URL(f, import.meta.url));

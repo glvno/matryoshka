@@ -115,6 +115,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Require all three firmware images on tags with MODERN 1.46.1 shortcuts
+        if: hashFiles('firmware/src/controls146.h') != ''
+        run: npm run firmware -- --verify
       # the FM-1's UI and engine as WebAssembly (firmware/wasm/fm1_ui.c -> public/fm1-ui.wasm, fm1_engine.c ->
       # public/fm1-engine.wasm): the editor's FM-1 tab and its FM-1 engine switch (#941)
       - name: clang + wasm-ld, the FM-1 UI and engine as WebAssembly

@@ -4,7 +4,9 @@
 // by export-defs, byte for byte as before: rows.test.ts) and of the chart's rules (bindings.ts translates each row's
 // precedence, eats, stops and marks into guards). LEGACY (CLASSIC in the code) stays in controls-layout.ts, frozen and
 // never modelled (D-1961).
-import type { Layout, Page } from '../controls-layout.ts';
+import type { Binding, Layout, Page } from '../controls-layout.ts';
+import { PALETTE_BUTTON, SONG_BUTTON, TRACK_BUTTON } from '../controls.ts';
+import { MODERN146 } from '../modern146.ts';
 
 const MUSIC: Page[] = ['device', 'seq', 'env', 'song'];
 
@@ -37,9 +39,9 @@ export const MODERN: Layout = {
     { on: 'press PLAY', fire: 'fresh' },
     { on: 'press FX', held: 'PLAY', pages: MUSIC, if: '!sb', fire: 'fx_fill', uses: 'held eat', rows: ['fill'] },
     { on: 'press FX LFO', fire: 'fresh' },
-    { on: 'press ENV', fire: 'fresh' },
-    { on: 'press LFO', held: 'ENV', pages: MUSIC, if: '!sb', fire: 'track_delete', uses: 'held trig eat', rows: ['track-delete'] },
-    { on: 'press REC', held: 'ENV', pages: MUSIC, if: '!sb', fire: 'music_clear', uses: 'held trig eat', rows: ['music-clear'] },
+    { on: `press ${TRACK_BUTTON}`, fire: 'fresh' },
+    { on: 'press LFO', held: TRACK_BUTTON, pages: MUSIC, if: '!sb', fire: 'track_delete', uses: 'held trig eat', rows: ['track-delete'] },
+    { on: 'press REC', held: TRACK_BUTTON, pages: MUSIC, if: '!sb', fire: 'music_clear', uses: 'held trig eat', rows: ['music-clear'] },
     // FX first accents a note. Only a tap after a step or pitch was picked can change its ratchet.
     { on: 'release FX', pages: ['seq'], if: 'step_on', fire: 'ratchet_btn', uses: 'unless eat', rows: ['held-ratchet'] },
     { on: 'release FX', pages: ['seq'], if: 'roll_key', fire: 'step_where', uses: 'unless eat' },
@@ -64,7 +66,7 @@ export const MODERN: Layout = {
     { on: 'release REC', fire: 'fresh' },
     { on: 'press SAVE', fire: 'fresh' },
     { on: 'release SAVE', fire: 'save', uses: 'unless', rows: ['save', 'menu-save'] },
-    { on: 'press GLO', fire: 'fresh' },
+    { on: `press ${PALETTE_BUTTON}`, fire: 'fresh' },
     { on: 'pass', fire: 'patch_buttons', inside: ['glo', 'fx-open', 'menu-back'] },
     { on: 'pass', fire: 'glo_hold', inside: ['menu-run', 'clear-all'] },
     { on: 'press HOME', fire: 'fresh' },
@@ -81,8 +83,8 @@ export const MODERN: Layout = {
     { on: 'turn K1-K4', held: 'LFO', pages: ['device'], if: '!sb', fire: 'erase_locks', uses: 'held stop', rows: ['erase-locks'] },
     // Never change track length, rate, swing or gate on a reversed or cancelled HOME + LFO chord.
     { on: 'turn K1-K4', held: 'LFO', pages: ['seq'], if: 'no_step_nsr', fire: 'erase_locks', uses: 'held stop', inside: ['home-erase'] },
-    { on: 'turn PRESET', held: 'ENV', pages: MUSIC, if: '!sb', fire: 'track_instrument', uses: 'held stop', rows: ['track-instrument'] },
-    { on: 'turn PRESET', held: 'GLO', fire: 'patch', uses: 'held stop', rows: ['patch'] },
+    { on: 'turn PRESET', held: TRACK_BUTTON, pages: MUSIC, if: '!sb', fire: 'track_instrument', uses: 'held stop', rows: ['track-instrument'] },
+    { on: 'turn PRESET', held: PALETTE_BUTTON, fire: 'patch', uses: 'held stop', rows: ['patch'] },
     { on: 'turn ALGO', held: 'GLO', fire: 'lay_page', uses: 'held eat' },
     { on: 'turn K1-K4', held: 'GLO', if: '!sb', fire: 'layer_knobs', uses: 'held stop',
       rows: ['play-page'] },
@@ -125,22 +127,28 @@ export const MODERN: Layout = {
     { on: 'down any', held: 'LFO', if: 'take', fire: 'erase_key', uses: 'held stop', rows: ['erase-key'] },
     { on: 'down any', held: 'LFO', pages: ['seq'], if: 'sr_roll', fire: 'sr_note', uses: 'held stop', rows: ['sr-note'] },
     { on: 'down any', held: 'LFO', if: '!sb', fire: 'none', uses: 'held stop' },
-    { on: 'down black', held: 'GLO', if: '!help', fire: 'palette', uses: 'held stop', rows: ['palette', 'palette-save'] },
-    { on: 'down black', held: 'ENV', pages: MUSIC, if: 'live_keys', fire: 'track_key', uses: 'held stop', rows: ['track-key'] },
+    { on: 'down black', held: PALETTE_BUTTON, if: '!help', fire: 'palette', uses: 'held stop', rows: ['palette', 'palette-save'] },
+    { on: 'down black', held: TRACK_BUTTON, pages: MUSIC, if: 'live_keys', fire: 'track_key', uses: 'held stop', rows: ['track-key'] },
     { on: 'down black', held: 'REC', pages: ['env', 'seq'], if: 'live_keys', fire: 'arm', uses: 'held stop', rows: ['arm'] },
     // REC never interrupts a live take. A card or SEQ + REC also owns the gesture: no cursor move or note.
     { on: 'down white', held: 'REC', pages: ['seq'], if: 'take', fire: 'none', uses: 'held stop' },
     { on: 'down white', held: 'REC', pages: ['seq'], if: 'rec_white', fire: 'step_record_at', uses: 'held stop', rows: ['step-record-there'] },
     { on: 'down any', held: 'REC', if: '!sb', fire: 'none', uses: 'held stop' },
-    { on: 'down black', held: 'SEQ', pages: ['song'], if: 'live_keys', fire: 'loop_key', uses: 'held stop', rows: ['song-sel'] },
-    { on: 'down white', held: 'SEQ', pages: ['song'], if: 'live_keys', fire: 'cue_key', uses: 'held stop', rows: ['song-cue'] },
+    ...(MODERN146 ? [{ on: 'down black', held: 'SEQ', pages: ['song'], if: 'live_keys', fire: 'mute', uses: 'held stop', rows: ['song-mute'] }] satisfies Binding[] : []),
+    { on: 'down black', held: SONG_BUTTON, pages: ['song'], if: 'live_keys', fire: 'loop_key', uses: 'held stop', rows: ['song-sel'] },
+    { on: 'down white', held: SONG_BUTTON, pages: ['song'], if: 'live_keys', fire: 'cue_key', uses: 'held stop', rows: ['song-cue'] },
     { on: 'down black', held: 'SEQ', pages: ['seq', 'env'], if: 'help', fire: 'none', uses: 'held stop' },
     { on: 'down black', held: 'SEQ', pages: ['seq', 'env'], if: '!sr', fire: 'loop_key', uses: 'held stop', rows: ['pattern-pick'] },
     { on: 'down any', held: 'SEQ', if: '!sb', fire: 'none', uses: 'held stop' },
-    { on: 'down black', held: 'PLAY', if: 'live_keys', fire: 'mute', uses: 'held stop', rows: ['mute'] },
-    { on: 'down white', held: 'PLAY', if: 'live_keys', fire: 'solo', uses: 'held stop', rows: ['solo'] },
+    { on: 'down black', held: 'PLAY', pages: MODERN146 ? ['device', 'menu', 'seq', 'env'] : undefined, if: 'live_keys', fire: 'mute', uses: 'held stop', rows: ['mute'] },
+    ...(MODERN146 ? [
+      { on: 'down black', held: 'SEL', pages: ['env'], if: 'live_keys', fire: 'solo', uses: 'held stop', rows: ['solo'] },
+    ] satisfies Binding[] : [
+      { on: 'down white', held: 'PLAY', if: 'live_keys', fire: 'solo', uses: 'held stop', rows: ['solo'] },
+    ] satisfies Binding[]),
     { on: 'down any', held: 'PLAY', if: '!sb', fire: 'none', uses: 'held stop' },
     { on: 'down any', held: 'SEL', pages: ['seq', 'song'], if: 'help', fire: 'none', uses: 'held stop' },
+    ...(MODERN146 ? [{ on: 'down black', held: 'SEL', pages: ['seq'], if: 'drum', fire: 'solo', uses: 'held stop', rows: ['solo', 'solo-record'] }] satisfies Binding[] : []),
     // A reserved black key must not reach the grid, step recorder or live keyboard.
     { on: 'down black', held: 'SEL', pages: ['seq', 'env', 'song'], fire: 'none', uses: 'held stop' },
     { on: 'down white', held: 'SEL', pages: ['seq', 'song'], if: '!sr', fire: 'hand', uses: 'held stop', rows: ['hand'] },

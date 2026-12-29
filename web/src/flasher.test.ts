@@ -48,6 +48,7 @@ describe('bundled Matryoshka firmware (#161)', () => {
     await expect(checkPackageFiles(raw, json, font)).resolves.toMatchObject({ product: json.product, expanded: font[5] === 6 });
     await expect(checkPackageFiles(raw, { ...json, sha256: '0'.repeat(64) }, font)).rejects.toThrow(/checksum/);
     await expect(checkPackageFiles(raw, json, null)).rejects.toThrow(/screen font/);
+    await expect(checkPackageFiles(raw, { ...json, layout: 'modern146', factory: 'matryoshka-factory.bin' }, font)).rejects.toThrow(/factory sounds/);
     raw[raw.length - 1] ^= 1;
     await expect(checkPackageFiles(raw, undefined, font)).rejects.toThrow(/loader/);
   });

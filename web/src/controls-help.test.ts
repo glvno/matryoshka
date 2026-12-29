@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: GPL-3.0-only
 import { expect, it } from 'vitest';
-import { CONTROLS, HELP_STATES, knobParts, plainDoes, rowsOf } from './controls';
+import { CONTROLS, HELP_STATES, knobParts, modern146, plainDoes, rowsOf, setModern146 } from './controls';
 import { renderFm1Help } from './controls-help';
 
 it('the ? card\'s FM-1 section: the notes, Everywhere, then each state\'s rows (#553)', () => {
@@ -16,6 +16,26 @@ it('the ? card\'s FM-1 section: the notes, Everywhere, then each state\'s rows (
   expect(s.querySelector('.hrow .hkeys')!.textContent).toBe('OCT- + OCT+');
   renderFm1Help(s);
   expect(s.querySelectorAll('h4').length, 'drawn again, not twice').toBe(1 + HELP_STATES.length);
+});
+
+it('updates the MODERN notes, held roles and gestures on connection and disconnection', () => {
+  const before = modern146, s = document.createElement('section');
+  const keys = (phrase: string) => [...s.querySelectorAll('.hrow')].find((r) => r.textContent!.includes(phrase))?.querySelector('.hkeys')?.textContent;
+  try {
+    for (const earlier of [false, true, false]) {
+      setModern146(earlier);
+      renderFm1Help(s, 'modern');
+      const palette = earlier ? 'ENV' : 'GLO';
+      expect(s.textContent).toContain(`before switching patches with ${palette} + PRESET`);
+      expect(keys('load patches from the bank')).toBe(`${palette} held + PRESET`);
+      expect(keys('select its track')).toBe(`${earlier ? 'GLO' : 'ENV'} held + a black key`);
+      expect(keys('held: palette,')).toBe(`${palette} held`);
+      expect(s.textContent!.includes('white keys solo')).toBe(!earlier);
+      expect(s.textContent!.includes('1.46.1 shortcuts')).toBe(earlier);
+    }
+  } finally {
+    setModern146(before);
+  }
 });
 
 it('the ? card follows the layout (#552): MODERN\'s rows, titles and gestures, named at the top', () => {

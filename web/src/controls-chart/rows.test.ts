@@ -5,9 +5,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BIND_CONDITIONS, bindRow, fireNames, type Table } from '../controls-layout.ts';
+import { MODERN146 } from '../modern146.ts';
 import { MODERN } from './modern-bindings.ts';
 
-const HEADER = readFileSync(new URL('../../../firmware/src/controls.h', import.meta.url), 'utf8');
+const HEADER = readFileSync(new URL(`../../../firmware/src/${MODERN146 ? 'controls146.h' : 'controls.h'}`, import.meta.url), 'utf8');
 const ROW = /^\s*\{(\d+), (\d+), BH\((\w+), (\d+), (\w+)\), BF_(\w+), (\d+)\},/;
 
 describe("MODERN's rows", () => {

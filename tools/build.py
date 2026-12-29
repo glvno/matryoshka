@@ -3,14 +3,14 @@
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 """Build Matryoshka: the app, the update loader and an installable .fwsc package.
 
-  tools/build.py [--release X.Y.Z[-suffix]] [--out-dir build/variant] [--layout legacy|modern|both]
+  tools/build.py [--release X.Y.Z[-suffix]] [--out-dir build/variant] [--layout legacy|modern|modern146|both]
 
-One firmware image per controls layout (D-1962), built from the same source: MODERN (matryoshka.*) and LEGACY
-(matryoshka-legacy.*), each with its own factory region (web/public/firmware/matryoshka-factory.bin and
-matryoshka-factory-legacy.bin, export-defs: the HELP section its firmware reads). --layout (or FM1_LAYOUT=legacy|modern)
-builds one of them; the default is both. Outputs in build/ (or --out-dir, within build/), per image: <stem>.bin (app),
+One firmware image per controls layout (D-1962): MODERN (matryoshka.*), MODERN with 1.46.1 shortcuts
+(matryoshka-modern146.*) and LEGACY (matryoshka-legacy.*), each with its own factory region and HELP section.
+--layout (or FM1_LAYOUT) selects one; the default "both" builds all three.
+Outputs in build/ (or --out-dir, within build/), per image: <stem>.bin (app),
 <stem>.fwsc (package) and <stem>.json (its version, identity, size, sha256 and layout); once: loader/ota.bin (update
-loader) and matryoshka-font.bin (the font area's image both need). A release build (--release X.Y.Z) writes
+loader) and matryoshka-font.bin (the shared font image). A release build (--release X.Y.Z) writes
 <stem>-X.Y.Z.fwsc / .json and a folder release-X.Y.Z/ with those, the apps, the font, SHA256SUMS, the sample attribution
 and the licence files.
 Identity: FM-1_7MMmmpp (7, then major, minor and patch as two digits each: 1.8.0 = FM-1_7010800); dev and CI builds
@@ -63,6 +63,7 @@ APP_SWITCHES = ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_O
 # the images (D-1962): layout -> (FM1_LAYOUT, its index in controls.h CTL_LAYOUT_*: the firmware compiles that layout
 # alone; the stem of its files; its factory region's image). MODERN keeps the names a build had before
 LAYOUTS = {"modern": (1, "matryoshka", "matryoshka-factory.bin"),
+           "modern146": (1, "matryoshka-modern146", "matryoshka-factory-modern146.bin"),
            "legacy": (0, "matryoshka-legacy", "matryoshka-factory-legacy.bin")}
 SPEED = "-O2"                       # the app's audio path (#798, tools/size_fns.py); FELUCCA_SPEED=0 builds it at -Os
 # what JieLi's AC79 SDK and FM1 Open compile with (#950, #979): the single-precision FPU (-mcpu=r3 -mfprev1), and every
@@ -80,7 +81,7 @@ APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
 # 2 us a 64-byte line); the list is the code with the most of those fetches per byte, in the emulator's timing model:
 # tools/pick_fast_text.py, over the 21 factory patches held and playing groovebox patches, half each (#2140). Main-loop
 # fills count 30 % of audio fills. Keep the note allocation helpers here for attacks during playback.
-# Check both layouts: changing this list also changes inlining and placement in flash
+# Check all layouts: changing this list also changes inlining and placement in flash
 # (size_fns.py).
 # It must fit in NOINIT after .noinit (build.py checks), and nothing in it may run before fm1_cstart copies it there (the
 # P33 helpers that read the reset reason do). Only this file's functions: the compiler-rt helpers are not renamed.
@@ -507,12 +508,13 @@ def app_image(boot, late):
     return boot.ljust(BOOT_SLOT, b"\xff") + late if late else boot
 
 
-def build_app(stem, layout):
-    """the app of one image: `layout` its FM1_LAYOUT (LAYOUTS), `stem` its files' names in OUT"""
+def build_app(stem, layout_defines):
+    """Build one image using the same layout defines recorded in its sidecar."""
     for switch in ("ENG_AOT", "ENG_RAMCODE", "ENG_BUF_REUSE", "M1_BENCH"):
         if os.environ.get(switch, "0") not in ("0", "1"):
             raise SystemExit(f"{switch} must be 0 or 1")
-    flags = [*CFLAGS, *FPU_FLAGS, *APP_SIZE_FLAGS, "-Ifirmware/hal", "-Ifirmware/src", f"-DFM1_LAYOUT={layout}"]
+    flags = [*CFLAGS, *FPU_FLAGS, *APP_SIZE_FLAGS, "-Ifirmware/hal", "-Ifirmware/src"]
+    flags.extend(f"-D{k}={v}" for k, v in layout_defines.items())
     for flag in APP_SWITCHES:      # unset: defaults in the pinned firmware source
         v = os.environ.get(flag)    # unset: the default in firmware/src/modular.c
         if v in ("0", "1"):
@@ -921,10 +923,10 @@ def main():
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     ap.add_argument("--out-dir", type=Path, help="new, empty output directory within build/ (default: build/)")
     ap.add_argument("--layout", choices=(*LAYOUTS, "both"), default=os.environ.get("FM1_LAYOUT") or "both",
-                    help="the image of one controls layout, or both (default: $FM1_LAYOUT, else both; D-1962)")
+                    help="one controls layout, or 'both' for all three (default: $FM1_LAYOUT, else both)")
     a = ap.parse_args()
     if a.layout not in (*LAYOUTS, "both"):
-        ap.error(f"FM1_LAYOUT={a.layout}: use legacy or modern")
+        ap.error(f"FM1_LAYOUT={a.layout}: use legacy, modern, modern146 or both")
     layouts = tuple(LAYOUTS) if a.layout == "both" else (a.layout,)
     OUT = (SRC / (a.out_dir or Path("build"))).resolve()
     if not OUT.is_relative_to((SRC / "build").resolve()):
@@ -942,7 +944,7 @@ def main():
         if os.environ.get("M1_BENCH") == "1":
             ap.error("M1_BENCH=1 is a measurement build (#950), never a release")
         if a.layout != "both":
-            ap.error("a release carries both images, LEGACY and MODERN (D-1962): leave out --layout and FM1_LAYOUT")
+            ap.error("a release carries all three images: leave out --layout and FM1_LAYOUT")
         PRODUCT, VERSION, FW_VERSION = release_identity(a.release)
     OUT.mkdir(parents=True, exist_ok=True)
     if use_docker():
@@ -951,7 +953,7 @@ def main():
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:
             print(f"warning: SDK {rel} differs from AC79NN_SDK_V1.2.1; the package will not match the reference")
-    # the font area's image both images need (#602, firmware/src/font_area.c): next to the packages as
+    # the shared font image (#602, firmware/src/font_area.c): next to the packages as
     # matryoshka[-X.Y.Z]-font.bin, its id in each sidecar, so the installers write the font that goes with the firmware
     font = FONT_BIN.read_bytes()
     font_id = struct.unpack_from("<I", font, 12)[0]
@@ -966,7 +968,10 @@ def main():
     for lay in layouts:             # each image's app, its checks (the slot, RAM, pool, stacks: per image) and package
         index, stem, factory = LAYOUTS[lay]
         print(f"{lay.upper()} image ({stem}, FM1_LAYOUT={index})")
-        img, syms, dis, rt = build_app(stem, index)
+        layout_defines = {"FM1_LAYOUT": str(index)}
+        if lay == "modern146":
+            layout_defines["FM1_MODERN146"] = "1"
+        img, syms, dis, rt = build_app(stem, layout_defines)
         errors, notes = check(img, syms, dis, rt)
         errors += hal_err
         if not hal_err:
@@ -991,7 +996,7 @@ def main():
                                      "ENG_BUF_REUSE": int(os.environ.get("ENG_BUF_REUSE", "1")),
                                      "FELUCCA_SPEED": os.environ.get("FELUCCA_SPEED", SPEED),
                                      # Missing overrides use defaults in the recorded source commit.
-                                     "defines": {k: os.environ[k] for k in APP_SWITCHES
+                                     "defines": layout_defines | {k: os.environ[k] for k in APP_SWITCHES
                                                  if os.environ.get(k) in ("0", "1")},
                                      "FELUCCA_USB_LAYOUT": os.environ.get("FELUCCA_USB_LAYOUT")
                                          if os.environ.get("FELUCCA_USB_LAYOUT") in ("0", "1", "2", "3") else None}})
@@ -1006,7 +1011,7 @@ def main():
         shutil.copy(att, OUT / "ATTRIBUTION.txt")
     print(f"loader   {LDR / 'ota.bin'}  {len(ota)} B")
     print(f"font     {OUT / font_name}  {len(font)} B, font {font_id:08x}")
-    if a.release:                   # what a release carries: both packages and apps, the font and every licence they need
+    if a.release:                   # all packages and apps, the font and every licence they need
         rel = OUT / f"release-{a.release}"
         (rel / "LICENSES").mkdir(parents=True)
         sums = []

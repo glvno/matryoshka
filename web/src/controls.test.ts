@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BUTTON_ID, CONDITIONS, CONTROLS, fixedDoes, LAYOUT_KEYS, LAYOUT_NAME, rowsOf, type Gesture, gestureSpec, gestureText, HELP_STATES, HINTS, hintText, rowSpec, sheetRows, stateRows } from './controls';
+import { MODERN146 } from './modern146';
 import { fm1HelpGroups } from './controls-help';
 import { FIXED_DOES } from './modules';
 import { BUTTONS } from './fm1-ui';
@@ -44,17 +45,21 @@ describe('the controls table (#553)', () => {
       'tracks-page', 'tracks-back', 'song-pages', 'song-cursor-key', 'song-pattern-key', 'song-pen']) expect(ids.has(own), own).toBe(true);
     for (const kept of ['held-velocity', 'held-row-offset', 'lock-pages']) expect(ids.has(kept), kept).toBe(true);   // (the held step and the row's feel offset as CLASSIC's, owner and DiveAudit 2026-12-14)
     const g = (id: string): string => gestureText(modern.find((r) => r.id === id)!.gesture);
+    const track = MODERN146 ? 'GLO' : 'ENV', palette = MODERN146 ? 'ENV' : 'GLO', song = MODERN146 ? 'PLAY' : 'SEQ';
+    expect(ids.has('pen')).toBe(false);
+    expect(ids.has('song-mute')).toBe(MODERN146);
+    if (MODERN146) expect(g('song-mute')).toBe('SEQ held + a black key');
     // G1, "thing, verb" (D-1914..D-1921, D-1930..D-1934): SEQ jumps to STEPS (on STEPS to SONG), ENV to TRACKS (D-1981); SELECT
-    // down, ALGO sideways; a verb held + key n is thing n; SEL + white key n takes step n in hand; GLO held + PRESET the patches;
-    // on SONG the keys alone as STEPS' (no cursor), an entry held or in hand, and SEQ + a key for song selection or cue
+    // down, ALGO sideways; a verb held + key n is thing n; SEL + white key n takes step n in hand; the palette button + PRESET the patches;
+    // on SONG the keys alone as STEPS' (no cursor), an entry held or in hand, and a held button + a key for song selection or cue
     expect([g('tracks-page'), g('track'), g('track-page'), g('steps-page'), g('hand'), g('lock-devices'), g('patch')]).toEqual([
-      'ENV tapped', 'SELECT', 'ALGO', 'ALGO', 'SEL held + a white key', 'a held step + SELECT', 'GLO held + PRESET']);
+      'ENV tapped', 'SELECT', 'ALGO', 'ALGO', 'SEL held + a white key', 'a held step + SELECT', `${palette} held + PRESET`]);
     expect([g('track-key'), g('track-instrument'), g('track-delete'), g('music-clear')]).toEqual([
-      'ENV held + a black key', 'ENV held + PRESET', 'ENV held + LFO', 'ENV held + REC twice']);
+      `${track} held + a black key`, `${track} held + PRESET`, `${track} held + LFO`, `${track} held + REC twice`]);
     expect([g('song-pages'), g('song-cursor-key'), g('song-pattern-key'), g('song-cue'), g('song-sel'), g('song-pen'), g('song-shift')]).toEqual([
-      'ALGO', 'a white key', 'a black key', 'SEQ held + a white key', 'SEQ held + a black key', 'K1..K3', 'a held step + K2']);
+      'ALGO', 'a white key', 'a black key', `${song} held + a white key`, `${song} held + a black key`, 'K1..K3', 'a held step + K2']);
     expect([g('env'), g('palette'), g('mute'), g('arm'), g('solo'), g('fx-switch'), g('pattern-copy'), g('pattern-pick')]).toEqual([
-      'SEQ', 'GLO held + a black key tapped', 'PLAY held + a black key', 'REC held + a black key', 'PLAY held + a white key',
+      'SEQ', `${palette} held + a black key tapped`, 'PLAY held + a black key', 'REC held + a black key', MODERN146 ? 'SEL held + a black key' : 'PLAY held + a white key',
       'FX held + a black key', 'SAVE held + a black key', 'SEQ held + a black key']);
     expect([g('undo'), g('redo'), g('sr-note'), g('erase-key')]).toEqual(['EDIT held + OCT-', 'EDIT held + OCT+', 'LFO held + any key', 'LFO held + any key']);
     expect([g('held-ratchet'), g('accent'), g('sr-accent'), g('fill')]).toEqual([
@@ -74,7 +79,7 @@ describe('the controls table (#553)', () => {
   });
   it('controls.h is what export-defs writes from it (npm run export-defs)', () => {
     const src = (p: string): string => readFileSync(new URL(`../../firmware/src/${p}`, import.meta.url), 'utf8');
-    expect(controlsHeader(src('help_ui.c'), src('font_bc.h'), src('panel.c'))).toBe(src('controls.h'));
+    expect(controlsHeader(src('help_ui.c'), src('font_bc.h'), src('panel.c'))).toBe(src(MODERN146 ? 'controls146.h' : 'controls.h'));
   });
   it('refuses a condition help_ui.c does not define', () => {
     expect(() => controlsHeader('', readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8'), '')).toThrow(/hc_list/);
@@ -94,7 +99,8 @@ describe('the controls table (#553)', () => {
   it('FIXED_DOES says what the table says GLO, SEL and ENV do', () => {
     expect(FIXED_DOES).toEqual({ glo: fixedDoes('GLO'), scl: fixedDoes('SEL'), env: fixedDoes('ENV') });
   });
-  it('the README\'s list of controls is the table\'s (npm run export-defs)', () => {
+  // export-defs writes the README once, from the default MODERN table.
+  it.runIf(!MODERN146)('the README\'s list of controls is the table\'s (npm run export-defs)', () => {
     const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
     expect(readmeWithControls(readme)).toBe(readme);
   });

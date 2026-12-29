@@ -15,14 +15,15 @@ import { factoryWithPatterns, FM1_PRESETS } from './presets';
 import { relocatedPatches } from './community-factory';
 import { DEFS } from './modules';
 import { devicesOf } from './pages';
-import { buildFm1Wasm } from '../scripts/fm1-wasm.mjs';
+import { buildFm1Wasm, buildModern146Wasm } from '../scripts/fm1-wasm.mjs';
 import { panelOffBy, parseGuideNow } from './protocol';
 import { copySave } from './mirror';
 
 const ROOT = resolve(__dirname, '../..');
 const WASM = resolve(ROOT, 'web/public/fm1-ui.wasm');
 const SRC = ['firmware/wasm/fm1_ui.c', 'firmware/test/host_ui.h', 'firmware/src/panel.c', 'firmware/src/poly_edit.h', 'firmware/src/pages_ui.c', 'firmware/src/seq_ui.c', 'firmware/src/ui.c', 'firmware/src/engine.c', 'firmware/src/presets.h', 'firmware/src/help_ui.c',
-  'firmware/src/mt_api.h', 'firmware/src/mt_runtime.h', 'firmware/src/mt_source.h', 'firmware/src/multitrack_controls.h', 'firmware/src/controls.h', 'firmware/src/factory_tier.h'];
+  'firmware/src/mt_api.h', 'firmware/src/mt_runtime.h', 'firmware/src/mt_source.h', 'firmware/src/multitrack_controls.h', 'firmware/src/controls.h', 'firmware/src/factory_tier.h',
+  'firmware/src/panel_controls.h', 'firmware/src/held_ui.c', 'firmware/test/factory_host.h', 'web/scripts/fm1-wasm.mjs'];
 
 /** the preview's framebuffer (RGB565 from its PPM's 8-bit channels, as it wrote them) */
 function preview(args: string[]): Uint8Array {
@@ -39,7 +40,18 @@ beforeAll(() => {
 }, 120_000);
 
 describe('the FM-1 UI as WebAssembly', () => {
-  it('MODERN selects sparse track keys without playing them or changing the editor’s graph', async () => {
+  it.each([
+    ['MODERN', BUTTONS.env],
+    ['MODERN with 1.46.1 shortcuts', BUTTONS.glo],
+  ] as const)('%s selects sparse track keys without playing them or changing the editor’s graph', async (_, tracks) => {
+    let panel = bytes;
+    if (tracks === BUTTONS.glo) {
+      const variant = resolve(ROOT, 'web/public/fm1-ui-modern146.wasm');
+      const sources = [...SRC, 'firmware/src/controls146.h', 'firmware/test/factory_region146.h'];
+      if (!existsSync(variant) || sources.some(f => statSync(resolve(ROOT, f)).mtimeMs > statSync(variant).mtimeMs))
+        buildModern146Wasm(variant);
+      panel = new Uint8Array(readFileSync(variant));
+    }
     const patch = FM1_PRESETS['Silver Box']();
     addModule(patch, DEFS.steps, 0, 0).name = 'TRACK 3';
     const modules = deviceView(patch, true).patch.modules;
@@ -47,14 +59,14 @@ describe('the FM-1 UI as WebAssembly', () => {
     expect(third).toBeGreaterThan(0);
     const arms: number[][] = [];
     const params: number[] = [];
-    const ui = await Fm1Ui.create(bytes, { arms: words => arms.push(words), param: m => params.push(m) });
+    const ui = await Fm1Ui.create(panel, { arms: words => arms.push(words), param: m => params.push(m) });
     ui.setLayout('modern');
     expect(ui.load(encodePatch(patch), 'SILVER BOX')).toBe(0);
     ui.tick(1000);
     const select = (key: number): void => {
-      ui.button(BUTTONS.env, true);
+      ui.button(tracks, true);
       expect(ui.keys(1 << key)).toEqual([]);
-      ui.button(BUTTONS.env, false);
+      ui.button(tracks, false);
       expect(ui.keys(0)).toEqual([]);
     };
     select(5); // A#3, black 3
@@ -64,13 +76,13 @@ describe('the FM-1 UI as WebAssembly', () => {
     const before = arms.length;
     select(3); // G#3: no track here, Live cannot add one
     expect(arms).toHaveLength(before);
-    ui.button(BUTTONS.env, true);
+    ui.button(tracks, true);
     ui.encoder(ENCODERS.preset, 1);
-    ui.button(BUTTONS.env, false);
-    ui.button(BUTTONS.env, true);
+    ui.button(tracks, false);
+    ui.button(tracks, true);
     ui.button(BUTTONS.lfo, true);
     ui.button(BUTTONS.lfo, false);
-    ui.button(BUTTONS.env, false);
+    ui.button(tracks, false);
     ui.button(BUTTONS.scl, true);
     ui.button(BUTTONS.scl, false);
     // Neither swapping nor deleting the first instrument can invalidate the editor's indices.
@@ -79,7 +91,7 @@ describe('the FM-1 UI as WebAssembly', () => {
     expect(params.every(m => modules[m] && modules[m].type !== 'steps')).toBe(true);
     select(5);
     expect(arms.at(-1)![third >>> 5] >>> (third & 31) & 1).toBe(1);
-  });
+  }, 120_000);
 
   it('MODERN clear music reaches the editor only after SEL, never across a patch load', async () => {
     const ops: number[] = [];

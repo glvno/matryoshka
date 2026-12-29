@@ -20,7 +20,7 @@
  * second (the slot's number, the patch's name, a dash per filled slot), drawn first, the page around it; when it goes,
  * only its band is drawn again. A newer click stops a draw, so turning fast redraws only what is needed. */
 
-#include "controls.h"                              /* the controls table (web/src/controls.ts, #553): the menu's hint */
+#include "panel_controls.h"
 #include "dev_text.h"                              /* a preset's name as the extras keep it (the editor's deviceText, #1740) */
 
 /* ---- colours (RGB565): web/src/style.css's dark theme (P_NIGHT and the knobs' P_CORAL .. P_SAND, KNOB_HUE: font_bc.c) */

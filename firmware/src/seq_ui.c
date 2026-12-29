@@ -21,7 +21,7 @@
  * The grid draws only changed cells, names, markers and playhead columns. Edits reach the running patch and editor.
  */
 
-#include "controls.h"                             /* the controls table (web/src/controls.ts, #553): the hint lines */
+#include "panel_controls.h"
 
 static int editor_live(void);
 #define PAGE_SEQ 8u
@@ -840,7 +840,7 @@ static int seq_rows_mod(void)
         return -1;                               /* (MODERN, G1: rows on a drum grid shown, tracks everywhere else) */
     return mod >= 0 && seq_map() >= 0 && seq_rl_n ? mod : -1;
 }
-/* PLAY follows ENV's slot numbers. A gap has neither a label nor an action; notes need not exist. */
+/* Mix keys follow the track slots. A gap has neither a label nor an action; notes need not exist. */
 static int seq_mix_track(int key)
 {
     if (!ctl_modern)
@@ -889,9 +889,9 @@ static void seq_row_mute_key(int mod, uint32_t n)
     seq_row_said(mod, (uint32_t)k, dim ? MSG_MUTED : MSG_ON, dim);
 }
 
-static void seq_row_solo_key(int mod, uint32_t n)
+static void seq_row_solo_key(int mod, int key)
 {
-    int i = seq_mix_row(seq_white(n));
+    int i = seq_mix_row(key);
     if (i < 0)
         return;
     if (!ctl_modern)
@@ -946,16 +946,21 @@ static void seq_mute_key(uint32_t n)
     seq_said(m, dim);
 }
 
-/* White key n (D-849): track n soloed, every other track muted through the mute (the editor follows:
+/* Solo key n (D-849): track n soloed, every other track muted through the mute (the editor follows:
  * MUTE_NOW). Again on the track this FM-1 soloed (the same patch): the mutes from before the solo back. Another track's
  * solo moves the solo, the mutes from before kept. On a drum-grid track a row's solo instead (seq_row_solo_key) */
 static void seq_solo_key(uint32_t n)
 {
-    int w = seq_white(n) + 8 * (int)g1s.verb_pg, t, nt = eng_steps_count(), off, mod = seq_rows_mod();
+#ifdef FM1_MODERN146
+    int key = ctl_modern ? seq_black(n) : seq_white(n);
+#else
+    int key = seq_white(n);
+#endif
+    int w = key + 8 * (int)g1s.verb_pg, t, nt = eng_steps_count(), off, mod = seq_rows_mod();
     uint32_t now = 0, want;
     char m[32], name[TRACK_NAME_MAX + 8];
     if (mod >= 0) {
-        seq_row_solo_key(mod, n);
+        seq_row_solo_key(mod, key);
         return;
     }
     if ((w = seq_mix_track(w)) < 0)
@@ -4553,7 +4558,7 @@ static __attribute__((noinline)) void seq_draw(int full)
         if (full) {
             lcd_fill(0, bar_h(), 240, 240u - bar_h(), C_BG);   /* (MODERN: the owner's words, no hint line, D-1971) */
             text_bc(&FONT_M, 10, 56, ctl_modern ? "Patch has no SEQ" : "This patch has no Steps module.", C_FG, C_BG, 224, TA_LEFT);
-            text_bc(&FONT_S, 10, 80, ctl_modern && !editor_live() ? "ENV + black key: add track" : "Add one in the editor.",
+            text_bc(&FONT_S, 10, 80, ctl_modern && !editor_live() ? MSG_TRACK_BTN " + black key: add track" : "Add one in the editor.",
                     C_DIM, C_BG, 224, TA_LEFT);
             if (!ctl_modern)
                 text_bc(&FONT_S, 10, 222, HINT_NO_TRACK, C_HINT, C_BG, 224, TA_LEFT);

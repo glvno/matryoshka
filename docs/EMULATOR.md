@@ -303,10 +303,10 @@ fm1-emu has no USB controller, so the checks that cross the editor link (Sync, L
 editor, the reconnect) run against a firmware built for it ([D-119](ledger/releases.md#D-119), issue #290):
 
 - **The firmware:** `M1_EMU_MIDI=1 python3 tools/build.py` (CI does this after the normal build: artifact
-  `matryoshka-emu-midi`, `matryoshka-emu.bin` and its ELF, and LEGACY's `matryoshka-legacy-emu.bin`: one image per
+  `matryoshka-emu-midi`, `matryoshka-emu.bin` and its ELF, `matryoshka-modern146-emu.bin` for the earlier MODERN shortcuts, and LEGACY's `matryoshka-legacy-emu.bin`: one image per
   controls layout, [D-1962](ledger/device-ui.md#D-1962)). `emu:boot`, `emu:smoke` and `emu:scenarios` give the emulator
   the factory region of the image they run: LEGACY's (`matryoshka-factory-legacy.bin`) for a `matryoshka-legacy*` file,
-  else the new layout's (`matryoshka-factory.bin`). The full checks run on both images. Each uses its own controls.
+  `matryoshka-factory-modern146.bin` for `matryoshka-modern146*`, otherwise `matryoshka-factory.bin`. Each image uses its own controls.
   Only MODERN runs the `modern*` scenarios. The bridge's `usb_poll` moves USB-MIDI event packets through a mailbox
   in RAM (`m1_emu_mb` in `firmware/src/usb.c`, found by its magic words `M1EM` `MIDI`) instead of EP1; the rest of the
   MIDI path (the rings, SysEx, the editor protocol) is the normal one. It is never packaged or installed. The normal
@@ -465,13 +465,13 @@ link as `m1emu serve` drives the emulator:
   socket, the rig is registered again (alone; the mark stays). `npm run rig -- check` names the rig among the connected
   FM-1s and says whether the FM-1 at the rig's USB location carries the mark. `tools/fm1_usb.py list` prints each USB
   MIDI device's location.
-- **`cd web && npm run device:scenarios [-- --install RUN [--controls legacy|new] [--gate full]] [--only NAME,..] [--headed]`:** on the rig, only
+- **`cd web && npm run device:scenarios [-- --install RUN [--controls legacy|new|modern146] [--gate full]] [--only NAME,..] [--headed]`:** on the rig, only
   the scenarios whose result needs the hardware: `RIG_SCENARIOS` in `emu-scenarios.mjs` (`clock`, `drumHold`,
   `checkOutput`, `checkFlashWrite`, `checkDualCore`, [D-1151](ledger/releases.md#D-1151)). The emulator
   stands in for every other scenario, so they run in `emu:scenarios` only, and `--only` refuses them on the rig. The rig's
   page (`/__rig` on the dev server, `web/dev/rig-client.ts`) finds the FM-1s,
   asks each its INFO and the mark (nothing else), and drives only the rig; the editor's page sees only the rig's ports.
-  Use `--controls legacy` to test and install LEGACY. The default, `--controls new`, picks MODERN.
+  Use `--controls legacy` to test and install LEGACY. The default, `--controls new`, picks MODERN. Use `--controls modern146` for MODERN with the 1.46.1 shortcuts.
   `--install RUN` first installs that firmware CI run on the rig ([D-123](ledger/releases.md#D-123)): after the boot
   check passed on that run's builds (`--gate full`: after `emu:smoke` and `emu:scenarios`), through `tools/fm1_install.py --rig`. That installer sees only the
   MIDI ports at the rig's USB location, reads the mark there before it sends anything, and refuses when the FM-1 there
@@ -486,7 +486,7 @@ link as `m1emu serve` drives the emulator:
   its package installs as a CI build's does. Its `M1_EMU_MIDI=1` build for the
   boot check is that run's `matryoshka-emu-midi` artifact, or, for a release run from before issue #783, the one of the
   firmware CI run of the same commit (named in `emu-midi/from-run`). Each gate's result is kept next to the download
-  (`smoke.passed`, `boot.passed`, `.failed`, `.log` under `build/flash/RUN/matryoshka/` or `build/flash/RUN/matryoshka-legacy/`), and `build/device/scenarios/install.json` and the
+  (`smoke.passed`, `boot.passed`, `.failed`, `.log` under `build/flash/RUN/matryoshka/`, `build/flash/RUN/matryoshka-modern146/` or `build/flash/RUN/matryoshka-legacy/`), and `build/device/scenarios/install.json` and the
   run's last lines say which gate the installed build passed. The Install panel of the dev server and `npm run flash`
   install on any FM-1, so they keep `emu:smoke` ([D-171](ledger/firmware-install.md#D-171)). Results and the
   screen as text go to `build/device/scenarios/`. Before the scenarios the runner taps HOME until the screen reports

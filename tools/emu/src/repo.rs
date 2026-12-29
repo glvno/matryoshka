@@ -33,6 +33,11 @@ pub fn set_factory(path: PathBuf) {
     FACTORY.set(path).expect("the factory region is named once");
 }
 
+/// emu_smoke.sh picks this from the app filename. Smoke and roll use the matching gestures.
+pub fn factory_name() -> Option<&'static str> {
+    FACTORY.get()?.file_name()?.to_str()
+}
+
 /// The screen font generated alongside this checkout's firmware, not the published editor's bundle.
 pub fn font() -> Vec<u8> {
     read(&ROOT.join("firmware/src/font_area.bin"))

@@ -17,6 +17,7 @@
 import { and, FALSE, not, or, TRUE } from '../../bindings.ts';
 import type { Guard, Region, Transition } from '../../format.ts';
 import { cancelClear } from '../clear.ts';
+import { MODERN146 } from '../../../modern146.ts';
 import type { Alphabet } from '../common.ts';
 import type { Slice } from '../compose.ts';
 
@@ -232,6 +233,7 @@ export function steps(a: Alphabet): Slice {
       'cond.home_view': and(ON, 'step:none', 'homeView:held'),
       'cond.hand': hand, 'cond.held_step': stepHeld, 'cond.held_step_nsr': stepHeld, 'cond.no_step_nsr': and(ON, 'step:none'),
       'cond.npk_nsr_held': and(drum, stepHeld), 'cond.npk_nsr': drum, 'cond.play_keys': and(ON, '!@drum'),
+      ...(MODERN146 ? { 'cond.drum': drum } : {}),
       'cond.step_on': and(ON, stepHeld), 'cond.module': ON, 'cond.roll': and(ON, '!@drum'),
       'cond.held_drum': and(drum, stepHeld), 'cond.held_roll': and(ON, '!@drum', stepHeld),
       'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'), 'cond.undo': ON,
@@ -270,7 +272,7 @@ export function steps(a: Alphabet): Slice {
       // (SEQ + black chooses the band's pattern. SAVE + black copies this part without selecting the copy.)
       'keys.loop_key': 'pattern n',
       'keys.pattern_copy': 'pattern copy',
-      // The roll fixture starts on the second track. ENV + black key 1 returns to the first.
+      // The roll fixture starts on the second track. Selecting slot 1 returns to the first.
       'keys.track_key': [{ if: and('@tracks', '!#cond.take'), exit: 'track' },
         { if: or('!@tracks', '#cond.take'), exit: { slice: 'S1', entry: 'sameTrack' } }],
       'keys.palette': { slice: 'S8', entry: 'palette' },

@@ -3,7 +3,8 @@
 //! makes and the flash it writes. No symbols needed: it runs on the release binary.
 //!
 //! The outline names LEGACY's controls. MODERN uses its own gestures and feedback, selected with the factory
-//! region: GLO + PRESET for patches, GLO + K1 for tempo, ENV + black for tracks, ENV + PRESET for instruments.
+//! region: GLO + PRESET for patches, ENV + black for tracks, ENV + PRESET for instruments. MODERN 1.46.1 uses
+//! ENV for patches and GLO for tracks and instruments. Both use GLO + K1 for tempo.
 //!
 //! 1. boot: the loading screen, then the main page of factory patch 0 under the quick start (D-247); OCT- + OCT+ opens
 //!    the controls sheet in its place (D-245), ALGO its EVERYWHERE tab, HOME closes it; OCT acts on its release
@@ -380,6 +381,7 @@ pub(crate) struct Run {
     pub(crate) checks: u32,
     pub(crate) shot: u32,
     modern: bool,
+    modern146: bool,
     /// a part's snapshots start with its name (`run_parts`)
     prefix: String,
     /// a part's lines, kept until `run_parts` prints them in order; None prints each line as it comes
@@ -388,7 +390,11 @@ pub(crate) struct Run {
 
 impl Run {
     pub(crate) fn new(out: &str) -> Run {
-        Run { out: out.to_string(), fails: Vec::new(), warns: Vec::new(), checks: 0, shot: 0, modern: false, prefix: String::new(), lines: None }
+        let factory = crate::repo::factory_name();
+        let modern = factory != Some("matryoshka-factory-legacy.bin");
+        let modern146 = factory == Some("matryoshka-factory-modern146.bin");
+        Run { out: out.to_string(), fails: Vec::new(), warns: Vec::new(), checks: 0, shot: 0,
+            modern, modern146, prefix: String::new(), lines: None }
     }
 
     fn view(&mut self, m: &Machine, what: &str, ok: bool) {
@@ -405,7 +411,11 @@ impl Run {
     }
 
     fn patch_button(&self) -> u8 {
-        if self.modern { GLO } else { HOME }
+        if self.modern146 { ENV } else if self.modern { GLO } else { HOME }
+    }
+
+    fn track_button(&self) -> u8 {
+        if self.modern146 { GLO } else { ENV }
     }
 
     fn patch_turn(&self, m: &mut Machine, clicks: i32, after: u64) -> Result<(), String> {
@@ -469,7 +479,6 @@ pub(crate) type Part<'a> = (&'static str, Box<dyn FnOnce(&mut Run, &mut u64) -> 
 pub(crate) fn run_parts(t: &mut Run, emulated: &mut u64, parts: Vec<Part>) {
     std::thread::scope(|s| {
         let out = t.out.clone();
-        let modern = t.modern;
         let running: Vec<_> = parts
             .into_iter()
             .enumerate()
@@ -477,7 +486,6 @@ pub(crate) fn run_parts(t: &mut Run, emulated: &mut u64, parts: Vec<Part>) {
                 let out = out.clone();
                 (i, name, s.spawn(move || {
                     let mut r = Run::new(&out);
-                    r.modern = modern;
                     r.prefix = if i == 0 { String::new() } else { format!("{name}-") };
                     r.lines = Some(Vec::new());
                     let mut e = 0u64;
@@ -617,10 +625,9 @@ fn settles(m: &mut Machine, max: u64) -> Result<bool, String> {
 
 /// `levels`: build/emu/levels.txt from web/scripts/emu-levels.ts (the reference engine's peak per factory patch);
 /// `strict`: level differences fail the test too.
-pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool, modern: bool, only: Option<&str>) -> ExitCode {
+pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool, only: Option<&str>) -> ExitCode {
     let _ = std::fs::create_dir_all(out);
     let mut t = Run::new(out);
-    t.modern = modern;
     let t0 = std::time::Instant::now();
     let mut emulated = 0;
     // NAME, peak, and whether it has Steps tracks (PLAY around its note); an old two-field file reads as no tracks
@@ -654,7 +661,7 @@ pub fn run(app: &[u8], out: &str, levels: Option<&str>, strict: bool, modern: bo
         ("pad-map", Box::new(move |t: &mut Run, e: &mut u64| pad_map(app, t, e, p))),
         ("limiter", Box::new(move |t: &mut Run, e: &mut u64| limiter(app, t, e))),
     ];
-    if modern {
+    if t.modern {
         parts.push(("multitrack", Box::new(move |t, e| multitrack(app, t, e))));
     }
     if let Some(part) = only {
@@ -1487,24 +1494,26 @@ fn multitrack(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String>
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
     t.screen(&m, "tracks: the default patch opens on Monolith D", "MONOLITH D");
-    chord(&mut m, ENV, BLACK2, 600)?;
-    t.message(&m, "tracks: ENV + black 2 adds a track without an instrument", "ENV + PRESET: INSTRUMENT");
+    let button = t.track_button();
+    let key = if button == GLO { "GLO" } else { "ENV" };
+    chord(&mut m, button, BLACK2, 600)?;
+    t.message(&m, &format!("tracks: {key} + black 2 adds a track without an instrument"), &format!("{key} + PRESET: INSTRUMENT"));
     m.run_for(1500)?;
     t.view(&m, "tracks: the new track is armed", armed(&m, "TRACK 2"));
     let peak = note_peak(&mut m, C4, 400)?;
     t.check("tracks: the new track is silent on C4", peak < QUIET, format!("peak {peak}"));
     m.run_for(200)?;
     let silent = diagram(&m);
-    m.key(ENV, true);
+    m.key(button, true);
     m.run_for(150)?;
     m.turn(PRESET, 3, 400)?;
-    t.message(&m, "tracks: ENV + PRESET previews Silver Box", "SILVER BOX");
-    m.run_for(1500)?;   // Let the preview message expire, still holding ENV.
+    t.message(&m, &format!("tracks: {key} + PRESET previews Silver Box"), "SILVER BOX");
+    m.run_for(1500)?;   // Let the preview message expire, still holding the button.
     t.view(&m, "tracks: the silent track stays in place until release",
         diagram(&m) == silent && !font::on_screen(m.lcd(), "SILVER BOX"));
-    m.key(ENV, false);
+    m.key(button, false);
     m.run_for(2200)?;
-    t.view(&m, "tracks: releasing ENV installs Silver Box on track 2",
+    t.view(&m, &format!("tracks: releasing {key} installs Silver Box on track 2"),
         armed(&m, "TRACK 2") && font::on_screen(m.lcd(), "SILVER BOX"));
     m.tap(SAVE, 120, 50)?;
     let saved = wait_text(&mut m, "SAVED", 3000)?;
@@ -1519,7 +1528,7 @@ fn multitrack(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String>
     m.run_for(2500)?;
     t.screen(&m, "tracks: restart opens the first instrument", "MONOLITH D");
     for (key, track, instrument) in [(BLACK2, "TRACK 2", "SILVER BOX"), (BLACK1, "PATTERN", "MONOLITH D")] {
-        chord(&mut m, ENV, key, 600)?;
+        chord(&mut m, button, key, 600)?;
         t.view(&m, &format!("tracks: {track} recalls {instrument} after SAVE"),
             armed(&m, track) && font::on_screen(m.lcd(), instrument) && !in_footer(&m, "\u{5}"));
         let peak = note_peak(&mut m, C4, 600)?;
@@ -1543,7 +1552,7 @@ fn piano_roll(m: &mut Machine, gb: u8, t: &mut Run) -> Result<(), String> {
     m.tap(SEQ, 120, 400)?;
     if t.modern {
         t.view(m, "roll: SEQ opens the first track", armed(m, "DRUMS"));
-        chord(m, ENV, BLACK2, 600)?;
+        chord(m, t.track_button(), BLACK2, 600)?;
         t.view(m, "roll: PATTERN's piano roll", armed(m, "PATTERN"));
         t.screen(m, "roll: its pitch rows (A#3 the median)", "A#3");
         roll_view(t, m, "roll: the median's fixed page (G#3-D#4)", "G#3", "D#4", 5);
@@ -1578,7 +1587,7 @@ fn piano_roll(m: &mut Machine, gb: u8, t: &mut Run) -> Result<(), String> {
         format!("{below:#06x} / {above:#06x}"));
     t.snap(m, "roll-keys-no-edit");
     if t.modern {
-        t.view(m, "roll: ENV + black 2 arms track 2 and lights its dash", armed(m, "PATTERN") && m.lcd()[239 * 240 + 28] == 0xce36);
+        t.view(m, "roll: selecting track 2 arms it and lights its dash", armed(m, "PATTERN") && m.lcd()[239 * 240 + 28] == 0xce36);
         // One semitone per click, with one row of margin at either edge (seq_row_step).
         m.turn(SELECT, 9, 700)?;          // A#3 -> C#3
         roll_view(t, m, "roll: SELECT scrolls down to C3-G3", "C3", "G3", 6);
@@ -1685,13 +1694,12 @@ fn modern_song(m: &mut Machine, old: u8, t: &mut Run) -> Result<(), String> {
 }
 
 /// Run only the piano-roll contract on normal firmware bytes; this is not a full-smoke gate.
-pub fn roll_probe(app: &[u8], out: &str, modern: bool) -> ExitCode {
+pub fn roll_probe(app: &[u8], out: &str) -> ExitCode {
     if let Err(e) = std::fs::create_dir_all(out) {
         eprintln!("{out}: {e}");
         return ExitCode::FAILURE;
     }
     let mut t = Run::new(out);
-    t.modern = modern;
     let presets = factory();
     let (flash, gb) = match bank_with_7ph(app, &presets) {
         Ok(b) => b,
@@ -1749,8 +1757,8 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     if t.modern {
         chord(&mut m, SEL, BLACK1, 300)?;
         t.view(&m, "arm: SEL + black 1 leaves a single instrument unarmed", unarmed(&m));
-        chord(&mut m, ENV, BLACK1, 300)?;
-        t.view(&m, "arm: ENV + black 1 selects and arms DRUMS", armed(&m, "DRUMS"));
+        chord(&mut m, t.track_button(), BLACK1, 300)?;
+        t.view(&m, "arm: selecting track 1 arms DRUMS", armed(&m, "DRUMS"));
     } else {
         m.tap(SEL, 120, 300)?;
         t.screen(&m, "arm: SEL on a card holding its track arms the card with its track (#395, D-1062), named too (#582)", "808 KIT ARMED");
@@ -2526,7 +2534,7 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.check(&format!("the release after a tempo turn: the footer's tempo {bpm}"), shown, String::new());
     m.tap(GLO, 120, 400)?;
     t.screen(&m, "GLO: the menu on TIME > TEMPO", tempo_page);
-    let key = if t.modern { "GLO" } else { "HOME" };
+    let key = match t.patch_button() { GLO => "GLO", ENV => "ENV", _ => "HOME" };
     t.patch_turn(&mut m, 1, 500)?;
     t.screen(&m, &format!("{key} held + PRESET in the menu: the next patch, {key}'s release stays in the menu"), tempo_page);
     // (the menu keeps the footer, which names the sound by its engines' presets, D-1694: the as-made Oracle V has its first

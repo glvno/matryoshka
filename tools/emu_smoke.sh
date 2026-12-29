@@ -14,7 +14,8 @@ ISA="$(tools/emu/isa_fix.sh)"   # fm1-emu decoder fix (tools/emu/isa_fix.sh)
 cargo build --release --quiet --manifest-path tools/emu/Cargo.toml --config "$ISA"
 OUT="build/emu/smoke"
 rm -rf "$OUT"
-case "$(basename "$BIN")" in   # the image's factory region (D-1962): LEGACY's for a matryoshka-legacy* file
+case "$(basename "$BIN")" in   # the image's factory region (D-1962)
+  matryoshka-modern146*) FACTORY=web/public/firmware/matryoshka-factory-modern146.bin;;
   matryoshka-legacy*) FACTORY=web/public/firmware/matryoshka-factory-legacy.bin;;
   *) FACTORY=web/public/firmware/matryoshka-factory.bin;;
 esac

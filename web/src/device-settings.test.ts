@@ -49,6 +49,10 @@ describe('the controls layout over the link (#552, feature bit 50: which image r
   it('INFO says CLASSIC or MODERN only with the feature bit; a firmware without it has CLASSIC alone', () => {
     expect(info(0, FEATURE27_LAYOUT).layout).toBe('classic');
     expect(info(16, FEATURE27_LAYOUT | 1).layout).toBe('modern');
+    expect(info(16 | 32, FEATURE27_LAYOUT)).toMatchObject({ layout: 'modern', modern146: true });
+    expect(info(16, FEATURE27_LAYOUT).modern146).toBe(false);
+    expect(info(32, FEATURE27_LAYOUT).modern146).toBe(false);
+    expect(info(16 | 32, 0).modern146).toBeUndefined();
     expect(info(16 | 8, FEATURE27_LAYOUT).editorIgnored).toBe(false);   // (bit 3 alone is EDITOR, and needs its own feature bit)
     expect(info(16, 1).layout, 'no feature bit: bit 4 means nothing').toBeUndefined();
     expect(parseInfo(parse(frame(CMD.info, [1, 128, 255, 16, 1, 128, 0, 31, 74]))!)!.layout, 'an INFO before byte 27').toBeUndefined();

@@ -1,8 +1,8 @@
 name: release
 # Publication/owner checks: D-105. Candidate qualification: D-144. Final artifacts: D-146.
 # Builds a release package by hand (Actions > release > Run workflow, or gh workflow run release.yml -f version=1.8.0):
-# tools/build.py --release <version> (identity FM-1_7MMmmpp, e.g. FM-1_7010800; version string vX.Y.Z; both images, MODERN
-# matryoshka-<version>.fwsc and LEGACY matryoshka-legacy-<version>.fwsc, D-1962), the build safeguards of
+# tools/build.py --release <version> (identity FM-1_7MMmmpp, e.g. FM-1_7010800; version string vX.Y.Z; all three images, MODERN
+# matryoshka-<version>.fwsc, matryoshka-modern146-<version>.fwsc and LEGACY matryoshka-legacy-<version>.fwsc, D-1962), the build safeguards of
 # firmware.yml, and uploads release-<version>/ with the build log. Full host checks require explicit rc mode. It does not tag or publish: see "Releasing" in
 # docs/ARCHITECTURE.md. It also uploads the M1_EMU_MIDI=1 build of the same sources (matryoshka-emu-midi), for the boot check of the
 # release bytes before they go on the test rig (#783).
@@ -59,14 +59,17 @@ jobs:
             https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/.jieli/ac79-sdk
           git -C ~/.jieli/ac79-sdk sparse-checkout set cpu/wl82/tools
           git -C ~/.jieli/ac79-sdk checkout
-      - name: Require the current MODERN proof with no problems
+      - name: Require current proofs for both MODERN variants with no problems
         working-directory: web
-        run: npm run chart-join -- --verify
+        run: |
+          npm run chart-join -- --verify
+          MODERN146=1 npm run chart-join -- --verify
       - name: the generated headers are current
         working-directory: web
         run: |
           npm run export-defs
-          git diff --exit-code ../firmware/src/defs.h ../firmware/src/presets.h ../firmware/src/factory_tier.h ../firmware/src/controls.h ../firmware/src/aot_gen.h ../firmware/test/factory_region.h ../firmware/test/choice_names.h public/firmware/matryoshka-factory.bin public/firmware/matryoshka-factory-legacy.bin public/firmware/factory-sets.json ../README.md || { echo "::error::generated firmware files are stale: run 'npm run export-defs' and commit"; exit 1; }
+          git ls-files --error-unmatch ../firmware/src/controls146.h public/firmware/matryoshka-factory-modern146.bin ../firmware/test/factory_region146.h
+          git diff --exit-code ../firmware/src/defs.h ../firmware/src/presets.h ../firmware/src/factory_tier.h ../firmware/src/controls.h ../firmware/src/controls146.h ../firmware/src/aot_gen.h ../firmware/test/factory_region.h ../firmware/test/factory_region146.h ../firmware/test/choice_names.h public/firmware/matryoshka-factory.bin public/firmware/matryoshka-factory-legacy.bin public/firmware/matryoshka-factory-modern146.bin public/firmware/factory-sets.json ../README.md || { echo "::error::generated firmware files are stale: run 'npm run export-defs' and commit"; exit 1; }
       - name: build the release, no warnings, pool headroom >= 8 KB
         env:
           VERSION: ${{ inputs.version }}
@@ -77,7 +80,7 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0
           if grep -E "warning:" build/build.log | grep -v "SDK .* differs"; then echo "::error::compiler warnings"; exit 1; fi
           cp build/build.log "build/release-$VERSION/"
-          for stem in matryoshka matryoshka-legacy; do   # (both images, MODERN and LEGACY: D-1962)
+          for stem in matryoshka matryoshka-modern146 matryoshka-legacy; do
             cp "build/$stem.elf" "build/release-$VERSION/$stem-$VERSION-app.elf"
           done
           { echo "### Matryoshka $VERSION ($(git rev-parse HEAD))"; echo '```'; grep -E "image [0-9]+ B|pool [0-9]+ B of|identity" build/build.log; cat "build/release-$VERSION/SHA256SUMS"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -93,7 +96,7 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0
           if grep -E "warning:" build/build-emu.log | grep -v "SDK .* differs"; then echo "::error::compiler warnings (M1_EMU_MIDI=1)"; exit 1; fi
           mkdir -p build/emu-midi
-          for stem in matryoshka matryoshka-legacy; do
+          for stem in matryoshka matryoshka-modern146 matryoshka-legacy; do
             cp "build/bridge/$stem.bin" "build/emu-midi/$stem-emu.bin"
             cp "build/bridge/$stem.elf" "build/emu-midi/$stem-emu.elf"
             cp "build/bridge/$stem-$VERSION.json" "build/emu-midi/$stem-emu.json"

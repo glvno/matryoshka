@@ -9,7 +9,7 @@
  * to 3 then ASK TO SAVE (1 ON, 0 OFF). A firmware before a read or a write answers it status 1 with the 34 bytes, so the
  * editor knows it cannot report or set it (an editor that asks 1 gets the 35 bytes it knows). The two bytes 4 (which set
  * the controls layout on branch builds before the two images) answer status 1: an image has one layout, INFO's flags bit
- * 4 says which (D-194, D-1962). Save before replying.
+ * 4 selects MODERN and bit 5 marks the earlier MODERN shortcuts (D-194, D-1962). Save before replying.
  *
  * FM-1 LINK (D-1870): the one byte 5 reads the 37 bytes
  * of 3, then a flags byte (DS_LINK_*: BLUETOOTH, FM-1 LINK, a peer remembered; bits 4..5 SYNC), the link's state now

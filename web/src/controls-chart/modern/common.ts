@@ -7,6 +7,7 @@
 // `hasLayer:*`, `slice.keys@*`; a def no slice gives is false).
 import { and, FALSE, not, or, TRUE, type Context } from '../bindings.ts';
 import type { Effect, Guard, Region, Transition } from '../format.ts';
+import { TRACK_BUTTON } from '../../controls.ts';
 import { MODERN_FIRES } from './fires.ts';
 
 /** the controls a chart has (a slice's chart may have fewer: the hands' combinations grow with them) */
@@ -206,9 +207,9 @@ export function machine(a: Alphabet, learn = false): Machine {
   // closes it, HOME + SAVE turns it off for good, the pair opens the sheet in its place, any other button or a knob
   // closes it and then does its job). PLAY works under these cards, but not the track confirmations.
   const patch = fires('knobs.patch', 'turn PRESET');
-  // ENV + REC asks only on the second press under one hold. Neither that press nor
-  // ENV + LFO is the destructive action: only SEL alone can accept the resulting card.
-  const canClear = has('ENV') && has('REC'), canDelete = has('ENV') && has('LFO');
+  // A second REC under one track-button hold asks to clear. Only SEL alone
+  // can confirm that question or the track deletion requested with LFO.
+  const canClear = has(TRACK_BUTTON) && has('REC'), canDelete = has(TRACK_BUTTON) && has('LFO');
   const questions = [...(canClear ? ['music'] : []), ...(canDelete ? ['delete'] : [])];
   const question: Guard = questions.length ? `help:${questions.join('|')}` : FALSE;
   const stopped = and('transport:stopped', '!#cond.sr', '!#cond.take');
@@ -218,7 +219,7 @@ export function machine(a: Alphabet, learn = false): Machine {
     timers: [{ id: 'music3s', ms: 3000, states: ['again'] }],
     on: [
       { on: 'press REC', from: ['idle'], if: clearPress, to: 'again' },
-      ...['after music3s', 'release ENV', ...events.filter((e) => /^(press|down|turn) /.test(e))]
+      ...['after music3s', `release ${TRACK_BUTTON}`, ...events.filter((e) => /^(press|down|turn) /.test(e))]
         .map((on): Transition => ({ on, from: ['again'], to: 'idle', group: 'musicClear.end' })),
     ],
   };
@@ -307,6 +308,13 @@ export function machine(a: Alphabet, learn = false): Machine {
     timers: [{ id: 'glo2s', ms: 2000, states: ['down'] }],
     on: has('GLO') ? [
       { on: 'press GLO', from: ['idle'], if: gloSeen('press GLO'), to: 'down' },
+      // A track shortcut consumes the hold before an armed CLEAR ALL can fire.
+      ...(TRACK_BUTTON === 'GLO' ? [
+        ...a.keys.filter((k) => k.keyClass === 'black').map((k) => [`down ${k.id}`, 'keys.track_key']),
+        ['turn PRESET', 'knobs.track_instrument'], ['press REC', 'edges.music_clear'], ['press LFO', 'edges.track_delete'],
+      ].filter(([on]) => events.includes(on)).map(([on, action]): Transition => ({
+        on, from: ['down', 'ripe', 'spent'], if: fires(action, on), to: 'idle',
+      })) : []),
       ...(lockable.includes('GLO') ? [{ on: 'release GLO', from: ['down', 'ripe', 'spent'], if: 'lock:GLO', to: 'idle' }] : []),
       { on: 'after glo2s', from: ['down'], if: noHelp, to: 'spent' },
       { on: 'after glo2s', from: ['down'], if: helpUp, to: 'ripe' },

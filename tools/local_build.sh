@@ -26,9 +26,9 @@ compile() {
         echo "Compiler warning in $log" >&2; exit 1
     fi
 }
-for layout in modern legacy; do
+for layout in modern modern146 legacy; do
     stem=matryoshka
-    if [[ $layout == legacy ]]; then stem=matryoshka-legacy; fi
+    if [[ $layout != modern ]]; then stem=matryoshka-$layout; fi
     dir="$out/$layout"
     mkdir "$dir"
     compile "$layout" 0 "$dir/app" "$dir/build.log"

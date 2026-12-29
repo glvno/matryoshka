@@ -6,7 +6,7 @@
 // A slice's agreement runs start from its fixtures (statechart_agree.c FIXTURES): S1 on the drum grid and the roll,
 // stopped and running, and under the quick start; S2 the same on TRACKS.
 import type { AgreeSpec, Obs } from '../agree.ts';
-import { BUTTON_ID, type Button } from '../../controls.ts';
+import { BUTTON_ID, TRACK_BUTTON, type Button } from '../../controls.ts';
 import { settled, withStates, type Cfg, type Chart, type Compiled } from '../format.ts';
 import type { Alphabet } from './common.ts';
 import { compose, type Slice } from './compose.ts';
@@ -40,7 +40,7 @@ export const MINI = chart('mini', "MODERN's S1 STEPS and S2 TRACKS with the spik
  *  the independence check (independence.ts, independence.test.ts) requires; the others never meet in a rule:
  *  - layers: the lowest layer held is the one HOME locks; ALGO turns GLO's and EDIT's layer page;
  *  - keys: a drum grid's step key with SAVE (a copy), LFO (erase), FX (accent or ratchet), PLAY + FX (fill) or ARP;
- *    GLO also owns the palette keys, whose confirmation shares the track cards' input rules;
+ *    the palette button owns the black keys, whose confirmation shares the track cards' input rules;
  *  - verbs: PLAY's locked layer tapped closed keeps the keys' page while SAVE, another verb, is held;
  *  - history: EDIT + OCT must take precedence over paging on PLAY, FX and SAVE */
 export const CORE = ['SEQ', 'REC', 'SEL', 'HOME', 'ENV', 'OCT-', 'OCT+'];
@@ -118,7 +118,7 @@ const PATTERN_CLEARS = ['clear_pattern', 'tclear_pattern', 'sr_clear_pattern'];
 // A turn only previews an instrument. A refused or cancelled choice leaves the graph alone.
 // The installed slot must be the one previewed, including None, not just any new patch.
 function instrumentCommit(a: Obs, b: Obs, event: string) {
-  return event === 'release ENV' && a.pendingInstrument > 0 && a.pendingInstrument !== a.instrument
+  return event === `release ${TRACK_BUTTON}` && a.pendingInstrument > 0 && a.pendingInstrument !== a.instrument
     && !a.run && !a.sr && !a.take && !a.srec && !a.help && !a.sb && !a.learn
     && b.graph !== a.graph && !b.pendingInstrument && b.instrument === a.pendingInstrument;
 }
@@ -204,11 +204,11 @@ export function modernAgree(fixture: string, env: Record<string, boolean>, start
         const eligible = !before.run && !before.sr && !before.take && !before.srec && !before.learn && before.track < before.trackCount;
         if (got.graph !== before.graph || !!got.pendingInstrument !== eligible) return 'instrument preview did not match the stopped track';
       } else if (got.pendingInstrument && got.pendingInstrument !== before.pendingInstrument)
-        return 'instrument preview changed without ENV + PRESET';
-      if (event === 'release ENV') {
-        if (got.pendingInstrument) return 'instrument still pending after ENV release';
+        return `instrument preview changed without ${TRACK_BUTTON} + PRESET`;
+      if (event === `release ${TRACK_BUTTON}`) {
+        if (got.pendingInstrument) return `instrument still pending after ${TRACK_BUTTON} release`;
         if (got.graph !== before.graph) {
-          if (!instrumentCommit(before, got, event)) return 'ENV installed an unexpected instrument';
+          if (!instrumentCommit(before, got, event)) return `${TRACK_BUTTON} installed an unexpected instrument`;
           if (got.trackCount !== before.trackCount || got.pattern !== before.pattern || got.trackPattern !== before.trackPattern
             || got.notes !== before.notes || got.notesHash !== got.swapNotesHash)
             return 'instrument change did not preserve the music by drum role';

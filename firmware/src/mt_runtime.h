@@ -266,7 +266,7 @@ static void mt_change(int key, int slot, int remove)
     panel_patch_follow();
     if (t >= 0) mt_focus(t, !swap);
     ui_full = 1;
-    ui_msg(remove ? "TRACK DELETED" : slot < 0 ? "ENV + PRESET: INSTRUMENT" : mt_name(slot), 1500);
+    ui_msg(remove ? "TRACK DELETED" : slot < 0 ? MSG_INSTRUMENT_M : mt_name(slot), 1500);
 #endif
 }
 #ifdef UI_PREVIEW_LIB

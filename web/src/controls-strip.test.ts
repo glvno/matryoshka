@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { BUTTON_ID, CONDITIONS, CONTROLS, HELP_STATE_NAME, HELP_STATE_TITLE, HELP_STATES, sheetRows, stateTitle, type Condition, type ControlRow, type HelpState } from './controls';
+import { BUTTON_ID, CONDITIONS, CONTROLS, HELP_STATE_NAME, HELP_STATE_TITLE, HELP_STATES, modern146, setModern146, sheetRows, stateTitle, type Condition, type ControlRow, type HelpState } from './controls';
 import { ControlsStrip, conditionHolds, heldButtons, knobsOnlyHeld, MORE_KEY, SHEET_ROWS, stripPatch, stripView, type StripInput } from './controls-strip';
 import { setKind, setPages } from './buttons';
 import { DEFS } from './modules';
@@ -270,6 +270,35 @@ describe('ControlsStrip draws chips as the FM-1\'s sheet does', () => {
     expect(ids([...v.rows, ...v.more])).toEqual(mine('state'));
     expect(ids(v.everywhere)).toEqual(mine('everywhere'));
     expect(v.title).toBe(stateTitle(st, 'modern'));
+  });
+
+  it('refreshes the same panel when the connected MODERN shortcuts change', () => {
+    const before = modern146, s = new ControlsStrip(), panel = at('device');
+    const patchKeys = () => {
+      s.draw(panel, 'fm1', null, 'modern');
+      return s.el.querySelector('[data-row="patch"] .cs-spec')!.textContent;
+    };
+    try {
+      setModern146(false);
+      expect(patchKeys()).toContain('GLO');
+      setModern146(true);
+      expect(patchKeys()).toContain('ENV');
+      const song = at('song', { held: 1 << BUTTON_ID.PLAY });
+      s.draw(song, 'fm1', null, 'modern');
+      expect(s.el.querySelector('[data-row="song-cue"]')).not.toBeNull();
+      expect(s.el.querySelector('[data-row="solo"]')).toBeNull();
+      for (const state of ['step', 'live'] as const) {
+        const sel = (conditions: number) => stripView(at(state, { held: 1 << BUTTON_ID.SEL, conditions }), null, 'modern');
+        expect(ids(sel(cond('tracks')).rows)).toContain('solo-record');
+        expect(ids(sel(cond('tracks', 'roll')).rows)).not.toContain('solo-record');
+      }
+      setModern146(false);
+      s.draw(song, 'fm1', null, 'modern');
+      expect(s.el.querySelector('[data-row="solo"]')).not.toBeNull();
+      expect(s.el.querySelector('[data-row="song-cue"]')).toBeNull();
+    } finally {
+      setModern146(before);
+    }
   });
 
   it('the strip draws the layout it is given: the environment is TRACKS in MODERN (G1), the environment in CLASSIC', () => {

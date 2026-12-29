@@ -9,7 +9,7 @@ step 2, the loader reads the whole package and writes it. In both steps the
 device asks (SysEx read requests on the logical image) and we answer. Then
 the FM-1 restarts and the installed identity is checked.
 
-  fm1_install.py [PACKAGE.fwsc] [--controls legacy|new] [--port NAME] [--yes] [--force] [--no-factory]
+  fm1_install.py [PACKAGE.fwsc] [--controls legacy|new|modern146] [--port NAME] [--yes] [--force] [--no-factory]
                                       (a Matryoshka package: then its screen font, NAME-font.bin or matryoshka-font.bin
                                       beside it or web/public/firmware/matryoshka-font.bin, into the FM-1's font area,
                                       #602: always, and refused before anything is written when the package's NAME.json
@@ -18,9 +18,9 @@ the FM-1 restarts and the installed identity is checked.
                                       factory region over the editor link, #915; --no-factory leaves it out: the FM-1
                                       plays its firmware tier until it is installed.
                                       Each controls layout has its own image (D-1962, D-194): without a PACKAGE, the one
-                                      this checkout bundles (web/public/firmware/matryoshka.fwsc, the new layout, or
-                                      matryoshka-legacy.fwsc), picked by --controls, else as the editor's installer box
-                                      "Use legacy controls layout" is: legacy when the FM-1 runs any Matryoshka or sits in
+                                      this checkout bundles in web/public/firmware, picked by --controls. Use modern146
+                                      for MODERN with 1.46.1 shortcuts. Otherwise the default follows the editor's box
+                                      "Use legacy controls layout": legacy when the FM-1 runs any Matryoshka or sits in
                                       an update loader, new over stock firmware, Felucca, Sloop or Official Open. With a
                                       PACKAGE, --controls must be the layout its NAME.json names. Patches, the palette and
                                       the settings stay: switching layout is installing the other image)
@@ -1010,10 +1010,11 @@ def workbench_packages(raw):
     return out
 
 
-def load_package(path, force):
+def load_package(path, force, meta=None):
     """-> (product, logical image, target, supports large patches, extended, screen font)."""
     try:
-        raw = open(path, "rb").read()
+        with open(path, "rb") as f:
+            raw = f.read()
     except OSError as e:
         raise InstallError("badpkg", f"cannot read {path}: {e.strerror}")
     why = None
@@ -1037,11 +1038,14 @@ def load_package(path, force):
     if official:
         return product, image, "v15", False, False, None
     extended = extended_image(image, product)
-    meta = package_meta(path)
-    # Dev packages share one identity. Trust only capacity and extended layout data for these exact bytes.
+    if meta is None:
+        meta = package_meta(path)
+    # Layouts share an identity. Trust layout metadata only for the exact package it describes.
     matched = meta.get("sha256") == hashlib.sha256(raw).hexdigest()
-    if extended and (not matched or meta.get("product") != product
-                     or meta.get("size") != len(raw) or meta.get("font") is None):
+    exact = matched and meta.get("product") == product and meta.get("size") == len(raw)
+    if "layout" in meta and not exact:
+        raise InstallError("badpkg", f"{path}: the controls layout needs its matching .json file: nothing was sent")
+    if extended and (not exact or meta.get("font") is None):
         raise InstallError("badpkg", f"{path}: this larger package needs its matching .json file beside it")
     font = package_font(path, meta, 6 if extended else 10) if product.startswith("FM-1_7") else None
     return product, image, None, matched and meta.get("patchBytes") == 7680, extended, font
@@ -1142,7 +1146,8 @@ def close_editor(a):
 
 BUNDLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "public", "firmware")   # (the editor's)
 # the controls layouts' images (D-1962, tools/build.py LAYOUTS): --controls -> the sidecar's layout, the package's stem
-CONTROLS = {"legacy": ("legacy", "matryoshka-legacy"), "new": ("modern", "matryoshka")}
+CONTROLS = {"legacy": ("legacy", "matryoshka-legacy"), "new": ("modern", "matryoshka"),
+            "modern146": ("modern146", "matryoshka-modern146")}
 
 
 def controls_default(ident):
@@ -1152,15 +1157,19 @@ def controls_default(ident):
     return "legacy" if ident.loader or matryoshka_version(ident.text) is not None else "new"
 
 
-def package_image(path):
+def package_image(path, side):
     """a Matryoshka package's image (D-1962): (its layout as --controls names it, its factory region image's path), from
     its sidecar NAME.json (tools/build.py "layout", "factory": beside it, else web/public/firmware); (None, None) for a
     package from before the two images (one image with every layout it had: today's factory region image)"""
-    side = package_meta(path)
-    lay = next((k for k, (v, _) in CONTROLS.items() if v == side.get("layout")), None)
-    fact = side.get("factory")
-    if lay is None or not isinstance(fact, str) or os.path.basename(fact) != fact:
+    if "layout" not in side and "factory" not in side:
         return None, None
+    lay = next((k for k, (v, _) in CONTROLS.items() if v == side.get("layout")), None)
+    if not lay:
+        raise InstallError("badpkg", f"{path}: unknown controls layout in its .json file: nothing was sent")
+    # The web bundle's sidecars can omit the factory file. Its name follows the layout, not a renamed package.
+    fact = CONTROLS[lay][1].replace("matryoshka", "matryoshka-factory") + ".bin"
+    if side.get("factory", fact) != fact:
+        raise InstallError("badpkg", f"{path}: the {lay} layout needs {fact}: nothing was sent")
     near = os.path.join(os.path.dirname(os.path.abspath(path)), fact)
     return lay, near if os.path.exists(near) else os.path.join(BUNDLE, fact)
 
@@ -1169,11 +1178,13 @@ def bundled(lay):
     """the bundled package of a layout (BUNDLE): its path, or None. A matryoshka.fwsc whose sidecar names no layout is a
     release from before the two images (1.44 and older), whose controls are LEGACY's alone"""
     own = os.path.join(BUNDLE, CONTROLS[lay][1] + ".fwsc")
-    if os.path.exists(own) and package_image(own)[0] == lay:
+    if os.path.exists(own) and package_meta(own).get("layout") == CONTROLS[lay][0]:
         return own
     old = os.path.join(BUNDLE, CONTROLS["new"][1] + ".fwsc")
-    if lay == "legacy" and os.path.exists(old) and package_image(old)[0] is None:
-        return old
+    if lay == "legacy" and os.path.exists(old):
+        side = package_meta(old)
+        if "layout" not in side and re.match(r"v?1\.([0-9]|[1-3]\d|4[0-4])\.", str(side.get("version"))):
+            return old
     return None
 
 
@@ -1231,8 +1242,10 @@ def package_font(path, meta, sectors):
     else:
         raise InstallError("nofont", f"{stem}.json names screen font {want!r}, which is neither an 8-digit hex string "
                                      f"nor a 32-bit number: nothing was written")
-    shared = stem.replace("matryoshka-legacy", "matryoshka", 1) + "-font.bin"
-    for p in dict.fromkeys((stem + "-font.bin", shared, fallback)):
+    folder, name = os.path.split(stem)
+    shared = re.sub(r"^matryoshka-(legacy|modern146)(?=-|$)", "matryoshka", name)
+    for p in dict.fromkeys((stem + "-font.bin", os.path.join(folder, shared + "-font.bin"),
+                            os.path.join(folder, "matryoshka-font.bin"), fallback)):
         try:
             with open(p, "rb") as f:
                 img = f.read()
@@ -1315,16 +1328,23 @@ def run(a, backend, out, ask, factory=None, font_step=None):
         return 0
     def take(path, picked=False):                         # (the package, its font, its image's layout and factory
         nonlocal product, image, target, font, wide, extended
-        product, image, target, wide, extended, font = load_package(path, a.force)
+        side = package_meta(path)
+        if re.match(r"matryoshka-modern146[.-]", os.path.basename(path), re.I) and side.get("layout") != "modern146":
+            raise InstallError("badpkg", f"{path}: put its matching modern146 .json file beside it: nothing was sent")
+        product, image, target, wide, extended, font = load_package(path, a.force, side)
         print(f"package: {product}  ({path})", file=out)
         if font:
             print(f"screen font: {font[0]} (font {font_image_id(font[1]):08x})", file=out)
-        lay, a.factory_bin = package_image(path) if product.startswith("FM-1_7") else (None, None)
-        if a.controls and lay != a.controls and not picked:
+        lay, a.factory_bin = package_image(path, side) if product.startswith("FM-1_7") else (None, None)
+        old_legacy = picked and a.controls == "legacy" and lay is None and product.startswith("FM-1_7") and (
+            os.path.basename(path) == "matryoshka.fwsc")
+        if a.controls and lay != a.controls and not old_legacy:
             raise InstallError("usage", f"--controls {a.controls}: {path} is " + (
                 f"the {lay} layout's image" if lay else "not one layout's image (no layout in its sidecar)")
                 + ": nothing was sent")
         if lay:
+            if not a.no_factory and not os.path.isfile(a.factory_bin):
+                raise InstallError("badpkg", f"{path}: missing {a.factory_bin}: nothing was sent")
             print(f"controls: the {lay} layout (its factory region: {os.path.basename(a.factory_bin)})", file=out)
     product = image = target = font = None
     wide = extended = False
@@ -1343,7 +1363,7 @@ def run(a, backend, out, ask, factory=None, font_step=None):
     if not a.package:                                     # (D-194: the bundled image of --controls, else of the box's rule)
         lay = a.controls or controls_default(dev.id)
         how = "--controls" if a.controls else f"as the installer's box: {'an update loader' if dev.id.loader else describe(dev.id.text) or dev.id.text}"
-        print(f"controls: {lay} ({how}; the other: --controls {'new' if lay == 'legacy' else 'legacy'})", file=out)
+        print(f"controls: {lay} ({how}; choose with --controls legacy|new|modern146)", file=out)
         path = bundled(lay)
         if not path:
             dev.link.close()
@@ -1425,7 +1445,8 @@ def main(argv=None, backend=None, out=sys.stdout, ask=ask_tty, factory=None, fon
                                                               "(#915: the FM-1 plays its firmware tier until it is installed)")
     ap.add_argument("--controls", choices=tuple(CONTROLS), help="Matryoshka: the controls layout's image (D-194, D-1962); "
                                                                 "without a PACKAGE the bundled one, by default legacy over "
-                                                                "Matryoshka or an update loader, else new")
+                                                                "Matryoshka or an update loader, else new (MODERN). "
+                                                                "Choose modern146 for MODERN with 1.46.1 shortcuts")
     a = ap.parse_args(argv)
     if a.info and (a.package or a.controls):
         ap.error("--info goes alone: no PACKAGE or --controls")

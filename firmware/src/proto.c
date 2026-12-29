@@ -223,6 +223,7 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
 #define M1_INFO_MODERN 16u                                   /* INFO byte 3 (flags) bit 4: this is the MODERN image, else the
                                                               * LEGACY one (with feature bit 50, #552, D-1962) */
+#define M1_INFO_MODERN146 32u                                /* bit 5 with MODERN: use 1.46.1 shortcuts in the editor too */
 #define M1_PNAME 16u                                         /* a preset's name (presetstore.c PS_NAME) */
 #define M1_PVALS 176u                                        /* a preset's values at most in a v1 frame (PRESET_PUT, PRESET_DATA; 88 before feature bit 17) */
 #define M1_P2_WORDS 352u                                     /* a v2 payload's words at most (presetstore.c PS_MAXW, main.c checks) */

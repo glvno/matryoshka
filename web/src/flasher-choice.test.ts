@@ -39,9 +39,48 @@ describe('the Install panel with two FM-1s (D-965)', () => {
     const button = (text: string) => [...root.querySelectorAll('button')].find((b) => b.textContent === text)!;
     const log = () => root.querySelector('pre.log')!.textContent ?? '';
     root.querySelector<HTMLInputElement>('input[id="ack"]')!.click();   // (I understand and accept the risk; two panels share the id)
-    return { button, log };
+    const checkbox = (id: string) => root.querySelector<HTMLInputElement>(`#${id}`)!;
+    return { button, log, checkbox, root };
   };
   const upgraded = (p: { sent: number[][] }) => p.sent.some((d) => d.length === UPGRADE.length && d.every((b, i) => b === UPGRADE[i]));
+
+  it('uses the 1.46.1 shortcuts only when chosen, even on a Matryoshka that defaults to LEGACY', async () => {
+    const fetched: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const layout = url.includes('-modern146') ? 'modern146' : url.includes('-legacy') ? 'legacy' : 'modern';
+      if (url.endsWith('.json')) return { ok: true, json: async () => ({ layout, version: 'v1.47.0', product: 'FM-1_7014700', size: 1 }) };
+      fetched.push(url.split('?')[0]);
+      return { ok: false }; // stop before the write
+    });
+    const p = panel({ serial: HOME, inputId: 'h', label: 'FM-1 HOME', linked: true });
+    const install = p.button('Install Matryoshka firmware');
+    const legacy = p.checkbox('install-legacy'), shortcuts = p.checkbox('install-modern146');
+    await vi.waitFor(() => expect(install.disabled).toBe(false));
+    install.click();
+    await vi.waitFor(() => expect(fetched).toEqual(['./firmware/matryoshka-legacy.fwsc']));
+    expect(legacy.checked).toBe(true);
+    expect(shortcuts.checked).toBe(false);
+    shortcuts.click();
+    expect(legacy.checked).toBe(false);
+    install.click();
+    await vi.waitFor(() => expect(fetched[1]).toBe('./firmware/matryoshka-modern146.fwsc'));
+    legacy.click();
+    expect(shortcuts.checked).toBe(false);
+    legacy.click();
+    install.click();
+    await vi.waitFor(() => expect(fetched[2]).toBe('./firmware/matryoshka.fwsc'));
+    expect(upgraded(home.o)).toBe(false);
+  });
+
+  it('does not offer a MODERN package mislabeled as the 1.46.1 shortcut variant', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ layout: 'modern', version: 'v1.47.0', product: 'FM-1_7014700' }) }));
+    const p = panel(null);
+    const install = p.button('Install Matryoshka firmware');
+    await vi.waitFor(() => expect(install.disabled).toBe(false));
+    p.checkbox('install-modern146').click();
+    expect(install.disabled).toBe(true);
+    expect(p.root.textContent).toContain('No firmware for MODERN with 1.46.1 shortcuts');
+  });
 
   it('Check the connection lists both and says where an install would go', async () => {
     const none = panel(null);

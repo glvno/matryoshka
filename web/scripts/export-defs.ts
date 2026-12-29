@@ -22,7 +22,8 @@ import { MAX_POLY } from '../src/poly';
 import { FM1_PRESETS } from '../src/presets';
 import { FALLBACK_NAME, fallbackPatch } from '../src/fallback';
 import { factoryPresets, factoryRackPresets } from '../src/factory-presets';
-import { controlsHeader, readmeWithControls } from './controls-h';
+import { readmeWithControls } from './controls-h';
+import { controlsForImage } from './export-controls';
 import { CPU, planCosts } from '../src/cpu';
 import { buildRegion, contentVersion, HEADER, imageCopies, KIND_REGION, KIND_TIER, PATCH_REC, readHeader, REGION_SIZE, TIER_SET, type ReleasedCopy } from './factory-region';
 import { crc32, fnv32 } from '../src/released-factory';
@@ -37,18 +38,15 @@ import { patternCasesHeader } from './pattern-vectors';
 import { adpcmCasesHeader } from './adpcm-vectors';
 import { helpSection, helpSig, helpSigs, helpText, type HelpText } from './help-section';
 import { radioAt, radioSection } from './radio-section';
-import { readProof, staleProof } from './controls-chart/proof';
+import { execFileSync } from 'node:child_process';
+import { MODERN146 } from '../src/modern146';
 
-// MODERN's controls.h only from a chart the join check proved at 3 held (D-1964): a changed chart needs its proof record
-// first (npm run chart-join -- --stamp); a record with problems is written out, with what it found (the release gate,
-// D-1780, refuses it)
-{
-  const record = readProof();
-  const stale = staleProof(record);
-  if (stale) throw new Error(`export-defs: ${stale}. Prove MODERN's chart first: npm run chart-join -- --stamp (every group, 3 held), then commit src/controls-chart/proof.json`);
-  const found = record?.problems ?? [];
-  if (found.length) console.warn(`export-defs: MODERN's proof record lists ${found.length} problems (the release gate refuses them, D-1780):\n  ${found.join('\n  ')}`);
-}
+// Load the other chart in isolation: its exported bindings, sheet and proof must always agree.
+if (MODERN146) throw new Error('Run export-defs without MODERN146 to generate all images');
+const modern = controlsForImage();
+const modern146: HelpText = JSON.parse(execFileSync(process.execPath,
+  [process.argv[1], 'scripts/export-controls.ts'],
+  { env: { ...process.env, MODERN146: '1' }, encoding: 'utf8' }));
 const FACTORY_PRESETS = [...factoryPresets(), ...factoryRackPresets()];
 
 const up = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');
@@ -700,11 +698,12 @@ const regionWith = (help: HelpText, logo?: Uint8Array): Uint8Array => buildRegio
   patches: regionPatches, presets: regionPresets, patterns: regionPatterns, effects: builtinEffects,
   help: [helpSection(help)], radio: radioSection(), logo,
 });
-const helps = { modern: helpText('modern'), legacy: helpText('legacy'), both: helpText() };
-const images = { modern: regionWith(helps.modern, splashLogo), legacy: regionWith(helps.legacy, splashLogo) };
+const helps = { modern, legacy: helpText('legacy'), modern146, both: helpText() };
+const images = { modern: regionWith(helps.modern, splashLogo), legacy: regionWith(helps.legacy, splashLogo), modern146: regionWith(helps.modern146, splashLogo) };
 const region = regionWith(helps.both);   // (the host tests': no logo)
-const IMAGE_FILE = { modern: 'matryoshka-factory.bin', legacy: 'matryoshka-factory-legacy.bin' } as const;
-for (const lay of ['modern', 'legacy'] as const) writeFileSync(new URL(`../public/firmware/${IMAGE_FILE[lay]}`, import.meta.url), images[lay]);
+const IMAGE_FILE = { modern: 'matryoshka-factory.bin', legacy: 'matryoshka-factory-legacy.bin', modern146: 'matryoshka-factory-modern146.bin' } as const;
+const layouts = ['modern', 'legacy', 'modern146'] as const;
+for (const lay of layouts) writeFileSync(new URL(`../public/firmware/${IMAGE_FILE[lay]}`, import.meta.url), images[lay]);
 { // the factory sets the editor can install (factory-content.ts): today's, and the older ones kept for older firmwares
   // (web/public/firmware/factory/*.bin, docs/ledger/process.md's content-only update). The editor offers the newest one
   // whose layout the FM-1 reads and whose patch format it plays, of each pair the one with the HELP section its firmware
@@ -716,17 +715,17 @@ for (const lay of ['modern', 'legacy'] as const) writeFileSync(new URL(`../publi
     const help = helpSigs(img).map((s) => s.toString(16).padStart(8, '0')), radio = radioAt(img);
     return { file, version: h.version, set: h.set.toString(16).padStart(6, '0'), layout: h.layout, format: h.format, bytes: img.length, ...(help.length ? { help } : {}), ...(radio >= 0 ? { radio: img[radio] } : {}) };
   };
-  const sets = [entry(IMAGE_FILE.modern, images.modern), entry(IMAGE_FILE.legacy, images.legacy),
+  const sets = [...layouts.map((l) => entry(IMAGE_FILE[l], images[l])),
     ...(existsSync(kept) ? readdirSync(kept).filter((f) => f.endsWith('.bin')).sort().map((f) => entry(`factory/${f}`, new Uint8Array(readFileSync(new URL(f, kept))))) : [])];
   writeFileSync(new URL('../public/firmware/factory-sets.json', import.meta.url), JSON.stringify({ sets }, null, 2) + '\n');
 }
-writeFileSync(new URL('../../firmware/test/factory_region.h', import.meta.url), [
-  '/* SPDX-License-Identifier: GPL-3.0-only */',
-  '/* Generated by web/scripts/export-defs.ts. Do not edit. The factory region\'s image for the host tests, with the HELP section',
-  '   of both layouts and no boot logo (no FM-1 gets it: each image has its own, D-1962): their simulated flash holds it at',
-  '   0xEA000 (factory.c, #915). The loading screen\'s tests read the logo from the MODERN image (ui_preview.c). */',
-  '#pragma once', '#include <stdint.h>',
-  `static const uint8_t FACTORY_REGION_IMG[${region.length}] = {${Array.from(region).join(',')}};`, ''].join('\n'));
+for (const [name, image] of [['factory_region.h', region], ['factory_region146.h', images.modern146]] as const) {
+  writeFileSync(new URL(`../../firmware/test/${name}`, import.meta.url), [
+    '/* SPDX-License-Identifier: GPL-3.0-only */',
+    '/* Generated by web/scripts/export-defs.ts for simulated flash. Do not edit. */',
+    '#pragma once', '#include <stdint.h>',
+    `static const uint8_t FACTORY_REGION_IMG[${image.length}] = {${Array.from(image).join(',')}};`, ''].join('\n'));
+}
 { // what the firmware compiles in: safe mode's fallback patch and the firmware tier
   const fallback = encodePatch(fallbackPatch());
   // mt_source.h checks the selected record (except its physical address) and the entire decoded patch.
@@ -747,10 +746,11 @@ writeFileSync(new URL('../../firmware/test/factory_region.h', import.meta.url), 
     `   factory region's layout (web/scripts/factory-region.ts): ${FIRMWARE_TIER.join(', ')}. */`,
     '#pragma once', '#include <stdint.h>',
     `#define FALLBACK_NAME "${FALLBACK_NAME}"`,
-    ...(['modern', 'legacy', 'both'] as const).map((l) => `#define FC_HELP_SIG_${l.toUpperCase()} 0x${helpSig(helps[l]).toString(16).padStart(8, '0')}u`),
+    ...([...layouts, 'both'] as const).map((l) => `#define FC_HELP_SIG_${l.toUpperCase()} 0x${helpSig(helps[l]).toString(16).padStart(8, '0')}u`),
     '/* the HELP section this firmware reads (help-section.ts, D-1466): its image\'s (tools/build.py FM1_LAYOUT, D-1962), both',
     '   layouts\' in the host tests */',
-    '#if !defined(FM1_LAYOUT)', '#define FC_HELP_SIG FC_HELP_SIG_BOTH', '#elif FM1_LAYOUT', '#define FC_HELP_SIG FC_HELP_SIG_MODERN',
+    '#if defined(FM1_MODERN146)', '#define FC_HELP_SIG FC_HELP_SIG_MODERN146',
+    '#elif !defined(FM1_LAYOUT)', '#define FC_HELP_SIG FC_HELP_SIG_BOTH', '#elif FM1_LAYOUT', '#define FC_HELP_SIG FC_HELP_SIG_MODERN',
     '#else', '#define FC_HELP_SIG FC_HELP_SIG_LEGACY', '#endif',
     '#if !defined(FM1_LAYOUT) || FM1_LAYOUT',
     `#define MT_SOURCES ${partNames.length}u`,
@@ -760,7 +760,7 @@ writeFileSync(new URL('../../firmware/test/factory_region.h', import.meta.url), 
     `static const uint8_t FALLBACK_PATCH[${fallback.length}] = {${Array.from(fallback).join(',')}};`,
     `static const uint8_t FC_TIER[${tier.length}] = {${Array.from(tier).join(',')}};`, ''].join('\n'));
   console.log(`firmware tier: ${tier.length} bytes (${tierIndexes.length} patches, ${readHeader(tier)!.copies} released copies); factory region: ${regionIndexes.length} patches, ${readHeader(region)!.copies} released copies, ${regionPresets.length} presets, ${regionPatterns.length} patterns, radio ${radioSection().length} bytes`);
-  for (const lay of ['modern', 'legacy'] as const)
+  for (const lay of layouts)
     console.log(`  ${lay.toUpperCase()} (${IMAGE_FILE[lay]}): ${images[lay].length} of ${REGION_SIZE} bytes (${REGION_SIZE - images[lay].length} free), HELP ${helpSection(helps[lay]).length} bytes`);
   console.log(`  both layouts, no logo (test/factory_region.h): ${region.length} of ${REGION_SIZE} bytes, HELP ${helpSection(helps.both).length} bytes`);
 }
@@ -768,9 +768,6 @@ writeFileSync(new URL('../../firmware/test/factory_region.h', import.meta.url), 
 writeFileSync(new URL('../../firmware/test/pattern_cases.h', import.meta.url), patternCasesHeader());
 // the stored samples' codec and pieces, cross-language (adpcm-vectors.ts; firmware/test/adpcm_test.c, samplestore_test.c)
 writeFileSync(new URL('../../firmware/test/adpcm_cases.h', import.meta.url), adpcmCasesHeader());
-writeFileSync(new URL('../../firmware/src/controls.h', import.meta.url), controlsHeader(
-  readFileSync(new URL('../../firmware/src/help_ui.c', import.meta.url), 'utf8'), readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8'),
-  readFileSync(new URL('../../firmware/src/panel.c', import.meta.url), 'utf8')));
 { // the README's list of the FM-1's controls (between its controls markers), from the same table
   const readme = new URL('../../README.md', import.meta.url);
   writeFileSync(readme, readmeWithControls(readFileSync(readme, 'utf8')));

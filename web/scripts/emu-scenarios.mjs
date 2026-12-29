@@ -152,6 +152,8 @@ const PORT_NAME = `FM-1 (emu ${process.pid})`;
  *  on every device page, a kit's too */
 const FOOT_HELP = 'HELP:';
 const B = { octDown: 0, octUp: 1, fx: 2, scl: 3, env: 4, lfo: 5, edit: 6, glo: 7, home: 8, save: 9, arp: 10, seq: 11, play: 12, rec: 13 };
+const modern146 = opt('--controls') === 'modern146' || basename(given ?? '').startsWith('matryoshka-modern146');
+const trackButton = modern146 ? B.glo : B.env;
 const C4 = 14 + 7;
 const BLACK = [15, 17, 19, 22, 24, 27, 29, 31];   // F#3 .. A#4's black keys: a drum grid's rows 1..8
 const WHITE = [14, 16, 18, 20, 21, 23, 25, 26, 28, 30, 32, 33, 35, 37, 38, 40];   // F3 .. G5's white keys: steps 1..16 on the grid
@@ -532,7 +534,8 @@ const until = async (f, ms = 3000) => {
  *  sha256, written by a run of every scenario that passed. `--install` skips the rerun when it matches */
 const sha256 = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
 const scenariosMark = (bin) => join(basename(dirname(bin)) === 'emu-midi' ? dirname(dirname(bin)) : dirname(bin),
-  basename(bin).startsWith('matryoshka-legacy') ? 'scenarios-legacy.passed' : 'scenarios.passed');
+  basename(bin).startsWith('matryoshka-legacy') ? 'scenarios-legacy.passed'
+    : basename(bin).startsWith('matryoshka-modern146') ? 'scenarios-modern146.passed' : 'scenarios.passed');
 const scenariosPassed = (bin) => {
   try { return readFileSync(scenariosMark(bin), 'utf8').split('\n')[0] === sha256(bin); } catch { return false; }
 };
@@ -555,7 +558,7 @@ async function launch(url) {
 async function installOnRig(run, url) {
   console.log(`-- install: firmware CI run ${run} on the rig (gate: ${GATE === 'boot' ? 'the boot check, emu:boot' : 'emu:smoke and emu:scenarios'})`);
   const dir = await download(run);
-  const stem = opt('--controls') === 'legacy' ? 'matryoshka-legacy' : 'matryoshka';
+  const stem = modern146 ? 'matryoshka-modern146' : opt('--controls') === 'legacy' ? 'matryoshka-legacy' : 'matryoshka';
   const pkg = join(dir, `${stem}.fwsc`);
   const evidence = gateDir(dir, stem);
   if (!existsSync(pkg)) throw new Error(`run ${run} has no ${stem}.fwsc: nothing installed`);
@@ -676,8 +679,8 @@ async function runShards() {
 }
 
 async function main() {
-  if (flag('--controls') && (!opt('--install') || !['legacy', 'new'].includes(opt('--controls'))))
-    throw new Error('--controls legacy|new goes with --install RUN');
+  if (flag('--controls') && (!opt('--install') || !['legacy', 'new', 'modern146'].includes(opt('--controls'))))
+    throw new Error('--controls legacy|new|modern146 goes with --install RUN');
   if (opt('--gate') && !flag('--install')) throw new Error('--gate goes with --install RUN');
   if (flag('--install') && !REAL) throw new Error('--install is for the rig: npm run device:scenarios -- --install RUN');
   if (REAL && !loadRig()) throw new Error('no rig registered: connect the rig alone and run npm run rig -- register');
@@ -729,7 +732,8 @@ async function main() {
     if (REAL) {
       const s = await pickRig(rp);
       pair = s.rig;
-      if (installedGate && pair.info?.layout !== (opt('--controls') === 'legacy' ? 'classic' : 'modern'))
+      if (installedGate && (pair.info?.layout !== (opt('--controls') === 'legacy' ? 'classic' : 'modern')
+          || !!pair.info?.modern146 !== modern146))
         throw new Error(`installed image mismatch: INFO reports ${pair.info?.layout ?? 'no layout'}`);
       console.log(`rig: ${fm1Label(pair)};${s.pairs.length - 1} other FM-1${s.pairs.length === 2 ? '' : 's'} left alone`);
       masterMatters = !((pair.info?.features ?? 0) & 1024);   // (protocol.ts FEATURE_PEAK_PRE)
@@ -834,7 +838,7 @@ async function main() {
       await emu.elapse(800);
       const texts = await emu.texts();
       const shown = button === B.fx ? texts.some(t => /FX on\/off|No effects/.test(t))
-        : texts.some(t => t.includes('Play only')) || (texts.some(t => t.includes('ENV:')) && texts.some(t => t.includes('PLAY:')));
+        : texts.some(t => t.includes('Play only')) || (texts.some(t => t.includes(modern146 ? 'GLO:' : 'ENV:')) && texts.some(t => t.includes('PLAY:')));
       await check(`held layer omits ${name}`, shown && await deviceKey(name, true) === null);
     });
   }
@@ -849,7 +853,7 @@ async function main() {
       await emu.tap(await deviceKey(focusName));
     });
   }
-  const patchButton = async () => (await T()).layout.fm1 === 'modern' ? B.glo : B.home;
+  const patchButton = async () => (await T()).layout.fm1 === 'modern' ? (modern146 ? B.env : B.glo) : B.home;
   async function paletteKey(key, ms = 80) {
     await seqWith(await patchButton(), () => emu.tap(key, ms));
   }
@@ -927,7 +931,7 @@ async function main() {
     const { layout, syncAsk } = asked;
     const expected = layout.fm1 ?? 'classic';
     await check('connect: Controls and help follow the identified FM-1',
-      layout.chosen === expected && layout.help === expected, JSON.stringify(layout));
+      layout.chosen === expected && layout.help === expected && (REAL || layout.earlierShortcuts === modern146), JSON.stringify(layout));
     if (sync && syncAsk) {
       await page.click('#sync-ask button[value="sync"]');
       await until(async () => (await T()).live, 4000);
@@ -992,7 +996,7 @@ async function main() {
   const focusKit = () => focusDevice('808 kit');
   async function armFirstTrack() {
     if ((await T()).layout.fm1 !== 'modern') return emu.tap(B.scl);
-    await seqWith(B.env, () => emu.tap(BLACK[0]));
+    await seqWith(trackButton, () => emu.tap(BLACK[0]));
   }
   /** Start on the 808 Kit's device page. On MODERN, opening STEPS arms DRUMS and HOME keeps it armed.
    * Start playback first to punch in without a count-in. */
@@ -2164,7 +2168,7 @@ async function main() {
       await emu.snap('patterns');
       await emu.tap(modern ? B.seq : B.scl);
       await check('patterns: from STEPS opens the SONG page with its song', await emu.waitText('SONG 1', 3000));
-      if (modern) await seqWith(B.seq, () => emu.tap(BLACK[0]));
+      if (modern) await seqWith(modern146 ? B.play : B.seq, () => emu.tap(BLACK[0]));
       else await emu.turn(ENC.k4, 1);
       await check('patterns: enable song 1: the editor plays song 1 too', !!(await until(async () => (await seqOf()).song === 1, 3000)), JSON.stringify(await seqOf()));
       await emu.tap(B.play);
@@ -2174,7 +2178,7 @@ async function main() {
       const p = await emu.peak(m);
       await loudCheck('patterns: PLAY plays the song on the FM-1', p, p > LOUD, `peak ${p}`);
       await emu.tap(B.play);
-      if (modern) await seqWith(B.seq, () => emu.tap(BLACK[0]));
+      if (modern) await seqWith(modern146 ? B.play : B.seq, () => emu.tap(BLACK[0]));
       else await emu.turn(ENC.k4, -1);
       await check('patterns: disable the song: the editor plays the pattern again', !!(await until(async () => !(await seqOf()).song, 3000)));
       await emu.tap(modern ? B.seq : B.scl);
@@ -2198,7 +2202,7 @@ async function main() {
             await emu.turn(ENC.k4, dir);
             await check(`patterns: track ${i + 1} SIZE ${want}`, await emu.waitText('SIZE', 2000) && await emu.waitText(String(want), 2000));
           });
-          if (tracks.length > 1) await seqWith(B.env, () => emu.tap(BLACK[(i + 1) % tracks.length]));
+          if (tracks.length > 1) await seqWith(trackButton, () => emu.tap(BLACK[(i + 1) % tracks.length]));
         }
       };
       await resize(1);
@@ -2241,8 +2245,8 @@ async function main() {
         await emu.tap(B.env, 120);
         await check('seqSolo: TRACKS opens', await emu.waitText('TRACKS', 2000));
       }
-      await seqWith(modern ? B.play : B.seq, async () => {
-        const key = WHITE[0];
+      await seqWith(modern146 ? B.scl : modern ? B.play : B.seq, async () => {
+        const key = modern146 ? BLACK[0] : WHITE[0];
         await emu.tap(key);
         await check('seqSolo: track 1: the bar says SOLO', await emu.waitText('SOLO', 2000));
         await emu.tap(key);
@@ -2290,11 +2294,12 @@ async function main() {
         await check('seqRowMute: again: ON, the editor none', await emu.waitText(' ON', 2000) && !!(await until(async () => count(await rows()) === 0, 3000)));
         await emu.key(mute, false);
         held = false;
-        await seqWith(mute, async () => {
-          await emu.tap(WHITE[1]);
+        await seqWith(modern146 ? B.scl : mute, async () => {
+          const soloKey = modern146 ? BLACK[1] : WHITE[1];
+          await emu.tap(soloKey);
           await check('seqRowMute: solo row 2: SOLO, every other row muted in the editor too', await emu.waitText('SNARE SOLO', 2000)
             && !!(await until(async () => soloed(await rows()), 3000)), JSON.stringify(await rows()));
-          await emu.tap(WHITE[1]);
+          await emu.tap(soloKey);
           await check('seqRowMute: again: SOLO OFF', await emu.waitText('SOLO OFF', 2000));
           await check('seqRowMute: the editor restores every row after solo', !!(await until(async () => count(await rows()) === 0, 3000)), JSON.stringify(await rows()));
         });
@@ -6083,7 +6088,7 @@ async function main() {
       // Lire and the 808 Kit on their Init presets: their patches' names), cut at its end to the key (D-942); an empty key
       // has no name
       await emu.key(palette, true);
-      await emu.elapse(palette === B.glo ? 900 : 600);
+      await emu.elapse(palette === B.home ? 600 : 900);
       const view = await emu.texts();
       await emu.snap('palette-overview');
       await emu.key(palette, false);
@@ -6146,7 +6151,7 @@ async function main() {
       await emu.elapse(1600);
       // Palette open: the sidebar names palette 2 by its preset alone, cut at its end to the key (D-942)
       await emu.key(palette, true);
-      await emu.elapse(palette === B.glo ? 900 : 600);
+      await emu.elapse(palette === B.home ? 600 : 900);
       const view = await emu.texts();
       await emu.snap('palette-names-overview');
       await emu.key(palette, false);
@@ -7821,7 +7826,7 @@ async function main() {
           const a = (await T()).armed;
           return a.length === 1 && a[0] === `a${kit.id}`;
         };
-        await check('modernSel: ENV + black 1 arms the kit', await emu.waitText('DRUMS', 2000)
+        await check(`modernSel: ${modern146 ? 'GLO' : 'ENV'} + black 1 arms the kit`, await emu.waitText('DRUMS', 2000)
           && !!(await until(kitArmed, 3000)), JSON.stringify((await T()).armed));
         await seqWith(B.scl, () => emu.tap(BLACK[0]));
         await check('modernSel: SEL + black 1 cannot disarm it either', await emu.text('DRUMS') && await kitArmed());

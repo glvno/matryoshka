@@ -644,6 +644,7 @@ export interface Info {
   /** the FM-1's controls layout (#552), its firmware image's (D-1962): INFO's flags bit 4; absent from firmware without
    *  feature bit 50, which has CLASSIC's (LEGACY's) alone */
   layout?: LayoutKey;
+  modern146?: boolean;
   /** INFO byte 28 (#1702): why the FM-1 gave up its second core until power-off (ONE_CORE_WHY's keys); absent when it runs
    *  both, and from firmware before it */
   oneCore?: number;
@@ -882,6 +883,7 @@ export const paramNowValue = (param: number, raw: number): number => param === T
 const INFO_EDITOR_IGNORE = 8;
 /** INFO's flags bit 4: the controls layout is MODERN (with feature bit 50, #552) */
 const INFO_MODERN = 16;
+const INFO_MODERN146 = 32;
 /** a preset's values at most over the link: with feature bit 17, and before it */
 export const PRESET_VALUES_MAX = 176;
 export const PRESET_VALUES_OLD = 88;
@@ -905,7 +907,10 @@ export function parseInfo(p: Parsed): Info | null {
     ...(p.payload.length >= 14 ? { bufferAllocation: p.payload[13] } : {}),
     midiOut: features & FEATURE_SANDBOX ? !!(p.payload[3] & 4) : null,
     editorIgnored: !!(features & FEATURE_EDITOR_SETTING) && !!(p.payload[3] & INFO_EDITOR_IGNORE),
-    ...((p.payload[27] ?? 0) & FEATURE27_LAYOUT ? { layout: p.payload[3] & INFO_MODERN ? 'modern' as const : 'classic' as const } : {}),
+    ...((p.payload[27] ?? 0) & FEATURE27_LAYOUT ? {
+      layout: p.payload[3] & INFO_MODERN ? 'modern' as const : 'classic' as const,
+      modern146: !!(p.payload[3] & INFO_MODERN) && !!(p.payload[3] & INFO_MODERN146),
+    } : {}),
     ...(p.payload.length >= 9 ? { patchFormats: { min: p.payload[7], max: p.payload[8] } } : {}),
     ...(p.payload.length >= 12 ? { firmware: { major: p.payload[9], minor: p.payload[10], patch: p.payload[11] } } : {}),
     ...(p.payload.length >= 16 && p.payload[15] ? { slots: p.payload[15] } : {}),

@@ -73,8 +73,8 @@ describe('the factory set offered (#915)', () => {
     expect(pickSet(sets, info({ plays: 61 }))!.version).toBe(12);
     expect(pickSet(sets, info({ plays: 49 }))).toBeNull();
   });
-  it('of today\'s two images, the one with the HELP section the firmware reads: LEGACY\'s or MODERN\'s (D-1962)', () => {
-    const today = manifest.sets.slice(0, 2), fm1 = (helpSig?: number) => info({ reads: 7, plays: image[5], helpSig });
+  it('selects the factory image with the HELP section for each shortcut map (D-1962)', () => {
+    const today = manifest.sets.slice(0, 3), fm1 = (helpSig?: number) => info({ reads: 7, plays: image[5], helpSig });
     for (const s of today) expect(pickSet(manifest.sets, fm1(Number.parseInt(s.help![0], 16)))).toBe(s);
     expect(pickSet([...today].reverse(), fm1(Number.parseInt(today[0].help![0], 16)))).toBe(today[0]);
     expect(pickSet(manifest.sets, fm1(0x12345678))?.version).toBe(today[0].version);   // (another firmware's help: either)
@@ -162,7 +162,7 @@ describe('the factory set offered (#915)', () => {
   });
   it('lists the signature of today\'s image\'s HELP section in the manifest, the firmware\'s own', () => {
     const tierH = readFileSync(new URL('../../firmware/src/factory_tier.h', import.meta.url), 'utf8');
-    expect(manifest.sets.slice(0, 2).map((s) => [s.file, s.help])).toEqual([['matryoshka-factory.bin', 'MODERN'], ['matryoshka-factory-legacy.bin', 'LEGACY']]
+    expect(manifest.sets.slice(0, 3).map((s) => [s.file, s.help])).toEqual([['matryoshka-factory.bin', 'MODERN'], ['matryoshka-factory-legacy.bin', 'LEGACY'], ['matryoshka-factory-modern146.bin', 'MODERN146']]
       .map(([f, l]) => [f, [new RegExp(`FC_HELP_SIG_${l} 0x([0-9a-f]{8})u`).exec(tierH)![1]]]));
     expect(manifest.sets.filter((s) => s.layout < 6).every((s) => s.help === undefined)).toBe(true);
   });

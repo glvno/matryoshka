@@ -132,7 +132,7 @@ The owner-facing word for the FM-1's buttons, knobs and keys and what they do. O
 
 ### Controls layout
 
-Which [gesture](#gesture) on the FM-1 does which [action](#action): for each button, knob and key held with a button, on each page, what it does. It is the layout's [bindings](#binding), their [hints](#hint) and a few switches of its own ([D-1960](device-ui.md#D-1960)). From 1.45 the installer offers MODERN and [LEGACY](#legacy) ([D-1783](releases.md#D-1783)). MODERN follows G1 ([D-1914](device-ui.md#D-1914)). LEGACY keeps the controls of 1.44 ([D-1961](device-ui.md#D-1961)). Switching from one to the other is installing again from the editor ([D-194](firmware-install.md#D-194)). The bindings are in `web/src/controls-chart/modern-bindings.ts` for MODERN and `web/src/controls-layout.ts` for LEGACY (CLASSIC in the code). Not the layout of a patch's binary.
+Which [gesture](#gesture) on the FM-1 does which [action](#action): for each button, knob and key held with a button, on each page, what it does. It is the layout's [bindings](#binding), their [hints](#hint) and a few switches of its own ([D-1960](device-ui.md#D-1960)). From 1.45 the installer offers MODERN and [LEGACY](#legacy) ([D-1783](releases.md#D-1783)). MODERN follows G1 ([D-1914](device-ui.md#D-1914)). LEGACY keeps the controls of 1.44 ([D-1961](device-ui.md#D-1961)). MODERN offers current shortcuts or those of 1.46.1 for actions that moved. The latter does not restore removed actions. To change choices, install again from the editor ([D-194](firmware-install.md#D-194)). The bindings are in `web/src/controls-chart/modern-bindings.ts` for MODERN and `web/src/controls-layout.ts` for LEGACY (CLASSIC in the code). Not the layout of a patch's binary.
 
 ### Controls sheet
 
