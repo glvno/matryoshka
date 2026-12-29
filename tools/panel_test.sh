@@ -8,7 +8,7 @@ mkdir -p build
 (cd web && npx vite-node scripts/golden.ts --panel-fixtures)
 gcc -O1 -Wall -Wno-unused-function -Wno-unused-result -Wno-macro-redefined -o build/panel_test firmware/test/panel_test.c
 build/panel_test
-for test in mt_music mt_cards; do
+for test in mt_music mt_cards track_mix; do
     gcc -O1 -Wno-macro-redefined -o "build/${test}_test" "firmware/test/${test}_test.c"
     "build/${test}_test"
 done

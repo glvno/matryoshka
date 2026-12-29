@@ -346,6 +346,8 @@ export interface ModuleInst {
    * are none). Patches from before #133 carry `steps` (a byte per step, stepByte) and the lanes `notes` / `vels` (a number
    * per step) instead: fixTrack turns them into notes. */
   name?: string;
+  /** Steps only: the track's output level in percent. Absent means unity. */
+  trackLevel?: number;
   notes?: StepNote[];
   /** a Steps module only: its patterns 2..PATTERNS_MAX (track.ts Pattern; null: it has none of that number, which then
    * plays its pattern 1); absent while there are none */
@@ -448,11 +450,14 @@ export function fixTrack(m: ModuleInst): void {
     delete m.notes;
     delete m.patterns;
     delete m.swingNote;
+    delete m.trackLevel;
     delete m.factoryPatterns;
     delete m.locks;
     return;
   }
   if (m.swingNote !== 8) delete m.swingNote;
+  if (typeof m.trackLevel !== 'number' || !Number.isInteger(m.trackLevel) || m.trackLevel < 0 || m.trackLevel >= 100)
+    delete m.trackLevel;
   const origins = m.factoryPatterns?.version === 1 && Array.isArray(m.factoryPatterns.ids) ? m.factoryPatterns.ids.slice(0, 64).map((id) => typeof id === 'string' && /^[0-9a-f]{8}$/.test(id) && id !== '00000000' ? id : null) : [];
   while (origins.length && !origins[origins.length - 1]) origins.pop();
   if (origins.length) m.factoryPatterns = { version: 1, ids: origins };

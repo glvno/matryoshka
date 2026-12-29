@@ -2216,7 +2216,7 @@ static void mt_focus(uint32_t ordinal, int arm)
     else
         seq_armed_gen = pages_gen();             /* same track, rebuilt graph: keep its restored arming */
     uint32_t track = pages_track_device(seq_module());
-    if (track < pg_ndev && mt_owner[pg_cur_dev] != track && pages_track_home(seq_module(), 0, 0))
+    if (track < pg_ndev && (pg_cur_dev >= pg_ndev || mt_owner[pg_cur_dev] != track) && pages_track_home(seq_module(), 0, 0))
         m1_focus_now(pg_cur_dev, pg_cur_page);
     pg_strip_dirty = 1;
     ui_dirty = 2;

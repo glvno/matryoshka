@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, oneCoreText, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
-import { GUIDE_BYTES, panelOffBy, parseGuideNow, type PanelState, usedSlots, widePatches } from './protocol';
+import { GUIDE_BYTES, panelOffBy, paramNowValue, parseGuideNow, type PanelState, usedSlots, widePatches } from './protocol';
 import { FEATURE25_TRACK_CARD, FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, withPad } from './protocol';
 import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, FEATURE_PALETTE, hasPaletteFeature, PAL_LOAD, PAL_STATUS, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, SCENE_DEV, SCENE_DEVS, SCENE_STRUCTURE, type PaletteEntry } from './protocol';
 
 describe('SysEx protocol', () => {
+  it('keeps mixer percentages raw while decoding Q16 row and bypass reports', () => {
+    expect(paramNowValue(0xfe, 37)).toBe(37);
+    expect(paramNowValue(0xff, 65536)).toBe(1);
+    expect(paramNowValue(3, -32768)).toBe(-0.5);
+  });
   it('packs and unpacks every length without loss and with 7-bit bytes only', () => {
     for (let n = 0; n < 40; n++) {
       const b = Array.from({ length: n }, (_, i) => (i * 37 + 200) & 0xff);

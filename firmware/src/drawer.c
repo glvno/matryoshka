@@ -375,7 +375,7 @@ static int drw_cab_put(uint8_t *p, uint32_t *len, uint32_t cap)
     if (n > 255u && p[1] < ENG_CABLE16 && eng_raise(p, len, cap - drw_nx, ENG_CABLE16))
         return -1;
     at = eng_records_end(p, *len, 0);
-    if (n <= 255u && p[1] == ENG_CABLE16) {   /* 83 differs from 82 only in this still-empty table */
+    if (n <= 255u && p[1] == ENG_CABLE16 && !mix_stored(p, *len)) {
         eng_cut(p, len, at, 1u);
         p[1] = ENG_CABLE16 - 1u;
     }

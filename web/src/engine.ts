@@ -101,6 +101,9 @@ interface Inst {
   offs: { port: string; o: number }[];
 }
 
+/** A live turn moves from the previous gain to the target over one render block. */
+interface TrackMix { percent: number; gain: number; step: number }
+
 interface Node {
   id: number;
   type: string;
@@ -116,6 +119,7 @@ interface Node {
    *  the pair's right output a stereo reader takes through it too (wire; partQuiet checks it); g, o: a scaled cable's gain
    *  and offset (Cable.gain, #1475) */
   sources: { port: string; from: Node; fromPort: string; w: number; side?: 'l' | 'r'; rport?: string; g?: number; o?: number }[];
+  mix: { track: TrackMix; ports: string[] } | null;
   /** the poly group it runs in (index in Engine.groups), -1: runs once (one copy, or two in stereo mode: copy 0 L, copy 1 R) */
   group: number;
   /** bypassed: run() copies `thru` (or silence) to the outputs instead of processing */
@@ -266,6 +270,7 @@ const FLAW_KEYS3 = Object.keys(FLAW_TARGETS) as ('bright' | 'env' | 'level')[];
 
 export class Engine {
   private nodes = new Map<number, Node>();
+  private trackMix = new Map<number, TrackMix>();
   private order: Node[] = [];
   private outputs: Node[] = [];
   /** the shared keyboard (the Main module, Part modules outside poly assemblies) */
@@ -600,6 +605,7 @@ export class Engine {
     this.pattern = mainSeq?.pattern ?? 0;
     this.conds.tracks = [];
     this.conds.hits = Array(STEPS_HITS).fill(null); // (a load drops the hits to come: engine.c eng_load)
+    this.trackMix.clear();
     for (const [mi, m] of patch.modules.entries()) {
       const impl = IMPLS[m.type];
       if (!impl) throw new Error(`unknown module type "${m.type}"`);
@@ -621,6 +627,7 @@ export class Engine {
             used: {},
             inputRoutes: [],
             sources: [],
+            mix: null,
             group,
             bypass: false,
             thru: thruInput(impl.def),
@@ -634,6 +641,7 @@ export class Engine {
             root: null,
           };
       node.lock = null;
+      node.mix = null;
       node.group = group;
       node.params = { ...m.params };
       node.att = m.att ? [m.att[0], m.att[1]] : [1, 1];
@@ -648,7 +656,9 @@ export class Engine {
       if (m.type === 'wavetable') for (const inst of node.inst) wtTables(inst.state, source.wavetables);   // (the patch's own tables, #1473)
       if (m.type === 'quant') for (const inst of node.inst) quantScales(inst.state, source.scales);   // (the patch's custom scales, #1710)
       if (m.type === 'stutil') for (const inst of node.inst) stutilSize(inst.state, node.params, this.sampleRate);
-      if (m.type === 'steps')
+      if (m.type === 'steps') {
+        const percent = m.trackLevel ?? 100;
+        this.trackMix.set(m.id, { percent, gain: percent / 100, step: 0 });
         for (const inst of node.inst) {
           const st = inst.state as StepsState;
           st.pats = [{ notes: (m.notes ?? []).map((n) => ({ ...n })), locks: m.locks, ...(m.swingNote ? { swingNote: m.swingNote } : {}) }, ...(m.patterns ?? []).map((x) => (x ? { ...x, notes: (x.notes ?? []).map((n) => ({ ...n })) } : null))];
@@ -663,6 +673,7 @@ export class Engine {
           }
           stepsGo(st, st.pat);
         }
+      }
       node.sources = [];
       node.connected = {};
       node.used = {};
@@ -725,6 +736,7 @@ export class Engine {
     });
     const { order, closer, root } = restOrder(fm);
     this.order = order.map((m) => next.get(patch.modules[m].id)!);
+    if (this.trackMix.size) this.mixBuild(source);
     const at = (m: number): Node | null => (m >= 0 ? next.get(patch.modules[m].id)! : null);
     patch.modules.forEach((m, i) => { const node = next.get(m.id)!; node.closer = at(closer[i]); node.root = at(root[i]); });
     this.capRoots = [...new Set([...next.values()].flatMap((x) => (x.root && x.group < 0 && ENVELOPE_TYPES.has(x.root.type) ? [x.root] : [])))];
@@ -1683,6 +1695,68 @@ export class Engine {
     }
   }
 
+  /** A node belongs to the Steps track reaching it, or is shared (null) once two reach it. Include the
+   * keys connections removed by deviceView. Feedback can only change unowned to owned to shared. */
+  private mixBuild(source: Patch): void {
+    const owners = new Map<number, TrackMix | null>(this.trackMix);
+    const keys = new Map<number, number>();
+    const exits = new Map<Node, Set<string>>();
+    for (const node of this.order) {
+      if (node.type === 'output') owners.set(node.id, null);
+      if (node.type === 'drummap') {
+        const from = keyFeed(source, node);
+        if (from) keys.set(node.id, from.id);
+      } else if (node.group >= 0) keys.set(node.id, this.groups[node.group].src);
+    }
+    let changed: boolean;
+    do {
+      changed = false;
+      for (const node of this.order) {
+        const old = owners.get(node.id);
+        if (old === null || node.type === 'steps') continue;
+        let owner = owners.get(keys.get(node.id) ?? -1);
+        for (const { from, fromPort } of node.sources) {
+          if (exits.get(from)?.has(fromPort)) { owner = null; break; }
+          const src = owners.get(from.id);
+          if (src === undefined) continue;
+          if (owner !== undefined && owner !== src) { owner = null; break; }
+          owner = src;
+        }
+        if (owner !== undefined && owner !== old) {
+          owners.set(node.id, owner);
+          changed = true;
+        }
+      }
+      if (changed) continue;
+      // Scale the writer once, before a split to a dry bus and an effect return. Propagate again
+      // so the return knows it receives an already scaled signal (engine.c mix_init).
+      for (const node of this.order) {
+        if (owners.get(node.id) !== null) continue;
+        for (const { from, fromPort, rport, port } of node.sources) {
+          if (!owners.get(from.id)) continue;
+          const direct = node.type === 'output' && (port === 'l' || port === 'r');
+          for (const p of from.impl.def.outputs) {
+            if (p.name !== fromPort && p.name !== rport) continue;
+            if (!direct && p.kind !== 'audio') continue;
+            let ports = exits.get(from);
+            if (!ports) exits.set(from, ports = new Set());
+            if (!ports.has(p.name)) { ports.add(p.name); changed = true; }
+          }
+        }
+      }
+    } while (changed);
+    for (const [node, ports] of exits) {
+      const track = owners.get(node.id);
+      if (track) node.mix = { track, ports: [...ports] };
+    }
+  }
+
+  setTrackLevel(moduleId: number, percent: number): void {
+    const mix = this.trackMix.get(moduleId);
+    if (!mix) return;
+    mix.percent = Math.min(100, Math.max(0, Math.round(percent)));
+  }
+
   /** Only an internal rebuild of the same patch inherits live knob turns. */
   private reload(): void {
     let monitors: Map<string, number> | undefined;
@@ -1723,6 +1797,7 @@ export class Engine {
         if (n.bypass) out.bypass = true;
         else delete out.bypass;
         if (m.type === 'steps') {
+          out.trackLevel = this.trackMix.get(m.id)!.percent;
           const st = n.inst[0].state as StepsState;
           const notes = (st.pats[0]?.notes ?? []).map((x) => ({ ...x }));
           if (notes.length) out.notes = notes;
@@ -2804,6 +2879,11 @@ export class Engine {
       this.idleBlk = (this.idleBlk + 1) % IDLE_CHECK;
       const kb = this.kb.parts[0];
       const va = this.velMode === 1 ? this.velLevel : 0; // (the velocity to level's amount for this block's parts, D-1460)
+      for (const mix of this.trackMix.values()) {
+        const gain = mix.percent / 100;
+        mix.step = (gain - mix.gain) / n;
+        mix.gain = gain;
+      }
       for (const node of this.order) {
         const parts = node.group >= 0 ? this.groups[node.group].parts : null;
         for (let v = 0; v < node.inst.length; v++) {
@@ -2819,6 +2899,13 @@ export class Engine {
           this.run(node, inst, parts ? parts[v] : kb, inst.out, n);
           if (va > 0 && parts) this.velPart(node, inst, 1 - va * (1 - parts[v].velocity), n);
           if (this.gl.on) this.glDip(node, inst, n);
+          if (node.mix) {
+            const { track: { gain, step }, ports } = node.mix;
+            if (gain !== 1 || step) for (const port of ports) {
+              const y = inst.out[port];
+              for (let i = 0; i < n; i++) y[i] *= gain - step * (n - 1 - i);
+            }
+          }
           this.guard(node, inst, n);
         }
         if (node.type === 'steps') this.locksStep(node);

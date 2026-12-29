@@ -78,7 +78,7 @@ WASM_EXPORT("fm1e_render") void fm1e_render(uint32_t n)
     (void)eng_click_mix(out_l, out_r, n);       /* (the analog output's click, audio.c) */
 }
 
-/* a parameter as the device link's PARAM sets it (Q16; par 0xFF: the bypass, as fm1_ui.c's fm1w_param) */
+/* As in fm1w_param: 0xFF is bypass; eng_set_param takes 0xFE in raw percent and ordinary rows in Q16. */
 WASM_EXPORT("fm1e_param") void fm1e_param(uint32_t mod, uint32_t par, int32_t v)
 {
     if (!loaded || mod >= (uint32_t)eng_nmodules())

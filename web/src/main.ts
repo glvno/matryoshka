@@ -17,7 +17,7 @@ import { CandidateStore, idbBackend, legacySet, LEGACY_STORE, memoryBackend, SET
 import { armedFromMask, armMask } from './arm';
 import './factory-presets'; // the factory engines' presets (#193)
 import { assemblyOf, chainHelpers, rackOf } from './assembly';
-import { FEATURE_FX_PRESETS, FX_BYPASS_PARAM, oneCoreText } from './protocol';
+import { FEATURE_FX_PRESETS, FX_BYPASS_PARAM, oneCoreText, paramNowValue, TRACK_LEVEL_PARAM } from './protocol';
 import { applyImport, backupFile, backupKeys, collectKeys, importSummary, receiveMigration } from './migrate';
 import { moveOffer, onPagesDev } from './move-offer';
 import { cardCosts, cardCostTitle, CPU, CPU_WARN, cpuSettings, velLevelUse } from './cpu';
@@ -130,7 +130,7 @@ import { inlineWordmarks } from './brand';
 import { clipText, parseClip, type Clip } from './clipboard';
 import { isGlobalTempo, patchTempo, readTempo, tempo, TEMPO_KEY, tempoNow } from './tempo';
 import { addableModules, assemblyShelves, openableByValue, openableGroups } from './catalog';
-import { binaryPage, DEVICE, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, FORMAT_1_41, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
+import { binaryPage, DEVICE, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, FORMAT_1_41, FORMAT_CABLE16, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
 import { LEGACY_CABLES, PATCH_HALF } from './patch-limits';
 import { WT_BUILTIN, WT_TABLE_BYTES } from './wt-custom';
 import { SCALE_ADAPT, SCALES_1_36 } from './scales';
@@ -770,6 +770,31 @@ function fm1Event(e: DeviceEvent, from: 'device' | 'emu'): void {
   }
   if (e.kind === 'param') {   // K1..K4 turned on a device page of the FM-1 tab's emulator
     const m = deviceView(editor.patch, true).patch.modules[e.module];
+    if (e.param === TRACK_LEVEL_PARAM) {
+      if (from === 'emu' && fromDevice && exactKnobs()) return; // mirrored turn: wait for the FM-1's exact report
+      const supported = (device.info?.patchFormats?.max ?? 0) >= FORMAT_CABLE16;
+      if (from === 'device' && !supported) return;
+      const track = m?.type === 'steps' && editor.patch.modules.find((x) => x.id === m.id);
+      const percent = e.value;
+      if (!track || track.type !== 'steps' || !Number.isInteger(percent) || percent < 0 || percent > 100) return;
+      if (from === 'device') {
+        emu.ui?.param(e.module, TRACK_LEVEL_PARAM, percent);
+        uploadGate.changedThere();
+        if (percent !== 100) uploadGate.raised(FORMAT_CABLE16);
+      }
+      if ((track.trackLevel ?? 100) === percent) return;
+      editor.touch();
+      if (percent === 100) delete track.trackLevel;
+      else track.trackLevel = percent;
+      host.send({ t: 'trackLevel', id: track.id, percent });
+      queueSave(editor.patch);
+      if (from === 'emu' && !fromDevice && live()) {
+        if (!supported) queueUpload();
+        else if (indexedLiveReady()) { device.trackLevel(e.module, percent); liveEdited(); }
+        else dirty = true;
+      }
+      return;
+    }
     if (e.param === FX_BYPASS_PARAM) {
       if (!m || (e.value !== 0 && e.value !== 1) || (from === 'device' && !(device.info && device.info.features & FEATURE_FX_PRESETS))) return;
       const off = e.value !== 0;
@@ -1157,7 +1182,7 @@ const emu = new Fm1View($('fm1-view'), `${import.meta.env.BASE_URL}fm1-ui.wasm`,
     if (!mirror.following) for (const p of notes) sink.play(panelPlay(p, index => deviceView(editor.patch, true).patch.modules[index]?.id ?? -1));
   },
   focus: (d, g) => fm1Event({ kind: 'focus', device: d, page: g }, 'emu'),
-  param: (m, p, v) => fm1Event({ kind: 'param', module: m, param: p, value: v / 65536 }, 'emu'),
+  param: (m, p, v) => fm1Event({ kind: 'param', module: m, param: p, value: paramNowValue(p, v) }, 'emu'),
   preset: (d) => stepOpenList(d),
   save: copySave(() => mirror.following, () => void saveCurrent()),
   transport: (run) => {

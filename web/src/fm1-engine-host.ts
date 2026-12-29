@@ -12,10 +12,8 @@ import { encodePatch, toQ16 } from './patchbin';
 import { ALLOC, deviceView } from './poly';
 import { lockAtByte, lockIndexByte, noteWords, TRACK_NOTES_MAX } from './track';
 import { LOCK_PAIRS_MAX, lockValue } from './locks';
+import { FX_BYPASS_PARAM, TRACK_LEVEL_PARAM } from './protocol';
 import type { HostMsg } from './worklet';
-
-/** the bypass as a parameter index (fm1_engine.c fm1e_param, the link's PARAM_NOW sentinel) */
-const BYPASS = 0xff;
 
 export class Fm1Bridge {
   /** module id -> index in the binary last loaded */
@@ -44,7 +42,8 @@ export class Fm1Bridge {
         return mod === undefined || par < 0 ? [] : [{ op: 'param', mod, par, v: toQ16(safeValue(DEFS[type].params[par], m.value)) }];
       }
       case 'att': return mod === undefined ? [] : [{ op: 'att', mod, input: m.index, v: toQ16(m.value) }];
-      case 'bypass': return mod === undefined ? [] : [{ op: 'param', mod, par: BYPASS, v: m.on ? 1 : 0 }];
+      case 'bypass': return mod === undefined ? [] : [{ op: 'param', mod, par: FX_BYPASS_PARAM, v: m.on ? 1 : 0 }];
+      case 'trackLevel': return mod === undefined || type !== 'steps' ? [] : [{ op: 'param', mod, par: TRACK_LEVEL_PARAM, v: m.percent }];
       case 'mute': return mod === undefined ? [] : [{ op: 'mute', mod, on: m.on }];
       case 'rmute': return mod === undefined ? [] : [{ op: 'rmute', mod, rows: m.rows }];
       case 'track': return mod === undefined ? [] : [{ op: 'track', mod, pat: m.pat ?? -1, words: noteWords(m.notes).slice(0, TRACK_NOTES_MAX) }];

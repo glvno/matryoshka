@@ -99,6 +99,18 @@ it('takes a parameter edit live, as the device link’s PARAM, and the edits the
   expect(bridge.translate(patch, { t: 'on', note: 60, vel: 1 })).toEqual([]);
 });
 
+it('sends live mixer turns to the Steps index, never to a voice or as Q16', () => {
+  const patch = newPatch(DEFS);
+  const track = addModule(patch, DEFS.steps, 0, 0);
+  const bridge = new Fm1Bridge();
+  bridge.load(patch);
+  const mute = bridge.translate(patch, { t: 'mute', id: track.id, on: true });
+  if (mute === 'reload' || mute[0]?.op !== 'mute') throw new Error('Steps not in device form');
+  expect(bridge.translate(patch, { t: 'trackLevel', id: track.id, percent: 37 }))
+    .toEqual([{ op: 'param', mod: mute[0].mod, par: 0xfe, v: 37 }]);
+  expect(bridge.translate(patch, { t: 'trackLevel', id: patch.modules[0].id, percent: 0 })).toEqual([]);
+});
+
 it('monitors live motion through a note, then plays the edited curve without restarting the track', () => {
   const patch = newPatch(DEFS);
   const st = addModule(patch, DEFS.steps, 0, 0);

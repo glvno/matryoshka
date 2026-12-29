@@ -70,6 +70,25 @@ function manyCables(count: number): Patch {
 }
 
 describe('the FM-1 reader (D-1354)', () => {
+  it('keeps mixer levels on the right track without truncating names or changing old patches', () => {
+    const p = newPatch(DEFS);
+    const first = addModule(p, DEFS.steps, 0, 0);
+    first.name = 'TRACK 11';
+    const second = addModule(p, DEFS.steps, 0, 0);
+    const plain = encodePatch(p, true);
+    expect(plain[1]).toBeLessThan(FORMAT_CABLE16);
+    first.trackLevel = 37;
+    second.trackLevel = 0;
+    for (const force of [0, FORMAT_CABLE16]) {
+      const { bin, read, again } = roundTrip(p, force);
+      expect(bin[1]).toBe(FORMAT_CABLE16);
+      expect(read!.patch.modules.filter(m => m.type === 'steps').map(m => [m.name, m.trackLevel]))
+        .toEqual([['TRACK 11', 37], [undefined, 0]]);
+      expect(again).toEqual(bin);
+    }
+    first.trackLevel = second.trackLevel = 100;
+    expect(encodePatch(p, true)).toEqual(plain);
+  });
   /** the formats of the binaries read back below */
   const formats = new Set<number>();
   it('reads every factory patch back to the same bytes, its cards rebuilt from the assemblies this browser always has (the factory set and the factory patches)', () => {

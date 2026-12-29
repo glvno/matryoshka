@@ -35,6 +35,26 @@ static void mt_order(void)
         mt_keys[t] = k++;
     }
 }
+static void mt_mix_set(unsigned ordinal, unsigned percent)
+{
+    unsigned mod = eng_steps_module(ordinal);
+    if (mix_level(ordinal) == percent)
+        return;
+#ifdef UI_PREVIEW_LIB
+    if (pv_bin[1] < ENG_COUNTED)
+        eng_upgrade(pv_bin, &pv_len, sizeof pv_bin);
+    int ok = eng_mix_store(pv_bin, &pv_len, sizeof pv_bin, mod, percent);
+#else
+    int ok = eng_mix_store(m1_cur, &m1_cur_len, M1_PATCH_MAX, mod, percent);
+#endif
+    if (!ok) {
+        ui_msg(MSG_OLD_ROW, 1500);
+        return;
+    }
+    m1_edited = 1;
+    m1_param_now(mod, 0xfeu, (int32_t)percent);
+}
+
 static int mt_key_of(unsigned ordinal)
 {
     mt_order();

@@ -534,8 +534,10 @@ static uint32_t m1_track_at(uint32_t mod)
 static void m1_track_name(uint32_t mod, char *out)
 {
     uint32_t at = m1_track_at(mod), i;
-    for (i = 0; i < TRACK_NAME_MAX; i++)
-        out[i] = at && m1_cur[at + i] >= 32u && m1_cur[at + i] < 127u && (!i || out[i - 1]) ? (char)m1_cur[at + i] : 0;
+    for (i = 0; i < TRACK_NAME_MAX; i++) {
+        unsigned ch = at ? m1_cur[at + i] & 127u : 0;
+        out[i] = ch >= 32u && ch < 127u && (!i || out[i - 1]) ? (char)ch : 0;
+    }
     out[TRACK_NAME_MAX] = 0;
 }
 
@@ -1573,6 +1575,13 @@ static int m1_handle(const uint8_t *f, uint32_t n)
     case C_PARAM:
         if (len >= 6u) {
             int32_t v = (int32_t)((uint32_t)d[2] | (uint32_t)d[3] << 8 | (uint32_t)d[4] << 16 | (uint32_t)d[5] << 24);
+            if (d[1] == 0xfeu) {                           /* Steps mixer level, raw percent, not a preset row */
+                if (eng_mix_store(m1_cur, &m1_cur_len, M1_PATCH_MAX, d[0], (unsigned)v)) {
+                    m1_edited = 1;
+                    m1_ui_rows();
+                }
+                break;
+            }
             if (!eng_param_ok(d[0], d[1], v))                /* (#1453: a module, parameter or value the patch does not have
                                                               * goes neither to the engine nor into the binary STORE saves) */
                 break;

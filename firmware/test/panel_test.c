@@ -608,6 +608,7 @@ static uint32_t panel_buttons_at(void)
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
 #include "mt_panel_test.h"
+#include "mt_mixer_test.h"
 #include "mt_capacity_test.h"
 #include "pal_wait_test.h"                          /* a palette switch waiting: no edits (the owner 2026-12-20) */
 #include "card_ring_test.h"                         /* MODERN under a card, the hold ring, the held step (statechart spike F1..F5) */
@@ -8126,6 +8127,7 @@ int main(void)
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
     tracks_clear_suite();                               /* (SEQ + REC twice on TRACKS: the track in view, D-1948: roll_clear_test.h) */
     mt_panel_suite();
+    mt_mixer_suite();
     mt_capacity_suite();
     candidate_factory_suite();
     candidate_rec_suite();
