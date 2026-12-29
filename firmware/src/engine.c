@@ -16191,14 +16191,21 @@ static uint32_t steps_key_of(uint32_t t, uint32_t w, int32_t semis)
 {
     return (uint32_t)clampi(clampi((int32_t)NW_NOTE(w) + E.trk_shift[t], 0, 127) + semis, 0, 127);
 }
-/* a drone (#384) holds while its note is still a drone of the pattern playing, at the key it sounds (modules.ts lives) */
-static int steps_drone_lives(uint32_t t, const snd_t *x, int32_t semis)
+/* A drone holds while its source row still plays that drone at the same sounding key (modules.ts lives). */
+static int steps_drone_lives(const inst_t *it, uint32_t t, const snd_t *x, int32_t semis)
 {
     uint32_t i, end = (uint32_t)TRK_FIRST(t) + TRK_N(t);
     for (i = TRK_FIRST(t); i < end && i < ENG_MAX_NOTES; i++) {
         uint32_t w = E.trk_note[i];
-        if (NW_AT(w) + 1u == (x->dr & 0x7Fu) && eng_note_drone(w) && steps_key_of(t, w, semis) == x->key)
-            return 1;
+        if (NW_AT(w) + 1u != (x->dr & 0x7Fu) || !eng_note_drone(w) || steps_key_of(t, w, semis) != x->key)
+            continue;
+#if defined(FM1_LAYOUT) && !FM1_LAYOUT
+        (void)it;
+#else
+        if (STP_ROW_MUTED(it, NW_NOTE(w)))
+            continue;
+#endif
+        return 1;
     }
     return 0;
 }
@@ -16449,7 +16456,7 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
         if (x->left > 0 && x->cnt > 0 && !it->s.stp.mute) {
             if (!(x->dr & 0x7Fu))
                 x->left--;
-            else if (!steps_drone_lives(t, x, semis))
+            else if (!steps_drone_lives(it, t, x, semis))
                 x->left = 0;
             x->cnt = steps_hold(x->left, gate, sl);
         }

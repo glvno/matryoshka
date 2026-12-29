@@ -70,6 +70,14 @@ A slice is a `Slice` object:
 
 The machine's state crosses every exit unchanged: the held set, marks, lock, cards, transport and fill.
 
+When adding a page, distinguish playback from editing. With PLAY held, B1 changes a mute and W1 changes a solo.
+They address track 1 even on SONG and during recording. Only a drum grid redirects both to rows.
+Releasing PLAY after either key must not start or stop playback. On SONG it is SEQ that takes B1 for song 1
+and W1 for a cue. SEL with W1 selects an entry instead. On STEPS check SEL with B1 on both grids:
+it must neither play a note nor change pitch or solo. On a device page test both cases for SEL with B1:
+a choice of instruments for the keyboard and no choice ([D-2080](../../../docs/ledger/device-ui.md#D-2080), Decided).
+A held ARP shows controls over the page, not an exit to another page.
+
 ## Adding a slice
 
 1. Read the firmware for the page: `panel.c` (`bind_fire`, `panel_edges`, `panel_encoders`, `panel_key`), the page's

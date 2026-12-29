@@ -4529,8 +4529,8 @@ const steps: ModuleImpl<StepsState> = {
       const sl = slNow(), room = span(s.visit, sl);
       const semis = semisAt(i);
       const keyOf = (n: StepNote): number => Math.max(0, Math.min(127, Math.max(0, Math.min(127, n.note + s.shift)) + semis));
-      // a drone holds while its note is still a drone of the pattern playing, at the key it sounds (#384); else its gate tail
-      const lives = (x: StepsSound): boolean => s.notes.some((n) => n.at === ((x.dr ?? 0) & 0x7f) - 1 && isDrone(n) && keyOf(n) === x.key);
+      // A drone holds while its source row still plays that drone at the same sounding key; else its gate tail.
+      const lives = (x: StepsSound): boolean => s.notes.some((n) => n.at === ((x.dr ?? 0) & 0x7f) - 1 && isDrone(n) && keyOf(n) === x.key && !rowMuted(s.rmute, n.note));
       for (const x of s.snd)
         if (x.left > 0 && x.cnt > 0 && !s.mute) {
           if (!((x.dr ?? 0) & 0x7f)) x.cnt = hold(--x.left, sl);

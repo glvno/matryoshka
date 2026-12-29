@@ -10,7 +10,8 @@ export interface HelpGroup { title: string | null; state?: HelpState; rows: { ke
 const NOTES_MODERN = [
   { keys: 'OCT- + OCT+', text: 'open the controls sheet for this page. SELECT changes tabs, ALGO turns pages and HOME closes the sheet' },
   { keys: 'tap or hold', text: 'tap for less than 0.6 seconds. Hold a button to see its combinations. Releasing after a hold or a combination never taps the button' },
-  { keys: 'numbered keys', text: 'with a button held, black keys choose items and white keys choose positions. Where there are more, tap OCT- or OCT+ to page by eight black keys or sixteen white keys' },
+  { keys: 'numbered keys', text: 'with most buttons held, black keys choose items and white keys choose positions. Where there are more, tap OCT- or OCT+ to page by eight black keys or sixteen white keys' },
+  { keys: 'PLAY held', text: 'black keys mute and white keys solo. Count each color from the left, starting at track 1 and counting empty slots as ENV does. On a drum grid, start at the first row of the current bank instead. OCT- and OCT+ shift both colors by eight' },
   { keys: 'FX on STEPS', text: 'order matters. Hold FX before playing a key for an accent. Hold or select a step first, then tap FX to repeat the hit. In step record, tap FX at the cursor. For a fill, hold PLAY first, then hold FX or tap it to fill to the end of the pass' },
   { keys: 'save changes?', text: 'before switching patches with GLO + PRESET or the palette, SAVE saves and switches, REC switches without saving and HOME cancels' },
   ...FM1_NOTES.filter((n) => n.keys === 'quick start' || n.keys === 'SAVE held at power-on'),

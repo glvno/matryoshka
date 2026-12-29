@@ -18,8 +18,15 @@ static void arp_keys_suite(void)
 {
     cfg.layout = 1;
     int ok = ct_performance(HS_DRUM);
+    /* ct_seq seeds a hit after opening the grid. Show it before measuring overlay damage. */
+    ui_full = 1;
+    panel_draw();
+    fb_watch_reset();
     ct_down(BTN_ARP);
     later(HL_VIEW_MS + 100u);
+    check("ARP: the drum grid stays visible beside the keys, even as the page redraws",
+          !fb_changed_in(0, GRID_Y, OVL_SX, GRID_Y + 4u * GRID_RH) && !fb_stale()
+          && on_screen_whole("PERFORMANCE") && on_screen_whole("SELECT: INSTRUMENT"));
     check("ARP: the kit's absent harmony and ducking keep their keys, SC OUT fits between them",
           ok && hk_white(0) == P_SAND && arp_key_shows(1, "2 HARM -", P_DIM)
           && arp_key_shows(2, "3 SC OUT OFF", P_NIGHT) && arp_key_shows(3, "4 DUCK -", P_DIM));
@@ -31,6 +38,8 @@ static void arp_keys_suite(void)
           arp_key_shows(1, "2 HARM OFF", P_NIGHT) && arp_key_shows(2, "3 SC OUT -", P_DIM)
           && arp_key_shows(3, "4 DUCK ON", help_pct(P_SKY, 75u)));
     ct_up(BTN_ARP);
+    check("ARP: release restores the grid and removes both the switches and the knob strip",
+          !on_screen("4 DUCK ON") && !on_screen("PERFORMANCE") && !fb_stale());
 
     ok = !ct_load_factory("SALLEN 20");
     ct_down(BTN_ARP);

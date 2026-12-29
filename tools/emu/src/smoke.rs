@@ -1665,8 +1665,8 @@ fn modern_song(m: &mut Machine, old: u8, t: &mut Run) -> Result<(), String> {
     t.screen(m, "song: PRESET returns to song 1", "SONG 1 OFF: 1-16");
     // Silver Box starts with pattern 2: an ivory hit in the first column of SONG's second row.
     t.view(m, "song: the first entry plays pattern 2", m.lcd()[(MODERN_GRID + 19 + 1) * 240 + 52] == 0xffbd);
-    chord(m, PLAY, BLACK1, 400)?;
-    t.view(m, "song: PLAY + black 1 turns song 1 on, stopped", font::on_screen(m.lcd(), "SONG 1: 1-16") && !playhead(m));
+    chord(m, SEQ, BLACK1, 400)?;
+    t.view(m, "song: SEQ + black 1 turns song 1 on, stopped", font::on_screen(m.lcd(), "SONG 1: 1-16") && !playhead(m));
     let mk = m.mark();
     m.tap(PLAY, 120, 2000)?;
     let p = m.peak_since(mk);
@@ -1674,8 +1674,8 @@ fn modern_song(m: &mut Machine, old: u8, t: &mut Run) -> Result<(), String> {
     t.view(m, "song: song 1 has a moving playhead", font::on_screen(m.lcd(), "SONG 1: 1-16") && playhead(m));
     t.snap(m, "song-page");
     m.tap(PLAY, 120, 300)?;
-    chord(m, PLAY, BLACK1, 400)?;
-    t.screen(m, "song: PLAY + black 1 again returns to the pattern", "SONG 1 OFF: 1-16");
+    chord(m, SEQ, BLACK1, 400)?;
+    t.screen(m, "song: SEQ + black 1 again returns to the pattern", "SONG 1 OFF: 1-16");
     m.tap(SEQ, 120, 400)?;
     t.screen(m, "song: SEQ returns to STEPS on the first entry's pattern", "PATTERN 2: 1-16");
     chord(m, SEQ, BLACK1, 1200)?;
@@ -1747,8 +1747,10 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     t.check("arm: a patch loads with nothing armed, the footer names no track (#395, D-1494)",
         if t.modern { unarmed(&m) } else { !font::on_screen(m.lcd(), "ARM ") && font::on_screen(m.lcd(), DEVICE_PAGE) }, String::new());
     if t.modern {
-        chord(&mut m, SEL, BLACK1, 300)?;    // Track devices precede shared Main.
-        t.view(&m, "arm: SEL + black 1 arms the kit with DRUMS", armed(&m, "DRUMS"));
+        chord(&mut m, SEL, BLACK1, 300)?;
+        t.view(&m, "arm: SEL + black 1 leaves a single instrument unarmed", unarmed(&m));
+        chord(&mut m, ENV, BLACK1, 300)?;
+        t.view(&m, "arm: ENV + black 1 selects and arms DRUMS", armed(&m, "DRUMS"));
     } else {
         m.tap(SEL, 120, 300)?;
         t.screen(&m, "arm: SEL on a card holding its track arms the card with its track (#395, D-1062), named too (#582)", "808 KIT ARMED");
@@ -1865,7 +1867,11 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
         t.screen(&m, "seq: HOME again closes the page", DEVICE_PAGE);
         t.view(&m, "arm: the device page names the armed track", armed(&m, "DRUMS"));
         chord(&mut m, SEL, BLACK1, 400)?;
-        t.view(&m, "arm: SEL + the armed kit's key disarms it", unarmed(&m));
+        t.view(&m, "arm: SEL + black 1 also leaves the armed kit alone", armed(&m, "DRUMS"));
+        m.tap(SEQ, 120, 400)?;
+        chord(&mut m, REC, BLACK1, 400)?;
+        m.tap(HOME, 120, 400)?;
+        t.view(&m, "arm: REC + black 1 on STEPS disarms DRUMS", unarmed(&m));
     } else {
         m.tap(SEQ, 120, 400)?;
         m.tap(SEQ, 120, 400)?;

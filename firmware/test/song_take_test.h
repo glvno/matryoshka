@@ -118,14 +118,19 @@ static void song_take_suite(void)
     check("  black key 3 during the second pass: P03 the selected row, waiting for the end of the pass (its dotted mark); "
           "nothing written", song_row == 2u && eng_pattern_queued((uint32_t)seq_module()) == 2 && song_dotted(2) && take_is(A, 1));
     held_snap("song-take-queued");
+    held_key(BTN_PLAY, ct_white(0));
+    check("  PLAY + white 1 solos track 1 without cueing an entry or interrupting the take",
+          eng_steps_muted(eng_steps_module(1)) && !eng_steps_muted(eng_steps_module(0)) && eng_song_cued() < 0
+          && song_rec == 3u && eng_transport_running() && eng_pattern_queued(seq_module()) == 2 && take_is(A, 1));
+    held_key(BTN_PLAY, ct_white(0));
     song_key_tap(ct_white(5));
     enc(6, 1);
-    held_down(BTN_PLAY, 40u);
+    held_down(BTN_SEQ, 40u);
     ct_key(ct_black(1), 1);
     ct_key(ct_black(1), 0);
-    held_up(BTN_PLAY);
+    held_up(BTN_SEQ);
     later(50u);
-    check("  white key 6, a PRESET click and PLAY + black key 2 in a take: nothing (the song off, song 1 shown, the transport "
+    check("  white key 6, a PRESET click and SEQ + black key 2 in a take: nothing (the song off, song 1 shown, the transport "
           "running, P03 still next)", take_is(A, 1) && song_sel == 0u && eng_song() == 0 && eng_transport_running() && song_rec == 3u
           && eng_pattern_queued((uint32_t)seq_module()) == 2);
     ok = take_run(1);

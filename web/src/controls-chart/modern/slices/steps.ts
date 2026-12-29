@@ -232,7 +232,7 @@ export function steps(a: Alphabet): Slice {
       'cond.home_view': and(ON, 'step:none', 'homeView:held'),
       'cond.hand': hand, 'cond.held_step': stepHeld, 'cond.held_step_nsr': stepHeld, 'cond.no_step_nsr': and(ON, 'step:none'),
       'cond.npk_nsr_held': and(drum, stepHeld), 'cond.npk_nsr': drum, 'cond.play_keys': and(ON, '!@drum'),
-      'cond.step_on': and(ON, stepHeld), 'cond.module': ON, 'cond.drum': drum, 'cond.roll': and(ON, '!@drum'),
+      'cond.step_on': and(ON, stepHeld), 'cond.module': ON, 'cond.roll': and(ON, '!@drum'),
       'cond.held_drum': and(drum, stepHeld), 'cond.held_roll': and(ON, '!@drum', stepHeld),
       'cond.lock_page_m': and(ON, stepHeld, 'lpg:on'), 'cond.undo': ON,
       // (a key down on the roll with no step in hand: a note. Outside HOME's view K1..K4 and FX only say SELECT A STEP, D-2036)

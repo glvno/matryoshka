@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// S2 TRACKS (the environment page): the tracks on the keys. Its rows do its work (a black key with REC arms, with SEL
-// solos, with PLAY mutes, with SEQ picks a pattern; SELECT the next track, PRESET its tone, ALGO the track's first or second
+// S2 TRACKS (the environment page): the tracks on the keys. Its rows do its work (PLAY + black mutes, PLAY + white solos,
+// REC + black arms, SEQ + black picks a pattern; SELECT the next track, PRESET its tone, ALGO the track's first or second
 // four on K1..K4; OCT the drum bank where the keys play a drum map in banks). ENV tapped on STEPS or
 // SONG opens it with that page a step on the trail: ENV or HOME then goes back there (tracks_jump, home_tap, D-1981).
 // CLEAR ALL (K4 on the track's second four) turned right is armed for 5 s, as the menu's rows that take a hold (S7): GLO

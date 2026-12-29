@@ -577,6 +577,7 @@ static void ct_inv_on(void)
     for (i = 0; i < E.nharm; i++)
         eng_set_param(E.harm[i].node, HARM_P_INVKEYS, ENG_ONE);
 }
+static int fx_fixture(const char *name);
 /* the FM-1 in state s, variant v (0..): 0 when there is no such variant */
 static int ct_enter(uint32_t s, uint32_t v)
 {
@@ -683,6 +684,8 @@ static int ct_enter(uint32_t s, uint32_t v)
             later(100);
             return hc_live_rec() && (v == 8 || eng_locks_count() >= 16);
         }
+        if (v == 10 && cfg.layout)                      /* SEL needs two independent local instruments. */
+            return fx_fixture("build/panel-fixtures/play-targets.m1p");
         return 0;
     case HS_ENV:
         if (ctl_modern) {                               /* (MODERN, G1: TRACKS by SEQ, then ENV on STEPS (D-1981), a patch
@@ -904,9 +907,9 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
             ;
         enc(2u + k, dir);
         break;
-    case CK_WHITE:                                      /* (SEQ held: track 1's, the solo; MODERN's REC or PLAY on SONG: entry 1;
-                                                         * else step 3's) */
-        k = hold == 11u || (ctl_modern && page == PAGE_SONG && (hold == 13u || hold == 12u)) ? ct_white(0) : ct_white(CT_STEP);
+    case CK_WHITE:                                      /* Solo track or row 1; cue or edit entry 1; otherwise step 3. */
+        k = ct_eff == CE_MUTE || (ctl_modern && page == PAGE_SONG && (hold == BTN_REC || hold == BTN_SEQ))
+            ? ct_white(0) : ct_white(CT_STEP);
         ct_key(k, 1);
         if (how == CW_HOLD2S)                           /* (MODERN: REC + white key n held 2 s, entry n deleted) */
             later(2100);

@@ -59,7 +59,7 @@ static void fb_keys_page_suite(void)
     fb_done();
 }
 
-/* ruling 1: SEQ + a black key mutes, the header's first section says so (D-1976) */
+/* ruling 1: PLAY + a black key mutes, the header's first section says so (D-1976) */
 static void fb_mute_suite(void)
 {
     int ok;

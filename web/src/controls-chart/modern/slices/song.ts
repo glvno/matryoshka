@@ -10,7 +10,8 @@
 //   n's, without moving the highlight or changing playback (seq_copy_key); in a take neither;
 // - SEQ + REC asks to clear the song, REC again within 3 s clears it (song_del_press), anything else cancels;
 // - REC tapped records a take of the patterns played (song_take_tap, D-1995): stopped, the transport starts; REC again, a
-//   stop or leaving the page ends it. In a take the white keys, SEL + a key, PLAY + a key and PRESET do nothing.
+//   stop or leaving the page ends it. In a take PLAY still mixes tracks, but plain white keys, SEL + a key,
+//   SEQ + a key (choose a song or cue an entry) and PRESET do nothing.
 // What a key does depends on the song's content, which is data: @w1 @w2 (W1's, W2's entry exists), @w1Row @w2Row (.. and
 // is the selected row's pattern: a switch deletes it), @more (an entry after W2's), @past16 (the song reaches the entries OCT under SEL or SAVE turns the
 // white keys to). The agreement run knows them for its fixture's song until the first edit

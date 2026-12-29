@@ -93,7 +93,7 @@ export function steprec(a: Alphabet): Slice {
     regions: [SRUN, CLEAR, HOLD, ...keyRegions],
     defs: {
       'cond.sr': ON, 'cond.sr_roll': and(ON, '!@drum'), 'cond.sr_mapless': and(ON, '!@drum'), 'cond.step_on': ON, 'cond.module': ON,
-      'cond.drum': and(ON, '@drum'), 'cond.roll': and(ON, '!@drum'), 'cond.undo': ON,
+      'cond.roll': and(ON, '!@drum'), 'cond.undo': ON,
       'cond.sr_chord': and(ON, chord, '#sem.lfoTie'),
       'sem.srChord': and(ON, chord),
       'sem.invalidPitch': and(ON, '!@drum', chord, not(one)),

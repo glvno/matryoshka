@@ -187,26 +187,31 @@ static void roll_cur_suite(void)
     ct_reset();
 }
 
-/* SEL held + a black key on the roll brings that key's pitch into view, selected (the owner 2026-12-20, D-2025) */
-static void roll_jump_suite(void)
+static void roll_sel_black_suite(void)
 {
-    uint32_t sig, b = ct_black(2), want;
+    uint32_t b = ct_black(2);
     cfg.layout = 1;
     if (ct_load("BASIC POLY")) {
-        check("MODERN roll jump: BASIC POLY loads", 0);
+        check("MODERN roll SEL: BASIC POLY loads", 0);
         return;
     }
     ct_seq(0, 0, 0);
     octave = 2;                                         /* (the keys two octaves up: a pitch far off the roll's view) */
-    want = 53u + b + 24u;
-    sig = rs_notes_sig();
-    held_down(BTN_SEL, 50u);
-    ct_key(b, 1);
-    ct_key(b, 0);
-    held_up(BTN_SEL);
-    later(100u);
-    check("MODERN roll: SEL + a black key shows that key's pitch, selected, nothing written",
-          seq_grid_note(-1, seq_row) == want && rs_notes_sig() == sig && page == PAGE_SEQ);
+    for (int rec = 0; rec < 2; rec++) {
+        if (rec)
+            tap(BTN_REC);
+        uint32_t cursor = sr_k, pitch = seq_grid_note(-1, seq_row), lo = seq_roll_lo, sig = rs_notes_sig();
+        held_down(BTN_SEL, 50u);
+        ct_key(b, 1);
+        int quiet = !key_sounding;
+        ct_key(b, 0);
+        held_up(BTN_SEL);
+        later(100u);
+        check(rec ? "MODERN step record: SEL + black leaves cursor, pitch, notes and view alone"
+                  : "MODERN roll: SEL + black leaves cursor, pitch, notes and view alone",
+              quiet && seq_grid_note(-1, seq_row) == pitch && seq_roll_lo == lo && sr_k == cursor
+              && !!sr_on == rec && rs_notes_sig() == sig && page == PAGE_SEQ);
+    }
     octave = 0;
     cfg.layout = 0;
     ct_reset();

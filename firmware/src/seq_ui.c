@@ -807,36 +807,62 @@ static void seq_said(const char *m, int dim)
         ui_note(m, dim);
     else
         ui_msg(m, 1000);
-    if (page == PAGE_SEQ || (ctl_modern && page == PAGE_ENV))
+    if (page == PAGE_SEQ || (ctl_modern && (page == PAGE_ENV || page == PAGE_SONG)))
         seq_track_redraw();
 }
 
-/* the solo (D-849): the track soloed (its index, -1 none), the tracks muted before it (bit t: track t) and the patch then.
- * A drum row's solo (#1510, D-1552): seq_solo the track, seq_solo_row its list row (-1: a track's solo), seq_solo_was the
- * list rows muted before it (bit i: list row i) */
+/* PLAY (LEGACY: SEQ) changes only playback mutes. The two latches belong to this load, not the saved patch.
+ * Keep the row snapshot by MIDI note so moving to a different kit can restore the first without changing focus. */
 static int8_t seq_solo = -1, seq_solo_row = -1;
-static uint32_t seq_solo_was, seq_solo_gen;
+static uint16_t seq_solo_was;
+static uint32_t seq_solo_gen;
+static uint32_t seq_row_was[4] ENG_LOWRAM;
+static uint8_t seq_row_mod ENG_LOWRAM;
 
-/* the track SEQ held + a key acts on by its rows (#1510, D-1552: on a drum-grid track the gestures mute and solo its
- * rows instead of tracks): the SEQ page's track while it drives a Drum map (its rows loaded, seq_map), else -1 */
+static int seq_solo_active(void)
+{
+    uint32_t gen = eng_generation();
+    if (seq_solo_gen != gen) {
+        seq_solo_gen = gen;
+        seq_solo = seq_solo_row = -1;
+    }
+    return seq_solo >= 0 || seq_solo_row >= 0;
+}
+static int seq_row_soloed(int row)
+{
+    return seq_solo_row >= 0 && seq_solo_row == row && seq_row_mod == seq_module();
+}
 static int seq_rows_mod(void)
 {
     int mod = seq_module();
+    (void)seq_solo_active();
     if (ctl_modern && page != PAGE_SEQ)
         return -1;                               /* (MODERN, G1: rows on a drum grid shown, tracks everywhere else) */
     return mod >= 0 && seq_map() >= 0 && seq_rl_n ? mod : -1;
 }
-/* list row i is past the drum list: say so (NO ROW n), as seq_key_track for tracks */
-static int seq_no_row(uint32_t i)
+/* PLAY follows ENV's slot numbers. A gap has neither a label nor an action; notes need not exist. */
+static int seq_mix_track(int key)
 {
-    char m[24], num[8];
+    if (!ctl_modern)
+        return seq_key_track(key);
+#ifdef MT_CONTROLS
+    return mt_ordinal(key);
+#else
+    return key < eng_steps_count() ? key : -1;
+#endif
+}
+/* Both key colours start at the same row, including after OCT. White reaches five rows farther. */
+static int seq_mix_row(int key)
+{
+    uint32_t i = (drum_bank_in(seq_rl_n) + g1s.verb_pg) * ENG_DRUM_ROWS + (uint32_t)key;
     if (i < seq_rl_n)
-        return 0;
-    fmt_int(num, (int32_t)i + 1);
-    put(put(m, MSG_NO_ROW), num)[0] = 0;
-    if (!ctl_modern || lcd_ovl_kx >= 240u)       /* (MODERN: the key side shows the key grey, D-1976; none: the bar) */
+        return (int)i;
+    if (!ctl_modern) {
+        char m[24];
+        put_int(put(m, MSG_NO_ROW), (int32_t)i + 1);
         ui_msg(m, 1000);
-    return 1;
+    }
+    return -1;
 }
 /* the row's mute changed: its new state to the editor (MUTE_NOW carries the rows), the bar says so, the grid redraws */
 static void seq_row_said(int mod, uint32_t i, const char *what, int dim)
@@ -848,59 +874,56 @@ static void seq_row_said(int mod, uint32_t i, const char *what, int dim)
     put(put(m, name), what)[0] = 0;
     seq_said(m, dim);                            /* (MODERN: the header's first section, the row's name greys in the grid) */
 }
-/* SEQ held + black key n on a drum-grid track (any page, #1510, D-1552): the row that key plays (D-520: the keys' bank)
- * muted / unmuted; a solo on ends, its mutes as they are now */
+/* Manual mutes keep the sounding mix and end only this level's solo (LEGACY has just one latch). */
 static void seq_row_mute_key(int mod, uint32_t n)
 {
-    int b = seq_black(n), k = drum_key_row(seq_rl_n, b), dim;
-    uint32_t note;
-    if (k < 0) {
-        (void)seq_no_row(drum_bank_in(seq_rl_n) * ENG_DRUM_ROWS + (uint32_t)b);
+    int k = seq_mix_row(seq_black(n));
+    if (k < 0)
         return;
-    }
-    seq_solo = -1;
-    note = seq_list_note((uint32_t)k);
-    eng_steps_row_mute((uint32_t)mod, note, !eng_steps_row_muted((uint32_t)mod, note));
-    dim = eng_steps_row_muted((uint32_t)mod, note);
+    seq_solo_row = -1;
+    if (!ctl_modern)
+        seq_solo = -1;
+    uint32_t note = seq_list_note((uint32_t)k);
+    int dim = !eng_steps_row_muted((uint32_t)mod, note);
+    eng_steps_row_mute((uint32_t)mod, note, dim);
     seq_row_said(mod, (uint32_t)k, dim ? MSG_MUTED : MSG_ON, dim);
 }
-/* SEQ held + white key n on a drum-grid track (any page, #1510, D-1552): row n of the keys' bank soloed (white key 1 its
- * first row, as black key 1: rows 8b + 1 .. 8b + 16), every other row of the list muted (a row of the same note plays
- * with it). Again on the row this FM-1 soloed (the same track and patch): the row mutes from before the solo back.
- * Another row's solo moves the solo, the mutes from before kept */
+
 static void seq_row_solo_key(int mod, uint32_t n)
 {
-    uint32_t i = (drum_bank_in(seq_rl_n) + g1s.verb_pg) * ENG_DRUM_ROWS + (uint32_t)(ctl_modern ? seq_black(n) : seq_white(n)), j, note, now = 0, rows[4];
-    int had, off;
-    if (seq_no_row(i))
+    int i = seq_mix_row(seq_white(n));
+    if (i < 0)
         return;
-    note = seq_list_note(i);
-    for (j = 0; j < seq_rl_n; j++)
-        now |= (uint32_t)eng_steps_row_muted((uint32_t)mod, seq_list_note(j)) << j;
-    had = seq_solo == (int8_t)seq_trk && seq_solo_row >= 0 && seq_solo_gen == eng_generation();
-    off = had && seq_solo_row == (int8_t)i;
-    if (off)
+    if (!ctl_modern)
         seq_solo = -1;
-    else {
-        if (!had)
-            seq_solo_was = now;
-        seq_solo = (int8_t)seq_trk;
+    int off = seq_row_soloed(i);
+    if (seq_solo_row >= 0 && seq_row_mod != mod) {
+        if (ctl_modern) {
+            eng_steps_row_mutes(seq_row_mod, seq_row_was);
+            m1_mute_now(seq_row_mod, eng_steps_muted(seq_row_mod));
+        }
+        seq_solo_row = -1;
+    }
+    if (off) {
+        eng_steps_row_mutes((uint32_t)mod, seq_row_was);
+        seq_solo_row = -1;
+    } else {
+        uint32_t rows[4], note = seq_list_note((uint32_t)i);
+        if (seq_solo_row < 0)
+            (void)eng_steps_row_mutes_get((uint32_t)mod, seq_row_was);
+        seq_row_mod = (uint8_t)mod;
         seq_solo_row = (int8_t)i;
-        seq_solo_gen = eng_generation();
+        memcpy(rows, seq_row_was, sizeof rows);
+        for (uint32_t j = 0; j < seq_rl_n; j++) {
+            uint32_t nj = seq_list_note(j);
+            rows[nj >> 5] |= 1u << (nj & 31u);
+        }
+        rows[note >> 5] &= ~(1u << (note & 31u));   /* rows sharing the soloed note play together */
+        eng_steps_row_mutes((uint32_t)mod, rows);
     }
-    (void)eng_steps_row_mutes_get((uint32_t)mod, rows);
-    for (j = 0; j < seq_rl_n; j++) {             /* (the soloed note last: a row sharing it plays) */
-        uint32_t nj = seq_list_note(j), on = off ? seq_solo_was >> j & 1u : nj != note;
-        rows[nj >> 5] = on ? rows[nj >> 5] | 1u << (nj & 31u) : rows[nj >> 5] & ~(1u << (nj & 31u));
-    }
-    if (!off)
-        rows[note >> 5] &= ~(1u << (note & 31u));
-    eng_steps_row_mutes((uint32_t)mod, rows);
-    seq_row_said(mod, i, off ? MSG_SOLO_OFF : MSG_SOLO, 0);
+    seq_row_said(mod, (uint32_t)i, off ? MSG_SOLO_OFF : MSG_SOLO, 0);
 }
 
-/* SEQ held + a black key (any page): that track muted / unmuted; a solo on ends, its mutes as they are now. On a
- * drum-grid track the key's row instead (seq_row_mute_key) */
 static void seq_mute_key(uint32_t n)
 {
     int b = seq_bk(n), mod = seq_rows_mod();
@@ -909,46 +932,47 @@ static void seq_mute_key(uint32_t n)
         seq_row_mute_key(mod, n);
         return;
     }
-    if ((b = seq_key_track(b)) < 0)
+    if ((b = seq_mix_track(b)) < 0)
         return;
     seq_solo = -1;
+    if (!ctl_modern)
+        seq_solo_row = -1;
     mod = eng_steps_module((uint32_t)b);
-    eng_steps_mute((uint32_t)mod, !eng_steps_muted((uint32_t)mod));
-    m1_mute_now((uint32_t)mod, eng_steps_muted((uint32_t)mod));
+    int dim = !eng_steps_muted((uint32_t)mod);
+    eng_steps_mute((uint32_t)mod, dim);
+    m1_mute_now((uint32_t)mod, dim);
     seq_name((uint32_t)b, name);
-    put(put(m, name), eng_steps_muted((uint32_t)mod) ? MSG_MUTED : MSG_ON)[0] = 0;
-    seq_said(m, eng_steps_muted((uint32_t)mod));
+    put(put(m, name), dim ? MSG_MUTED : MSG_ON)[0] = 0;
+    seq_said(m, dim);
 }
 
-/* SEQ held + white key n (any page, D-849): track n soloed, every other track muted through the mute (the editor follows:
+/* White key n (D-849): track n soloed, every other track muted through the mute (the editor follows:
  * MUTE_NOW). Again on the track this FM-1 soloed (the same patch): the mutes from before the solo back. Another track's
  * solo moves the solo, the mutes from before kept. On a drum-grid track a row's solo instead (seq_row_solo_key) */
 static void seq_solo_key(uint32_t n)
 {
-    int w = ctl_modern ? seq_bk(n) : seq_white(n), t, nt = eng_steps_count(), off, mod = seq_rows_mod();   /* (MODERN, G1: SEL
-                                                     * held + black key n) */
-    uint32_t now = 0, want, had;
+    int w = seq_white(n) + 8 * (int)g1s.verb_pg, t, nt = eng_steps_count(), off, mod = seq_rows_mod();
+    uint32_t now = 0, want;
     char m[32], name[TRACK_NAME_MAX + 8];
     if (mod >= 0) {
         seq_row_solo_key(mod, n);
         return;
     }
-    if ((w = seq_key_track(w)) < 0)
+    if ((w = seq_mix_track(w)) < 0)
         return;
     for (t = 0; t < nt; t++)
         now |= (uint32_t)(eng_steps_muted((uint32_t)eng_steps_module((uint32_t)t)) != 0) << t;
-    had = seq_solo >= 0 && seq_solo_row < 0 && seq_solo_gen == eng_generation();
-    off = had && seq_solo == w;
+    if (!ctl_modern)
+        seq_solo_row = -1;
+    off = seq_solo == w;
     if (off) {
         want = seq_solo_was;
         seq_solo = -1;
     } else {
-        if (!had)
-            seq_solo_was = now;
+        if (seq_solo < 0)
+            seq_solo_was = (uint16_t)now;
         seq_solo = (int8_t)w;
-        seq_solo_row = -1;
-        seq_solo_gen = eng_generation();
-        want = ((nt >= 32 ? ~0u : (1u << nt) - 1u)) & ~(1u << w);
+        want = ~(1u << w);
     }
     for (t = 0; t < nt; t++)
         if ((want >> t & 1u) != (now >> t & 1u)) {
@@ -2344,16 +2368,6 @@ static void sr_rec_white(uint32_t n)
     }
     sr_stop();
     sr_start(k, (int)n);
-}
-
-/* MODERN, SEL held + black key n on the piano roll: its pitch (the keys' octave) shown and selected, nothing written. A key
- * handler: state, and a redraw asked for */
-static void seq_roll_jump(uint32_t n)
-{
-    if (seq_module() >= 0 && seq_map() < 0) {
-        seq_roll_show(53 + (int32_t)n + 12 * octave, 0);
-        ui_rows();                               /* (its row and the header's pitch at the next frame) */
-    }
 }
 
 /* MODERN, SEL held + white key n in step record: the cursor on step n of the 16 shown, nothing written; with a chord's
@@ -4878,7 +4892,7 @@ static void seq_pattern_to(int p)
         eng_pattern_set_view((uint32_t)p);
     else
         eng_pattern_set((uint32_t)p);
-    if (ctl_modern && eng_song())               /* (MODERN: PLAY + a black key, as on SONG, leaves the song at the end of
+    if (ctl_modern && eng_song())               /* (MODERN: SEQ + a black key on STEPS or TRACKS leaves the song at the end of
                                                  * the pass) */
         eng_song_set(0);
     m1_patch_patterns();
@@ -5119,14 +5133,14 @@ static void song_turn_on(void)
     m1_patch_patterns();
     m1_pattern_now();
 }
-/* MODERN's SONG: PLAY held + white key n, entry n plays next and the song is on. Running, it is cued (the same key on the
+/* MODERN's SONG: SEQ held + white key n, entry n plays next and the song is on. Running, it is cued (the same key on the
  * entry cued takes the cue back); stopped, it is the entry PLAY starts from (the same key again: the first). At the end
- * of the longest track's pass (D-1573); the grid's dotted marks say what comes. PLAY held + black key n: song n
+ * of the longest track's pass (D-1573); the grid's dotted marks say what comes. SEQ held + black key n: song n
  * (song_pick) */
 static void song_cue_key(uint32_t n)
 {
     int k = song_key(n, 0), on = eng_song() == song_sel + 1;
-    if (seq_white(n) < 0 || k >= song_len() || song_rec)   /* (in a take PLAY + a key does nothing, D-1995) */
+    if (seq_white(n) < 0 || k >= song_len() || song_rec)   /* (in a take SEQ + a key does nothing, D-1995) */
         return;
     song_mark = 0;
     if (!eng_transport_running())
@@ -5137,7 +5151,7 @@ static void song_cue_key(uint32_t n)
         (void)eng_song_cue(on && eng_song_cued() == k ? -1 : k);
     ui_rows();
 }
-/* PLAY held + black key n on SONG (the owner 2026-12-18, D-1983): song n, shown and on. Stopped, PLAY starts it from its
+/* SEQ held + black key n on SONG (D-1983): song n, shown and on. Stopped, PLAY starts it from its
  * first entry (or the dotted frame); running, it starts from its first entry where the longest track's pass ends, SONG 3
  * NEXT. The key of the song that is on, again: the song off, and the pattern of the entry playing loops (stopped: of the
  * entry PLAY would have started from) */
@@ -5146,7 +5160,7 @@ static void song_pick(uint32_t s)
 {
     int mod = seq_module(), e;
     uint32_t p;
-    if (s >= ENG_SONGS || song_rec)              /* (in a take PLAY + a key does nothing, D-1995) */
+    if (s >= ENG_SONGS || song_rec)              /* (in a take SEQ + a key does nothing, D-1995) */
         return;
     if (eng_song() == s + 1u) {                  /* (again: the song off, SONG 1 OFF) */
         if (eng_transport_running())
@@ -5181,7 +5195,7 @@ static void song_show(uint32_t s)
     song_cur = song_mark = 0;
 }
 static void patterns_where(uint32_t ms);       /* (panel.c) */
-/* MODERN: panel.c handles plain PRESET on STEPS and TRACKS before this fallback. On SONG, browse without starting; PLAY + a black key
+/* MODERN: panel.c handles plain PRESET on STEPS and TRACKS before this fallback. On SONG, browse without starting; SEQ + a black key
  * does that (D-1997). In a take PRESET does nothing (D-1996) */
 static void seq_level(int32_t d)
 {
@@ -5198,7 +5212,7 @@ static void seq_level(int32_t d)
         ui_rows();
     }
 }
-/* PLAY + black on SONG picks a song. SEQ + black on STEPS or TRACKS picks a pattern. */
+/* SEQ + black picks a song on SONG, a pattern on STEPS or TRACKS. */
 static void song_loop_key(uint32_t n)
 {
     int b = seq_bk(n);
@@ -5974,7 +5988,8 @@ static const ppage_t *vp_page(void)
 static void seq_trk_head(head_t *h);
 static void vp_head(head_t *h)
 {
-    if (hl_showing(HL_SEQ) && !sr_on && !song_rec && !seq_br_at && pal_next == PAL_NONE && seq_module() >= 0) {
+    /* A queued song's NEXT message spans SEQ release. Sign it against the song, not the temporary clear hint. */
+    if (hl_showing(HL_SEQ) && !(page == PAGE_SONG && msg_until) && !sr_on && !song_rec && !seq_br_at && pal_next == PAL_NONE && seq_module() >= 0) {
         h->clear = h->ns = 1;
         if (page == PAGE_SONG) {
             put2(put(h->a, "P"), song_row + 1);
@@ -6063,7 +6078,7 @@ static void seq_head_b(head_t *h, char *name, uint32_t k, int from, int to)
     }
 }
 /* MODERN's STEPS and SONG header (pages_ui.c head_layout, H-A, D-1942, D-1999). As a device page's, SELECT's and ALGO's
- * things alone (PLAY held names the patterns on the keys; the track is in the band under the grid, seq_band): the
+ * things alone (SEQ held names the patterns on the keys; the track is in the band under the grid, seq_band): the
  * selected row by its name (KICK, C3; SONG: P02), a gold dash per row (a drum list's rows; the roll's and SONG's eight on
  * screen), the selected one lit > the pattern in view and the steps on screen (PATTERN 1: 1-16, the owner 2026-12-18; in
  * step record STEP 05/16; SONG: SONG 1: 1-16, dim with OFF while the pattern plays instead, REC in a take), a sky dash
