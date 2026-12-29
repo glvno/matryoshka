@@ -258,15 +258,65 @@ static void help_knobs(uint32_t x, uint32_t y, const char *digits, uint32_t n)
     }
 }
 
+/* The card describes the page underneath. Its own tab/scroll controls use
+ * global roles only. Resolve the gesture tokens, never substitute in prose. */
+static int custom_page_swap(void)
+{
+    unsigned bit = !page ? 1u : page == PAGE_MENU ? 2u : page == PAGE_SEQ ? 4u : page == PAGE_SONG ? 8u : 0u;
+    return (custom_flags() & bit) != 0;
+}
+
+static const char *const CUSTOM_NAMES[] = {
+    "OCT-", "OCT+", "FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC",
+    "SELECT", "ALGO", "K1", "K2", "K3", "K4", "PRESET"
+};
+static const char *custom_label(const char *s, int oct, int knobs)
+{
+    if (custom_map[0]) {
+        for (unsigned i = 0; i < 21u; i++)
+            if (str_eq(s, CUSTOM_NAMES[i])) {
+                if (i < 2u && oct) i ^= 1u;
+                if ((i == 14u || i == 15u) && knobs) i ^= 1u;
+                return CUSTOM_NAMES[i < 14u ? custom_button(i) : 14u + custom_knob(i - 14u)];
+            }
+    }
+    return s;
+}
+
 /* a part's width (and with draw, the part at (x, y)) */
-static uint32_t help_part(uint32_t x, uint32_t y, const char *p, uint32_t len, int draw)
+static uint32_t help_part(uint32_t x, uint32_t y, const char *p, uint32_t len, int draw, int *oct, int knobs)
 {
     char buf[32];
     uint32_t n = len - 2u < sizeof buf - 1u ? len - 2u : sizeof buf - 1u, w, k;
     for (k = 0; k < n; k++)
         buf[k] = p[2u + k];
     buf[n] = 0;
-    switch (p[0]) {
+    char kind = p[0];
+    if (kind == 'k' || kind == 'n') {
+        if (kind == 'k' && ((custom_flags() & CUSTOM_UNDO && str_eq(buf, "EDIT"))
+                       || (custom_flags() & CUSTOM_RESIZE && str_eq(buf, "SEQ"))))
+            *oct = 1;
+        const char *label = custom_label(buf, *oct, knobs);
+        if (label != buf) put0(buf, label);
+    } else if (kind == 'c' && custom_map[0]) {
+        /* Only numbered knobs have coloured glyphs. A mixed group needs names. */
+        if (!n || n > 4u) return 0;
+        for (k = 0; k < n; k++) {
+            unsigned id = (unsigned)(buf[k] - '1');
+            if (id >= 4u) return 0;
+            unsigned mapped = custom_knob(id + 2u);
+            if (mapped < 2u || mapped == 6u) kind = 'm';
+            buf[k] = (char)('1' + mapped - 2u);
+        }
+        if (kind == 'm') {
+            char *end = buf;
+            for (k = 0; k < n; k++) {
+                if (k) *end++ = ' ';
+                end = put0(end, CUSTOM_NAMES[14u + custom_knob(2u + (unsigned)(p[2u + k] - '1'))]);
+            }
+        }
+    }
+    switch (kind) {
     case 'k': w = text_w(&FONT_S, buf, -1) + 8u; break;
     case 'n': w = 16u + 4u + text_w(&FONT_S, buf, -1); break;
     case 'c': w = n * 17u - 1u; break;
@@ -274,9 +324,9 @@ static uint32_t help_part(uint32_t x, uint32_t y, const char *p, uint32_t len, i
     case 'b': w = 11u + text_w(&FONT_S, "BLACK", -1) + (n ? text_w(&FONT_S, " ", -1) + text_w(&FONT_S, buf, -1) : 0u); break;
     default: w = text_w(&FONT_S, buf, -1); break;
     }
-    if (!draw)
+    if (!draw || x + w > 240u)
         return w;
-    switch (p[0]) {
+    switch (kind) {
     case 'k':                                       /* an outlined keycap, 15 px high, its corners cut */
         lcd_fill(x, y + 1u, w, 15, P_DIM);
         lcd_fill(x + 1u, y + 2u, w - 2u, 13, P_PANEL);
@@ -307,7 +357,7 @@ static uint32_t help_part(uint32_t x, uint32_t y, const char *p, uint32_t len, i
         }
         break;
     default:
-        text_bc(&FONT_S, x, y + 2u, buf, p[0] == 'm' ? P_INK : P_DIM, P_PANEL, w + 1u, TA_LEFT);
+        text_bc(&FONT_S, x, y + 2u, buf, kind == 'm' ? P_INK : P_DIM, P_PANEL, w + 1u, TA_LEFT);
     }
     return w;
 }
@@ -318,16 +368,20 @@ static uint32_t help_row(uint32_t x, uint32_t y, const char *r, uint32_t ac, int
     const char *q = r, *e, *d = r;
     while (*d && *d != '~')
         d++;
+    int oct = 0;
+    int knobs = custom_page_swap();
     while (q < d) {
+        if (*q == 'k') knobs = 0;
         e = q;
         while (e < d && *e != '|')
             e++;
-        x += help_part(x, y, q, (uint32_t)(e - q), draw) + 4u;
+        x += help_part(x, y, q, (uint32_t)(e - q), draw, &oct, knobs) + 4u;
         q = e < d ? e + 1 : e;
     }
     if (draw && *d) {
         uint32_t dx = x > ac ? x + 2u : ac;
-        text_bc(&FONT_S, dx, y + 2u, d + 1, P_DIM, P_PANEL, 222u - dx, TA_LEFT);
+        if (dx < 222u)
+            text_bc(&FONT_S, dx, y + 2u, d + 1, P_DIM, P_PANEL, 222u - dx, TA_LEFT);
     }
     return x;
 }
@@ -336,12 +390,15 @@ static uint32_t help_row(uint32_t x, uint32_t y, const char *r, uint32_t ac, int
 static void help_runs(uint32_t y, const char *const *t, const uint16_t *c, uint32_t n)
 {
     uint32_t i, tw = 0, x;
-    for (i = 0; i < n; i++)
-        tw += text_w(&FONT_S, t[i], -1);
-    x = HC_IX + (HC_IW - tw) / 2u;
+    const char *label[6];
     for (i = 0; i < n; i++) {
-        uint32_t sw = text_w(&FONT_S, t[i], -1);
-        text_bc(&FONT_S, x, y, t[i], c[i], P_PANEL, sw, TA_LEFT);
+        label[i] = custom_label(t[i], 0, 0);
+        tw += text_w(&FONT_S, label[i], -1);
+    }
+    x = HC_IX + (tw < HC_IW ? (HC_IW - tw) / 2u : 0u);
+    for (i = 0; i < n; i++) {
+        uint32_t sw = text_w(&FONT_S, label[i], -1);
+        text_bc(&FONT_S, x, y, label[i], c[i], P_PANEL, sw, TA_LEFT);
         x += sw;
     }
 }
@@ -476,7 +533,6 @@ static void help_quick_draw(void)
     const char *const *R = RL[CTL_LAYOUT];
     static const char *const F[6] = {"HOME", " dismiss    ", "HOME", "+", "SAVE", " forever"};
     static const uint16_t FC[6] = {P_INK, P_FAINT, P_INK, P_FAINT, P_INK, P_FAINT};
-    static const char *const K[2] = {"OCT-", "OCT+"};
     /* (seven rows: 17 px apart, the sheet's 19 less; PRESS beside the OCT keycaps, not over them, so the seventh fits) */
     const uint32_t cx = 138u, ky0 = 4u, kw = 46u, kh = 18u, rh = 17u;
     uint32_t i, k, y, ac = 0;
@@ -500,7 +556,7 @@ static void help_quick_draw(void)
         lcd_fill(x + kw - 2u, ky, 2, 2, P_PANEL);
         lcd_fill(x, ky + kh - 2u, 2, 2, P_PANEL);
         lcd_fill(x + kw - 2u, ky + kh - 2u, 2, 2, P_PANEL);
-        text_bc(&FONT_S, x, ky + 2u, K[k], P_NIGHT, P_INK, kw, TA_CENTER);
+        text_bc(&FONT_S, x, ky + 2u, CUSTOM_NAMES[custom_button(k)], P_NIGHT, P_INK, kw, TA_CENTER);
     }
     text_bc(&FONT_M, cx - 10u, y + ky0, "+", P_INK, P_PANEL, 20, TA_CENTER);
     text_bc(&FONT_S, HC_IX, y + ky0 + kh + 2u, "TO SEE CONTROLS FOR CURRENT PAGE", P_DIM, P_PANEL, HC_IW, TA_CENTER);
@@ -744,8 +800,9 @@ static void seq_side_draw(void)
             uint32_t base = top + i * pitch + FONT_S.base;
             if (y + FONT_S.base < base || y + FONT_S.base >= base + FONT_S.h)
                 continue;
-            text_at(row, SS_W, &FONT_S, y, base, SIDE_KEY[it[i]], SS_TX, P_INK);
-            text_at(row, SS_W, &FONT_S, y, base, SIDE_WORD[it[i]], SS_TX + text_w(&FONT_S, SIDE_KEY[it[i]], -1) + sp, P_DIM);
+            const char *key = custom_label(SIDE_KEY[it[i]], custom_flags() & CUSTOM_RESIZE, 0);
+            text_at(row, SS_W, &FONT_S, y, base, key, SS_TX, P_INK);
+            text_at(row, SS_W, &FONT_S, y, base, SIDE_WORD[it[i]], SS_TX + text_w(&FONT_S, key, -1) + sp, P_DIM);
         }
         lcd_line_out(OVL_SX, y, SS_W);
     }

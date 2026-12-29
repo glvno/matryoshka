@@ -826,18 +826,9 @@ static uint32_t bank_set;
 
 #include "settings_ext.h"                       /* the settings record's extension: the master EQ (#1107) */
 
-/* a store write: the sound goes on (storage_hw.c st_op runs the flash's erases and programs in steps the audio
- * interrupt renders between, #656). The settings record takes its extension along */
-static int store_write(uint32_t id, const char *name, const uint8_t *p, uint32_t len)
-{
-    uint8_t ext[SET_EXT_LEN];
-    if (!flash_ok)
-        return -1;
-    if (id != SL_SETTINGS)
-        return sl_write(id, name, p, len);
-    settings_ext_pack(ext);
-    return sl_write_ext(id, name, p, len, ext, SET_EXT_LEN);
-}
+static uint8_t patches_up;                      /* patch_boot has run (host_poll may reload the current patch) */
+static void custom_leds(void);
+#include "custom_store.h"
 
 /* the settings record alone, now (panel.c: HOME + SAVE on the quick start turns it off for good, D-247; the global
  * tempo 5 s after its last change, D-907) */
@@ -868,8 +859,6 @@ static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out)
     meq_pack(out + 1);
     return 1 + (int)MEQ_BYTES;
 }
-
-static uint8_t patches_up;                      /* patch_boot has run (host_poll may reload the current patch) */
 
 /* (boot_safe, safe mode, is factory.c's: the help text is not read in it, D-1466) */
 #include "device_settings.c"
@@ -1492,6 +1481,7 @@ static void patch_boot(void)                    /* the slot the settings record 
 {
     static uint8_t set[SET_LEN + 4u];
     uint32_t len = 0, slot = 0, module = 0;
+    custom_reset(CTL_LAYOUT);
     gt_apply();                                  /* (GLOBAL at the boot patch's tempo, until the settings record says otherwise) */
     if (boot_safe || !flash_ok) {
         fallback_boot();
@@ -1522,6 +1512,7 @@ static void patch_boot(void)                    /* the slot the settings record 
         uint64_t up;
         cur_preset = slot;
         sel = module;
+        custom_load();
         settings_ext_load();                     /* (the master EQ, before factory_sync may write the record again) */
         vel_level_apply();                       /* (VEL TO LEVEL to the engine, D-1460) */
         quantize_apply();                        /* (QUANTIZE to the engine, D-843) */
@@ -1572,6 +1563,8 @@ static void defaults_now(void)
     eng_all_notes_off();
     eng_transport(0);
     cfg_defaults();
+    custom_reset(CTL_LAYOUT);
+    m1_controls_read = 0;
     for (uint32_t i=0;i<17;i++) di_name[i]=0;
     di_level=50;
     octave = 0;
@@ -1591,9 +1584,7 @@ static void defaults_now(void)
         factory_bank();
     }
     (void)preset_load(cur_preset);
-    leds_avail();
-    leds_octave();
-    leds_play();
+    custom_leds();
     ui_msg("FACTORY RESET", 1500);
     pal_changed();
 }
@@ -1720,7 +1711,7 @@ static void knobs_poll(void)
         any |= (uint32_t)(st[k] = fm1_enc_take(k));
     if (any)
         m1_slot_back();                         /* (a mode 1 SLOT_GET's borrow ends before a control acts) */
-    panel_held = fm1_in.buttons;
+    panel_held = custom_buttons(fm1_in.buttons);
     for (k = 0; k < 7u; k++)                    /* PANEL OUT (fm1live.c): the knobs as they turn, to an app that listens */
         if (st[k])
             po_knob(PO_KNOB_ID[k], st[k]);
@@ -1734,7 +1725,7 @@ static void keys_poll(void)
 {
     if (fm1_input_key_peek() >= 0)
         m1_slot_back();
-    panel_held = fm1_in.buttons;
+    panel_held = custom_buttons(fm1_in.buttons);
     panel_key_queue(fm1_input_key_peek, fm1_input_key_pop, 0);
     panel_keys(fm1_in.notes);
 }
@@ -1743,7 +1734,7 @@ static void keys_yield(void)
     if (fm1_input_key_peek() < 0)
         return;
     m1_slot_back();
-    panel_held = fm1_in.buttons;
+    panel_held = custom_buttons(fm1_in.buttons);
     panel_key_queue(fm1_input_key_peek, fm1_input_key_pop, 1);
 }
 
@@ -1806,8 +1797,8 @@ static void buttons_poll(void)
     uint32_t rel, p = fm1_input_edges(&rel);
     if (p | rel)
         m1_slot_back();
-    panel_held = fm1_in.buttons;
-    panel_edges(p, rel);
+    panel_held = custom_buttons(fm1_in.buttons);
+    panel_edges(custom_buttons(p), custom_buttons(rel));
 }
 
 /* USB MIDI out (GLO > MIDI > NOTES > MIDI OUT): every panel control (panel.c BTN_CC / ENC_CC, docs/ARCHITECTURE.md "MIDI out map"), on the MIDI
@@ -1830,9 +1821,12 @@ static void midi_send_play(uint32_t b, uint32_t spp) { clk_out_play(b, spp); }
 static void leds_play(void)
 {
     int run = eng_transport_running();
-    fm1_led_key(BTN_PLAY, !run);                    /* stopped: PLAY's red LED; running: the green one breathes */
+    uint32_t id = custom_button(BTN_PLAY);
+    fm1_led_key(id, !run);
+    /* The extra green lamp belongs to physical PLAY only. Else breathe the mapped button's own lamp. */
+    led_bit(fm1_led_breath, id, run && id != BTN_PLAY);
     fm1_led[8] &= (uint8_t)~2u;
-    if (run)
+    if (run && id == BTN_PLAY)
         fm1_led_breath[8] |= 2u;
     else
         fm1_led_breath[8] &= (uint8_t)~2u;
@@ -1843,7 +1837,7 @@ static void leds_panel(void)
 {
     uint32_t b, mask = panel_lights();
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
-        fm1_led_key(PANEL_BTN_ID[b], (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));   /* (GLO, ENV: lit on their pages) */
+        fm1_led_key(custom_button(PANEL_BTN_ID[b]), (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));   /* (GLO, ENV: lit on their pages) */
 }
 
 #include "oct_leds.h"                              /* OCT- / OCT+: the octave by brightness (D-1494, D-1495) */
@@ -1885,27 +1879,14 @@ static __attribute__((noinline)) void save_state(void)   /* (not inlined: off pa
            rc != 0 || str_len(msg) > 5u ? 3000 : 1500);
 }
 
-static void led_glow(uint32_t id, int on)           /* the HAL's dim glow (~1/30 of lit) for a button's LED */
-{
-    uint32_t p, r;
-    for (p = 0; p < FM1_NCOL; p++)
-        for (r = 1; r < 5u; r++)
-            if (FM1_KEYMAP[r][p] == (int8_t)id) {
-                if (on)
-                    fm1_led_dim[p] |= (uint8_t)(1u << r);
-                else
-                    fm1_led_dim[p] &= (uint8_t)~(1u << r);
-            }
-}
-
 static void leds_avail(void)                        /* HOME and the patch buttons the patch uses glow dimly; GLO > SYSTEM > PANEL > LEDS */
 {
     int on = cfg.leds != 0;
     uint32_t b, used = panel_used();
     fm1_led_dim_level(cfg.leds == 2u ? 2u : 0u);  /* DIM LOW is the old glow (~1/30), DIM HIGH a brighter one (~1/12) */
-    led_glow(BTN_HOME, on);
+    led_bit(fm1_led_dim, custom_button(BTN_HOME), on);
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
-        led_glow(PANEL_BTN_ID[b], on && (used >> b & 1u));
+        led_bit(fm1_led_dim, custom_button(PANEL_BTN_ID[b]), on && (used >> b & 1u));
     leds_panel();
 }
 

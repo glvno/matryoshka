@@ -187,6 +187,7 @@ static uint32_t keys_held;
 
 static void btn(int id, int down)
 {
+    id = (int)custom_button((unsigned)id);
     if (down) {
         panel_held |= 1u << id;
         panel_edges(1u << id, 0);

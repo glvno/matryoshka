@@ -13,10 +13,13 @@ static uint8_t m1_up[M1_PATCH_MAX];
 #include "../src/device_identity.h"
 static uint8_t flash[0x100000], saved[0x100000];
 static int cut=-1;
+static int bad_program;
 static int st_read(uint32_t a, void *p, uint32_t n) { assert(a+n<=sizeof flash); memcpy(p,flash+a,n); return 0; }
 static int st_erase(uint32_t a) { if(cut==0) return -1; if(cut>0) cut--; memset(flash+a,255,4096); return 0; }
 static int st_prog(uint32_t a, const uint8_t *p, uint32_t n) {
-    for(uint32_t i=0;i<n;i++) { if(cut==0) return -1; if(cut>0) cut--; flash[a+i]&=p[i]; } return 0;
+    for(uint32_t i=0;i<n;i++) { if(cut==0) return -1; if(cut>0) cut--; flash[a+i]&=p[i]; }
+    if (bad_program && n == (uint32_t)bad_program) flash[a] ^= 1u; /* reports success despite a missed bit */
+    return 0;
 }
 static uint16_t m1_crc16(const uint8_t *p,uint32_t n) {
     uint16_t crc=0xffff; for(uint32_t i=0;i<n;i++) { crc^=(uint16_t)p[i]<<8; for(unsigned k=0;k<8;k++) crc=(uint16_t)((crc<<1)^((crc&0x8000)?0x1021:0)); } return crc;
@@ -27,7 +30,6 @@ static void fm1_wdt_feed(void) {}
 #define SET_LEN 16u
 static uint8_t flash_ok=1, boot_safe, patches_up=1, ui_dirty;
 static void settings_pack(uint8_t *p) { memset(p,0,16); p[0]=1; }
-static int store_write(uint32_t id,const char *name,const uint8_t *p,uint32_t n) { return sl_write(id,name,p,n); }
 /* the master EQ's settings as main.c's settings extension packs them (master_eq.h meq_pack, meq_unpack, meq_defaults) */
 #define MEQ_BYTES 4u
 static uint8_t meq[4] = {0, 0, 0, 20};
@@ -46,6 +48,84 @@ enum { MPE_OFF, MPE_AUTO, MPE_ON };                           /* (ui.c's) */
 #define TUNING_STUBS_HAVE_UI_DIRTY                             /* (its own, above) */
 #include "tuning_stubs.h"
 #include "../src/settings_ext.h"
+#include "../src/custom_controls.h"
+static unsigned image = 1, refreshed, switching;
+#define CTL_LAYOUT image
+enum { S_OK, S_FLASH, S_WAIT, S_NONE };
+static struct { unsigned buttons, pressed, released; } fm1_in;
+static int pal_refuse(void) { return switching != 0; }
+static void custom_leds(void) { refreshed++; }
+#include "../src/custom_store.h"
+
+static void custom_store_test(void)
+{
+    uint8_t stock[CUSTOM_LEN], map[CUSTOM_LEN], set[SET_LEN], ext[SET_EXT_LEN];
+    memset(flash, 255, sizeof flash);
+    sl_scan();
+    custom_reset(image);
+    memcpy(stock, custom_map, sizeof stock);
+    memcpy(map, stock, sizeof map);
+    map[2] = 5; map[7] = 0; map[23] = CUSTOM_UNDO;
+    cfg.ask_off = 0;
+    settings_pack(set);
+    settings_ext_pack(ext);
+    assert(!sl_write_ext(SL_SETTINGS, 0, set, SET_LEN, ext, sizeof ext));
+    custom_load();
+    assert(!memcmp(custom_map, stock, sizeof stock));
+    memcpy(saved, flash, sizeof flash);
+    patches_up = 0; assert(m1_controls(0) == S_WAIT && m1_controls(map) == S_WAIT); patches_up = 1;
+    boot_safe = 1; assert(m1_controls(map) == S_NONE); boot_safe = 0;
+    flash_ok = 0; assert(m1_controls(map) == S_NONE); flash_ok = 1;
+    switching = 1; assert(m1_controls(map) == S_WAIT); switching = 0;
+    fm1_in.buttons = 1; assert(m1_controls(map) == S_WAIT); fm1_in.buttons = 0;
+    fm1_in.pressed = 1; assert(m1_controls(map) == S_WAIT); fm1_in.pressed = 0;
+    fm1_in.released = 1; assert(m1_controls(map) == S_WAIT); fm1_in.released = 0;
+    assert(!memcmp(saved, flash, sizeof flash) && !memcmp(custom_map, stock, sizeof stock));
+    bad_program = SL_SETTINGS_TAIL;
+    assert(m1_controls(map) == S_FLASH);
+    bad_program = 0;
+    sl_scan(); custom_load();
+    assert(!memcmp(custom_map, stock, sizeof stock));
+
+    /* Cut every byte through the commit and retirement. A failed SET leaves
+     * both the live controls and the rebooted record unchanged. */
+    int committed = 0;
+    for (int stop = 0; stop <= (int)(sizeof(sl_hdr_t) + SET_LEN + SL_SETTINGS_TAIL + 2u); stop++) {
+        memcpy(flash, saved, sizeof flash);
+        sl_scan();
+        custom_reset(image);
+        cfg.ask_off = 1;
+        refreshed = 0;
+        cut = stop;
+        uint32_t status = m1_controls(map);
+        cut = -1;
+        assert(status == S_FLASH || status == S_OK);
+        committed = status == S_OK;
+        assert(refreshed == (unsigned)committed && !memcmp(custom_map, committed ? map : stock, sizeof map));
+        sl_scan();
+        custom_reset(image);
+        custom_load();
+        settings_ext_load();
+        assert(cfg.ask_off == committed && !memcmp(custom_map, committed ? map : stock, sizeof map));
+    }
+    assert(committed);
+    cfg.ask_off = 0;
+    assert(!store_write(SL_SETTINGS, 0, set, SET_LEN));
+    assert(!sl_move(SL_SETTINGS, SL_SETTINGS));
+    sl_scan(); custom_reset(image); custom_load(); settings_ext_load();
+    assert(!cfg.ask_off && !memcmp(custom_map, map, sizeof map));
+    image = 0; custom_reset(image); custom_load();
+    assert(custom_map[1] == 0 && custom_map[2] == 0 && !custom_map[23]);
+    image = 1;
+    flash[sl_sector_addr(sl_sec[SL_SETTINGS]) + SL_PAYLOAD + SL_MAP_AT + 23] ^= 1; /* still legal, wrong CRC */
+    custom_reset(image); custom_load();
+    assert(!memcmp(custom_map, stock, sizeof stock));
+    assert(m1_controls(map) == S_OK && m1_controls(stock) == S_OK);
+    custom_apply(map);
+    sl_scan(); custom_load();
+    assert(!memcmp(custom_map, stock, sizeof stock));
+    puts("Controls: busy, interrupted saves, older settings, relocation, CRC, other image and restore");
+}
 /* #1107: the settings extension lives beside the settings record, written with it; older firmware sees only the record */
 static void settings_ext_test(void)
 {
@@ -364,6 +444,7 @@ static void blk_forget(void) { forgot++; }
 #include "../src/device_settings.c"
 int main(void) {
     uint8_t p[20]={0}, payload[16]={1,2,3}, read[16]; uint32_t n;
+    custom_reset(image);
     memset(flash,255,sizeof flash); sl_scan();
     assert(!di_unpack(p)); /* legacy header has no extension */
     strcpy(di_name,"STAGE"); di_level=73; di_pack(p);
@@ -468,4 +549,5 @@ int main(void) {
     }
     puts("Device identity: legacy payload, CRC, atomic header persistence and reset passed");
     settings_ext_test();
+    custom_store_test();
 }

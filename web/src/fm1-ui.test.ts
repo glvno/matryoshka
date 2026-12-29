@@ -22,7 +22,8 @@ import { copySave } from './mirror';
 const ROOT = resolve(__dirname, '../..');
 const WASM = resolve(ROOT, 'web/public/fm1-ui.wasm');
 const SRC = ['firmware/wasm/fm1_ui.c', 'firmware/test/host_ui.h', 'firmware/src/panel.c', 'firmware/src/poly_edit.h', 'firmware/src/pages_ui.c', 'firmware/src/seq_ui.c', 'firmware/src/ui.c', 'firmware/src/engine.c', 'firmware/src/presets.h', 'firmware/src/help_ui.c',
-  'firmware/src/mt_api.h', 'firmware/src/mt_runtime.h', 'firmware/src/mt_source.h', 'firmware/src/multitrack_controls.h', 'firmware/src/controls.h', 'firmware/src/factory_tier.h'];
+  'firmware/src/mt_api.h', 'firmware/src/mt_runtime.h', 'firmware/src/mt_source.h', 'firmware/src/multitrack_controls.h', 'firmware/src/controls.h', 'firmware/src/factory_tier.h',
+  'firmware/src/custom_controls.h', 'firmware/src/oct_leds.h', 'firmware/src/held_ui.c'];
 
 /** the preview's framebuffer (RGB565 from its PPM's 8-bit channels, as it wrote them) */
 function preview(args: string[]): Uint8Array {
@@ -39,6 +40,44 @@ beforeAll(() => {
 }, 120_000);
 
 describe('the FM-1 UI as WebAssembly', () => {
+  it('maps physical controls and lamps, rejects invalid or mid-press changes, and drops the map on a layout switch', async () => {
+    const ui = await Fm1Ui.create(bytes);
+    ui.setLayout('classic');
+    const kit = Object.keys(FM1_PRESETS).find(n => /808/.test(n))!;
+    expect(ui.load(encodePatch(factoryWithPatterns(kit)), '808 KIT')).toBe(0);
+    ui.tick(1000);
+    // PLAY <-> OCT+, SELECT <-> K1, then SELECT <-> ALGO only on the device page.
+    const map = Uint8Array.of(1, 0, 0, 12, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1, 13, 2, 1, 0, 3, 4, 5, 6, 1);
+    ui.setControls(map);
+    ui.setLayout('classic');
+    expect(() => ui.setControls(map.subarray(1))).toThrow();
+    const bad = map.slice();
+    bad[3] = 1;
+    expect(() => ui.setControls(bad)).toThrow();
+    ui.encoder(ENCODERS.k1, 1);
+    expect([ui.focusDevice, ui.focusPage]).toEqual([1, 1]);
+    expect(ui.lights().buttons.lit & (1 << BUTTONS.octUp)).toBeTruthy();
+    // OCT changes drum banks on the kit. On a pitched patch it changes octave,
+    // and loading that patch must not discard the custom controls.
+    expect(ui.load(encodePatch(FM1_PRESETS['Silver Box']()), 'SILVER BOX')).toBe(0);
+    ui.tick(1020);
+    ui.button(BUTTONS.play, true);
+    expect(ui.held).toBe(1 << BUTTONS.octUp);
+    expect(() => ui.setControls(map)).toThrow(/release/i);
+    ui.tick(1050);
+    ui.button(BUTTONS.play, false);
+    expect(ui.held).toBe(0);
+    expect(ui.octave).toBe(1);
+    ui.setLayout('modern');
+    expect(() => ui.setControls(map)).toThrow();
+    expect(ui.lights().buttons.lit & (1 << BUTTONS.play)).toBeTruthy();
+    ui.setLayout('classic');
+    ui.button(BUTTONS.octUp, true);
+    ui.tick(1100);
+    ui.button(BUTTONS.octUp, false);
+    expect(ui.octave).toBe(2);
+  });
+
   it('MODERN selects sparse track keys without playing them or changing the editor’s graph', async () => {
     const patch = FM1_PRESETS['Silver Box']();
     addModule(patch, DEFS.steps, 0, 0).name = 'TRACK 3';

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "base": "modern",
+  "buttons": [["LFO", "FX"], ["HOME", "EDIT"], ["OCT-", "GLO"]],
+  "knobs": [["K3", "SELECT"], ["ALGO", "PRESET"]],
+  "shortcuts": ["undo-redo", "device-select-algo", "song-select-algo"]
+}

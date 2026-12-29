@@ -23,12 +23,14 @@ describe('saved bank after a firmware update', () => {
     // copy of INIT (its fingerprint is a released copy of today's INIT): it gets today's bytes. The same bytes under
     // another name, and today's bytes under the owner's name, stay (D-887 amended 2026-11-19).
     const main = readFileSync(new URL('../../firmware/src/main.c', import.meta.url), 'utf8');
-    const fn = (name: string): string => {
-      const start = main.indexOf(`static ${name}`);
+    const customStore = readFileSync(new URL('../../firmware/src/custom_store.h', import.meta.url), 'utf8');
+    const slotStore = readFileSync(new URL('../../firmware/src/slotstore.c', import.meta.url), 'utf8');
+    const fn = (name: string, file = main): string => {
+      const start = file.indexOf(`static ${name}`);
       if (start < 0) throw new Error(`Missing firmware function: ${name}`);
-      const end = main.indexOf('\n}', start);
+      const end = file.indexOf('\n}', start);
       if (end < 0) throw new Error(`Missing firmware function end: ${name}`);
-      return main.slice(start, end + 2);
+      return file.slice(start, end + 2);
     };
     const patches = parse(now);
     const saved = parse(show('v1.1.0'))[0]?.bytes ?? patches[0].bytes;
@@ -40,6 +42,10 @@ describe('saved bank after a firmware update', () => {
 #include <stdint.h>
 #include <string.h>
 #include "lz_unpack.h"
+#include "crc16.h"
+#include "custom_controls.h"
+#define CTL_LAYOUT 0u /* CLASSIC */
+${slotStore.match(/^#define SL_(?:PAYLOAD|EXT_AT|MAP_BYTES|MAP_AT) .+$/gm)!.join('\n')}
 #define M1_NAME 16
 #define M1_SLOTS 4
 #define N_PRESETS 2
@@ -103,6 +109,15 @@ static uint8_t bank_fmt;
 static uint32_t bank_set, cur_preset, sel;
 static int boot_safe, flash_ok = 1, boot_msg_ms, factories, fallbacks, settings_writes, loads;
 static uint8_t sl_sec[5];
+static uint8_t settings_sector[4096];
+static uint32_t sl_sector_addr(uint32_t s) { return s * sizeof settings_sector; }
+static int st_read(uint32_t addr, uint8_t *data, uint32_t len) {
+ assert(addr <= sizeof settings_sector && len <= sizeof settings_sector - addr);
+ memcpy(data, settings_sector + addr, len);
+ return 0;
+}
+static uint16_t m1_crc16(const uint8_t *data, uint32_t len) { return (uint16_t)crc16_from(0xFFFFu, data, len); }
+${fn('void custom_load(', customStore)}
 static const char *boot_msg;
 static uint8_t font_ok = 1;              /* (font_area.c: the screen font is there, #602) */
 static void fa_scan(void) {}
@@ -157,6 +172,14 @@ ${fn('void patch_boot(')}
 int main(void) {
  char factory_name[M1_NAME] = "INIT", user_name[M1_NAME] = "USER PATCH", renamed[M1_NAME] = "OLD COPY";
  uint8_t user_patch[sizeof new_patch];
+ /* A saved button swap should load on boot and disappear on an empty store. */
+ uint8_t *map = settings_sector + SL_PAYLOAD + SL_MAP_AT;
+ custom_reset(CTL_LAYOUT);
+ memcpy(map, custom_map, CUSTOM_LEN);
+ map[2] = 1; map[3] = 0;
+ uint16_t crc = m1_crc16(map, CUSTOM_LEN);
+ map[CUSTOM_LEN] = (uint8_t)crc;
+ map[CUSTOM_LEN + 1] = (uint8_t)(crc >> 8);
  memcpy(user_patch, new_patch, sizeof user_patch);
  store_write(0, factory_name, old_patch, sizeof old_patch);
  store_write(1, user_name, user_patch, sizeof user_patch);
@@ -173,12 +196,14 @@ int main(void) {
  assert(bank_mask == 15 && bank_set == FACTORY_SET_ID && bank_fmt == ENG_PATCH_VERSION);
  assert(boot_msg && !strcmp(boot_msg_then, "FACTORY PATCHES UPDATED"));
  assert(settings_writes == 1 && loads == 1 && !factories && !fallbacks);
+ assert(custom_button(0) == 1 && custom_button(1) == 0);
  patch_boot();
  assert(settings_writes == 1 && bank_mask == 15);
  bank_mask = 0; sl_sec[SL_SETTINGS] = SL_NONE;
  /* Empty store, including after explicit reset, still takes the factory initializer. */
  patch_boot();
  assert(factories == 1 && loads == 3);
+ assert(custom_button(0) == 0 && custom_button(1) == 1);
  return 0;
 }
 `;

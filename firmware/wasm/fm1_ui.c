@@ -184,8 +184,8 @@ static int play_was;                            /* the transport as the page las
 static void leds_play(void)
 {
     int run = eng_transport_running();
-    fm1_led_key(BTN_PLAY, !run);                /* stopped: PLAY's red LED; running: the green one breathes (main.c) */
-    host_led_set(fm1_led_breath, BTN_PLAY, run);
+    fm1_led_key(custom_button(BTN_PLAY), !run);
+    host_led_set(fm1_led_breath, custom_button(BTN_PLAY), run);
     if (run != play_was) {                      /* PLAY: the page's transport follows (not play once's own, #632) */
         play_was = run;
         if (!play_auto)
@@ -196,16 +196,16 @@ static void leds_panel(void)
 {
     uint32_t b, mask = panel_lights();
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
-        fm1_led_key(PANEL_BTN_ID[b], (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));
+        fm1_led_key(custom_button(PANEL_BTN_ID[b]), (int)(mask >> b & 1u) || (b == BTN_GLO_IDX && page == PAGE_MENU) || (b == BTN_ENV_IDX && page == PAGE_ENV));
 }
 /* HOME and the patch buttons the patch uses glow (GLO > SYSTEM > PANEL > LEDS); OCT- / OCT+ are main.c's own (oct_leds.h) */
 static void leds_avail(void)
 {
     int on = cfg.leds != 0;
     uint32_t b, used = panel_used();
-    host_led_set(fm1_led_dim, BTN_HOME, on);
+    host_led_set(fm1_led_dim, custom_button(BTN_HOME), on);
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
-        host_led_set(fm1_led_dim, PANEL_BTN_ID[b], on && (used >> b & 1u));
+        host_led_set(fm1_led_dim, custom_button(PANEL_BTN_ID[b]), on && (used >> b & 1u));
     leds_panel();
     fb_dirty |= 2;
 }
@@ -374,15 +374,25 @@ WASM_EXPORT("fm1w_encoder") void fm1w_encoder(uint32_t n, int32_t clicks)
     panel_encoders(st);
     panel_draw();
 }
+/* Keep the scan distinct from virtual held bits (a locked layer). A layout
+ * switch between edges must not strand the old role on release. */
+static uint8_t pressed_role[14];
+static uint32_t pressed_buttons;
 WASM_EXPORT("fm1w_button") void fm1w_button(uint32_t id, uint32_t down)
 {
-    if (id >= 32u)
+    if (id >= 14u)
         return;
     static uint8_t once_told, cin_told;
+    uint32_t physical = 1u << id;
     if (down) {
+        pressed_role[id] = (uint8_t)custom_button(id);
+        pressed_buttons |= physical;
+        id = pressed_role[id];
         panel_held |= 1u << id;
         panel_edges(1u << id, 0);
     } else {
+        id = pressed_buttons & physical ? pressed_role[id] : custom_button(id);
+        pressed_buttons &= ~physical;
         panel_held &= ~(1u << id);
         panel_edges(0, 1u << id);
     }
@@ -481,6 +491,18 @@ WASM_EXPORT("fm1w_set_layout") void fm1w_set_layout(uint32_t l)
     panel_draw();
 }
 
+static uint8_t controls_buf[CUSTOM_LEN];
+WASM_EXPORT("fm1w_controls_buf") uint8_t *fm1w_controls_buf(void) { return controls_buf; }
+WASM_EXPORT("fm1w_set_controls") int fm1w_set_controls(void)
+{
+    if (!custom_valid(controls_buf, CTL_LAYOUT)) return -1;
+    if (pressed_buttons) return -2;
+    custom_apply(controls_buf);
+    custom_leds();
+    panel_draw();
+    return 0;
+}
+
 /* following an FM-1 (#549): the buttons held here (matrix ids), so the page replays a press or release only when it is
  * news; the panel's state as GUIDE_NOW reports the FM-1's (help_ui.c guide_state), to compare; and the FM-1's GUIDE_NOW
  * (written at fm1w_align_buf) taken here, quietly, when the two differ (panel.c panel_align) */
@@ -495,6 +517,9 @@ WASM_EXPORT("fm1w_align_buf") uint8_t *fm1w_align_buf(void) { return align_buf; 
 WASM_EXPORT("fm1w_align") void fm1w_align(void)
 {
     panel_align(align_buf);
+    /* GUIDE_NOW already carries logical roles, not physical contacts. */
+    pressed_buttons = custom_buttons(panel_held & 0x3FFFu);
+    for (unsigned i = 0; i < 14; i++) pressed_role[i] = (uint8_t)custom_button(i);
     panel_draw();
 }
 

@@ -620,6 +620,7 @@ static uint32_t panel_buttons_at(void)
 #include "roll_fix_test.h"                          /* MODERN's piano roll and step record: the roll-guide audit's gaps */
 #include "sim_order_test.h"                         /* MODERN: the page-order study's remedies (#2048) */
 #include "roll_undo_test.h"                         /* MODERN: EDIT's SHIFT and ROW undone (roll-guide audit) */
+#include "custom_controls_test.h"
 #include "roll_clear_test.h"                        /* MODERN: the clear's P-locks, the cursor on a load (roll-guide audit) */
 #include "candidate_factory_test.h"
 #include "candidate_rec_test.h"
@@ -8124,6 +8125,7 @@ int main(void)
     feedback_suite();                                   /* (what a control changes or refuses shows: feedback_test.h) */
     hand_hold_suite();                                  /* (a selected roll step's key held and used: nothing on release: sim_order_test.h) */
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
+    custom_controls_suite();
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
     tracks_clear_suite();                               /* (SEQ + REC twice on TRACKS: the track in view, D-1948: roll_clear_test.h) */
     mt_panel_suite();

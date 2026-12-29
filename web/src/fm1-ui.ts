@@ -99,6 +99,7 @@ interface Exports {
   /** (absent from a wasm built before #549) */
   fm1w_held?(): number; fm1w_guide?(): number; fm1w_align_buf?(): number; fm1w_align?(): void;
   fm1w_layout?(): number; fm1w_set_layout?(l: number): void;
+  fm1w_controls_buf?(): number; fm1w_set_controls?(): number;
   /** (absent from a wasm built before #1196) the palette the copy shows: 8 x 24 bytes {state, slot, pattern, flags,
    * name[20]} at fm1w_palette_buf (flags, #1481: bit 0 a scene, bit 1 it lands at once, bit 2 it is of the patch the page
    * plays), taken with the position playing and the one waiting (0xFF none) */
@@ -217,6 +218,16 @@ export class Fm1Ui {
   get layout(): LayoutKey | null { return this.x.fm1w_layout ? LAYOUT_KEYS[this.x.fm1w_layout()] ?? null : null; }
   /** switch the copy's controls layout, as its CONTROLS setting does (a wasm built before it ignores it) */
   setLayout(l: LayoutKey): void { this.x.fm1w_set_layout?.(LAYOUT_KEYS.indexOf(l)); }
+  /** Preview a map for the current layout. Switching to the other layout restores stock. */
+  setControls(bytes: Uint8Array): void {
+    const x = this.x;
+    if (!x.fm1w_controls_buf || !x.fm1w_set_controls) throw new Error('This emulator does not support custom controls. Reload the editor.');
+    if (bytes.length !== 24) throw new Error('A controls map must contain exactly 24 bytes.');
+    new Uint8Array(x.memory.buffer, x.fm1w_controls_buf(), bytes.length).set(bytes);
+    const status = x.fm1w_set_controls();
+    if (status === -2) throw new Error('Release the panel buttons before changing controls.');
+    if (status !== 0) throw new Error('Invalid controls map for the current layout.');
+  }
   /** the buttons held (bit: matrix id), as the panel logic took them; null from a wasm built before #549 */
   get held(): number | null { return this.x.fm1w_held ? this.x.fm1w_held() : null; }
   /** the panel's state as the FM-1's GUIDE_NOW says its own (#549, firmware/src/help_ui.c guide_state); null from a wasm

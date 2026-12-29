@@ -8,6 +8,7 @@ import { openMasterEq } from './master-eq';
 import { MPE_MODES, type MpeMode } from './mpe-input';
 import { renderFm1Help } from './controls-help';
 import type { LayoutKey } from './controls';
+import { controlsFile } from './controls-file';
 import { ControlsStrip, stripPatch, type StripPatch } from './controls-strip';
 import { addUserPreset, capturePreset, deletePreset, exportPresets, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, sameName, userPresets, type Preset } from './device-presets';
 import { fm1EntryName, presetEngines, presetsSaved, soundName } from './snapshot-presets';
@@ -1275,6 +1276,16 @@ const fm1Layout = (): LayoutKey | null | undefined => (device.connected ? device
 /** the layout the ? card shows: the connected FM-1's, else the Emu FM-1's */
 const shownLayout = (): LayoutKey => { const f = fm1Layout(); return f === undefined ? emu.ui?.layout ?? emuLayout : f ?? 'classic'; };
 let helpLayout: LayoutKey | null = null;
+let panelConnections = 0;
+const controlFiles = controlsFile({
+  device, emu, name: fm1Name,
+  offline: () => !panelConnections && !device.connected && !mirror.following,
+  showEmu: () => {
+    $<HTMLDialogElement>('device-bar').close();
+    setView('emu');
+    showToast('Previewing controls in Emu. End preview in FM-1 & MIDI › Controls.');
+  },
+});
 function showLayout(): void {
   const f = fm1Layout();
   if (f && emu.ui && emu.ui.layout !== f) emu.ui.setLayout(f);   // (the copy follows the FM-1's)
@@ -1285,6 +1296,7 @@ function showLayout(): void {
   }
   const l = shownLayout();
   layoutSel.value = l;
+  controlFiles.update(l, f);
   $('layout-note').textContent = `${f !== undefined ? 'Your FM-1’s controls. Each layout has its own firmware: choosing the other one opens Install firmware to install it, which takes about 2 minutes and keeps your patches, the palette and the settings. The Emu FM-1 follows the FM-1.'
     : 'The Emu FM-1’s controls, kept in this browser. With an FM-1 connected, this shows its controls and switches them by installing the other layout’s firmware.'} LEGACY is the controls of Matryoshka 1.44; MODERN gives each button one job and puts the rest on the layers a held button shows. The controls strip and the ? card’s On the FM-1 follow it.`;
   if (l === helpLayout) return;
@@ -4365,7 +4377,9 @@ async function connectFm1(ask = false, offer = true): Promise<string> {
   padMap = null;   // (this FM-1's own map comes with its PADS_NOW)
   factoryGone();   // (another FM-1, or the same one again: its offer comes again below)
   try {
-    const info = await device.connect({ ask });
+    controlFiles.stopPreview();
+    panelConnections++;
+    const info = await device.connect({ ask }).finally(() => { panelConnections--; });
     showLayout();   // The reply to HELLO goes to connect, not to the unsolicited INFO handler.
     showBudget();
     readFm1Vel();
@@ -4556,7 +4570,10 @@ function refocusMirror(moves: boolean): void {
 }
 async function followFm1(fw?: Firmware): Promise<void> {
   try {
-    const p = await mirror.follow(fw, fw === 'matryoshka' && device.connected ? device.input : null);   // (the link's port, whatever its name)
+    controlFiles.stopPreview();
+    panelConnections++;
+    const p = await mirror.follow(fw, fw === 'matryoshka' && device.connected ? device.input : null)
+      .finally(() => { panelConnections--; });
     emu.following(p.name, p.reports);
     $<HTMLSelectElement>('mirror-fw').value = p.firmware;
     devStatus(`following the FM-1's panel: ${p.name}${mirror.identity ? ` (${mirror.identity})` : ''}`);

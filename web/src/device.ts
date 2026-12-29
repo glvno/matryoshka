@@ -27,6 +27,8 @@ import { FEATURE_PATTERN_STORE, FEATURE25_PATTERNS_STORED, FEATURE25_TRACK_CARD,
 import { deviceSettingsLimiterFrame, parseDeviceSettingsLimiter, deviceSettingsAskFrame, parseDeviceSettingsAsk } from './protocol';
 import { deviceSettingsLinkFrame, parseDeviceSettingsLink, type Fm1LinkNow, type Fm1LinkRole } from './protocol';
 import type { LayoutKey } from './controls';
+import { validateControls } from './custom-controls';
+import { CONTROLS, controlsFrame } from './protocol';
 import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_FACTORY, FEATURE_FX_PRESETS, FEATURE_MAP, MAP_CMD, mapFrame, parseMapNow, type FactoryInfo, type MapEntry } from './protocol';
@@ -782,7 +784,8 @@ export class DeviceLink {
 
   private async ackFor(frame: Uint8Array, cmd: number, seq?: number, timeout = ACK_TIMEOUT, texts: Readonly<Record<number, string>> = STATUS_TEXT, most = TRIES): Promise<Ack> {
     const p = await this.request(frame, (x) => x?.cmd === CMD.ack && x.payload[0] === cmd && (seq === undefined || x.payload[1] === seq), timeout, most);
-    const a = parseAck(p)!;
+    const a = parseAck(p);
+    if (!a) throw new Error('The FM-1 sent an incomplete acknowledgement.');
     if (a.status === STATUS_BANK_FULL && (cmd === CMD.slot || cmd === CMD.store))
       throw Object.assign(new PatchRefused('Not enough room in the FM-1 bank for this patch. Free a slot and try again.'), { status: a.status });
     if (a.status) throw Object.assign(new Error(`FM-1: ${texts[a.status] ?? `error ${a.status}`}${a.aux ? ` (${a.aux})` : ''}`), { status: a.status });
@@ -1199,6 +1202,44 @@ export class DeviceLink {
       if (!this.connected) throw new Error('the FM-1 is not connected');
       if (!this.takesDeviceSettings) return null;
       return parseDeviceSettingsLink(await this.request(deviceSettingsLinkFrame(role), (x) => x?.cmd === CMD.deviceSettingsReply, FLASH_TIMEOUT));
+    });
+  }
+
+  private controlsBase(): LayoutKey {
+    if (!this.connected) throw new Error('Connect the FM-1 to read its controls.');
+    if (!this.info?.layout) throw new Error('Update the FM-1 firmware to use custom controls.');
+    return this.info.layout;
+  }
+
+  /** INFO identifies the firmware image, not whether it can save a mapping. Only a valid GET reply establishes that. */
+  private async getControls(base: LayoutKey): Promise<Uint8Array> {
+    const p = await this.request(controlsFrame(), (x) => x?.cmd === CONTROLS.now ||
+      (x?.cmd === CMD.ack && x.payload[0] === CONTROLS.cmd && x.payload[1] === 0), ACK_TIMEOUT, 1);
+    if (p.cmd !== CONTROLS.now) throw new Error('The FM-1 did not return its controls. Check that its firmware supports custom controls.');
+    const bytes = Uint8Array.from(p.payload);
+    validateControls(bytes, base);
+    return bytes;
+  }
+
+  readControls(): Promise<Uint8Array> {
+    return this.serial(() => this.getControls(this.controlsBase()));
+  }
+
+  /** Keep the probe, one flash write and verification together. Never send a queued write to a different FM-1. */
+  async writeControls(bytes: Uint8Array): Promise<void> {
+    const base = this.controlsBase(), output = this.out;
+    validateControls(bytes, base);
+    const submitted = bytes.slice();
+    const checkDevice = (): void => {
+      if (this.out !== output || this.controlsBase() !== base) throw new Error('The FM-1 connection changed. Read its controls again.');
+    };
+    return this.serial(async () => {
+      checkDevice();
+      await this.getControls(base);
+      checkDevice();
+      await this.ackFor(controlsFrame(submitted), CONTROLS.cmd, 0, FLASH_TIMEOUT, STATUS_TEXT, 1);
+      checkDevice();
+      if (!sameBinary(await this.getControls(base), submitted)) throw new Error('The controls read back from the FM-1 do not match the ones sent.');
     });
   }
 

@@ -157,7 +157,10 @@
 //                                                    answers S_USED with how many slots link it
 //   08..0B SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET       the stored samples (D-1614, INFO byte 26 bit 7): their layout, and the
 //                                                    replies SMP (6D) and SMP_DATA (6E), are in sample-link.ts
+//   70 CONTROLS (none)                               read the panel mapping; answers CONTROLS_NOW
+//               mapping[24]                          save for this firmware's layout; ACK (seq 0) after saving
 // device -> host
+//   71 CONTROLS_NOW mapping[24]                      version, base, 14 button roles, 7 knob roles, shortcut flags
 //   42 SLOT    slot u8, used u8 (0 empty, 1 patch, 2 sample), length u16, name 20 bytes, [patch format u8, 0 if none]
 //   43 SLOT_NOW  slot u8, name 20 bytes                unasked: the slot the FM-1 plays now (a patch from its panel, program
 //                                                    change, boot or SAVE). Its knobs and patch buttons arrive as USB MIDI CC
@@ -1292,6 +1295,10 @@ export function panelOffBy(copy: PanelState, fm1: PanelState): string[] {
   if (copy.octave !== fm1.octave) off.push('octave');
   return off;
 }
+
+export const CONTROLS = { cmd: 0x70, now: 0x71 } as const;
+export const controlsFrame = (bytes?: Uint8Array): Uint8Array => frame(CONTROLS.cmd, bytes);
+
 /** DEVICE_SETTINGS (feature bit 22): empty reads; name[16], level u8 writes; the one byte 1 reads with the settings that
  * came later (deviceSettingsMoreFrame). Reply: status u8, name[16], level u8, physical serial[16]; to the one-byte read
  * also VEL TO LEVEL u8 (D-1460). */

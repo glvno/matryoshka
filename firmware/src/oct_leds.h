@@ -23,8 +23,9 @@ static void leds_octave(void)
     uint32_t m = (uint32_t)(s < 0 ? -s : s);
     for (b = 0; b < 2u; b++) {                      /* BTN_OCT_DOWN 0, BTN_OCT_UP 1 */
         uint32_t lv = (b ? s > 0 : s < 0) ? m : 0u;
-        led_bit(fm1_led_dim, b, lv == 1u || lv == 2u);
-        led_bit(fm1_led_mid, b, lv == 2u);
-        fm1_led_key(b, lv >= 3u);
+        uint32_t id = custom_button(b);
+        led_bit(fm1_led_dim, id, lv == 1u || lv == 2u);
+        led_bit(fm1_led_mid, id, lv == 2u);
+        fm1_led_key(id, lv >= 3u);
     }
 }
