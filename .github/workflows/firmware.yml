@@ -140,7 +140,7 @@ jobs:
       - name: the screen type and the font area's image are current (#602)
         run: |
           python3 tools/gen_font.py
-          git diff --exit-code firmware/src/font_bc.h web/public/firmware/matryoshka-font.bin || { echo "::error::font_bc.h / the font area's image are stale: run 'python3 tools/gen_font.py' and commit"; exit 1; }
+          git diff --exit-code firmware/src/font_bc.h firmware/src/font_area.bin || { echo "::error::font_bc.h / the font area's image are stale: run 'python3 tools/gen_font.py' and commit"; exit 1; }
       # D-1962, D-1780: one image per controls layout, MODERN (matryoshka.*) and LEGACY (matryoshka-legacy.*), from the
       # same source, each with its own build checks and log (the budget report measures each)
       - name: build both images, no warnings, pool headroom >= 8 KB
@@ -154,6 +154,11 @@ jobs:
             if grep -E "warning:" "$log" | grep -v "SDK .* differs"; then echo "::error::compiler warnings ($lay)"; exit 1; fi
           done
           cp web/public/firmware/matryoshka-factory.bin web/public/firmware/matryoshka-factory-legacy.bin build/
+      - name: test the update path with each built package
+        run: |
+          for pkg in build/matryoshka.fwsc build/matryoshka-legacy.fwsc; do
+            FM1_EXPANDED_FWSC="$pkg" sh tools/ota_test.sh
+          done
       - name: each image's space for the budget report (tools/budget_report.py, D-1195)
         run: |
           python3 tools/budget_report.py measure --out build/budget.json

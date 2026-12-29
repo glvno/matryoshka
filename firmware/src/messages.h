@@ -28,7 +28,7 @@
 #define MSG_NONE_PATCHES "NONE. HOME+PRESET: PATCHES"
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"
-#define MSG_NONE_PATCHES_M "PATCHES: HOLD ENV"              /* MODERN: PRESET on a module; ENV held + PRESET steps the patches (D-1978) */
+#define MSG_NONE_PATCHES_M "PATCHES: HOLD GLO"              /* MODERN: PRESET on a module; GLO held + PRESET steps the patches */
 #define MSG_PATTERNS_M "PATTERNS: HOLD SEQ"
 #define MSG_PATTERNS_KEYS_M "PATTERNS: BLACK KEYS"
 #define MSG_ARM_WHERE_M "ARM: REC ON STEPS/TRACKS"

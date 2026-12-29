@@ -1,0 +1,187 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#pragma once
+/* On validated binaries only. Use the eventual module map as a disjoint-set
+ * forest. Nothing about a track's members, players, or rack has to be in
+ * record order. Only Main and Output may be shared by two tracks. */
+static unsigned mt_root(uint8_t *mm, unsigned m)
+{
+    while (mm[m] != m) {
+        mm[m] = mm[mm[m]];
+        m = mm[m];
+    }
+    return m;
+}
+
+static void mt_join(uint8_t *mm, unsigned a, unsigned b)
+{
+    mm[mt_root(mm, b)] = (uint8_t)mt_root(mm, a);
+}
+
+/* A device can own disconnected members, including other assemblies. An
+ * effect belongs to its drawer even if no cable reaches its jacks. */
+static int mt_devices(mt_input_t *s)
+{
+    const uint8_t *p = s->p;
+    unsigned at = eng_section_at(p, s->len, ENG_SEC_EXTRAS);
+    if (!at || at >= s->len || !(p[6] & 32u) || !(p[7] & ENG_FLAG_EXTRAS))
+        return -1;
+    unsigned nd = p[at++];
+    if (nd > DRW_DEVS)
+        return -2;
+    uint8_t track[DRW_DEVS];
+    _Static_assert(ENG_FX_EFFECTS <= DRW_DEVS, "rack indices fit the device scratch");
+    for (unsigned d = 0; d < nd; d++) {
+        unsigned n, run, first;
+        track[d] = p[at];
+        at += 6u + p[at + 5u];
+        at += 1u + 2u * p[at];
+        at += eng_members(p, at, &n, &run, &first);
+        if (!n)
+            return -1;
+        s->dm[d] = p[first];
+        for (unsigned i = 0; i < n; i++) {
+            unsigned m = run ? p[first] + i : p[first + i];
+            if (m >= p[2])
+                return -1;
+            if (i)
+                mt_join(s->mm, s->dm[d], m);
+        }
+    }
+    for (unsigned d = 0; d < nd; d++) {
+        if (track[d] >= ENG_KEYS_UNREACHED)
+            continue;
+        unsigned t = track[d] & ~ENG_KEYS_UNREACHED_TRACK;
+        if (t >= nd)
+            return -1;
+        mt_join(s->mm, s->dm[d], s->dm[t]);
+    }
+    if (p[7] & (ENG_FLAG_FX_BUS >> 8)) {
+        at = eng_section_at(p, s->len, ENG_SEC_FX);
+        if (p[1] < 66u || !at)
+            return -1;
+        unsigned ne = p[at++];
+        for (unsigned i = 0; i < ne; i++) {
+            if (p[at] >= nd)
+                return -1;
+            track[i] = s->dm[p[at]];
+            at += 2u + p[at + 1u];
+        }
+        for (unsigned d = p[at++]; d; d--, at += 3u) {
+            unsigned first = p[at + 1u], end = first + p[at + 2u];
+            if (p[at] >= nd || end > ne)
+                return -1;
+            for (unsigned i = first; i < end; i++)
+                mt_join(s->mm, s->dm[p[at]], track[i]);
+        }
+    }
+    return (int)nd;
+}
+
+static int mt_map_part(mt_plan_t *q, mt_input_t *s, unsigned *main, unsigned *output)
+{
+    const uint8_t *p = s->p;
+    uint8_t *mm = s->mm, steps[ENG_MAX_TRACKS];
+    unsigned panel = 255, out = 255, nt = 0;
+    int add = s == &q->add;
+    if (s->len < 8u || p[1] < ENG_COUNTED || p[2] > ENG_MAX_MODULES)
+        return -1;
+    for (unsigned m = 0; m < p[2]; m++)
+        mm[m] = (uint8_t)m;
+    unsigned at = eng_records_at(p, s->len);
+    for (unsigned m = 0; m < p[2]; m++) {
+        unsigned type = p[at] & 127u, g = eng_member(p, s->len, m);
+        at += eng_rec_size(p, at);
+        if (type == T_FM1 || type == T_OUTPUT) {
+            unsigned *id = type == T_FM1 ? &panel : &out;
+            if (*id != 255)
+                return -1;
+            *id = m;
+        } else if (type == T_STEPS) {
+            if (nt == ENG_MAX_TRACKS)
+                return -2;
+            steps[nt++] = (uint8_t)m;
+        } else if (type == T_DRUMMAP && p[at - 1u] >= 2u) {
+            mt_join(mm, m, p[at - 1u] - 2u);
+        }
+        if (g) {
+            unsigned src = eng_group_at(p, s->len, g - 1u) + (eng_packed(p) ? 4u : ENG_GROUP_REC - 4u);
+            if (p[src])
+                mt_join(mm, m, p[src] - 1u);
+        }
+    }
+    if (panel == 255 || out == 255 || (add ? nt != 1 : q->target > nt || (q->remove && q->target == nt)))
+        return -1;
+    if (!add && q->target == nt && nt == ENG_MAX_TRACKS)
+        return -2;
+    cab_t it;
+    cab_open(&it, p, at);
+    for (unsigned i = drw_ncab(p); i; i--) {
+        uint8_t c[4];
+        cab_next(&it, c);
+        if (c[0] != panel && c[2] != out)
+            mt_join(mm, c[0], c[2]);
+    }
+    int nd = mt_devices(s);
+    if (nd < 0)
+        return nd;
+    /* Flatten before reusing the map. Each component other than the panel
+     * and mix must have exactly one player: no stranded or shared chains. */
+    unsigned roots = 0;
+    for (unsigned m = 0; m < p[2]; m++) {
+        unsigned root = mt_root(mm, m);
+        mm[m] = (uint8_t)root;
+        if ((m == panel || m == out) != (root == panel || root == out))
+            return -1;
+        roots += root == m;
+    }
+    if (roots != nt + 2u || mm[panel] == mm[out])
+        return -1;
+    for (unsigned i = 0; i < nt; i++)
+        for (unsigned j = 0; j < i; j++)
+            if (mm[steps[i]] == mm[steps[j]])
+                return -1;
+    unsigned player = add ? steps[0] : q->target == nt ? 255 : steps[q->target];
+    unsigned drop = !add && player != 255 ? mm[player] : 255;
+    for (int d = 0; d < nd; d++) {
+        unsigned m = s->dm[d];
+        s->dm[d] = mm[m] == drop || (add && (m == panel || m == out)) ? 255 : (uint8_t)q->ndev++;
+    }
+    for (unsigned m = 0; m < p[2]; m++) {
+        if (add && (m == panel || m == out))
+            mm[m] = (uint8_t)(m == panel ? *main : *output);
+        else if (add && m == player && q->steps != 255)
+            mm[m] = (uint8_t)q->out_steps;
+        else if (mm[m] == drop && (m != player || q->remove))
+            mm[m] = 255;
+        else
+            mm[m] = (uint8_t)q->nmod++;
+    }
+    if (!add) {
+        *main = mm[panel];
+        *output = mm[out];
+        q->steps = player;
+    }
+    q->out_steps = player == 255 ? 255 : mm[player];
+    return 0;
+}
+
+static int mt_plan_build(mt_plan_t *q)
+{
+    unsigned main = 0, output = 0;
+    if (!!q->remove + !!q->silent + !!q->add.len != 1)
+        return -1;
+    q->nmod = q->ndev = 0;
+    memset(q->old.dm, 255, sizeof q->old.dm);
+    memset(q->add.dm, 255, sizeof q->add.dm);
+    int rc = mt_map_part(q, &q->old, &main, &output);
+    if (!rc && q->add.len)
+        rc = mt_map_part(q, &q->add, &main, &output);
+    if (rc)
+        return rc;
+    if (q->silent) {
+        if (q->steps == 255)
+            q->out_steps = q->nmod++;
+        q->ndev++;
+    }
+    return q->nmod > ENG_MAX_MODULES || q->ndev > DRW_DEVS ? -2 : 0;
+}

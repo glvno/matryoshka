@@ -43,6 +43,19 @@ static uint16_t hk_black(uint32_t i)
     static const uint8_t AT[8] = {1, 2, 3, 5, 6, 8, 9, 10};
     return px(239u, KS_Y0 + AT[i] * KS_P - KS_BT / 2u + 1u);
 }
+/* A repeating mapping shows F3 .. E4 at normal pitch, then "etc." on F4. */
+static int hk_octave(void)
+{
+    if (lcd_ovl_ky1 != KS_Y0 + 8u * KS_P + 1u || hk_white(7) != P_SAND)
+        return 0;
+    for (uint32_t i = 0; i < SCR_N; i++) {
+        const scr_text_t *t = &scr_text[i];
+        if (t->w && t->x >= OVL_SX && t->x + t->w <= OVL_SX + KS_WE && t->y == KS_Y0 + 7u * KS_P + 1u
+            && !strcmp(t->s, "etc."))
+            return 1;
+    }
+    return 0;
+}
 /* the patch's first cable as if from Main's jack of patch button b (ENV 2, SEL 1: a Gate wired), or back (b < 0) */
 static void held_wire(int b)
 {
@@ -193,6 +206,13 @@ static void hk_sized(uint32_t btn, uint32_t w, const char *what)
              "alone (%u px outside)", what, w >= 10u ? "the footer" : "its last white key", (unsigned)foot, (unsigned)under,
              (unsigned)out);
     check(m, hl_side == HL_KEYS && lcd_ovl_ky1 == foot && in > 0u && out == 0u && under == 0u);
+    if (w == 7u)
+        check("  steps 1 .. 7, then etc. on the last white key", hk_octave() && on_screen_whole("1") && on_screen_whole("7"));
+#ifdef MT_CONTROLS
+    if (btn == BTN_ENV)
+        check("  ENV: both instruments, then only the next free slot, dim", on_screen_whole("1 909 KIT")
+              && on_screen_whole("2 SILVER BOX") && on_screen_whole("3 +") && hk_black(2) == P_DIM);
+#endif
     fb_watch_reset();
     held_up(btn);
     in = fb_sends_in(OVL_SX, OVL_SY0, 240u, foot);
@@ -213,9 +233,14 @@ static void held_sized_suite(void)
     hk_sized(BTN_REC, 3u, "REC held on TRACKS, two tracks on F#3 and G#3: seven keys, F3 .. B3 (the least)");
     g1_set(1, 0);
     check("(a device page: seven devices)", page == 0u && pg_ndev == 7u);
+#ifdef MT_CONTROLS
+    hk_sized(BTN_SEL, 6u, "SEL held on DRUMS: its three devices, MAIN and OUTPUT, down to E4");
+    hk_sized(BTN_ENV, 3u, "ENV held on DRUMS: two tracks and the free slot on A#3, down to B3");
+#else
     hk_sized(BTN_SEL, 9u, "SEL held on a device page, the seventh device on G#4: the white key under it, A4");
+#endif
     g1_set(3, 0);
-    hk_sized(BTN_REC, 9u, "REC held on STEPS, steps 1 .. 10 on the white keys: down to A4");
+    hk_sized(BTN_REC, 7u, "REC held on STEPS: one octave and a continuation key, down to F4");
     hk_sized(BTN_SEL, 10u, "SEL held on the drum grid, its eighth row on A#4");
 }
 
@@ -229,7 +254,7 @@ static int g1_notes(void)
 }
 /* MODERN on STEPS (the owner's notes of 2026-12-16): SELECT picks the roll's pitch row as a list does, the highlight moving
  * and the view scrolling only at its margin, both ways (D-1928, D-1932); a step in hand on both grids (D-1930), its lock
- * pages by SELECT and ALGO (D-1933), REC held 2 s clearing its locks (D-1931), HOME letting go; ENV held + PRESET with the
+ * pages by SELECT and ALGO (D-1933), REC held 2 s clearing its locks (D-1931), HOME letting go; GLO held + PRESET with the
  * toast over the grid (D-1934); REC held alone 2 s clears the pattern on screen, a tap still step records, a release
  * before does nothing, undo brings it back, and during a take it clears nothing */
 static void hand_suite(void);
@@ -360,8 +385,8 @@ static void g1_steps_suite(void)
 /* MODERN: a step in hand (D-1930) on the drum grid and the piano roll: SEL + white key n, both let go, step n stays in hand
  * under its bar, the knobs act at once (the roll: its column framed, its bar on the lock pages, the keys still playing);
  * SELECT the lock device, ALGO that device's pages (D-1933); K1 locks; REC held 2 s clears the locks of the page shown, the
- * pattern staying (D-1931); HOME lets go, the page staying. Then ENV held + PRESET over the grid (D-1934): the palette goes,
- * the patch's toast shows over STEPS, ENV's release opens no SONG, and the toast's end leaves the page whole */
+ * pattern staying (D-1931); HOME lets go, the page staying. Then GLO held + PRESET over the grid: the palette goes,
+ * the patch's toast shows over STEPS, GLO's release opens no settings, and the toast's end leaves the page whole */
 static void hand_suite(void)
 {
     uint32_t g, dn, pi, pn, g0, l0, l1, note, v0, v1, s0;
@@ -504,23 +529,23 @@ static void hand_suite(void)
         check("  HOME tapped: the step let go, the grid stays (no device page)", !hand_on() && seq_held < 0 && page == PAGE_SEQ
               && hl_b == HL_NONE);
     }
-    if (ct_enter(HS_DRUM, 0)) {                         /* ENV held + PRESET on STEPS: the toast over the grid */
+    if (ct_enter(HS_DRUM, 0)) {                         /* GLO held + PRESET on STEPS: the toast over the grid */
         uint64_t bm = bank_mask;
         uint32_t cp = cur_preset;
         int at;
         bank_mask = ((uint64_t)1 << N_PRESETS) - 1u;
         cur_preset = preset_at("<7PH") - 1u;
         preset_loads = 1;
-        held_down(BTN_ENV, HL_VIEW_MS + 100u);
-        ok = pal_view && hl_b == HL_ENV;
+        held_down(BTN_GLO, HL_VIEW_MS + 100u);
+        ok = pal_view && hl_b == HL_GLO;
         enc(6, 1);
         later(100u);
         at = toast_scr && toast_wanted() && px(0, toast_top) == P_SAND && px(0, 239u) == P_SAND;
-        check("MODERN: ENV held on STEPS shows the palette; PRESET turned, the palette goes, the next patch loads and its toast "
+        check("MODERN: GLO held on STEPS shows the palette; PRESET turned, the palette goes, the next patch loads and its toast "
               "shows over the grid", ok && !pal_view && at && !strcmp(patch_label, "<7PH") && page == PAGE_SEQ);
-        held_up(BTN_ENV);
+        held_up(BTN_GLO);
         later(100u);
-        check("  ENV let go after the turn: no SONG page, the toast still up", page == PAGE_SEQ && toast_scr && toast_wanted());
+        check("  GLO let go after the turn: no settings, the toast still up", page == PAGE_SEQ && toast_scr && toast_wanted());
         later(LK_TMS + 200u);
         loop();
         snprintf(m, sizeof m, "  the toast's time up: the page whole again (%u differ)", (unsigned)fb_stale());
@@ -529,13 +554,13 @@ static void hand_suite(void)
         enc(6, 1);
         held_up(BTN_HOME);
         later(100u);
-        check("  HOME held + PRESET: no patch (patches are ENV's)", !strcmp(patch_label, "<7PH"));
+        check("  HOME held + PRESET: no patch (patches are GLO's)", !strcmp(patch_label, "<7PH"));
         preset_loads = 0;
         bank_mask = bm;
         cur_preset = cp;
         later(LK_TMS + 200u);
     } else
-        check("MODERN ENV + PRESET: the drum grid opens", 0);
+        check("MODERN GLO + PRESET: the drum grid opens", 0);
     {   /* the owner's stale toast: PRESET turned faster than a load on the grid, SONG and TRACKS; the toast ends naming
          * the patch it landed on */
         static const uint32_t ON[3] = {HS_DRUM, HS_SONG, HS_ENV};
@@ -549,7 +574,7 @@ static void hand_suite(void)
                 check("MODERN fast PRESET: the page opens", 0);
                 continue;
             }
-            held_down(BTN_ENV, HL_VIEW_MS + 100u);
+            held_down(BTN_GLO, HL_VIEW_MS + 100u);
             enc(6, 1);                                  /* the first click: its toast up */
             later(30u);
             pages_waiting = stop_probe;
@@ -565,7 +590,7 @@ static void hand_suite(void)
                      patch_label);
             check(m, toast_scr && toast_wanted() && toast_slot == cur_preset && on_screen(patch_label)
                   && px(0, toast_top) == P_SAND);
-            held_up(BTN_ENV);
+            held_up(BTN_GLO);
             later(LK_TMS + 200u);
         }
         preset_loads = 0;
@@ -780,8 +805,8 @@ static void held_krow_clicks(uint32_t btn, int pg, uint32_t mask, const char *wh
     int32_t d;
     g1_set(3, 0);
     held_down(btn, HL_VIEW_MS + 100u);
-    if (pg)
-        enc(1, 1);
+    if (pg || btn == BTN_GLO)
+        enc(1, pg ? 1 : -1);                          /* GLO: close the palette before measuring a single knob cell */
     later(100u);
     for (k = 0; k < 4u; k++)
         for (d = -1; (mask >> k & 1u) && d <= 1; d += 2) {
@@ -931,8 +956,8 @@ static void held_suite(void)
     /* ---- the jumps: HOME to the instrument; SEQ to STEPS, again SONG, again STEPS; ENV on STEPS or SONG to TRACKS,
      * again back; no SOUNDS page */
     pages_focus(0, 0);                                 /* the editor had Main in focus */
-    g1_set(3, 1);
     focus_dev = focus_pg = -1;
+    g1_set(3, 1);                                      /* selecting PATTERN already moves the editor */
     tap(BTN_HOME);
     later(NUDGE_MS + 100u);
     check("MODERN: HOME on PATTERN opens the Silver Box, not DRUMS or the Steps controller; the editor follows",
@@ -1219,7 +1244,7 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
 
     /* ---- the verbs: held + black key n acts on thing n of the set on screen, + white key n on place n; each key side
-     * names them (D-1915); ENV + a black key is the palette from any set (D-1914) */
+     * names them (D-1915); GLO + a black key is the palette from any set */
     g1_set(1, 0);
     check("DEVICE: SEL, FX and SAVE name devices; PLAY mutes tracks",
           g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "alone") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, "on/off")
@@ -1276,6 +1301,8 @@ static void held_suite(void)
         check("  with the pattern store off: one four, no dashes, and ALGO keeps it",
               knob_row_ok(b2, "SHIFT|ROW|SWING|SIZE", 0u, 0) && !strcmp(b2, b3));
         held_down(BTN_GLO, HL_VIEW_MS + 100u);
+        enc(1, -1);
+        later(100u);
         hl_bar_text(bar, sizeof bar);
         held_snap("bar-glo");
         enc(1, 1);
@@ -1312,25 +1339,25 @@ static void held_suite(void)
     check("SONG: PLAY next, SEL select, SAVE copy (entry n on the white keys), SEQ mute",
           page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_PEN, HL_SEL, HL_KEYS, "select")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy") && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "mute"));
-    for (n = 1, ok = 1; n < 5u; n++) {                  /* ENV held: the palette, from every page */
+    for (n = 1, ok = 1; n < 5u; n++) {
         g1_set(n, 0);
         held_down(BTN_ENV, HL_VIEW_MS + 100u);
-        ok &= hl_b == HL_ENV && pal_view && hl_side == HL_KEYS;
+        ok &= hl_b == HL_ENV && !pal_view && hl_side == HL_KEYS && on_screen("track");
         held_up(BTN_ENV);
         later(NUDGE_MS + 100u);
+        held_down(BTN_GLO, HL_VIEW_MS + 100u);
+        ok &= hl_b == HL_GLO && pal_view && hl_side == HL_KEYS;
+        enc(1, -1);
+        later(100u);
+        ok &= !pal_view && on_screen("TEMPO") && (page == PAGE_SEQ ? hv_krow() == HL_GLO : hl_side == HL_BAR);
+        held_up(BTN_GLO);
+        later(NUDGE_MS + 100u);
     }
-    check("G1: ENV held on a device page, TRACKS, STEPS and SONG: the palette on the black keys, from any page", ok);
-    for (n = 0, ok = 1; n < 5u; n++) {                  /* GLO held: its bar alone everywhere; STEPS: its knob row */
-        g1_set(n, 0);
-        if (page == PAGE_SEQ) {
-            held_down(BTN_GLO, HL_VIEW_MS + 100u);
-            ok &= hl_b == HL_NONE && hv_krow() == HL_GLO && on_screen("TEMPO");
-            held_up(BTN_GLO);
-            later(NUDGE_MS + 100u);
-        } else
-            ok &= g1_layer(BTN_GLO, HL_GLO, HL_BAR, "TEMPO");
-    }
-    check("G1: GLO held on every page: its bar alone (the clock: tempo ..); on STEPS the knob row (D-1946)", ok);
+    check("MODERN: ENV shows tracks, GLO shows the palette until ALGO turns to the clock controls", ok);
+    g1_set(0, 0);
+    tap(BTN_GLO);
+    check("  settings: GLO opens the clock bar directly", page == PAGE_MENU && g1_layer(BTN_GLO, HL_GLO, HL_BAR, "TEMPO"));
+    tap(BTN_GLO);
     krow_clicks_suite();
 
     /* ---- OCT under a held verb: its key side's next things; letting go goes back to the first (D-1919) */
@@ -1508,7 +1535,7 @@ static void held_suite(void)
     }
     held_wire(2);
     held_down(BTN_ENV, HL_VIEW_MS + 100u);
-    check("ENV held while the patch wires ENV's jack: the palette still opens", hl_b == HL_ENV && pal_view);
+    check("ENV held while the patch wires ENV's jack: tracks still open", hl_b == HL_ENV && hl_side == HL_KEYS && !pal_view);
     held_up(BTN_ENV);
     held_wire(-1);
     later(NUDGE_MS + 100u);
@@ -1923,8 +1950,8 @@ static void toast_suite(void)
     check("MODERN: a device armed and disarmed (SEL + its black key) shows no message; the footer names what is armed "
           "(D-1976)", ok && !msg_until && !mset_any(eng_arm_mask_get()));
     dp_none_msg(pg_ndev);
-    check("MODERN: PRESET on a module says where its patches are: PATCHES: HOLD ENV (D-1978, #2048)",
-          !strcmp(msg_text, MSG_NONE_PATCHES_M) && on_screen("PATCHES:") && on_screen("HOLD ENV"));
+    check("MODERN: PRESET on a module says where its patches are: PATCHES: HOLD GLO",
+          !strcmp(msg_text, MSG_NONE_PATCHES_M) && on_screen("PATCHES:") && on_screen("HOLD GLO"));
     later(2000u);
     {   /* each refusal that says where to go, beside the longest first section the header gives it (104 px): at most
          * two lines, nothing cut (msg_slot's split) */
@@ -2022,6 +2049,10 @@ static void held_modern_suite(void)
                 }
                 later(NUDGE_MS + 100u);
                 held_down(HL_BTN[b], HL_VIEW_MS + 100u);
+                if (b == HL_GLO && pal_view) {
+                    enc(1, -1);                         /* the clock controls replace the palette */
+                    later(100u);
+                }
                 n = hl_rows(b, it, &sides, &sig);
                 if (hl_b == b && hl_side == (HL_KEYS | HL_BAR) && bad++ < 12u) {   /* (G1: a key side or a bar, never both) */
                     snprintf(m, sizeof m, "MODERN: %.4s held in %s: key side and bar together", &HL_NAMES[4u * b], HS_NAME[s]);
@@ -2045,8 +2076,7 @@ static void held_modern_suite(void)
                     int caps = ce > ceb && (uint8_t)ceb[0] - 1u < 4u;   /* (a bar of caps: its buttons left to the sheet, D-1946) */
                     for (i = 0; i < n; i++) {
                         int key = (HL_COND[it[i]] & HL_KEYROW) != 0, ok;
-                        ok = key && b == HL_ENV ? pal_view : (!key && caps) || (hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i]))));   /* (ENV's
-                                                         * keys: the palette, G1) */
+                        ok = (!key && caps) || (hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i]))));
                         for (j = 0; key && !ok && j < n; j++)   /* (a key row whose condition holds, drawn, acts on the keys
                                                          * instead: REC's erase during a take, not its step record) */
                             ok = j != i && (HL_COND[it[j]] & HL_KEYROW) && (HL_COND[it[j]] & 63u) && hl_drawn(hl_word(it[j]));

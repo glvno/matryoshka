@@ -23,6 +23,7 @@
 
 #include "controls.h"                             /* the controls table (web/src/controls.ts, #553): the hint lines */
 
+static int editor_live(void);
 #define PAGE_SEQ 8u
 #define BTN_SEQ 11u
 #define BTN_PLAY 12u
@@ -465,6 +466,32 @@ static char *seq_pat_text(char *p)
     return p;
 }
 
+/* Steps ordinals address the engine; the panel can have gaps between occupied keys. */
+static int seq_track_key(uint32_t t)
+{
+#ifdef MT_CONTROLS
+    if (ctl_modern)
+        return mt_key_of(t);
+#endif
+    return (int)t;
+}
+
+static uint32_t seq_track_span(void)
+{
+    uint32_t n = (uint32_t)eng_steps_count();
+#ifdef MT_CONTROLS
+    if (ctl_modern) {
+        uint32_t span = 0;
+        for (uint32_t t = 0; t < n; t++) {
+            uint32_t end = (uint32_t)seq_track_key(t) + 1;
+            if (end > span) span = end;
+        }
+        return span;
+    }
+#endif
+    return n;
+}
+
 /* the track's name as the bar shows it: its own, else STEPS n */
 static void seq_name(uint32_t t, char *out)
 {
@@ -474,7 +501,7 @@ static void seq_name(uint32_t t, char *out)
     else
         out[0] = 0;
     if (!out[0]) {
-        put_int(put(out, "STEPS "), (int32_t)t + 1);
+        put_int(put(out, "STEPS "), (mod >= 0 ? seq_track_key(t) : (int)t) + 1);
     }
 }
 
@@ -651,25 +678,65 @@ static void seq_leds(void)
 /* ---- the panel */
 
 static void seq_arm_shown(int opening);
-static void seq_select(uint32_t t)
+static void seq_view_track(uint32_t t)
 {
-    if (t >= (uint32_t)eng_steps_count())
-        return;
-    sr_stop();                                   /* (another track: step record ends, D-808) */
     vp_release();
     seq_trk = (uint8_t)t;
     seq_pg = 0;
-    if (ctl_modern)
-        sr_k = 0;                                /* (MODERN: the cursor on the new track's first step) */
     seq_held = -1;
     seq_lpg = 0;
     seq_row = 0;
     seq_view = drum_bank;                        /* (a drum grid shows the keys' bank) */
     seq_roll_trk = -1;                           /* (a roll opens around its notes again) */
+#ifdef MT_CONTROLS
+    if (ctl_modern) {
+        seq_held_tap = 0;
+        seq_row_key = erase_key = -1;
+        df_pg = 0;
+    }
+#endif
+}
+
+#ifdef MT_CONTROLS
+static void mt_focus(uint32_t ordinal, int arm);
+
+/* A new patch's own arms decide where it opens. Don't turn an unarmed patch
+ * into an armed one or collapse layers just by loading it. */
+static void mt_fresh(void)
+{
+    int t = seq_armed_trk();
+    seq_view_track(t < 0 ? 0u : (uint32_t)t);
+    sr_k = 0;
+}
+
+static int mt_current(void)
+{
+    if (!ctl_modern)
+        return -1;
+    if (pg_built_gen != pages_gen())
+        pages_ensure();
+    return seq_module() < 0 ? -1 : (int)seq_trk;
+}
+#endif
+
+static void seq_select(uint32_t t)
+{
+#ifdef MT_CONTROLS
+    if (ctl_modern) {
+        mt_focus(t, 1);
+        return;
+    }
+#endif
+    if (t >= (uint32_t)eng_steps_count())
+        return;
+    sr_stop();                                   /* (another track: step record ends, D-808) */
+    seq_view_track(t);
+    if (ctl_modern)
+        sr_k = 0;                                /* (MODERN: the cursor on the new track's first step) */
     if (page != PAGE_SEQ) {
         if (page != PAGE_ENV)
             return;                              /* (from another page: the caller's page_set draws the SEQ page whole) */
-        df_pg = 0;                               /* (MODERN's TRACKS, SELECT or PRESET: the track's first four, D-1997) */
+        df_pg = 0;                               /* (MODERN's TRACKS, show the selected track's first four, D-1993) */
     }
     seq_arm_shown(0);                            /* (ALGO: the track shown is the one armed, #395; REC on: it records) */
     header_draw();
@@ -705,19 +772,23 @@ static void seq_row_step(int32_t d, int fine)
 
 /* SEQ / REC held + a black key past the patch's tracks: say so, instead of nothing (#179: on a drum track's page the black
  * keys are its rows, but held with SEQ or REC they count tracks, black key 1 = track 1) */
-static int seq_no_track(int b)
+static int seq_key_track(int b)
 {
     char m[24];
-    if (b >= 0 && b < eng_steps_count())
-        return 0;
-    if (!eng_steps_count()) {
+    int t = b;
+#ifdef MT_CONTROLS
+    if (ctl_modern && b >= 0)
+        t = mt_ordinal(b);
+#endif
+    if (t >= 0 && t < eng_steps_count())
+        return t;
+    if (!eng_steps_count())
         ui_msg(MSG_NO_STEPS, 1000);
-        return 1;
-    }
-    put_int(put(m, MSG_NO_TRACK), b + 1);
-    if (!ctl_modern || lcd_ovl_kx >= 240u)
+    else if (!ctl_modern || lcd_ovl_kx >= 240u) {
+        put_int(put(m, MSG_NO_TRACK), b + 1);
         ui_msg(m, 1000);
-    return 1;
+    }
+    return -1;
 }
 
 /* a mute or an arm changed: redrawn in place, nothing cleared first (#179). On the SEQ page its track line and, after the
@@ -755,7 +826,7 @@ static int seq_rows_mod(void)
         return -1;                               /* (MODERN, G1: rows on a drum grid shown, tracks everywhere else) */
     return mod >= 0 && seq_map() >= 0 && seq_rl_n ? mod : -1;
 }
-/* list row i is past the drum list: say so (NO ROW n), as seq_no_track for tracks */
+/* list row i is past the drum list: say so (NO ROW n), as seq_key_track for tracks */
 static int seq_no_row(uint32_t i)
 {
     char m[24], num[8];
@@ -838,7 +909,7 @@ static void seq_mute_key(uint32_t n)
         seq_row_mute_key(mod, n);
         return;
     }
-    if (seq_no_track(b))
+    if ((b = seq_key_track(b)) < 0)
         return;
     seq_solo = -1;
     mod = eng_steps_module((uint32_t)b);
@@ -862,7 +933,7 @@ static void seq_solo_key(uint32_t n)
         seq_row_solo_key(mod, n);
         return;
     }
-    if (seq_no_track(w))
+    if ((w = seq_key_track(w)) < 0)
         return;
     for (t = 0; t < nt; t++)
         now |= (uint32_t)(eng_steps_muted((uint32_t)eng_steps_module((uint32_t)t)) != 0) << t;
@@ -2091,6 +2162,10 @@ static uint32_t seq_armed_gen;          /* the patch the page last armed its tra
 static void seq_arm_shown(int opening)
 {
     int mod, t = seq_armed_trk();
+#ifdef MT_CONTROLS
+    if (ctl_modern)
+        pages_ensure();
+#endif
     if (opening && seq_rec && t >= 0 && (uint32_t)t != seq_trk) {
         seq_trk = (uint8_t)t;
         seq_pg = 0;
@@ -2100,6 +2175,10 @@ static void seq_arm_shown(int opening)
         seq_view = drum_bank;
         seq_held = -1;
         seq_roll_trk = -1;
+#ifdef MT_CONTROLS
+        if (ctl_modern && pages_track_home(seq_module(), 0, 0))
+            m1_focus_now(pg_cur_dev, pg_cur_page);
+#endif
     }
     seq_clamp();
     mod = seq_module();
@@ -2111,6 +2190,38 @@ static void seq_arm_shown(int opening)
             seq_page_armed = (uint8_t)(seq_trk + 1u);
     }
 }
+
+#ifdef MT_CONTROLS
+/* Move the keyboard, the recording destination and SOUND together, not the transport.
+ * A chord still held belongs to the old track. Its releases still owe note-offs there. */
+static void mt_focus(uint32_t ordinal, int arm)
+{
+    if (!ctl_modern || ordinal >= (uint32_t)eng_steps_count())
+        return;
+    pages_ensure();
+    sr_guard();
+    if (ordinal != seq_trk) {
+        if (sr_on) {
+            if (sr_keys && !(sr_skip & SR_USED) && !sr_put(seq_module(), sr_from, sr_k, 1))
+                return;
+            sr_skip |= sr_keys;
+            sr_keys = sr_n = 0;
+            sr_trk = (uint8_t)ordinal;
+        } else
+            sr_k = 0;
+        seq_view_track(ordinal);
+    }
+    if (arm)
+        seq_arm_shown(0);
+    else
+        seq_armed_gen = pages_gen();             /* same track, rebuilt graph: keep its restored arming */
+    uint32_t track = pages_track_device(seq_module());
+    if (track < pg_ndev && mt_owner[pg_cur_dev] != track && pages_track_home(seq_module(), 0, 0))
+        m1_focus_now(pg_cur_dev, pg_cur_page);
+    pg_strip_dirty = 1;
+    ui_dirty = 2;
+}
+#endif
 
 /* the bar names what records (D-549): REC and the track, REC n TRACKS, or REC: NO TRACK ARMED (REC still runs: a track
  * armed later records) */
@@ -2361,7 +2472,7 @@ static __attribute__((noinline)) void seq_arm_key(uint32_t n)   /* (not inlined:
 {
     int b = seq_bk(n), mod;
     char m[32], name[TRACK_NAME_MAX + 8];
-    if (seq_no_track(b))
+    if ((b = seq_key_track(b)) < 0)
         return;
     mod = eng_steps_module((uint32_t)b);
     eng_mset_t mask = eng_arm_mask_get(), chain = eng_arms((uint32_t)mod);
@@ -2892,7 +3003,7 @@ static void seq_swing_note(int32_t clicks) { seq_swing_note_on(seq_module(), cli
  * within 3 s, SEQ still held and nothing else pressed or turned meanwhile (seq_all_cancel) */
 static uint32_t seq_all_at;             /* fm1_ms | 1 of the press that asked, 0 none */
 static uint32_t seq_all_gen;            /* ... the patch then */
-static void seq_clear_all_press(void)
+static void seq_clear_all(int confirmed)
 {
     if (pal_refuse())                            /* (a palette switch waits: no clear, asked or answered) */
         return;
@@ -2900,7 +3011,7 @@ static void seq_clear_all_press(void)
         seq_msg_due = MSG_NO_STEPS;
         return;
     }
-    if (seq_all_at && seq_all_gen == pages_gen() && fm1_ms - (seq_all_at & ~1u) < SEQ_CLEAR_MS) {
+    if (confirmed || (seq_all_at && seq_all_gen == pages_gen() && fm1_ms - (seq_all_at & ~1u) < SEQ_CLEAR_MS)) {
         seq_all_at = 0;
         sr_stop();                               /* (the pattern it wrote is gone) */
         seq_held = -1;
@@ -2922,6 +3033,10 @@ static void seq_clear_all_press(void)
     seq_msg_due = MSG_CLEAR_ALL;
     seq_msg_ms = SEQ_CLEAR_MS;
 }
+static void seq_clear_all_press(void) { seq_clear_all(0); }
+#ifdef MT_CONTROLS
+static void mt_clear(void) { seq_clear_all(1); }
+#endif
 /* anything but HOME pressed, anything turned, or SEQ let go, while clear all asks: not cleared */
 static void seq_all_cancel(void)
 {
@@ -4037,8 +4152,8 @@ static uint32_t seq_band_sig;
 static __attribute__((noinline)) void seq_band(int mod)
 {
     char t[40], *q;
-    uint32_t n = (uint32_t)eng_steps_count(), w, x, a = seq_mod_armed(mod), muted = eng_steps_muted((uint32_t)mod),
-             sig = n | (uint32_t)seq_trk << 8 | a << 16 | (uint32_t)seq_rec << 17 | muted << 18 | (uint32_t)(octave + 4) << 20;
+    uint32_t n = seq_track_span(), at = (uint32_t)seq_track_key(seq_trk), w, x, a = seq_mod_armed(mod), muted = eng_steps_muted((uint32_t)mod),
+             sig = n | at << 8 | a << 16 | (uint32_t)seq_rec << 17 | muted << 18 | (uint32_t)(octave + 4) << 20;
     if (seq_grid_ok && sig == seq_band_sig)
         return;
     seq_band_sig = sig;
@@ -4056,8 +4171,14 @@ static __attribute__((noinline)) void seq_band(int mod)
     text_bc(&FONT_XS, 6, BAND_Y, t, muted ? C_DIM : C_FG, C_BG, 234u, TA_LEFT);
     w = n < 5u ? (42u - 2u * n) / n : 6u;        /* (the dash row, a dash per track 2 px apart, as the header's; its gaps
                                                   * the ground the grid's whole redraw left) */
-    for (x = 0; x < n; x++)
-        lcd_fill(6u + x * (w + 2u), BAND_Y + FONT_XS.h, w, 240u - BAND_Y - FONT_XS.h, x == seq_trk ? P_SAND : P_DARK);
+    for (x = 0; x < n; x++) {
+        uint16_t ink = x == at ? P_SAND : P_DARK;
+#ifdef MT_CONTROLS
+        if (mt_ordinal((int)x) < 0)
+            ink = C_BG;
+#endif
+        lcd_fill(6u + x * (w + 2u), BAND_Y + FONT_XS.h, w, 240u - BAND_Y - FONT_XS.h, ink);
+    }
 }
 /* the frame around cell c (row * 16 + column), outside it: solid, or dotted (a dot every third pixel), in colour col */
 static void seq_grid_frame(int c, int dotted, uint16_t col)
@@ -4418,7 +4539,8 @@ static __attribute__((noinline)) void seq_draw(int full)
         if (full) {
             lcd_fill(0, bar_h(), 240, 240u - bar_h(), C_BG);   /* (MODERN: the owner's words, no hint line, D-1971) */
             text_bc(&FONT_M, 10, 56, ctl_modern ? "Patch has no SEQ" : "This patch has no Steps module.", C_FG, C_BG, 224, TA_LEFT);
-            text_bc(&FONT_S, 10, 80, "Add one in the editor.", C_DIM, C_BG, 224, TA_LEFT);
+            text_bc(&FONT_S, 10, 80, ctl_modern && !editor_live() ? "ENV + black key: add track" : "Add one in the editor.",
+                    C_DIM, C_BG, 224, TA_LEFT);
             if (!ctl_modern)
                 text_bc(&FONT_S, 10, 222, HINT_NO_TRACK, C_HINT, C_BG, 224, TA_LEFT);
         }
@@ -5059,7 +5181,7 @@ static void song_show(uint32_t s)
     song_cur = song_mark = 0;
 }
 static void patterns_where(uint32_t ms);       /* (panel.c) */
-/* MODERN: PRESET on STEPS and TRACKS, the next track (armed as it shows, seq_select; one track: patterns_where, D-2004), on SONG the next song, shown and edited but not turned on: PLAY + its black key
+/* MODERN: panel.c handles plain PRESET on STEPS and TRACKS before this fallback. On SONG, browse without starting; PLAY + a black key
  * does that (D-1997). In a take PRESET does nothing (D-1996) */
 static void seq_level(int32_t d)
 {
@@ -5910,8 +6032,8 @@ static void seq_trk_head(head_t *h)
 {
     int mod = eng_steps_module(seq_trk);
     h->mode = HM_DEV;
-    h->nd = (uint8_t)eng_steps_count();
-    h->cd = seq_trk;
+    h->nd = (uint8_t)seq_track_span();
+    h->cd = mod >= 0 ? (uint8_t)seq_track_key(seq_trk) : 0u;
     seq_name(seq_trk, h->a);                     /* (no set word: H-A) */
     if (mod >= 0 && eng_steps_muted((uint32_t)mod)) {
         h->off = 1;

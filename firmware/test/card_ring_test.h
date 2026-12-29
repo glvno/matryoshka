@@ -251,9 +251,9 @@ static void card_ring_suite(void)
         cfg.ask_off = 0;
         m1_edited = 1;
         n0 = g1_notes();
-        ct_down(BTN_ENV);
+        ct_down(BTN_GLO);
         ct_key(ct_black(0), 1);
-        ct_up(BTN_ENV);
+        ct_up(BTN_GLO);
         ct_down(BTN_SEQ);
         tap(BTN_REC);
         ok = seq_clear_at != 0u;

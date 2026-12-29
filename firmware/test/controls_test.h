@@ -44,7 +44,8 @@ static int ct_mod;                                      /* the track shown when 
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
 static uint32_t ct_held_lpg;                            /* ALGO's lock stop (seq_lpg) just before a held step's release */
 static uint32_t ct_eff;                                 /* the effect of the row ct_drive drives */
-static int ct_performed;                                /* the effect while ARP was still down */
+static int ct_performed;                                /* the effect while ARP or ENV was still down */
+static int ct_track_key;                                /* MODERN: the physical slot chosen with ENV */
 static int ct_undo_made;                                /* the change an undo or redo row takes back made already (pal_wait_test.h) */
 
 static uint32_t ct_fnv(uint32_t h, uint32_t v) { return (h ^ v) * 0x01000193u; }
@@ -216,8 +217,15 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_ROLL_PITCH:                                 /* (the selected pitch, a pitch up or down) */
         return a->roll_lo - a->row == b->roll_lo - b->row + 1u || a->roll_lo - a->row + 1u == b->roll_lo - b->row;
     case CE_JUMP: return a->roll_lo != b->roll_lo;
-    case CE_TRACK: return a->trk != b->trk || (eng_steps_count() == 1 && a->msg_sum != b->msg_sum);   /* (MODERN's PRESET, one
-                                                         * track: PATTERNS: HOLD SEQ, D-1997, D-2004) */
+    case CE_TRACK: return a->trk != b->trk;
+    case CE_TRACK_KEY: return mt_focus_key() == ct_track_key && a->trk != b->trk && a->pal_go == b->pal_go;
+    case CE_TRACK_INSTRUMENT: return ct_performed && mt_turn_key < 0 && a->stepped == b->stepped;
+    case CE_TRACK_DELETE: return help_on == HELP_TRACK && mt_delete_key >= 0 && mt_delete_key == mt_focus_key()
+        && on_screen("DELETE TRACK?") && a->notes_sum == b->notes_sum;
+    case CE_MUSIC_CLEAR: return help_on == HELP_TRACK && mt_delete_key == -1 && on_screen("CLEAR MUSIC?")
+        && a->pat_sum == b->pat_sum && a->song_sum == b->song_sum && a->rec == b->rec;
+    case CE_TONE: return a->trk == b->trk && a->pattern == b->pattern && a->pat_sum == b->pat_sum
+        && a->stepped == b->stepped && (a->params != b->params || !strncmp(msg_text, MSG_PRESET, sizeof MSG_PRESET - 1u));
     case CE_PATTERN: return a->pattern != b->pattern;
     case CE_ACCENT: return a->acc_n != b->acc_n;
     case CE_TIE: return a->len_sum != b->len_sum;
@@ -852,6 +860,14 @@ static void ct_key(uint32_t n, int down)
         blocks(10);                                     /* (a live take: the engine records) */
     loop();
 }
+/* Physical key n (zero based), not the ordinal after other tracks have been deleted. */
+static void ct_pick_track(int n)
+{
+    ct_down(BTN_ENV);
+    ct_key(ct_black(n), 1);
+    ct_key(ct_black(n), 0);
+    ct_up(BTN_ENV);
+}
 /* part p of the row's gesture (dir: an encoder's or knob's click) */
 static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
 {
@@ -898,7 +914,7 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
         break;
     case CK_BLACK:                                      /* (REC / SEQ held: track 1; MODERN's PLAY + a device's key: the device
                                                          * in view, an effect in the fixture; else a second row; b:N black key N) */
-        k = p->n ? ct_black(p->n - 1) : ct_eff == CE_ARP_SWITCH ? ct_black(0)
+        k = p->n ? ct_black(p->n - 1) : ct_eff == CE_TRACK_KEY ? ct_black(ct_track_key) : ct_eff == CE_ARP_SWITCH ? ct_black(0)
             : ct_eff == CE_FX_SWITCH && ctl_modern ? ct_black((int)pg_cur_dev)
             : ct_black(ctl_modern && ct_eff == CE_PATTERN_COPY ? 5 : (hold == BTN_REC || (hold == BTN_SEQ && !ctl_modern)) ? 0 : 1);
         ct_key(k, 1);
@@ -946,6 +962,8 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
 {
     ct_held_lpg = seq_lpg;
     ct_eff = r->effect;
+    if (ct_eff == CE_TRACK_KEY)
+        ct_track_key = mt_focus_key() == 0 ? 1 : 0;
     if (ct_eff >= CE_ARP_TOGGLE && ct_eff <= CE_ARP_KNOBS) {
         ct_down(BTN_ARP);
         uint32_t m = perf_target[PF_ARP], d = perf_dev;
@@ -1074,6 +1092,8 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
             || (ctl_modern && r->effect == CE_CLEAR && r->hold == BTN_SEQ))
             ct_part(&r->alt[alt], r->how, dir, r->hold);   /* (a clear asks first, REC again does it: CLASSIC's, and MODERN's
                                                          * SEQ + REC, D-1927; MODERN's other clears are a hold) */
+        if (r->effect == CE_TRACK_INSTRUMENT)
+            ct_performed = mt_turn_key >= 0 && mt_turn_key == mt_focus_key();
         ct_held_lpg = seq_lpg;                          /* (the lock stop before the held button's release) */
         ct_up(r->hold);
     } else

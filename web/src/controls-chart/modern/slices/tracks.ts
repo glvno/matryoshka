@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // S2 TRACKS (the environment page): the tracks on the keys. Its rows do its work (a black key with REC arms, with SEL
-// solos, with PLAY mutes, with SEQ picks a pattern; SELECT and PRESET the next track, ALGO the track's first or second
+// solos, with PLAY mutes, with SEQ picks a pattern; SELECT the next track, PRESET its tone, ALGO the track's first or second
 // four on K1..K4; OCT the drum bank where the keys play a drum map in banks). ENV tapped on STEPS or
 // SONG opens it with that page a step on the trail: ENV or HOME then goes back there (tracks_jump, home_tap, D-1981).
 // CLEAR ALL (K4 on the track's second four) turned right is armed for 5 s, as the menu's rows that take a hold (S7): GLO
@@ -50,6 +50,10 @@ export function tracks(a: Alphabet): Slice {
     on: [
       ...(a.knobs.includes('ALGO') ? [{ on: 'turn ALGO', from: ['p0'], if: fires('knobs.track_walk', 'turn ALGO'), to: 'p1' }] : []),
       ...(a.knobs.includes('SELECT') ? [{ on: 'turn SELECT', from: ['p1'], if: fires('knobs.track_pick', 'turn SELECT'), to: 'p0' }] : []),
+      // ENV + black returns to the first four rows, even on the current track.
+      ...a.keys.filter(k => k.keyClass === 'black').map(({ id }) => ({
+        on: `down ${id}`, from: ['p1'], if: and('!#cond.take', fires('keys.track_key', `down ${id}`)), to: 'p0',
+      })),
     ] satisfies Transition[],
   };
   /** CLEAR ALL armed (menu_armed = MR_CLEAR_ALL): on, on.2 (turned again: armed anew, its own 5 s) */
@@ -105,7 +109,6 @@ export function tracks(a: Alphabet): Slice {
       'edges.record': { slice: 'S6', entry: 'take' },
       'edges.tracks_jump': back({ slice: 'S1', entry: 'page' }),
       'keys.loop_key': 'pattern n',
-      'knobs.track_preset': [{ if: '@tracks', exit: 'track' }],
       'keys.pattern_copy': 'pattern copy',
       'keys.palette': { slice: 'S8', entry: 'palette' },
     },

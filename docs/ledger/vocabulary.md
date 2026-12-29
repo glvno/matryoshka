@@ -132,7 +132,7 @@ The owner-facing word for the FM-1's buttons, knobs and keys and what they do. O
 
 ### Controls layout
 
-Which [gesture](#gesture) on the FM-1 does which [action](#action): for each button, knob and key held with a button, on each page, what it does. It is the layout's [bindings](#binding), their [hints](#hint) and a few switches of its own ([D-1960](device-ui.md#D-1960)). The FM-1 has one in a release, the controls as they are in 1.43, named CLASSIC in the code and [LEGACY](#legacy) to owners. A second, MODERN, the grammar G1 ([D-1905](device-ui.md#D-1905), [D-1914](device-ui.md#D-1914)), is developed on the `controls-redesign` branch ([D-1776](releases.md#D-1776)). Switching from one to the other is installing again from the editor ([D-194](firmware-install.md#D-194)). It is a list of rows in `web/src/controls-layout.ts` that the firmware reads as it takes each control ([D-1904](device-ui.md#D-1904)). Not the layout of a patch's binary.
+Which [gesture](#gesture) on the FM-1 does which [action](#action): for each button, knob and key held with a button, on each page, what it does. It is the layout's [bindings](#binding), their [hints](#hint) and a few switches of its own ([D-1960](device-ui.md#D-1960)). From 1.45 the installer offers MODERN and [LEGACY](#legacy) ([D-1783](releases.md#D-1783)). MODERN follows G1 ([D-1914](device-ui.md#D-1914)). LEGACY keeps the controls of 1.44 ([D-1961](device-ui.md#D-1961)). Switching from one to the other is installing again from the editor ([D-194](firmware-install.md#D-194)). The bindings are in `web/src/controls-chart/modern-bindings.ts` for MODERN and `web/src/controls-layout.ts` for LEGACY (CLASSIC in the code). Not the layout of a patch's binary.
 
 ### Controls sheet
 
@@ -288,7 +288,7 @@ An FM-1 with GLO › LINK › BT SYNC › SYNC at FOLLOW: it listens to the [lea
 
 ### Font area
 
-The 10 flash sectors outside the firmware that hold the screen type's sizes other than its small type, from 1.26. The installer writes them after the firmware, and without them the FM-1 shows only its small type ([D-184](firmware-install.md#D-184)).
+The flash sectors outside the firmware that hold every screen font size except `FONT_S`. The multitrack candidate uses six sectors and 1.46.1 uses ten. Until the installer writes the matching font, the FM-1 shows only its small type ([D-184](firmware-install.md#D-184)).
 
 ### Format 35
 
@@ -348,7 +348,7 @@ A module between the keys and an engine that plays a whole chord from one key, w
 
 ### Held layer
 
-What the FM-1's screen shows while a button is held alone for a moment: the [layer](#layer) of that button, what it does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. ENV's held layer shows the [palette](#palette) on its keys. Whether a layout has held layers is one of its switches ([D-1960](device-ui.md#D-1960)). Of the shipped layouts only MODERN has them ([D-1912](device-ui.md#D-1912)); they are on the `controls-redesign` branch, not in a release.
+What the FM-1's screen shows while a button is held alone for a moment: the [layer](#layer) of that button, what it does together with each other control, where the FM-1 is now. The keys it changes are drawn along the right edge, each named by what it acts on. The knobs and buttons it works with are listed in a bar along the bottom. ENV shows tracks and the first free key. GLO shows the [palette](#palette). Whether a layout has held layers is one of its switches ([D-1960](device-ui.md#D-1960)). Only MODERN has them ([D-1912](device-ui.md#D-1912)).
 
 ### Hint
 
@@ -532,7 +532,7 @@ Four rows of a device's card that K1..K4 turn at once on the FM-1. For the [cont
 
 ### Palette
 
-Up to 8 sounds collected for a project, in order, to switch among them. Each entry is a bank slot, checked by its patch's name, with every device's preset and the selected pattern. The FM-1 keeps one palette, the FM-1's palette, labelled ON THE FM-1 in the editor; HOME held with a black key switches to an entry or saves to it. The browser keeps any number of [saved palettes](#saved-palette) besides. It is unrelated to the colour palettes of the screen and the editor.
+Up to 8 sounds collected for a project, in order, to switch among them. Each entry is a bank slot, checked by its patch's name, with every device's preset and the selected pattern. The FM-1 keeps one palette, labelled ON THE FM-1 in the editor. Hold GLO in MODERN or HOME in LEGACY and tap a black key to switch to an entry. Hold the key for one second to save to it. The browser keeps any number of [saved palettes](#saved-palette) besides. It is unrelated to the colour palettes of the screen and the editor.
 
 ### Panel core
 
@@ -878,7 +878,7 @@ A saved slot whose bytes match a bundled factory revision. Such a match does not
 
 ### Update loader
 
-Felucca's loader (`ota-FM-1_700` for ours) that the running firmware stages during an install; it writes the flash and waits after a cut-off write for the same install to finish it.
+The program the running firmware starts to write an update. After an interruption, finish with the original package: Matryoshka’s `ota-FM-1_700` writes the original image size and `ota-FM-1_701` the expanded size ([D-152](firmware-install.md#D-152), Decided, amended).
 
 ### Update mode
 
@@ -890,7 +890,7 @@ A saved copy of the learner's patch kept by the tutorial, so work replaced by a 
 
 ### Verb
 
-In the MODERN controls layout, a button held with a key: it acts on that key's thing on the page on screen. For example, hold FX to switch a device, REC to arm a track or PLAY to mute one ([D-2050](device-ui.md#D-2050), [D-2051](device-ui.md#D-2051)). ENV held with a black key is the palette ([D-1914](device-ui.md#D-1914)).
+In the MODERN controls layout, a button held with a key: it acts on that key's thing on the page on screen. For example, hold FX to switch a device, REC to arm a track or PLAY to mute one ([D-2050](device-ui.md#D-2050), [D-2051](device-ui.md#D-2051)). Hold ENV and press a black key to choose or add a track ([D-2068](device-ui.md#D-2068)).
 
 ### Version map
 

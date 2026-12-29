@@ -8,13 +8,14 @@ import { type Ask } from './factory-content';
 import { crc16, FACT_HEADER, FONT, parse, parseInfo, type Info, type Parsed } from './protocol';
 import { crc32 } from './released-factory';
 
-const image = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font.bin', import.meta.url)));
+const image = new Uint8Array(readFileSync(new URL('../../firmware/src/font_area.bin', import.meta.url)));
+const bundled = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font.bin', import.meta.url)));
 const FA_ID = Number.parseInt(/#define FA_ID 0x([0-9A-F]+)u/.exec(readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8'))![1], 16);
 
 /** an FM-1's font area over the link: erase, program (bits only clear), the header checked at the commit; `need` the id
  *  of the font its firmware takes */
-function fakeFm1(need = FA_ID): { flash: Uint8Array; ask: Ask; writes: number[]; valid: () => boolean } {
-  const flash = new Uint8Array(10 * 0x1000).fill(0xff);
+function fakeFm1(need = FA_ID, sectors = image[5]): { flash: Uint8Array; ask: Ask; writes: number[]; valid: () => boolean } {
+  const flash = new Uint8Array(sectors * 0x1000).fill(0xff);
   const writes: number[] = [];
   let writing = false, valid = false;
   const ack = (op: number, st: number, s = 0): Parsed => ({ cmd: 0x40, payload: [FONT.cmd, op, st, s] });
@@ -34,7 +35,7 @@ function fakeFm1(need = FA_ID): { flash: Uint8Array; ask: Ask; writes: number[];
     } else if (op === FONT.write) {
       const s = d[0], off = d[1] | d[2] << 8, bytes = d.slice(3);
       if (!writing) r = ack(op, 6, s);
-      else if ((off & 0xff) + bytes.length > 256 || (!s && off < FACT_HEADER) || s >= 10) r = ack(op, 1, s);
+      else if ((off & 0xff) + bytes.length > 256 || (!s && off < FACT_HEADER) || s >= sectors) r = ack(op, 1, s);
       else {
         if (!off && s) flash.fill(0xff, s * 0x1000, s * 0x1000 + 0x1000);
         bytes.forEach((b, i) => (flash[s * 0x1000 + off + i] &= b));
@@ -99,17 +100,30 @@ describe('what the editor offers on connect', () => {
 });
 
 describe('the install over the link', () => {
-  it('writes every sector, commits, and the area holds the image; run again it skips what is there', async () => {
-    const fm1 = fakeFm1();
+  it.each([['current', image], ['bundled', bundled]] as const)('%s font commits every sector; run again it skips what is there', async (_, image) => {
+    const fm1 = fakeFm1(crc32(image.subarray(16)), image[5]);
+    fm1.flash.fill(0);   // old app data: even a sector of 0xff in the font needs erasing
     const steps: number[] = [];
     await installFont(fm1.ask, image, (done) => steps.push(done));
     expect(fm1.valid()).toBe(true);
     expect(Array.from(fm1.flash.subarray(0, image.length))).toEqual(Array.from(image));
-    expect(steps.at(-1)).toBeGreaterThan(150);
+    expect(steps.at(-1)).toBe(Math.ceil(image.length / 256));
+    expect(new Set(fm1.writes)).toEqual(new Set(Array.from({ length: image[5] }, (_, i) => i)));
     fm1.writes.length = 0;
     await installFont(fm1.ask, image);
     expect(fm1.writes).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);   // (only sector 0's pages: BEGIN erased it)
     expect(fm1.valid()).toBe(true);
+  });
+  it('rejects a bad count, length, sector map or checksum before BEGIN erases the current font', async () => {
+    for (const offset of [5, 8, 16, image.length - 1]) {
+      const damaged = image.slice();
+      damaged[offset] ^= 1;
+      if (offset === 16) new DataView(damaged.buffer).setUint32(12, crc32(damaged.subarray(16)), true);
+      const fm1 = fakeFm1();
+      fm1.flash.set(image);
+      await expect(installFont(fm1.ask, damaged)).rejects.toThrow(/screen font/);
+      expect(fm1.flash.subarray(0, 4)).toEqual(image.subarray(0, 4));
+    }
   });
   it("another firmware's font is refused at the commit, and the FM-1 keeps none", async () => {
     const fm1 = fakeFm1(FA_ID ^ 1);

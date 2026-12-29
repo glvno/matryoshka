@@ -8818,6 +8818,19 @@ int eng_pattern_queued(uint32_t module)
 {
     return steps_inst(module) && E.trk_q[E.node[module].trk] != 0xFFu ? E.trk_q[E.node[module].trk] : -1;
 }
+eng_pattern_view_t eng_pattern_view(uint32_t t)
+{
+    return (eng_pattern_view_t){E.trk_pat[t], E.trk_src[t], E.trk_q[t], E.trk_qsrc[t]};
+}
+void eng_pattern_restore_view(uint32_t t, eng_pattern_view_t view)
+{
+    E.trk_pat[t] = view.playing;
+    E.trk_src[t] = view.source;
+    E.trk_q[t] = view.queued;
+    E.trk_qsrc[t] = view.from_view;
+    if (view.queued != 0xFFu)
+        sw_ask = 1;
+}
 int eng_pattern_has(uint32_t module, uint32_t p)
 {
     return steps_inst(module) && p < ENG_PATTERNS && (E.pat_has[E.node[module].trk] >> p & 1u);

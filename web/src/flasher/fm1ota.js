@@ -7,7 +7,7 @@
 // the loader reads the whole image and writes it. Both steps are "the device
 // asks, we answer": cmd 0x30 read requests on the logical image.
 
-import { headIs, headWhich, sha256hex } from "./fm1pkg.js";
+import { headIs, headWhich, isMatryoshkaProduct, matryoshkaVersion, sha256hex } from "./fm1pkg.js";
 
 const HS_QUERY = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7];
 const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
@@ -36,8 +36,7 @@ export const bluetoothOnly = (port) =>
 // writes the flash head (boot code) from the package, so it only ever gets M-VAVE's own packages: the official V15 or
 // Official Open (FM-1_8xxxxxx, the user's file, #183), the one that was being installed (the page remembers it).
 // Felucca-lineage loaders (Felucca FM-1_9XY, ours FM-1_7XY since #79 and FM-1_800 before; three digits) never write the head
-// and get every other package; their identity does not follow the package's (ours reports
-// ota-FM-1_700 for release builds too). Unknown loaders get nothing.
+// and take the old app size, except ota-FM-1_701 which takes only the expanded one. Unknown loaders get nothing.
 export const STOCK_PRODUCT = "FM-1_015";
 export const isOpenProduct = (p) => /^FM-1_8\d{6}$/.test(p);
 /** M-VAVE's packages: written by M-VAVE's loader, which rewrites the boot code from them */
@@ -100,12 +99,32 @@ export async function headProblem(head, product) {
   const w = await headWhich(head);
   return { code: w === "v15" ? "bootcode-is-v15" : w === "open" ? "bootcode-is-open" : "bootcode-is-other", sha: await sha256hex(head) };
 }
-export function loaderFits(loader, product) {
+const EXPANDED_LOADER = "ota-FM-1_701";
+export function loaderFits(loader, product, expanded = false) {
+  if (expanded || loader === EXPANDED_LOADER)
+    return expanded && loader === EXPANDED_LOADER && isMatryoshkaProduct(product);
   if (isMvaveProduct(product)) return loader === "ota-" + STOCK_PRODUCT;
   return /^ota-FM-1_[789]\d\d$/.test(loader);
 }
 
 function fail(code, msg, detail = "") { const e = new Error(msg); e.code = code; e.detail = detail; return e; }
+
+// 1.40 added the running firmware's size check. A dev identity alone proves nothing: the 33-byte INFO reply
+// with patch format 83 came later, so it also establishes that the running build can stage the new loader.
+export function checkExpandedSource(identity, info) {
+  const v = matryoshkaVersion(identity);
+  if (v && v !== "dev" && v.patch !== null && (v.major > 1 || (v.major === 1 && v.minor >= 40))) return;
+  if (identity === "FM-1_7000000" && info?.length >= 33 && info[8] >= 83) return;
+  throw new Error(`Nothing was installed. This larger package needs Matryoshka 1.40 or later already running on the FM-1 (${identity}). Save your work, install Matryoshka 1.46.0 first with Install another package, then try again.`);
+}
+
+function wrongLoader(loader, product, expanded) {
+  if (expanded && /^ota-FM-1_[789]\d\d$/.test(loader))
+    return new Error(`This older update loader (${loader}) cannot write the larger package. Finish the interrupted install with its original package. If needed, install Matryoshka 1.46.0 next, then try again.`);
+  if (loader === EXPANDED_LOADER)
+    return new Error("Finish the interrupted install with its original larger Matryoshka package before installing another firmware.");
+  return fail("otherloader", `the loader ${loader} must not be given ${product}`, loader);
+}
 
 export function pack7(data) {
   const out = []; let acc = 0, nb = 0;
@@ -316,7 +335,7 @@ export class Updater {
 
   // full install: running firmware -> loader -> new firmware. `this.skip` (the constructor's option) passes over a running
   // FM-1 the install must leave alone (#702); the FM-1 coming back after the install is never skipped
-  async install(image, product, onStep) {
+  async install(image, product, onStep, expanded = false, beforeUpgrade, readDevInfo) {
     const step = onStep || (() => {});
     this.skipped = null;
     const dev = await this.find((id) => !IS_OTA(id), this.skip);
@@ -328,6 +347,12 @@ export class Updater {
       const bad = await headProblem(await readHead(dev.link), product);
       if (bad) { dev.link.close(); throw fail(bad.code, `the FM-1's boot code is not the one in ${product}`, bad.code === "bootcode-is-other" ? `SHA-256 ${bad.sha}` : ""); }
     }
+    // Do the bank and source checks on this very link, before UPGRADE. A different device must not inherit them.
+    try {
+      const proof = expanded && dev.id.text === "FM-1_7000000" ? await readDevInfo?.(dev) : null;
+      if (expanded) checkExpandedSource(dev.id.text, proof?.payload);
+      if (beforeUpgrade) await beforeUpgrade(dev, proof);
+    } catch (e) { dev.link.close(); throw e; }
     step("start", dev.id.text);
     dev.link.send(UPGRADE);
     await sleep(2000);
@@ -340,7 +365,7 @@ export class Updater {
     await sleep(3000);
     const ota = await this.waitFor((id) => id.model === "ota-" + model, 30000);
     if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press Install again: the device stays in update mode until it is finished.");
-    if (!loaderFits(ota.id.text, product)) { ota.link.close(); throw fail("otherloader", `the loader ${ota.id.text} must not be given ${product}`, ota.id.text); }
+    if (!loaderFits(ota.id.text, product, expanded)) { ota.link.close(); throw wrongLoader(ota.id.text, product, expanded); }
     const s2 = await this.write(ota, image, step);
     if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Replug and press Install again to resume.`);
     step("reboot");
@@ -369,13 +394,13 @@ export class Updater {
   // Only a loader that may write this package is fed (loaderFits); any other loader is refused,
   // never written to: M-VAVE's own loader rewrites the flash head with whatever it is given, so `guard(loader)` (the
   // page's memory of which M-VAVE package was being written) may refuse too, by throwing, before anything is sent.
-  async resume(image, onStep, product, guard) {
+  async resume(image, onStep, product, guard, expanded = false) {
     const model = product.split("_")[0];
     const ota = await this.find(IS_OTA);
     if (!ota) return false;
-    if (!loaderFits(ota.id.text, product)) {
+    if (!loaderFits(ota.id.text, product, expanded)) {
       ota.link.close();
-      throw fail("otherloader", `the FM-1 waits in the update loader ${ota.id.text}, which must not be given ${product}`, ota.id.text);
+      throw wrongLoader(ota.id.text, product, expanded);
     }
     if (guard) {
       try { guard(ota.id.text); } catch (e) { ota.link.close(); throw e; }

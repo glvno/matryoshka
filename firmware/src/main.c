@@ -1256,6 +1256,9 @@ static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uin
 }
 
 #include "slot_get.h"                               /* SLOT_GET: a slot's binary for the editor's backup (#1202 P2) */
+#ifdef MT_CONTROLS
+#include "mt_runtime.h"
+#endif
 /* pages_ui.c dp_load: bank_buf for a preset load's glides (#1545, engine.c eng_preset_begin) while it keeps nothing (no
  * palette switch or rebuilt FX drawer waits in it, no SLOT_GET borrow), Big Screen's queue dropped; every other use takes
  * it back first (bank_claim) */

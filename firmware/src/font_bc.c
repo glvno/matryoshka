@@ -182,6 +182,50 @@ static inline uint32_t glyph_a(const uint8_t *bits, uint32_t q)
     return q & 1u ? bits[q >> 1] & 15u : bits[q >> 1] >> 4;
 }
 
+/* Decode one row of coverage, returning zero outside the ink rows. FONT_S (including fallback) and the host's
+ * fonts use the original nibbles. The external sizes have a row count, then independent byte-aligned groups.
+ * Each group except the last starts with the distance to the next, bounding the work for a random row. */
+static __attribute__((noinline)) int coverage_row(const font_t *f, const fglyph_t *g, uint32_t r, uint8_t *out)
+{
+#if FONT_AREA
+    if (f->bits != font_s_bits) {
+        const uint8_t *p = f->bits + g->off;
+        uint32_t h = *p++, bit = 0;
+        r -= g->y;
+        if (r >= h)
+            return 0;
+        while (r >= FA_GROUP_ROWS) {
+            p += *p;
+            h -= FA_GROUP_ROWS;
+            r -= FA_GROUP_ROWS;
+        }
+        if (h > FA_GROUP_ROWS)
+            p++;
+        for (uint32_t i = 0; i <= r; i++) {
+            uint32_t same = p[bit >> 3] & (128u >> (bit & 7u)), left = 0;
+            bit++;
+            if (same)                         /* repeat the previous row; never the first in a group */
+                continue;
+            for (uint32_t j = 0; j < g->w; j++) {
+                /* Six bits MSB first; gen_font.py appends one lookahead byte to the table. */
+                const uint8_t *b = p + (bit >> 3);
+                uint32_t prefix = (((uint32_t)b[0] << 8 | b[1]) >> (10u - (bit & 7u))) & 63u;
+                uint32_t code = coverage_codes[prefix + (!left ? 0u : left == 15u ? 128u : 64u)];
+                bit += code >> 4;
+                out[j] = left = code & 15u;
+            }
+        }
+        return 1;
+    }
+#endif
+    int32_t n = glyph_row(g, r);
+    if (n < 0)
+        return 0;
+    for (uint32_t j = 0; j < g->w; j++)
+        out[j] = glyph_a(f->bits, (uint32_t)n + j);
+    return 1;
+}
+
 /* the ink -> paper ramp of one text (16 coverage steps) */
 static void text_ramp(uint16_t *lut, uint16_t fg, uint16_t bg)
 {
@@ -254,9 +298,9 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
         for (i = 0; i < w; i++)
             row[i] = bg;
         for (k = 0; s[k] && (n < 0 || k < n); k++) {
-            uint32_t c = (uint8_t)s[k], gw, j;
+            uint32_t c = (uint8_t)s[k], j;
             const fglyph_t *g;
-            int32_t nb;
+            uint8_t cov[FONT_MAX_WIDTH];
             uint8_t gi = c >= 0x20u && c < 0x7Fu ? f->map[c - 0x20u] : 255u;
             if (c - 1u < 4u) {                   /* a knob */
                 knob_row(row, w, f, r, c - 1u, px);
@@ -285,13 +329,12 @@ static uint32_t text_bcn(const font_t *f, uint32_t x, uint32_t y, const char *s,
             if (gi == 255u)
                 continue;
             g = &f->g[gi];
-            gw = g->w;
-            nb = glyph_row(g, r);
-            for (j = 0; nb >= 0 && j < gw; j++) {
-                uint32_t a = glyph_a(f->bits, (uint32_t)nb + j), at = px + (uint32_t)((int32_t)j + g->x);
-                if (a && at < w)
-                    row[at] = lut[a];
-            }
+            if (coverage_row(f, g, r, cov))
+                for (j = 0; j < g->w; j++) {
+                    uint32_t a = cov[j], at = px + (uint32_t)((int32_t)j + g->x);
+                    if (a && at < w)
+                        row[at] = lut[a];
+                }
             px += g->adv;
             if (px >= w)
                 break;

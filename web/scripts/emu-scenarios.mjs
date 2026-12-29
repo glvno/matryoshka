@@ -95,7 +95,7 @@ for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`P
  *  check's do (their own reason: the palette's switch tick, DIAG 202, and paletteWavetable's late halves, DIAG 119; fm1Save:
  *  the footer's names and SAVE's bar; oneCore: DIAG 113..115 and SYSTEM > INFO's PROCESSOR row) */
 const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'paletteScene', 'paletteWavetable', 'fm1Save', 'oneCore', 'liveLockErase',
-  'scroungeArmed', 'arming', 'armWide', 'velocity808', 'velocity909', 'selFx909', 'selCanvas', 'recCountIn',
+  'scroungeArmed', 'arming', 'armWide', 'velocity808', 'velocity909', 'selFx909', 'selCanvas', 'recCountIn', 'olderDrawerRebuild',
   'tieLire', 'tieElvira', 'tie808', 'seqTiming', 'seqFlam', 'rowDrone', 'seqKnobs', 'patternLength', 'patternSwing', 'seqRowMute', 'tapTempo'];
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 /** the scenario names a run takes (null: every scenario but PER_PR_SCENARIOS). --part K/N: its share of that full run,
@@ -809,20 +809,39 @@ async function main() {
     const armed = state.layout.fm1 === 'modern' ? (await emu.texts()).some(t => /\bARMED\b/.test(t)) : await emu.text('ARM ');
     return !armed;
   }, ms);
+  // The mirror's device number is patch-wide. MODERN numbers the selected track first,
+  // then shared devices. Read the shortcuts on the held layer, as a player would.
+  async function deviceKey(name) {
+    const label = name.toUpperCase();
+    const seen = [];
+    for (let bank = 0; bank < 4; bank++) {   // panel.c: OCT pages through up to 32 devices
+      if (bank) {
+        await emu.tap(B.octUp);
+        await emu.elapse(300);
+      }
+      // held_ui.c: each black key's label starts at x = 144 + 30 + 2, cut at its end.
+      const keys = (await emu.screen()).texts.filter(t => t.x === 176 && t.y >= 60 && t.y < 220);
+      const i = keys.findIndex(t => t.s && label.startsWith(t.s));
+      if (i >= 0) return BLACK[i];
+      seen.push(...keys.map(t => t.s));
+      if (keys.length < BLACK.length) break;
+    }
+    throw new Error(`no device key for ${name}: ${seen.join(', ')}`);
+  }
   async function deviceVerb(button) {
-    if ((await T()).layout.fm1 !== 'modern') {
+    const { layout, focusName } = await T();
+    if (layout.fm1 !== 'modern') {
       if (button === B.save) return seqWith(B.env, () => emu.tap(B.save));
       return emu.tap(B.scl);
     }
-    const d = await page.evaluate(() => window.__m1test.emu().device);
-    if (!Number.isInteger(d) || d < 0) throw new Error('no device focus');
     await seqWith(button, async () => {
-      for (let i = BLACK.length; i <= d; i += BLACK.length) await emu.tap(B.octUp);
-      await emu.tap(BLACK[d % BLACK.length]);
+      await emu.elapse(750);   // show the held layer
+      await emu.tap(await deviceKey(focusName));
     });
   }
+  const patchButton = async () => (await T()).layout.fm1 === 'modern' ? B.glo : B.home;
   async function paletteKey(key, ms = 80) {
-    await seqWith((await T()).layout.fm1 === 'modern' ? B.env : B.home, () => emu.tap(key, ms));
+    await seqWith(await patchButton(), () => emu.tap(key, ms));
   }
   // MODERN can split a message across two lines, with the device name between them in TEST_SCREEN draw order.
   async function headerMessage() {
@@ -2165,7 +2184,7 @@ async function main() {
             await emu.turn(ENC.k4, dir);
             await check(`patterns: track ${i + 1} SIZE ${want}`, await emu.waitText('SIZE', 2000) && await emu.waitText(String(want), 2000));
           });
-          if (tracks.length > 1) await emu.turn(ENC.preset, 1);
+          if (tracks.length > 1) await seqWith(B.env, () => emu.tap(BLACK[(i + 1) % tracks.length]));
         }
       };
       await resize(1);
@@ -3999,7 +4018,7 @@ async function main() {
         if (on && (await until(async () => (await T()).syncAsk, 1500))) await page.click('#sync-ask button[value="sync"]');
         return !!(await until(async () => (await T()).live === on && (!on || (await T()).chip === 'synced'), 6000));
       };
-      const patches = (await T()).layout.fm1 === 'modern' ? B.env : B.home;
+      const patches = await patchButton();
       /** Step the bank until the FM-1 plays slot n (SLOT_NOW); the slots it went through */
       const presetTo = async (n) => {
         const seen = [];
@@ -4024,7 +4043,7 @@ async function main() {
         await check('inv keys: Live off', await live(false));
         await emu.elapse(1000);
         let at = await presetTo(slot);
-        await check(`inv keys: ${patches === B.env ? 'ENV' : 'HOME'} + PRESET to it`, at.ok, `slots ${at.seen.join(' ')}`);
+        await check(`inv keys: ${patches === B.glo ? 'GLO' : 'HOME'} + PRESET to it`, at.ok, `slots ${at.seen.join(' ')}`);
         let harm = await emu.text('HARMONIZER');
         for (let i = 0; i < 12 && !harm; i++) {
           await emu.turn(ENC.select, 1);
@@ -4432,11 +4451,15 @@ async function main() {
       const scOut = await emu.waitText('SC OUT', 2000);
       await emu.elapse(300);
       await emu.turn(ENC.select, 1);
+      if (modern) {
+        await check('arming: SELECT reaches shared Main after SC OUT', scOut && await emu.waitText('TEMPO', 2000));
+        await emu.turn(ENC.select, 1);
+      }
       await check('arming: SELECT walks on past SC OUT to the Output', scOut && await emu.waitText('OUTPUT', 2000));
       await emu.elapse(300);
       await deviceVerb(B.scl);
       await check('arming: SEL on a device that takes no keys says so', await emu.waitText(noKeys, 1500));
-      await emu.turn(ENC.select, -4);
+      await emu.turn(ENC.select, modern ? -5 : -4);
       await emu.elapse(1300);
       await emu.tap(B.seq, 120);
       await check('arming: the SEQ page arms the track it shows', modern
@@ -4562,8 +4585,7 @@ async function main() {
         await emu.key(B.fx, true);
         await emu.elapse(900);
         await check('arming: FX opens the device layer for switching', await emu.waitText('on/off', 1500));
-        const d = await page.evaluate(() => window.__m1test.emu().device);
-        await emu.tap(BLACK[d]);
+        await emu.tap(await deviceKey((await T()).focusName));
         await emu.key(B.fx, false);
       } else {
         await emu.tap(B.env, 120);
@@ -5262,7 +5284,7 @@ async function main() {
       // the tail: the window from 300 ms to 1.5 s after a hit, the Reverb on throughout, switched off at 250 ms, off before
       // FX + the Reverb key acts on key-down. Keep the measurement window the same
       // as wet and dry: hold FX in the 50 ms before the switch, release after marking.
-      const reverb = modern ? BLACK[await page.evaluate(() => window.__m1test.emu().device)] : null;
+      const reverb = modern ? BLACK[2] : null;   // 909 Kit, Drive, Reverb; shared Main follows the track
       const tail = async (how) => {
         const switchFx = modern && how === 'switch';
         await emu.key(BLACK[0], true);
@@ -5703,7 +5725,7 @@ async function main() {
         if (on && (await until(async () => (await T()).syncAsk, 1500))) await page.click('#sync-ask button[value="sync"]');
         return !!(await until(async () => (await T()).live === on && (!on || (await T()).chip === 'synced'), 6000));
       };
-      const patches = (await T()).layout.fm1 === 'modern' ? B.env : B.home;
+      const patches = await patchButton();
       const presetTo = async (n) => {
         const seen = [];
         for (let i = 0; i < 65; i++) {
@@ -5728,7 +5750,7 @@ async function main() {
       try {
         await check('fm1 save: Live off', await live(false));
         let at = await presetTo(slot);
-        await check(`fm1 save: ${patches === B.env ? 'ENV' : 'HOME'} + PRESET to 8 LIRE`, at.ok, `slots ${at.seen.join(' ')}`);
+        await check(`fm1 save: ${patches === B.glo ? 'GLO' : 'HOME'} + PRESET to 8 LIRE`, at.ok, `slots ${at.seen.join(' ')}`);
         await emu.elapse(1500);
         const was = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
         // (the screen's texts, TEST_SCREEN: a lone '*' matched in the LCD's pixels finds one in other drawings)
@@ -6001,7 +6023,7 @@ async function main() {
       }
     },
     async paletteFm1() {   // #1196: the palette from the FM-1's own panel: a hold-save, the overview, a switch stopped and at the bar line
-      const palette = (await T()).layout.fm1 === 'modern' ? B.env : B.home;
+      const palette = await patchButton();
       const playKey = async (k, ms) => {
         await paletteKey(BLACK[k], ms);
         await emu.elapse(200);
@@ -6030,7 +6052,7 @@ async function main() {
       // Lire and the 808 Kit on their Init presets: their patches' names), cut at its end to the key (D-942); an empty key
       // has no name
       await emu.key(palette, true);
-      await emu.elapse(palette === B.env ? 900 : 600);
+      await emu.elapse(palette === B.glo ? 900 : 600);
       const view = await emu.texts();
       await emu.snap('palette-overview');
       await emu.key(palette, false);
@@ -6073,7 +6095,7 @@ async function main() {
       await emu.snap('palette');
     },
     async paletteNames() {   // D-942 (amended 2026-12-09): the FM-1 names an entry by its preset alone, no patch name
-      const palette = (await T()).layout.fm1 === 'modern' ? B.env : B.home;
+      const palette = await patchButton();
       const playKey = async (k, ms) => {
         await paletteKey(BLACK[k], ms);
         await emu.elapse(200);
@@ -6093,7 +6115,7 @@ async function main() {
       await emu.elapse(1600);
       // Palette open: the sidebar names palette 2 by its preset alone, cut at its end to the key (D-942)
       await emu.key(palette, true);
-      await emu.elapse(palette === B.env ? 900 : 600);
+      await emu.elapse(palette === B.glo ? 900 : 600);
       const view = await emu.texts();
       await emu.snap('palette-names-overview');
       await emu.key(palette, false);
@@ -7533,11 +7555,11 @@ async function main() {
       const kept = await F();
       const buttons = await page.evaluate((t) => [...document.querySelectorAll('.pinned-banner')].filter((b) => b.textContent.includes(t)).flatMap((b) => [...b.querySelectorAll('button')]).filter((b) => !b.hidden).map((b) => b.textContent).join(','), banner);
       await check('factory offer: no toast or status line replaces the banner', kept.banner === banner && buttons === 'Update,Not now', JSON.stringify({ ...kept, buttons }));
-      await check(`factory offer: FM-1 & MIDI's Factory sounds line says ${OLD} against ${NEW}, with Update`, kept.line === `Version ${OLD} on this FM-1; the newest it can play: version ${NEW}.` && kept.action === 'Update', JSON.stringify(kept));
+      await check(`factory offer: FM-1 & MIDI's Factory sounds line says ${OLD} against ${NEW}, with Update`, kept.line === `Version ${OLD} on this FM-1. Recommended for this firmware: version ${NEW}.` && kept.action === 'Update', JSON.stringify(kept));
       await shot('factory-offer');
       await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (Update)
       const now = await done(new RegExp(`installed \\(version ${NEW}\\)`));
-      await check(`factory offer: Update installs v${NEW} and the line says it is the newest`, now?.line === `Version ${NEW} on this FM-1, the newest it can play.` && now.action === 'Install again', JSON.stringify(await F()));
+      await check(`factory offer: Update installs v${NEW} and the line says no update is needed`, now?.line === `Version ${NEW} on this FM-1. No update needed.` && now.action === 'Install again', JSON.stringify(await F()));
       await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (its Close)
       await check('factory offer: Close takes the banner down', (await F()).banner === null);
     },
@@ -7761,7 +7783,7 @@ async function main() {
         const selectKit = async () => {
           await emu.key(B.scl, true);
           await emu.elapse(150);
-          await emu.tap(BLACK[1]);   // Main, then the kit
+          await emu.tap(BLACK[0]);   // the kit comes before shared Main
           await emu.key(B.scl, false);
           await emu.elapse(300);
         };
@@ -7773,7 +7795,7 @@ async function main() {
         await selectKit();
         const kit = JSON.parse(await patchJson()).assemblies.find(a => a.name === '808 kit');
         // The LCD draws a disc, not the word ARMED. Read its track name and the editor's exact armed set.
-        await check('modernSel: SEL + black 2 arms the kit without a toast', await emu.waitText('DRUMS', 2000) && !(await emu.text('808 KIT ARMED'))
+        await check('modernSel: SEL + black 1 arms the kit without a toast', await emu.waitText('DRUMS', 2000) && !(await emu.text('808 KIT ARMED'))
           && !!(await until(async () => { const a = (await T()).armed; return a.length === 1 && a[0] === `a${kit.id}`; }, 3000)), JSON.stringify((await T()).armed));
         await selectKit();
         await check('modernSel: the same key disarms the kit without a toast', !(await emu.text('DISARMED')) && !(await emu.text('KEYS WIRED'))

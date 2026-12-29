@@ -103,8 +103,8 @@
                                            are skipped, so a cut install is resumed by running it again)
   tools/m1_link.py factory-read [OFFSET [LENGTH [OUT]]]   (#915: the region's bytes, default all 73,728, to OUT or stdout)
   tools/m1_link.py font-info              (#602: the font area: the font this firmware needs, and whether the FM-1 has it)
-  tools/m1_link.py font-install [FILE]    (#602: the screen font into the font area; FILE default
-                                           web/public/firmware/matryoshka-font.bin; resumed like factory-install)
+  tools/m1_link.py font-install [FILE]    (#602: install the screen font; by default use the local font that matches
+                                           the running firmware. Resume like factory-install)
 Every command takes --rig (the test rig: the FM-1 at its registered USB location, checked by its mark) or --location HEX
 (the FM-1 in that USB socket, tools/fm1_usb.py list). Without either it takes the FM-1 by its port name, and refuses
 while more than one FM-1 is connected, since they share the name (#771).
@@ -500,14 +500,8 @@ def factory_read(link, off, n):
 
 
 # ---- the font area (#602, firmware/src/font_area.c): the screen type's larger sizes in their own flash sectors
-FONT_BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "public", "firmware", "matryoshka-font.bin")
 FONT_HDR = 64
 C_FONT, R_FONT_SUM = 0x1F, 0x68
-
-
-def font_id(img):
-    """the id of the font in a font area image (its header's CRC-32), None when img is not one"""
-    return struct.unpack_from("<I", img, 12)[0] if len(img) >= FONT_HDR and img[:4] == b"MFN1" else None
 
 
 def font_info(link):
@@ -533,14 +527,31 @@ def font_sum(link, s):
     return p[2] | p[3] << 8 if p[1] else None
 
 
-def font_install(link, img, log=lambda s: None):
+def font_install(link, img=None, log=lambda s: None):
     """the image into the font area, in the factory region's order: BEGIN (the header goes), each sector whose SUM differs
     written a page at a time, then COMMIT (the firmware takes only its own font and checks the image's CRC-32 before it
     programs the magic). Run again after a cut: the matching sectors are skipped"""
-    if font_id(img) is None:
-        sys.exit("not a font area image (web/public/firmware/matryoshka-font.bin)")
+    from fm1_install import EXTENDED_FONT_BIN, FONT_BIN, font_image_id
+    info = font_info(link)
+    if not info:
+        sys.exit("the FM-1 did not report a screen font to install")
+    if info["blocked"]:
+        sys.exit(FONT_BLOCKED)
+    if img is None:
+        for path in (FONT_BIN, EXTENDED_FONT_BIN):
+            try:
+                with open(path, "rb") as f:
+                    img = f.read()
+            except OSError:
+                continue
+            if font_image_id(img) == info["id"]:
+                break
+        else:
+            sys.exit(f"no local screen font matches {info['id']:08x}; supply the firmware's -font.bin")
+    elif font_image_id(img) != info["id"]:
+        sys.exit("invalid or mismatched screen font; use the -font.bin shipped with this firmware. Nothing was written")
     link.ack(frame(C_FONT, [1]), C_FONT, wait=3.0)
-    sectors = (len(img) + 0xFFF) // 0x1000
+    sectors = img[5]
     for s in range(sectors):
         if font_sum(link, s) == sector_sum(img, s):
             log(f"sector {s + 1:2d} of {sectors}: already there")
@@ -741,7 +752,7 @@ def main():
     elif a[0] == "font-info":
         print(font_info_text(font_info(link)))
     elif a[0] == "font-install":
-        img = open(a[1] if len(a) > 1 else FONT_BIN, "rb").read()
+        img = open(a[1], "rb").read() if len(a) > 1 else None
         font_install(link, img, log=print)
         print(font_info_text(font_info(link)))
     elif a[0] == "factory-info":

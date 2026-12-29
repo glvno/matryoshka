@@ -1,0 +1,296 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#pragma once
+#include "mt_source.h"
+
+/* Engine ordinals are dense, keyboard positions need not be. A drawer rebuild
+ * keeps the order; a different patch starts in its own Steps order. */
+static uint8_t mt_keys[ENG_MAX_TRACKS];
+static int8_t mt_slots[ENG_MAX_TRACKS], mt_pending = -2;
+static uint32_t mt_gen;
+static void mt_order(void)
+{
+    if (mt_gen == pages_gen()) return;
+    mt_gen = pages_gen();
+    unsigned used = 0, n = eng_steps_count();
+    memset(mt_slots, -2, sizeof mt_slots);
+    memset(mt_keys, 255, sizeof mt_keys);
+    /* A new track's default name persists in ordinary Steps data. Named
+     * tracks from the editor keep their names and fill unclaimed keys. */
+    for (unsigned t = 0; t < n; t++) {
+        char name[TRACK_NAME_MAX + 1] = {0}, want[TRACK_NAME_MAX + 1];
+        m1_track_name(eng_steps_module(t), name);
+        if (memcmp(name, "TRACK ", 6)) continue;
+        for (int k = 0; k < 11; k++) {
+            put_int(put(want, "TRACK "), k + 1);
+            if (!(used & (1u << k)) && str_eq(name, want)) {
+                mt_keys[t] = k;
+                used |= 1u << k;
+                break;
+            }
+        }
+    }
+    for (unsigned t = 0, k = 0; t < n; t++) {
+        if (mt_keys[t] != 255) continue;
+        while (used & (1u << k)) k++;
+        mt_keys[t] = k++;
+    }
+}
+static int mt_key_of(unsigned ordinal)
+{
+    mt_order();
+    return ordinal < ENG_MAX_TRACKS ? mt_keys[ordinal] : -1;
+}
+static int mt_ordinal(int key)
+{
+    mt_order();
+    for (int t = 0; t < eng_steps_count(); t++)
+        if (mt_keys[t] == key) return t;
+    return -1;
+}
+static const char *mt_label(int key)
+{
+    static char label[M1_NAME + 1];
+    int t = mt_ordinal(key);
+    if (t < 0) return 0;
+    if (mt_slots[t] >= 0) return mt_name(mt_slots[t]);
+    unsigned track = pages_track_device(eng_steps_module(t));
+    for (unsigned d = 0; d < pg_ndev; d++) {
+        if (pg_dev[d].track != track || !pg_dev[d].structure || fx_drawer_at(pg_dev[d].bin) != UINT32_MAX) continue;
+        unsigned n = pg_dev[d].nlen;
+        if (n > M1_NAME) n = M1_NAME;
+        caps(label, pg_dev[d].name, n, M1_NAME);
+        return label;
+    }
+    return "None";
+}
+
+#ifndef MT_EDITOR_ONLY
+#include "mt_plan.h"
+#include "mt_plan_build.h"
+#include "mt_core.h"
+#include "mt_music.h"
+#include "mt_cards.h"
+#ifdef UI_PREVIEW_LIB
+#define m1_cur pv_bin
+#define m1_cur_len pv_len
+#define bank_buf host_drw_buf
+#define m1_engine_load eng_load
+#endif
+
+/* Never build over the active patch. Materialize stored patterns only for the
+ * duration of the rewrite: the old module numbers cease to identify tracks. */
+static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot, int remove)
+{
+    mt_plan_t q = { .target = target, .remove = remove, .silent = !remove && slot < 0 };
+    mt_out_t out = { bank_buf, 0, M1_PATCH_MAX };
+    if (slot >= 0) {
+        int n = mt_source(slot, sl_buf, sizeof sl_buf);
+        if (n <= 0) return -3;
+        q.add.p = sl_buf;
+        q.add.len = n;
+        if (sl_buf[1] < ENG_WIDE && eng_raise(sl_buf, &q.add.len, sizeof sl_buf, ENG_WIDE)) return -2;
+    }
+    q.old.p = m1_cur;
+    q.old.len = m1_cur_len;
+    int rc = mt_plan_build(&q);
+    if (!rc) rc = mt_core(&out, &q);
+    if (!rc) rc = mt_music(&out, &q);
+    if (!rc) rc = mt_cards(&out, &q);
+    if (!rc && q.silent && q.steps == 255) {
+        unsigned at = eng_rec_at(out.p, out.len, q.out_steps);
+        if (!at) return -1;
+        char name[TRACK_NAME_MAX + 1] = {0};
+        put_int(put(name, "TRACK "), key + 1);
+        memcpy(out.p + at + eng_rec_size(out.p, at) - STEPS_NDATA, name, TRACK_NAME_MAX);
+    }
+    return rc ? rc : (int)out.len;
+}
+
+static __attribute__((noinline)) int mt_prepare(unsigned target, int key, int slot, int remove)
+{
+    unsigned old = m1_cur_len, edited = m1_edited;
+    memcpy(m1_up, m1_cur, old);
+    /* Widen before writing live notes: the old format may not hold the take. */
+    int len = -2;
+    if (m1_cur[1] >= ENG_WIDE || !eng_raise(m1_cur, &m1_cur_len, sizeof m1_cur, ENG_WIDE)) {
+#ifdef UI_PREVIEW_LIB
+        if (host_steps_sync()) len = mt_build(target, key, slot, remove);
+        /* Only the host keeps edits in the engine alone. Keep its synchronized
+         * image available for rollback until the replacement has loaded. */
+        if (len > 0) return len;
+#else
+        static const uint16_t none[ENG_PATTERNS];
+        if (pl_relink(none)) len = mt_build(target, key, slot, remove);
+#endif
+    }
+    memcpy(m1_cur, m1_up, old);
+    m1_cur_len = old;
+    m1_edited = edited;
+    return len;
+}
+#endif
+
+static void mt_change(int key, int slot, int remove)
+{
+    if (eng_transport_running()) { ui_msg("STOP BEFORE EDITING", 1200); return; }
+#if defined(MT_EDITOR_ONLY)
+    int busy = editor_live();
+#elif defined(UI_PREVIEW_LIB)
+    int busy = 0;
+#else
+    m1_slot_back();
+    int busy = editor_live() || m1_up_got || fx_put_got || drw_len || pal_next != PAL_NONE;
+#endif
+    if (busy) {
+        ui_msg("FINISH OTHER EDIT", 1200);
+        return;
+    }
+#ifndef MT_EDITOR_ONLY
+#ifndef UI_PREVIEW_LIB
+    bank_claim();
+    /* Never turn an unavailable linked phrase into an empty inline pattern. */
+    uint32_t links;
+    const uint8_t *e = pl_links(&links);
+    for (; links; links--, e += 3) {
+        pt_info_t in;
+        if (!pl_has(e[0]) && (pl_read(e[1] | (unsigned)e[2] << 8, sl_buf, sizeof sl_buf, &in)
+                              || pl_check(sl_buf, in.len))) {
+            ui_msg("CHECK STORED PATTERNS", 1800);
+            return;
+        }
+    }
+#endif
+    int n = eng_steps_count(), t = mt_ordinal(key);
+    int removed = t;
+    if (!m1_cur_len || (remove && t < 0)) return;
+    if (t < 0) t = n;
+#ifdef UI_PREVIEW_LIB
+    unsigned old = pv_len;
+#endif
+    int len = mt_prepare(t, key, slot, remove);
+#ifndef UI_PREVIEW_LIB
+    if (len > 0 && !m1_valid(bank_buf, len)) len = -1;
+#endif
+    if (len <= 0) {
+        ui_msg(len == -3 ? "CHECK FACTORY SOUNDS" : len == -2 ? "NOT ENOUGH ROOM" : "CAN'T SEPARATE TRACK", 1800);
+        return;
+    }
+    uint64_t priv = pl_priv;
+    eng_mset_t arms = eng_arm_mask_get(), restored = mset_none();
+    eng_pattern_view_t views[ENG_MAX_TRACKS];
+    int swap = !remove && t < n;
+    unsigned armed = 0, muted = 0, rows[ENG_MAX_TRACKS][4];
+    for (int i = 0; i < n; i++) {
+        unsigned mod = eng_steps_module(i);
+        views[i] = eng_pattern_view(i);
+        if (mset_has(arms, mod)) armed |= 1u << i;
+        if (eng_steps_muted(mod)) muted |= 1u << i;
+        eng_steps_row_mutes_get(mod, rows[i]);
+    }
+    int failed = m1_engine_load(bank_buf, len) || eng_wt_short() || eng_steps_count() != n + (t == n) - remove;
+    if (failed) {
+        if (m1_engine_load(m1_cur, m1_cur_len)) {
+#ifndef UI_PREVIEW_LIB
+            fallback_boot();
+#endif
+            return;
+        }
+#ifdef UI_PREVIEW_LIB
+        memcpy(pv_bin, m1_up, old);
+        pv_len = old;
+#endif
+        m1_pat_load();
+        pl_priv = priv;
+        eng_arm_mask(arms);
+    } else {
+#ifdef UI_PREVIEW_LIB
+        memcpy(pv_bin, bank_buf, len);
+        pv_len = len;
+        pv_gen++;
+        m1_pat_load();
+#else
+        m1_set_current(bank_buf, len);
+#endif
+        m1_edited = 1;
+        mt_gen = pages_gen();
+        if (remove) {
+            for (int i = t; i < n - 1; i++) {
+                mt_keys[i] = mt_keys[i + 1];
+                mt_slots[i] = mt_slots[i + 1];
+            }
+            if (t == n - 1) t--;
+        } else {
+            mt_keys[t] = key;
+            mt_slots[t] = slot;
+        }
+    }
+    for (int i = 0; i < eng_steps_count(); i++) {
+        unsigned from = i + (!failed && remove && i >= removed);
+        if (from >= (unsigned)n) continue;
+        unsigned mod = eng_steps_module(i);
+        eng_pattern_restore_view(i, views[from]);
+        /* Module numbers and the instrument's key chain can both change. */
+        if (swap && !failed && (armed & (1u << from))) {
+            eng_mset_t chain = eng_arms(mod);
+            mset_or(&restored, &chain);
+        }
+        eng_steps_mute(mod, (muted >> from) & 1u);
+        eng_steps_row_mutes(mod, rows[from]);
+    }
+    if (swap && !failed) seq_arm_set(restored);
+#ifndef UI_PREVIEW_LIB
+    eng_resume();
+    leds_avail();
+#endif
+    if (failed) { ui_msg("NO ROOM: TRACK KEPT", 1600); return; }
+    panel_patch_follow();
+    if (t >= 0) mt_focus(t, !swap);
+    ui_full = 1;
+    ui_msg(remove ? "TRACK DELETED" : slot < 0 ? "ENV + PRESET: INSTRUMENT" : mt_name(slot), 1500);
+#endif
+}
+#ifdef UI_PREVIEW_LIB
+#undef m1_cur
+#undef m1_cur_len
+#undef bank_buf
+#undef m1_engine_load
+#endif
+
+static void mt_choose(int key)
+{
+    int t = mt_ordinal(key);
+    if (t >= 0) mt_focus(t, 1);
+    else mt_change(key, -1, 0);
+}
+static void mt_cancel(void) { mt_pending = -2; }
+static void mt_turn(int delta)
+{
+    int t = mt_current();
+    if (t < 0) return;
+    if (mt_pending == -2) {
+        mt_pending = mt_slots[t];
+        if (mt_pending == -2) {
+            const char *label = mt_label(mt_key_of(t));
+            mt_pending = -1;
+            for (unsigned s = 0; s < MT_SOURCES; s++)
+                if (mt_name(s) && str_eq(label, mt_name(s))) { mt_pending = s; break; }
+            if (mt_pending >= 0 || str_eq(label, "None")) mt_slots[t] = mt_pending;
+        }
+    }
+    int step = delta > 0 ? 1 : -1;
+    for (; delta; delta -= step) {
+        do {
+            mt_pending += step;
+            if (mt_pending < -1) mt_pending = MT_SOURCES - 1;
+            if (mt_pending == (int)MT_SOURCES) mt_pending = -1;
+        } while (mt_pending >= 0 && !mt_name(mt_pending));
+    }
+    ui_msg(mt_pending < 0 ? "None" : mt_name(mt_pending), 1500);
+}
+static void mt_commit(void)
+{
+    int slot = mt_pending, t = mt_current();
+    mt_cancel();
+    if (t >= 0 && slot >= -1 && slot != mt_slots[t]) mt_change(mt_key_of(t), slot, 0);
+}
+static void mt_delete(int key) { mt_change(key, -1, 1); }

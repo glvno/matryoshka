@@ -68,7 +68,32 @@ function inCtx(a: string, ctx: Ctx): 'T' | 'F' | 'X' {
 
 /** the buttons' state sets as a guard reads them: each button's down states (sorted), the latch regions (a state named
  *  after a button there counts it as held: a locked layer) and the buttons one can lock */
-interface Shapes { down: Map<string, string>; latches: string[]; lockable: Set<string> }
+interface Shapes {
+  down: Map<string, string>; latches: string[]; lockable: Set<string>;
+  ids: Map<string, string>; children: Map<string, string[]>;
+}
+
+// Shared guards form a DAG. Spelling each definition out at every use can
+// turn one chart into gigabytes of strings. Intern exact sorted children,
+// leaving atoms intact for the held-button and context checks.
+function compound(sh: Shapes, op: string, xs: string[]): string {
+  const key = op + JSON.stringify(xs);
+  let id = sh.ids.get(key);
+  if (id === undefined) {
+    id = `\0${sh.ids.size}`;
+    sh.ids.set(key, id);
+    sh.children.set(id, xs);
+  }
+  return id;
+}
+
+function mentions(sh: Shapes, id: string, test: (atom: string) => boolean, seen = new Set<string>()): boolean {
+  const xs = sh.children.get(id);
+  if (!xs) return test(id);
+  if (seen.has(id)) return false;
+  seen.add(id);
+  return xs.some((x) => mentions(sh, x, test, seen));
+}
 
 /** a guard written out (its defs in) in a context, its names then renamed by `sw`, settled (T, F), all / any children
  *  sorted and deduplicated; a button's held set read whole is written held(b) (↓b: down in any state, of a button one can
@@ -76,7 +101,7 @@ interface Shapes { down: Map<string, string>; latches: string[]; lockable: Set<s
 function canon(g: Guard | undefined, chart: Chart, sh: Shapes, ctx: Ctx, sw: (s: string) => string, memo: Map<string, string>): string {
   if (g === undefined) return 'T';
   if (typeof g !== 'string') {
-    if ('not' in g) { const x = canon(g.not, chart, sh, ctx, sw, memo); return x === 'T' ? 'F' : x === 'F' ? 'T' : `!(${x})`; }
+    if ('not' in g) { const x = canon(g.not, chart, sh, ctx, sw, memo); return x === 'T' ? 'F' : x === 'F' ? 'T' : compound(sh, '!', [x]); }
     const [stop, go] = 'all' in g ? ['F', 'T'] : ['T', 'F'];
     let xs = [...new Set(('all' in g ? g.all : g.any).map((x) => canon(x, chart, sh, ctx, sw, memo)))].filter((x) => x !== go);
     if ('any' in g) {
@@ -84,7 +109,7 @@ function canon(g: Guard | undefined, chart: Chart, sh: Shapes, ctx: Ctx, sw: (s:
       if (held.length) xs = [...xs.filter((x) => !held.some((b) => x === `↓${b}` || sh.latches.some((l) => x === `${l}:${b}`))), ...held.map((b) => `held(${b})`)];
     }
     xs.sort();
-    return xs.includes(stop) ? stop : xs.length === 0 ? go : xs.length === 1 ? xs[0] : `${'all' in g ? '&' : '|'}(${xs.join(',')})`;
+    return xs.includes(stop) ? stop : xs.length === 0 ? go : xs.length === 1 ? xs[0] : compound(sh, 'all' in g ? '&' : '|', xs);
   }
   const neg = /^!*/.exec(g)![0].length % 2 === 1;
   const a = g.replace(/^!+/, '');
@@ -100,7 +125,7 @@ function canon(g: Guard | undefined, chart: Chart, sh: Shapes, ctx: Ctx, sw: (s:
     x = v !== 'X' ? v : sh.down.get(r) === ss.split('|').sort().join('|') ? (sh.lockable.has(r) ? `↓${sw(r)}` : `held(${sw(r)})`)
       : `${sw(r)}:${ss.split('|').map((s) => s.split('.').map(sw).join('.')).sort().join('|')}`;
   }
-  return !neg ? x : x === 'T' ? 'F' : x === 'F' ? 'T' : `!(${x})`;
+  return !neg ? x : x === 'T' ? 'F' : x === 'F' ? 'T' : compound(sh, '!', [x]);
 }
 
 /** the context a guard gives itself: the atoms its top conjunction (through defs) requires, on regions that are no
@@ -197,6 +222,7 @@ export function independence(chartIn: Chart, core: string[], groups: Record<stri
   const chart = expandClasses(chartIn);
   const latches = chart.regions.filter((r) => r.latch);
   const sh: Shapes = {
+    ids: new Map(), children: new Map(),
     down: new Map(chart.regions.filter((r) => r.control === 'button').map((r) => [r.id, r.states.filter((s) => s.split('.')[0] === 'down').sort().join('|')])),
     latches: latches.map((r) => r.id), lockable: new Set(latches.flatMap((r) => r.states)),
   };
@@ -226,7 +252,7 @@ export function independence(chartIn: Chart, core: string[], groups: Record<stri
       ctx.set(reg.id, new Set(ctx.has(reg.id) ? t.from.filter((s) => ctx.get(reg.id)!.has(s)) : t.from));
     const ctxKey = ctxKeyOf(ctx);
     const id = canon(g, chart, sh, ctx, same, memoOf(memos, ctxKey));
-    const named = extra.filter((b) => token.get(b)!.test(id) &&
+    const named = extra.filter((b) => mentions(sh, id, (atom) => token.get(b)!.test(atom)) &&
       !coreHere.some((k) => canon(g, chart, sh, ctx, swap(b, k), memoOf(memos, `${ctxKey} ${b} ${k}`)) === id));
     const moves: Move[] = [];
     if (t.to !== undefined && !reg.multi && !(t.from?.length === 1 && t.from[0] === t.to)) moves.push({ region: reg.id, from: t.from ? new Set(t.from) : null, to: t.to });
@@ -278,7 +304,7 @@ export function independence(chartIn: Chart, core: string[], groups: Record<stri
   const never = (g: Guard | undefined, ctx: Ctx, reads: string[], left = { n: 256 }): boolean => {
     const c = canon(g, chart, sh, ctx, same, memoOf(memos, ctxKeyOf(ctx)));
     if (c === 'F') return true;
-    const split = reads.find((x) => !ctx.has(x) && c.includes(x));
+    const split = reads.find((x) => !ctx.has(x) && mentions(sh, c, (atom) => atom.includes(x)));
     if (c === 'T' || !split || --left.n < 0) return false;
     return regionOf.get(split)!.states.every((s) => never(g, new Map(ctx).set(split, new Set([s])), reads, left));
   };

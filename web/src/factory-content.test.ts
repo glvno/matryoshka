@@ -80,6 +80,29 @@ describe('the factory set offered (#915)', () => {
     expect(pickSet(manifest.sets, fm1(0x12345678))?.version).toBe(today[0].version);   // (another firmware's help: either)
     expect(pickSet(manifest.sets, fm1())?.version).toBe(today[0].version);
   });
+  it('keeps a 1.46 bank when newer playable sounds would remove its controls sheet, then updates with the new firmware', () => {
+    const held = info({ reads: 7, layout: 7, format: 73, plays: 83, version: 35, set: 0x5fb9dc, helpSig: 0x5959faaa, helpOk: true });
+    const modern = manifest.sets.find((s) => s.file === 'matryoshka-factory.bin')!;
+    const frozen = manifest.sets.find((s) => s.file === 'factory/matryoshka-factory-v35-5fb9dc.bin')!;
+    for (const sets of [manifest.sets, [...manifest.sets].reverse()]) {
+      const picked = pickSet(sets, held)!;
+      expect(picked).toBe(frozen);
+      expect(factoryOffer(held, picked)).toBeNull();
+      expect(staleFactoryPart(held, picked)).toBeNull();
+      const updated = { ...held, helpSig: parseInt(modern.help![0], 16), helpOk: false };
+      expect(pickSet(sets, updated)).toBe(modern);
+      expect(factoryOffer(updated, modern)).toMatchObject({ action: 'Update' });
+      expect(staleFactoryPart(updated, modern)).toBe('set');
+    }
+  });
+  it('uses the newest playable build with matching HELP, even when a newer set or format lacks it', () => {
+    const held = info({ helpSig: 0x12345678 });
+    const match = set({ help: ['12345678'] });
+    const sets = [set({ version: 12 }), set({ format: 56 }), { ...match, version: 10 }, { ...match, format: 54 },
+      { ...match, version: 13, format: 61 }, { ...match, version: 14, layout: 2 }, match];
+    expect(pickSet(sets, held)).toBe(match);
+    expect(pickSet(sets.reverse(), held)).toBe(match);
+  });
   it('restores the matching layout 7 v35 image after a downgrade below Oracle V’s format', () => {
     const reversed = [...manifest.sets].reverse();
     for (const [helpSig, file] of [
@@ -110,22 +133,22 @@ describe('the factory set offered (#915)', () => {
     const picked = pickSet(manifest.sets, fm1)!;
     expect(picked).toMatchObject({ version: 35, layout: 7, format: 73 });
     expect(factoryOffer(fm1, picked)).toMatchObject({ action: 'Install', text: "This FM-1's factory sounds are for an older firmware: install the set for the firmware it runs." });
-    expect(factoryLine(fm1, picked).text).toBe(`A set for an older firmware on this FM-1; the newest it can play: version ${picked.version}.`);
+    expect(factoryLine(fm1, picked).text).toBe(`A set for an older firmware on this FM-1. Recommended for this firmware: version ${picked.version}.`);
     expect(factoryOffer(info({ state: 2, reads: 6, layout: 7 }), set({}))!.text).toContain('for a newer firmware');
   });
-  it('says an update as the banner says it (D-1503): the FM-1\'s version, then the newest it can play', () => {
+  it('shows the installed and recommended versions in the update banner (D-1503)', () => {
     expect(factoryOffer(info({ version: 27, set: 0xb749a2 }), set({ version: 28, set: '1b2ee8' }))!.text).toBe('Newer factory sounds (27 → 28)');
     expect(factoryOffer(info({ version: 28, set: 0x111111 }), set({ version: 28, set: '1b2ee8' }))!.text).toBe('A newer build of the factory sounds (version 28)');
   });
-  it('FM-1 & MIDI\'s line (D-1503): the version held against the newest it can play, with a button whenever there is a set', () => {
+  it('compares the installed set with the one recommended for this firmware (D-1503)', () => {
     const v28 = set({ version: 28, set: '1b2ee8' });
-    expect(factoryLine(info({ version: 27, set: 0xb749a2 }), v28)).toEqual({ text: 'Version 27 on this FM-1; the newest it can play: version 28.', action: 'Update' });
-    expect(factoryLine(info({ version: 28, set: 0x1b2ee8 }), v28)).toEqual({ text: 'Version 28 on this FM-1, the newest it can play.', action: 'Install again' });
-    expect(factoryLine(info({ state: 0 }), v28)).toEqual({ text: 'None on this FM-1; the newest it can play: version 28.', action: 'Install' });
+    expect(factoryLine(info({ version: 27, set: 0xb749a2 }), v28)).toEqual({ text: 'Version 27 on this FM-1. Recommended for this firmware: version 28.', action: 'Update' });
+    expect(factoryLine(info({ version: 28, set: 0x1b2ee8 }), v28)).toEqual({ text: 'Version 28 on this FM-1. No update needed.', action: 'Install again' });
+    expect(factoryLine(info({ state: 0 }), v28)).toEqual({ text: 'None on this FM-1. Recommended for this firmware: version 28.', action: 'Install' });
     expect(factoryLine(info({ writing: true }), v28).action).toBe('Install');
-    expect(factoryLine(info({ state: 3 }), v28).text).toBe('A damaged set on this FM-1; the newest it can play: version 28.');
+    expect(factoryLine(info({ state: 3 }), v28).text).toBe('A damaged set on this FM-1. Recommended for this firmware: version 28.');
     // (an FM-1 with a newer set than this copy of the editor has: no downgrade offered)
-    expect(factoryLine(info({ version: 29, set: 0x222222 }), v28)).toEqual({ text: "Version 29 on this FM-1, newer than this copy of the editor's (version 28).", action: null });
+    expect(factoryLine(info({ version: 29, set: 0x222222 }), v28)).toEqual({ text: 'Version 29 on this FM-1. The editor recommends version 28 for this firmware.', action: null });
     expect(factoryLine(info({ version: 27 }), null).action).toBeNull();
   });
   it('offers the factory sounds again when a 1.36 FM-1 lacks the help text its firmware reads and the set has it (D-1466)', () => {

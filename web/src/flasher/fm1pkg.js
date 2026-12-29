@@ -50,6 +50,7 @@ function w32(b, o, v) { w16(b, o, v & 0xFFFF); w16(b, o + 2, (v >>> 16) & 0xFFFF
 
 class Entry {                                   // JLFS head, 32 bytes
   constructor(raw, off) {
+    if (off + 32 > raw.length) throw new Error("truncated JLFS directory");
     this.hdrOff = off;
     this.hcrc = u16(raw, off);
     this.dcrc = u16(raw, off + 2);
@@ -109,6 +110,7 @@ export class Package {
     this.ufw = h;
     this.nent = nent;
     const hsize = 0x40 + nent * 0x50;
+    if (!nent || nent > 11) throw new Error("invalid UFW entry count");
     if (crc16(h.subarray(0x40, hsize)) !== lcrc) throw new Error("UFW entry list CRC mismatch");
     this.entries = [];
     for (let off = 0x40; off < hsize; off += 0x50) {
@@ -120,6 +122,10 @@ export class Package {
     }
     const fl = this.entries.find((e) => e.type === 0);
     if (!fl) throw new Error("no flash.bin in the package");
+    for (const type of [0, 100]) {
+      if (this.entries.filter((e) => e.type === type).length > 1) throw new Error("duplicate firmware or loader entry");
+    }
+    if (fl.dataOff < 0x400 || fl.dataOff + this.skew + fl.size > this.raw.length) throw new Error("invalid flash.bin bounds");
     this.flashEntry = fl;
     this.flashFileOff = fl.dataOff + this.skew;
     this.flashSize = fl.size;
@@ -144,9 +150,11 @@ export class Package {
     }
     if (this.chipKey === null || this.appBase === null) throw new Error("chip key or app_dir_head not found");
     const b = this.appBase, k = this.chipKey, end = align32(b + 32);
+    if (b + 32 > dec.length) throw new Error("invalid app directory offset");
     sfc(dec, b, end - b, b, k);
     const head = new Entry(dec, b);
     const blkEnd = b + head.size;
+    if (blkEnd > dec.length) throw new Error("truncated app area");
     if (blkEnd > end) sfc(dec, end, blkEnd - end, b, k);
     this.sfcEnd = Math.max(end, blkEnd);
     this.cfgLen = 0;
@@ -306,7 +314,38 @@ export async function headWhich(head) {
   return null;
 }
 
-export const FL_LEN = 0x93000;                 // this board's flash.bin (ota.c OTA_FL_LEN); Open's is shorter
+export const FL_LEN = 0x93000;                 // stock and older Matryoshka; Open's is shorter
+const EXPANDED_LEN = 0x97000;
+const LOADER_MARK = "FELUCCA-LOADER-1";
+const EXPANDED_MARK = LOADER_MARK + ":97000";
+
+// Install another package and Install Matryoshka. Check the loader's first LZ4 literals as ota_stage does, not
+// an arbitrary occurrence in the firmware. Only the new loader can write the longer image, and vice versa.
+export function validateUpdatePackage(raw) {
+  const pkg = new Package(raw);
+  const product = pkg.product, expanded = pkg.flashSize === EXPANDED_LEN;
+  if ((!expanded && pkg.flashSize !== FL_LEN) || (expanded && !isMatryoshkaProduct(product)) ||
+      pkg.appBase !== 0x4000 || pkg.appOff !== 0x4120 || pkg.app.size !== (expanded ? 0x91FBC : STOCK_APP_SIZE))
+    throw new Error("This firmware does not fit the FM-1's app area.");
+  // A downgrade uses the old loader, which scans the extra four sectors for update records.
+  for (let off = FL_LEN + 0xF00; off < pkg.flashSize; off += 0x1000) {
+    const crc = u16(pkg.flash, off);
+    if (crc && u16(pkg.flash, off + 6) === 0x5441 && crc16(pkg.flash.subarray(off + 2, off + 80)) === crc)
+      throw new Error("This firmware could be mistaken for an unfinished update. Nothing was installed.");
+  }
+  const loader = pkg.entries.find((e) => e.type === 100 && e.name === "ota.bin");
+  if (!loader || loader.dataOff < pkg.flashEntry.dataOff + pkg.flashSize || loader.size < 512 || loader.size > 0x4E20)
+    throw new Error("This package has no usable update loader.");
+  const at = loader.dataOff + pkg.skew, ota = pkg.raw.subarray(at, at + loader.size);
+  if (ota.length !== loader.size || crc16(ota) !== loader.dcrc || u32(ota, 8) + 32 !== loader.size ||
+      u32(ota, 4) !== 32 || ota[12] !== 0x41 || crc16(ota.subarray(2, 32)) !== u16(ota, 0) ||
+      crc16(ota.subarray(34, 64)) !== u16(ota, 32) || u32(ota, 36) > 0x14000 || u32(ota, 40) !== 0x01C0A800)
+    throw new Error("The package's update loader is damaged.");
+  const literals = String.fromCharCode(...ota.subarray(0x48, 0x48 + 64));
+  if (!literals.includes(LOADER_MARK) || literals.includes(EXPANDED_MARK) !== expanded)
+    throw new Error("This package does not carry the right update loader for its firmware.");
+  return { product, expanded };
+}
 export const OPEN_RELEASES = "https://github.com/m-vave/fm1_open/releases";
 
 // what is wrong with a package offered as Official Open, or null (the facts come from validateOpenPackage)

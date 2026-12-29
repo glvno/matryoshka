@@ -27,16 +27,22 @@ export async function loadFactorySets(base = './firmware/'): Promise<FactorySet[
   return Array.isArray(j.sets) ? j.sets : [];
 }
 
-/** the newest set this firmware reads: its layout, and a patch format it plays (FACT_INFO), else null. Of two sets of the
- *  same version, the one for the newer patch format (a later build of that content: the layout-1 images kept for 1.24.x),
- *  and of two for the same format the one with the HELP section the firmware reads (FACT_INFO's signature, 1.36 on): each
- *  firmware image has its own, LEGACY's or MODERN's (D-1962) */
+/** The newest playable set with this firmware's HELP section (FACT_INFO's signature, 1.36 on). A newer set without it
+ *  would disable the controls sheet and GUIDE. When no playable image has that help, still offer the newest sounds.
+ *  For the same version prefer the newer patch format (a later build, as with the layout-1 images kept for 1.24.x). */
 export function pickSet(sets: readonly FactorySet[], info: FactoryInfo): FactorySet | null {
   const sig = info.helpSig?.toString(16).padStart(8, '0');
-  const reads = (s: FactorySet): boolean => sig !== undefined && !!s.help?.includes(sig);
-  return sets.filter((s) => s.layout === info.reads && s.format <= info.plays)
-    .reduce<FactorySet | null>((best, s) => (!best || s.version > best.version || (s.version === best.version
-      && (s.format > best.format || (s.format === best.format && reads(s) && !reads(best)))) ? s : best), null);
+  let best: FactorySet | null = null, hasHelp = false;
+  for (const s of sets) {
+    if (s.layout !== info.reads || s.format > info.plays) continue;
+    const matches = sig !== undefined && !!s.help?.includes(sig);
+    if (hasHelp && !matches) continue;
+    if (!best || matches !== hasHelp || s.version > best.version || (s.version === best.version && s.format > best.format)) {
+      best = s;
+      hasHelp = matches;
+    }
+  }
+  return best;
 }
 
 export interface FactoryOffer { text: string; action: string; set: FactorySet }
@@ -83,7 +89,7 @@ export function factoryOffer(info: FactoryInfo, set: FactorySet | null): Factory
   return null;
 }
 
-/** FM-1 & MIDI's Factory sounds line (D-1503): what the FM-1 holds against the newest set it can play, and its button
+/** FM-1 & MIDI's Factory sounds line (D-1503): what the FM-1 holds against the set pickSet selects (D-199), and its button
  *  (null: none). Always there, so an update never depends on noticing the connect's banner: the button is the offer's
  *  (Install or Update) when there is one, else Install again, which writes the same set over the FM-1's */
 export function factoryLine(info: FactoryInfo, set: FactorySet | null): { text: string; action: string | null } {
@@ -95,10 +101,10 @@ export function factoryLine(info: FactoryInfo, set: FactorySet | null): { text: 
     const same = parseInt(set.set, 16) === info.set;
     return { text: same && helpMissing(info, set) ? `${held}, without the help text its firmware reads.`
       : same && radioMissing(info, set) ? `${held}, without the Bluetooth radio program its firmware reads.`
-      : `${held}; the newest it can play: version ${set.version}.`, action: offer.action };
+      : `${held}. Recommended for this firmware: version ${set.version}.`, action: offer.action };
   }
-  if (parseInt(set.set, 16) === info.set) return { text: `${held}, the newest it can play.`, action: 'Install again' };
-  return { text: `${held}, newer than this copy of the editor's (version ${set.version}).`, action: null };
+  if (parseInt(set.set, 16) === info.set) return { text: `${held}. No update needed.`, action: 'Install again' };
+  return { text: `${held}. The editor recommends version ${set.version} for this firmware.`, action: null };
 }
 
 /** the image of a set */

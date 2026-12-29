@@ -2,14 +2,14 @@
 // Install panel (Get started > Install firmware). The USB-MIDI update protocol and package handling come from Felucca
 // (src/flasher/fm1ota.js, fm1pkg.js; Copyright (C) 2026 Leo Kuroshita, GPL-3.0-only).
 // @ts-ignore untyped JS modules
-import { Updater, STOCK_PRODUCT } from './flasher/fm1ota.js';
+import { Updater, STOCK_PRODUCT, isOpenProduct } from './flasher/fm1ota.js';
 // @ts-ignore untyped JS modules
-import { OPEN_RELEASES, logicalImage, productOf, validateOpenPackage, validateStockPackage } from './flasher/fm1pkg.js';
+import { OPEN_RELEASES, logicalImage, productOf, sha256hex, validateOpenPackage, validateStockPackage, validateUpdatePackage } from './flasher/fm1pkg.js';
 import { FELUCCA_WARNING, firmwareKind, runsFelucca } from './felucca-store';
 import { runningVersion, updateOffer } from './fm1-version';
 import { MAX_PATCH_BYTES } from './patch-limits';
 import { type MvaveTarget, TARGET_NAME, WHICH_TARGET, rememberTarget, targetGuard } from './mvave-target';
-import { BANK_SLOTS, CMD, editorSkips, FEATURE_FACTORY, helloFrame, parse, parseInfo, parsePatEntry, parseSlot, patsFrame, readSlotBinary, readStoredPattern, slotCount, slotEraseFrame, slotInfoFrame, slotLabel, type Info, type SlotInfo, type StoredPatternEntry } from './protocol';
+import { BANK_SLOTS, CMD, editorSkips, FEATURE_FACTORY, helloFrame, parse, parseInfo, parsePatEntry, parseSlot, patsFrame, readSlotBinary, readStoredPattern, slotCount, slotEraseFrame, slotInfoFrame, slotLabel, type Info, type Parsed, type SlotInfo, type StoredPatternEntry } from './protocol';
 import { factoryInfo, fetchFactoryImage, installFactory, linkAsk, loadFactorySets, pickSet, staleFactoryPart, type Ask } from './factory-content';
 import { fetchFont, fontId, fontOffer, installFont } from './font-content';
 import { fm1Label, installPlan, OTHER_CHANGED, readFm1Id, type Fm1Choice, type FoundFm1, type InstallPlan } from './fm1-choice';
@@ -29,7 +29,7 @@ export const FACTORY_WARNING =
 
 /** the Install panel's one bar for a Matryoshka install, by its steps: the firmware write fills it to `write` (~600 KB
  *  served over the update loader, about 2,000 requests: the `write` step's count), the FM-1's restart and return hold it
- *  there until `back`, the screen font (~41 KB: about 160 page writes of 256 bytes over the editor link, each awaiting
+ *  there until `back`, the screen font (six or ten sectors, in pages of 256 bytes over the editor link, each awaiting
  *  its flash write) fills it to `font`, and with the factory sounds ticked their image (~50 KB, about 200 page writes)
  *  fills the rest. `font` without the factory sounds: the font's commit ends the install. */
 export const INSTALL_SHARE = {
@@ -271,6 +271,25 @@ interface Bundle {
   font?: number;
 }
 
+type PackageInfo = Pick<Bundle, 'sha256' | 'product' | 'size' | 'font'>;
+
+/** A sidecar identifies the package by digest, not by file name or version. The build writes hex, the site a number. */
+export async function checkPackageFiles(raw: Uint8Array, side: PackageInfo | undefined, fontImage: Uint8Array | null) {
+  const identity = productOf(raw);
+  if (identity === STOCK_PRODUCT) throw new Error('this is the official V15: use Return to stock');
+  if (isOpenProduct(identity)) throw new Error('Use Restore Official Open for an Official Open package.');
+  const { product, expanded } = validateUpdatePackage(raw);
+  if (side && (side.product !== product || side.size !== raw.length || side.sha256 !== await sha256hex(raw)))
+    throw new Error('The firmware package does not match its .json file or checksum. Nothing was installed.');
+  const font = side?.font;
+  if (expanded && font === undefined)
+    throw new Error('This larger package needs its matching .json and screen font. Select all three files together.');
+  if (font !== undefined && (!Number.isInteger(font) || !fontImage || fontImage[5] !== (expanded ? 6 : 10) || fontId(fontImage) !== font))
+    throw new Error('Nothing was installed. Select the matching .fwsc, .json and screen font (.bin) from the same build.');
+  // A bare older .fwsc can use the site's font only if the layout fits AND the rebooted firmware names it.
+  return { product, expanded, fontImage: fontImage?.[5] === (expanded ? 6 : 10) ? fontImage : null };
+}
+
 async function loadBundle(lay: ImageLayout): Promise<Bundle | null> {
   try {
     const r = await fetch(`./firmware/${IMAGE_STEM[lay]}.json`, { cache: 'no-cache' });
@@ -442,23 +461,8 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     else if (kind === 'done') meter.back(), log(`done: the FM-1 runs ${a}`);
   };
 
-  /** install an image; if an earlier install was cut off (the FM-1 sits in an update loader) finish that write
-   *  instead, but only when that loader may write this package (otherwise an 'otherloader' error, nothing sent) */
-  const installImage = async (image: Uint8Array, product: string, guard?: (loader: string) => void): Promise<void> => {
-    const up = await access();
-    if (await up.resume(image, step, product, guard)) {
-      log('an earlier update was unfinished: it is finished now');
-      return;
-    }
-    await up.install(image, product, step);
-  };
-
-  /** asks the running FM-1 who it is: a foreign firmware gets the return-to-stock note, and over Felucca the install
-   *  waits for feluccaAck (an update loader is not asked: a cut-off write is finished as before) */
-  const overFelucca = async (): Promise<void> => {
-    const dev = await (await access()).find((id: { model: string }) => !/^ota-/i.test(id.model));
-    if (!dev) return; // install() reports a missing device itself
-    dev.link.close();
+  /** A running Felucca needs the extra acknowledgement before a non-stock install. */
+  const overFelucca = (dev: OtaDevice): void => {
     noteForeign(dev.id.text);
     if (!runsFelucca(dev.id.text)) return;
     feluccaNote.hidden = false;
@@ -467,64 +471,57 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     log(`installing over Felucca (${dev.id.text}): its projects and samples in the shared sectors will be overwritten`);
   };
 
-  /** Only a bundled package verified against its checksum gets the sidecar's font and patch limits. */
-  const install = async (raw: Uint8Array, factory: boolean, bundle?: Bundle): Promise<void> => {
-    const font = bundle?.font;
-    const product = productOf(raw);
+  /** A locally selected sidecar can match the font but never relaxes the bank checks. */
+  const install = async (raw: Uint8Array, factory: boolean, side?: PackageInfo, selectedFont?: Uint8Array, patchBytes?: number): Promise<void> => {
+    const matryoshka = /^FM-1_7/.test(productOf(raw));
+    const { product, expanded, fontImage } = await checkPackageFiles(raw, side, matryoshka ? selectedFont ?? await fetchFont() : null);
     log(`package: ${product}, ${raw.length} bytes`);
-    const mark = new TextEncoder().encode('FELUCCA-LOADER-1');
-    if (!raw.some((_: number, i: number) => i < raw.length - mark.length && mark.every((b, k) => raw[i + k] === b))) throw new Error('this package has no update loader; refusing to install it');
-    if (product === STOCK_PRODUCT) throw new Error('this is the official V15: use Return to stock');
-    const matryoshka = /^FM-1_7/.test(product);
-    // the screen font (#602): one the package names must be here before anything is written
-    const fontImage = matryoshka ? await fetchFont() : null;
-    if (font !== undefined && (!fontImage || fontId(fontImage) !== font))
-      throw new Error(`nothing was sent: this firmware needs screen font ${fontHex(font)}, which does not come with this copy of the app`);
-    await overFelucca();
-    if (matryoshka) await checkBank(product, bundle?.patchBytes);
     meter = installMeter(show, !matryoshka ? 1 : factory ? 3 : 2);
-    await installImage(logicalImage(raw), product);
-    if (matryoshka) await installAfter(fontImage, factory);
+    const up = await access(), image = logicalImage(raw);
+    if (await up.resume(image, step, product, undefined, expanded)) {
+      log('an earlier update was unfinished: it is finished now');
+    } else {
+      await up.install(image, product, step, expanded, async (dev: OtaDevice, proof: Parsed | null) => {
+        overFelucca(dev);
+        if (matryoshka) await checkBank(dev, product, patchBytes, proof);
+      }, readInfo);
+    }
+    if (matryoshka) await installAfter(fontImage, factory, side?.font);
   };
 
+  const readInfo = (dev: OtaDevice) => linkAsk(dev.link)(helloFrame(), (p) => p?.cmd === CMD.info, 800, 2).catch(() => null);
+
   /** Protect larger patches before offering either the pre-1.26 backup or the move to 48 slots (#1202). */
-  const checkBank = async (product: string, patchBytes?: number): Promise<void> => {
-    const dev = await (await access()).find();
-    if (!dev) throw new Error('Nothing was installed. Connect the FM-1 and try again.');
-    try {
-      if (/^ota-/i.test(dev.id.model)) return log('the bank could not be checked in update mode: finishing the interrupted install');
-      if (firmwareKind(dev.id.text) !== 'matryoshka') return;   // (no Matryoshka bank on it)
-      const ask = linkAsk(dev.link);
-      const hello = await ask(helloFrame(), (p) => p?.cmd === CMD.info, 800, 2).catch(() => null);
-      const info = hello && parseInfo(hello);
-      if (!info) throw new Error('Nothing was installed. The FM-1 did not answer, so its bank could not be checked. Reconnect the FM-1 and try again.');
-      let slots: SlotInfo[] | undefined;
-      const read = async (): Promise<SlotInfo[]> => {
-        if (!slots) {
-          log('reading the bank…');
-          slots = await readSlots(ask, slotCount(info));
-        }
-        return slots;
-      };
-      await checkWideBank(info, patchBytes, read);
-      if (packageBeforeStore(product) && storesEveryPattern(info)) return await checkOlder(dev.link, ask, info, read);
-      if (!packageHasSmallBank(product) || !needsBankCheck(info)) return;
-      const plan = bankPlan(await read());
-      if (plan.kind === 'install') return;
-      if (plan.kind === 'moves') return log(movesText(plan.moving));
-      const erase = await chooseKept(plan.used);
-      if (!erase) throw new Error(`nothing was installed, nothing was erased: ${tooManyText(plan.used)}`);
-      for (const s of erase) {
-        const a = await ask(slotEraseFrame(s), (p) => p?.cmd === CMD.ack && p.payload[0] === CMD.slotErase && p.payload[1] === s, 4000, 1);
-        if (a.payload[2]) throw new Error(`nothing was installed: slot ${slotLabel(s)} could not be erased (status ${a.payload[2]})`);
-        log(`slot ${slotLabel(s)} erased`);
+  const checkBank = async (dev: OtaDevice, product: string, patchBytes: number | undefined, proof: Parsed | null): Promise<void> => {
+    if (firmwareKind(dev.id.text) !== 'matryoshka') return;   // (no Matryoshka bank on it)
+    const ask = linkAsk(dev.link);
+    const hello = proof ?? await readInfo(dev);
+    const info = hello && parseInfo(hello);
+    if (!info) throw new Error('Nothing was installed. The FM-1 did not answer, so its bank could not be checked. Reconnect the FM-1 and try again.');
+    let slots: SlotInfo[] | undefined;
+    const read = async (): Promise<SlotInfo[]> => {
+      if (!slots) {
+        log('reading the bank…');
+        slots = await readSlots(ask, slotCount(info));
       }
-      const after = bankPlan(await readSlots(ask, slotCount(info)));
-      if (after.kind === 'choose') throw new Error(`nothing was installed: ${tooManyText(after.used)}`);
-      if (after.kind === 'moves') log(movesText(after.moving));
-    } finally {
-      dev.link.close();
+      return slots;
+    };
+    await checkWideBank(info, patchBytes, read);
+    if (packageBeforeStore(product) && storesEveryPattern(info)) return await checkOlder(dev.link, ask, info, read);
+    if (!packageHasSmallBank(product) || !needsBankCheck(info)) return;
+    const plan = bankPlan(await read());
+    if (plan.kind === 'install') return;
+    if (plan.kind === 'moves') return log(movesText(plan.moving));
+    const erase = await chooseKept(plan.used);
+    if (!erase) throw new Error(`nothing was installed, nothing was erased: ${tooManyText(plan.used)}`);
+    for (const s of erase) {
+      const a = await ask(slotEraseFrame(s), (p) => p?.cmd === CMD.ack && p.payload[0] === CMD.slotErase && p.payload[1] === s, 4000, 1);
+      if (a.payload[2]) throw new Error(`nothing was installed: slot ${slotLabel(s)} could not be erased (status ${a.payload[2]})`);
+      log(`slot ${slotLabel(s)} erased`);
     }
+    const after = bankPlan(await readSlots(ask, slotCount(info)));
+    if (after.kind === 'choose') throw new Error(`nothing was installed: ${tooManyText(after.used)}`);
+    if (after.kind === 'moves') log(movesText(after.moving));
   };
 
   /** a bank of more than 48 patches (#1202, G9): every used slot ticked to keep at first; for each one this browser has a
@@ -699,7 +696,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
    *  needs (#602, font-content.ts), always, unless it is there already; then, with `factory` (the box ticked), the
    *  newest factory set it reads (#915, factory-content.ts), unless it holds that one already. `fontImage`: this
    *  site's font, installed only when it is the one the firmware names */
-  const installAfter = async (fontImage: Uint8Array | null, factory: boolean): Promise<void> => {
+  const installAfter = async (fontImage: Uint8Array | null, factory: boolean, expectedFont?: number): Promise<void> => {
     const up = await access();
     let dev = null;
     for (let t = 0; t < 10 && !dev; t++) {
@@ -711,6 +708,8 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       up.check?.();
       const ask = linkAsk(dev.link);
       const info = parseInfo(await ask(helloFrame(), (p) => p?.cmd === CMD.info, 800, 3));
+      if (expectedFont !== undefined && info?.font?.id !== expectedFont)
+        throw new Error('Firmware installed, but the FM-1 did not confirm the expected screen font. No font or factory sounds were written.');
       if (!info) return log('this firmware did not say what it holds: nothing more to install');
       if (editorSkips(info)) return log(IGNORED_INSTALL);
       const serial = plan?.target?.serial;   // (among several FM-1s: the one installed on, by its serial when it tells it)
@@ -759,9 +758,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       const r = await fetch(`./firmware/${b.file}?v=${b.sha256}`, { cache: 'no-cache' });
       if (!r.ok) throw new Error('the bundled firmware package could not be loaded');
       const raw = new Uint8Array(await r.arrayBuffer());
-      const sum = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)), (b) => b.toString(16).padStart(2, '0')).join('');
-      if (sum !== b.sha256) throw new Error('the bundled firmware package does not match its checksum');
-      await install(raw, factory, b);
+      await install(raw, factory, b, undefined, b.patchBytes);
       switchNote.hidden = true;
     }, true);
   };
@@ -807,14 +804,22 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     });
 
   // ---- another package
-  const pkgFile = el('input', { type: 'file', accept: '.fwsc' });
+  const pkgFile = el('input', { type: 'file', multiple: true, accept: '.fwsc,.json,.bin' });
   const pkgBtn = el('button', { textContent: 'Install this package' });
   pkgBtn.onclick = () => {
     const factory = factoryBox.checked;
     void run('install package', async () => {
-      const f = pkgFile.files?.[0];
-      if (!f) throw new Error('choose a .fwsc package first');
-      await install(await readFile(f), factory);
+      const files = Array.from(pkgFile.files ?? []);
+      const one = (ext: string): File | undefined => {
+        const matching = files.filter((f) => f.name.toLowerCase().endsWith(ext));
+        if (matching.length > 1) throw new Error(`Choose only one ${ext} file.`);
+        return matching[0];
+      };
+      const f = one('.fwsc'), json = one('.json'), bin = one('.bin');
+      if (!f || (bin && !json)) throw new Error('Choose one .fwsc package. To include its screen font, select its .json and .bin too.');
+      const side = json ? JSON.parse(await json.text()) : undefined;
+      if (typeof side?.font === 'string' && /^[0-9a-f]{8}$/i.test(side.font)) side.font = Number.parseInt(side.font, 16);
+      await install(await readFile(f), factory, side, bin && await readFile(bin));
     }, true);
   };
 
@@ -944,7 +949,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       'details',
       { class: 'card' },
       el('summary', { textContent: 'Install another package' }),
-      el('p', { class: 'muted', textContent: 'A finished .fwsc from tools/build.py (it must carry the update loader).' }),
+      el('p', { class: 'muted', textContent: 'Select the .fwsc package, its .json file and the screen font (.bin) from the same build together. Older packages can also be installed with the .fwsc alone.' }),
       el('div', { class: 'row' }, pkgFile, pkgBtn),
     ),
   );

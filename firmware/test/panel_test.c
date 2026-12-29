@@ -7,6 +7,7 @@
 #define CTL_GESTURES                                        /* (controls.h: the rows' gestures, controls_test.h) */
 #define FB_WATCH
 #define HOST_PANEL_FIXTURES
+#include "../src/mt_api.h"
 #include "ui_preview.c"
 #include "choice_names.h"                           /* (generated: every choice parameter's names, the editor's) */
 
@@ -47,6 +48,7 @@ static void m1_keys_now(uint32_t n, int down)
 #include "../src/pal_ui.c"                          /* the palette's keys and overview (#1196): pal_request, pal_save below */
 #include "../src/held_ui.c"                         /* the held layers (D-1900; MODERN's alone, D-1912) */
 #include "../src/panel.c"
+#include "../src/mt_runtime.h"
 /* the hooks */
 static int presets_stepped, saved, midi_out;
 #ifndef HOST_LED_HOOKS                              /* (statechart_agree.c lights them as main.c does) */
@@ -605,6 +607,8 @@ static uint32_t panel_buttons_at(void)
     return at;
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
+#include "mt_panel_test.h"
+#include "mt_capacity_test.h"
 #include "pal_wait_test.h"                          /* a palette switch waiting: no edits (the owner 2026-12-20) */
 #include "card_ring_test.h"                         /* MODERN under a card, the hold ring, the held step (statechart spike F1..F5) */
 #include "song_test.h"                              /* MODERN's SONG page (the owner's SONG grilling 2026-12-17, D-1980..D-1988) */
@@ -8121,6 +8125,8 @@ int main(void)
     roll_undo_suite();                                  /* (EDIT's SHIFT and ROW, one undo: roll_undo_test.h) */
     roll_clear_suite();                                 /* (the clear's P-locks, the cursor on a load: roll_clear_test.h) */
     tracks_clear_suite();                               /* (SEQ + REC twice on TRACKS: the track in view, D-1948: roll_clear_test.h) */
+    mt_panel_suite();
+    mt_capacity_suite();
     candidate_factory_suite();
     candidate_rec_suite();
     plock_suite();

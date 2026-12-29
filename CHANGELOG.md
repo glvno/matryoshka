@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Tracks on MODERN:** Hold ENV and press a black key to select a track or add a silent one. With playback stopped, hold ENV, turn PRESET to an instrument and release ENV to load it. Choose **None** to keep the music without the instrument. Turn PRESET alone to change the sound on this track, including its effects.
+- **Removing music on MODERN:** ENV + LFO asks to delete the selected track. Hold ENV and tap REC twice to clear the patterns and songs on every track without removing the instruments. Press SEL to confirm or HOME to cancel.
+
 - **FM-1:** Patches with many modules or voices can fit in less memory. Connect the updated FM-1 to see the extra room in the editor.
 
 - **Oracle V** keeps its five voices and default sound. Turn up **Vintage** for drift and differences between voices. Turn **Filter Rev** down to blend from the Ladder to the Multimode filter. You can also set four chord intervals for unison, adjust the pitch bend range and shape how velocity and aftertouch respond.

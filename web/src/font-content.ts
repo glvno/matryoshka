@@ -3,20 +3,29 @@
 // of their own, outside the firmware, and the installer writes them after the firmware, as it does the factory sounds.
 // Until they are there the FM-1 draws every size with its small type and says SCREEN FONT MISSING. A firmware takes only
 // the font it was built with: INFO names its id (protocol.ts Info.font), the image's header carries the same id
-// (tools/gen_font.py writes web/public/firmware/matryoshka-font.bin; the build puts NAME-font.bin beside NAME.fwsc).
+// (tools/gen_font.py writes firmware/src/font_area.bin; the build puts NAME-font.bin beside NAME.fwsc).
 // This module says what to offer on connect and installs an image over the editor link, as tools/m1_link.py
 // font-install does, in the factory region's power-cut-safe order (factory-content.ts).
 import { sectorPages, sectorSum, type Ask } from './factory-content';
+import { crc32 } from './released-factory';
 import { FONT, fontBeginFrame, fontCommitFrame, fontSumFrame, fontWriteFrame, STATUS_TEXT, type Info, type Parsed } from './protocol';
 
 export const FONT_FILE = 'matryoshka-font.bin';
 const SECTOR = 0x1000;
 const FLASH_MS = 2500;
 
-/** the id of the font in a font area image (its header's CRC-32), null when `img` is not one */
+const COMPACT = [0xd0, 0xd1, 0xd2, 0xfc, 0xfd, 0xfe];
+const ORIGINAL = [0x93, 0x94, 0x95, 0x96, ...COMPACT];
+
+/** Validate both released layouts before BEGIN can erase a sector. The CRC starts after the count and length. */
 export function fontId(img: Uint8Array): number | null {
-  if (img.length < 64 || String.fromCharCode(...img.subarray(0, 4)) !== 'MFN1') return null;
-  return new DataView(img.buffer, img.byteOffset, img.byteLength).getUint32(12, true);
+  if (img.length < 64 || String.fromCharCode(...img.subarray(0, 4)) !== 'MFN1' || img[4] !== 1) return null;
+  const v = new DataView(img.buffer, img.byteOffset, img.byteLength);
+  const sectors = img[5] === COMPACT.length ? COMPACT : ORIGINAL;
+  if (img[5] !== sectors.length || Math.ceil(img.length / SECTOR) !== sectors.length || v.getUint32(8, true) !== img.length ||
+      !sectors.every((s, i) => v.getUint16(16 + 2 * i, true) === s)) return null;
+  const id = v.getUint32(12, true);
+  return id === crc32(img.subarray(16)) ? id : null;
 }
 
 /** the screen font this site has for the firmware it installs (`base`: where the firmware package is served), null
@@ -50,6 +59,7 @@ const refused = (what: string, st: number): Error => new Error(`FM-1: ${what}: $
 /** the install (power-cut safe, font_area.c): BEGIN, each sector whose SUM differs written page by page, then COMMIT
  *  with the header. `progress(done, total)` in pages */
 export async function installFont(ask: Ask, img: Uint8Array, progress: (done: number, total: number) => void = () => {}): Promise<void> {
+  if (fontId(img) === null) throw new Error('The screen font is damaged or has an unsupported layout. Nothing was written to the font area.');
   const sectors = Math.ceil(img.length / SECTOR);
   const total = Array.from({ length: sectors }, (_, s) => sectorPages(img, s).length).reduce((a, b) => a + b, 0);
   const acked = (op: number) => (p: Parsed | null): boolean => p?.cmd === 0x40 && p.payload[0] === FONT.cmd && p.payload[1] === op;

@@ -7,5 +7,6 @@
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p build
-${CC:-cc} -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-const-variable -o build/font_area_test firmware/test/font_area_test.c
+${CC:-cc} -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-const-variable -o build/font_area_test \
+    firmware/test/font_area_test.c firmware/test/font_area_raw.c
 build/font_area_test

@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#pragma once
+/* Read-only views over the current patch and one verified factory instrument.
+ * mm and dm map source modules and devices to the result. 255 means absent. */
+typedef struct {
+    const uint8_t *p;
+    unsigned len;
+    uint8_t mm[ENG_MAX_MODULES], dm[DRW_DEVS];
+} mt_input_t;
+
+typedef struct {
+    mt_input_t old, add;
+    unsigned target, steps, out_steps, nmod, ndev;
+    int remove, silent;
+} mt_plan_t;
+
+typedef struct { uint8_t *p; unsigned len, cap; } mt_out_t;
+
+static uint8_t *mt_put(mt_out_t *o, const void *src, unsigned n)
+{
+    if (n > o->cap - o->len)
+        return 0;
+    uint8_t *p = o->p + o->len;
+    if (src)
+        memcpy(p, src, n);
+    else
+        memset(p, 0, n);
+    o->len += n;
+    return p;
+}

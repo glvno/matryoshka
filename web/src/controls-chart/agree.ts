@@ -211,7 +211,8 @@ export const FIELDS = ['page', 'help', 'sr', 'take', 'step', 'clear', 'cursor', 
   'sheld', 'sused', 'shand', 'sdel', 'srec', 'slen', 'srow', 'song', 'spg', 'ssel', 'se1', 'se2', 'once',
   'mpg', 'armed', 'wipe', 'sb', 'palSaved', 'palReq', 'erase', 'replace', 'destination', 'steps', 'target', 'entry', 'pen', 'k1Lock',
   'perf', 'arpUsed', 'perfShown', 'perfSounding', 'arpAvailable', 'trackCount', 'trackMutes',
-  'trackPattern', 'selectedNotes', 'selectedLocks', 'otherHash', 'history', 'targetLocks'] as const;
+  'trackPattern', 'selectedNotes', 'selectedLocks', 'otherHash', 'history', 'targetLocks',
+  'graph', 'pendingInstrument', 'instrument', 'swapNotesHash', 'cannotSeparate', 'fixtureArmed'] as const;
 export type Obs = Record<(typeof FIELDS)[number], number>;
 
 /** what a chart says the firmware shows: the fixture to start from, the data conditions there, the fields a
@@ -225,7 +226,8 @@ export interface AgreeSpec {
   resolve?: (k: Compiled, to: Cfg, before: Obs, effects: string[]) => Cfg; // data-dependent state after this input
   expect: (k: Compiled, c: Cfg) => Partial<Obs>;
   also?: (k: Compiled, c: Cfg, got: Obs, before: Obs, event: string, effects: string[]) => string | null;
-  cats: { name: string; changed: (a: Obs, b: Obs) => boolean; must: string[]; may: string[]; mayIf?: (k: Compiled, c: Cfg) => boolean }[];
+  cats: { name: string; changed: (a: Obs, b: Obs) => boolean; must: string[]; may: string[];
+    mayIf?: (k: Compiled, c: Cfg, a: Obs, b: Obs, event: string) => boolean }[];
   exits: Record<string, (a: Obs, b: Obs) => boolean>;
   loose?: (k: Compiled, c: Cfg, before: Obs) => string[];  // effects with nothing to change in the observed pre-state
   test?: (c: Cfg, k: Compiled) => boolean;                 // the configurations whose transitions this run tests
@@ -327,8 +329,9 @@ export function comparison(k: Compiled, cfgs: Cfg[] | PackedCfgs, spec: AgreeSpe
     if (more) miss('also', more, '');
     for (const cat of spec.cats) {
       const ch = cat.changed(before, got);
-      const must = fx.some((f) => cat.must.includes(f) && !loose?.includes(f)), may = fx.some((f) => cat.must.includes(f) || cat.may.includes(f)) || !!cat.mayIf?.(k, from);
-      if (ch && !may) miss(cat.name, 'unchanged', 'changed');
+      const must = fx.some((f) => cat.must.includes(f) && !loose?.includes(f));
+      if (ch && !fx.some((f) => cat.must.includes(f) || cat.may.includes(f)) && !cat.mayIf?.(k, from, before, got, k.events[n.event]))
+        miss(cat.name, 'unchanged', 'changed');
       if (!ch && must) miss(cat.name, `changed (${fx.join(',')})`, 'unchanged');
     }
     return bad;

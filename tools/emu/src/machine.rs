@@ -20,9 +20,8 @@ pub const FLASH_SIZE: usize = 1 << 20;
 /// and where it lives (#915, firmware/src/factory.c)
 pub static FACTORY_REGION: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(crate::repo::factory);
 pub const FACTORY_BASE: usize = 0xEA000;
-/// The screen font's image (#602, web/public/firmware/matryoshka-font.bin, tools/gen_font.py): the type's larger sizes,
-/// which a device build reads from their own flash sectors (firmware/src/font_area.c)
-pub const FONT_IMAGE: &[u8] = include_bytes!("../../../web/public/firmware/matryoshka-font.bin");
+/// The device reads the larger type from its own flash sectors (firmware/src/font_area.c).
+pub static FONT_IMAGE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(crate::repo::font);
 
 /// The flash offset of each 4 KiB sector of the font image, from its header (font_area.c: the sector count u8 at 5, then
 /// from 16 a u16 per sector, the flash sector number)
@@ -32,7 +31,7 @@ pub fn font_sectors(img: &[u8]) -> Vec<usize> {
 
 /// `f` with the font image in its sectors, as the installer writes it
 pub fn put_font(f: &mut [u8]) {
-    for (s, at) in font_sectors(FONT_IMAGE).into_iter().enumerate() {
+    for (s, at) in font_sectors(&FONT_IMAGE).into_iter().enumerate() {
         let part = &FONT_IMAGE[s * 0x1000..((s + 1) * 0x1000).min(FONT_IMAGE.len())];
         f[at..at + part.len()].copy_from_slice(part);
     }

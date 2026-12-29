@@ -144,7 +144,7 @@ configurations). Each chart therefore has the core buttons (SEQ REC SEL HOME ENV
 | `play` | PLAY, FX, ARP |
 | `tempo` | GLO, PLAY, ARP |
 | `layers` | FX, LFO, EDIT, GLO, SAVE, ARP |
-| `keys` | FX, LFO, SAVE, ARP, PLAY |
+| `keys` | FX, LFO, GLO, SAVE, ARP, PLAY |
 | `verbs` | SAVE, PLAY |
 | `history` | EDIT, PLAY, FX, SAVE |
 

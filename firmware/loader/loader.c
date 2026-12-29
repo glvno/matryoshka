@@ -3,7 +3,7 @@
 /* Felucca update loader (device side). Runs from RAM, started by the SPL from
  * an update record, with interrupts off: USB is polled from the main loop.
  * It is a USB-MIDI device "Felucca Update" (1209:0002) that answers the
- * M-UPGRADE update protocol as "ota-FM-1_700" (hosts look for "ota-"), and
+ * M-UPGRADE update protocol as "ota-FM-1_701" (expanded app only), and
  * writes the app area only (ldr_core.c). The UBOOT soft key works here too.
  * Single compilation unit. */
 #include <stdint.h>
@@ -12,13 +12,13 @@
 #define FELUCCA_OTA 1
 #define FELUCCA_OTA_DRYRUN 0
 #define FELUCCA_USB_PID 0x0002
-#define FELUCCA_ID "ota-FM-1_700"
+#define FELUCCA_ID "ota-FM-1_701"
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #include "fm1_time.h"
 #include "fm1_sys.h"
-/* the loader may write the app area and erase update records; never the head, nor Felucca's store
- * [0x97000, 0xE0000) (user data, never a record: ldr_core.c) */
-#define FL_RANGE_OK(off, n) (FL_IN(off, n, 0x4000u, 0x97000u) || FL_IN(off, n, 0xE0000u, 0xFC000u))
+/* Outside the app only the two update CRC words may be programmed, never a sector erase. */
+#define FL_RANGE_OK(off, n) (FL_IN(off, n, 0x4000u, FL_DATA_LO) || \
+                             ((n) == 2u && ((off) == 0xE4F00u || (off) == 0xE8F00u)))
 #include "fm1_flash.h"
 #include "../src/libc.c"
 #include "../src/usb.c"
@@ -74,6 +74,7 @@ static void ldr_record_clear(void)
 }
 static void ldr_progress(uint32_t done, uint32_t total) { (void)done; (void)total; ldr_poll(); }
 #include "ldr_core.c"
+_Static_assert(LDR_APP_HI == FL_DATA_LO, "loader and app disagree on the bank boundary");
 
 extern uint32_t _bss_start[], _bss_end[];
 
