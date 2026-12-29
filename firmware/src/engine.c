@@ -1248,6 +1248,16 @@ typedef struct { int32_t off, step; uint8_t mod, par, left; } ramp_t;   /* (12 b
                                                                           * ENG_RAMP_BLOCKS blocks at most) */
 static ramp_t ramp[ENG_RAMPS];
 static volatile uint8_t ramp_any;
+/* Rebuilt by the audio interrupt before either lane renders. A preset change
+ * must not invalidate the cached parameters of every other instrument. */
+static uint32_t ramp_mod[(ENG_MAX_MODULES + 31u) / 32u] ENG_POOL;
+static inline int ramping(const node_t *nd)
+{
+    if (!ENG_RARELY(ramp_any))
+        return 0;
+    uint32_t m = (uint32_t)(nd - E.node);
+    return (ramp_mod[m >> 5] >> (m & 31u)) & 1u;
+}
 static int32_t ramp_buf[2][MAX_PAR];       /* (one per lane, #271) */
 static void toggles_sync(void);
 static volatile uint32_t clk_ticks;   /* MIDI clock ticks (eng_clock_tick, the main loop) */
@@ -5435,17 +5445,24 @@ static void ramp_start(uint32_t k, int32_t m, int32_t j, int32_t from, int32_t t
     r->left = ENG_RAMP_BLOCKS;
     ramp_any = 1;                                   /* (after the fields: a block between them sees the ramp or not at all) */
 }
+static inline void ramp_mark(uint32_t m)
+{
+    ramp_mod[m >> 5] |= 1u << (m & 31u);
+}
 /* once a block: every pending ramp one step nearer to zero; a preset load's glides the same, and its dip one block on */
 ENG_RARE ENG_SMALL void ramp_tick(void)
 {
     uint32_t k, any = 0, glide = 0;
+    for (k = 0; k < sizeof ramp_mod / sizeof *ramp_mod; k++)
+        ramp_mod[k] = 0;
     for (k = 0; k < ENG_RAMPS; k++) {
         ramp_t *r = &ramp[k];
         if (!r->left)
             continue;
-        if (--r->left)
+        if (--r->left) {
             r->off -= r->step;
-        else
+            ramp_mark(r->mod);
+        } else
             r->off = 0;
         any |= (uint32_t)r->left;
     }
@@ -5453,9 +5470,10 @@ ENG_RARE ENG_SMALL void ramp_tick(void)
         ramp_t *r = &gl.a->r[k];
         if (!r->left)
             continue;
-        if (--r->left)
+        if (--r->left) {
             r->off -= r->step;
-        else
+            ramp_mark(r->mod);
+        } else
             r->off = 0;
         glide |= (uint32_t)r->left;
     }
@@ -5483,6 +5501,8 @@ ENG_RARE ENG_SMALL void ramp_tick(void)
         gl.g1 = GL_GAIN(gl.pos);
         gl.on = 1;
     }
+    for (k = 0; k < gl.nh; k++)
+        ramp_mark(gl.a->h[k].mod);
     ramp_any = (uint8_t)(any || gl.n || gl.nh || gl.dir || gl.lock);
 }
 /* the base values with the P-locks on node nd (#524, engine.ts applyCv: a lock in place of the normal value): a copy of
@@ -11509,7 +11529,7 @@ static int input_unused(uint32_t m, uint32_t j, uint32_t v)
     if (m == NO_READER)
         return 0;
     rd = &E.node[m - 1u];
-    if (rd->bypass || rd->cvp || rd->side || rd->locked || ramp_any || (rd->morph && E.morph > 0))
+    if (rd->bypass || rd->cvp || rd->side || rd->locked || ramping(rd) || (rd->morph && E.morph > 0))
         return 0;
     if (rd->type == T_MIXER)
         return rd->par[MIXER_P_L1 + j - MIXER_I_IN1] == 0;
@@ -18505,7 +18525,7 @@ static __attribute__((noinline)) void apply_cv_new(const node_t *nd, inst_t *it,
     const int32_t *par = nd->par, *parb = par + d->npar;   /* (the node's and the instance's slots, kept in registers; PARB) */
     int32_t *eff = it->eff;
     int base = 1;                                /* par is the module's own values, nothing on top of them */
-    if (ENG_RARELY(ramp_any)) {                  /* a knob's click or a learned control's move still on its way (#405, #1067) */
+    if (ENG_RARELY(ramping(nd))) {
         par = ramp_base(nd, par, d->npar, IT_LANE(nd, it));
         base = 0;
     }
@@ -18583,7 +18603,7 @@ static __attribute__((noinline)) void apply_cv_new(const node_t *nd, inst_t *it,
  * ramps leave effok clear; a plain base and its fixed flaws survive together. */
 HOT int apply_cv(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, int32_t *means)
 {
-    if (it->effok && !ramp_any && !nd->locked && !(nd->morph && E.morph > 0))
+    if (it->effok && !ramping(nd) && !nd->locked && !(nd->morph && E.morph > 0))
         return 0;
     apply_cv_new(nd, it, n, prev, means);
     return 1;
@@ -20743,7 +20763,7 @@ static void sch_lane(uint32_t l, uint32_t n)
                 /* An unmodulated copy already has its effective values, including
                  * part flaws. Keep timed copies on the full instrumentation path. */
                 if (!(x & (SCH_SUM | SCH_SPECIAL)) && it->effok && !nd->bypass && !nd->locked &&
-                    !ramp_any && !(nd->morph && E.morph > 0) && !ENG_ITEM_TIMED()) {
+                    !ramping(nd) && !(nd->morph && E.morph > 0) && !ENG_ITEM_TIMED()) {
                     c.nd = nd;
                     c.it = it;
                     if (!ENG_WORST && !ENG_AOT && nd->reuse)
