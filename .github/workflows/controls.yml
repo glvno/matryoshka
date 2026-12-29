@@ -154,6 +154,7 @@ jobs:
           name: controls-panel
       - name: Check the chart at three held
         if: matrix.check
+        working-directory: web
         run: |
           # Check STEPS + TRACKS together in the base job. The full join enforces reach across pages.
           case "$CHART" in

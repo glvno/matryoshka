@@ -7,10 +7,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { compare, GAP, observation, parseFacts, startOf, type Node, type Obs } from '../../src/controls-chart/agree.ts';
-import { compile, possible, step } from '../../src/controls-chart/format.ts';
+import { possible, step } from '../../src/controls-chart/format.ts';
 import { RUNS } from '../../src/controls-chart/modern/modern.ts';
 import { chartNamed } from './charts.ts';
-import { buildHarness } from './harness.ts';
+import { buildHarness, compilePanel } from './harness.ts';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const args = process.argv.slice(2);
@@ -42,9 +42,18 @@ record(['mini'], 'steps-drum', `press SEQ, ${clear}, release REC, ${clear}`,
   `press SEQ, ${clear}, release REC, press ENV, release ENV, ${clear}`);
 record(['S2/tempo'], 'tracks-multi', `press SEQ, turn ALGO, turn K4, turn SELECT, ${clear}`,
   'press GLO, turn SELECT, release GLO, turn ALGO, press ENV, down B1, turn K4');
-record(['S1/keys', 'S1/layers'], 'steps-drum',
+const drumKeys = [
   'press LFO, down W2, release LFO, down W1, turn K1, turn K1, up W2',
-  'press SEQ, press OCT+, press REC, release REC, press OCT-, release OCT-, press FX, release FX');
+  'press SEQ, press OCT+, press REC, release REC, press OCT-, release OCT-, press FX, release FX',
+];
+record(['S1/layers'], 'steps-drum', ...drumKeys);
+record(['S1/keys'], 'steps-drum', ...drumKeys,
+  // The ENV deadline must fire without advancing the sequencer's latched fill.
+  'press PLAY, release PLAY, press SEL, press GLO, down W1, release SEL, press PLAY, after keysTapB, up W1, press FX, release FX, after glo2s, release PLAY, press FX, release FX, press ENV, after tapENV');
+// Let go of the last pager under DELETE TRACK or CLEAR MUSIC, or consume a locked pager.
+const pageSel = 'press FX, press SEL, press OCT+, release OCT+, release FX, press ENV';
+record(['S1/keys'], 'steps-roll', `${pageSel}, press LFO, release SEL`, `${pageSel}, ${clear}, release SEL, release REC`);
+record(['S1/history'], 'steps-drum-run', `${pageSel}, press PLAY, release PLAY, ${clear}, release REC, release SEL`);
 record(['S1/layers'], 'steps-roll',
   'press FX, press HOME, release HOME, press HOME, release HOME, release FX',
   'press SEL, down W1, release SEL, up W1, press FX, press HOME, release HOME, press HOME, release HOME, release FX',
@@ -101,6 +110,7 @@ record(['S1+S5+S6/history'], 'steprec-live',
   swapAfter(`press HOME, release HOME, press PLAY, release PLAY, ${disarm}`),
   `press HOME, release HOME, press SAVE, press EDIT, release SAVE, ${lockEdit}, press PLAY, release PLAY, ${swap}`);
 record(['S1+S5+S6/layers'], 'steprec-drum',
+  'press FX, press SAVE, press OCT+, release OCT+, release FX, press HOME, release HOME, release SAVE, press REC, release REC, press ENV, press LFO',
   endAndSwap(fxEdit), endAndSwap('press EDIT'), fxDisarm, swapAfter(`press HOME, release HOME, ${disarm}`),
   swapAfter(`${fxSel}, ${selected('W1')}`),
   swapAfter(`${fxSelLfo}, press REC, release REC, down W1, release SEL, press GLO, up W1, press REC, release GLO, down B1, release REC, press EDIT, up B1`),
@@ -136,9 +146,8 @@ if (!targets.length) throw new Error(`No controls runs for chart ${values.chart 
 
 function replay(bin: string, { name, fixture, key, paths }: typeof targets[number]) {
   const { chart, spec } = chartNamed(name, fixture);
-  const k = compile({ ...chart, maxHeld: 3 }, spec.settings);
+  const k = compilePanel(chart, spec, 3);
   if (k.errors.length) throw new Error(`${key}: ${k.errors.join('; ')}`);
-  Object.assign(k.env, spec.env);
   const start = startOf(k, spec), cfgs = [start], nodes: Node[] = [];
   const cases = paths ? [...paths] : [];
   if (!paths || values.representative) {
