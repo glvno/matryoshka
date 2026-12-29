@@ -50,6 +50,10 @@ export function tracks(a: Alphabet): Slice {
     on: [
       ...(a.knobs.includes('ALGO') ? [{ on: 'turn ALGO', from: ['p0'], if: fires('knobs.track_walk', 'turn ALGO'), to: 'p1' }] : []),
       ...(a.knobs.includes('SELECT') ? [{ on: 'turn SELECT', from: ['p1'], if: fires('knobs.track_pick', 'turn SELECT'), to: 'p0' }] : []),
+      // ENV + black returns to the first four rows, even on the current track.
+      ...a.keys.filter(k => k.keyClass === 'black').map(({ id }) => ({
+        on: `down ${id}`, from: ['p1'], if: and('!#cond.take', fires('keys.track_key', `down ${id}`)), to: 'p0',
+      })),
     ] satisfies Transition[],
   };
   /** CLEAR ALL armed (menu_armed = MR_CLEAR_ALL): on, on.2 (turned again: armed anew, its own 5 s) */

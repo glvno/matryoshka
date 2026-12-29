@@ -38,7 +38,8 @@ record(['S3/keys'], 'device', `${lockedEnv}, press LFO, release LFO, press HOME,
   `${lockedEnv}, ${clear}, release REC, press HOME, release HOME`);
 record(['mini'], 'steps-drum', `press SEQ, ${clear}, release REC, ${clear}`,
   `press SEQ, ${clear}, release REC, press ENV, release ENV, ${clear}`);
-record(['S2/tempo'], 'tracks-multi', `press SEQ, turn ALGO, turn K4, turn SELECT, ${clear}`);
+record(['S2/tempo'], 'tracks-multi', `press SEQ, turn ALGO, turn K4, turn SELECT, ${clear}`,
+  'press GLO, turn SELECT, release GLO, turn ALGO, press ENV, down B1, turn K4');
 record(['S1/keys', 'S1/layers'], 'steps-drum',
   'press LFO, down W2, release LFO, down W1, turn K1, turn K1, up W2',
   'press SEQ, press OCT+, press REC, release REC, press OCT-, release OCT-, press FX, release FX');
