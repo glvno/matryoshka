@@ -260,8 +260,8 @@
 //                                                    hash 0 all tracks, else Steps module index + 1. Op 3 is retired.
 //   66 PALETTE_NOW  version u8 (1), cur u8, next u8 (0xFF none), flags u8 (bit0 edited), seq u16, then 8 × {state u8 (0
 //                                                    empty, 1 ok, 2 missing), slot u8, pattern u8, hash u16 (the entry's
-//                                                    CRC-16), len u16 (the slot's binary now), name[20]}: the answer to GET,
-//                                                    and unasked after any change once the editor sent GET
+//                                                    CRC-16), len u16 (the slot's binary now), name[20]}, optional u8
+//                                                    multitrack sound mask (bit i: position i). GET and changes after GET.
 //   67 PALETTE_ENTRY  pos u8, then the ENTRY bytes (none: empty)   the answer to ENTRY_GET
 //   68 FONT_SUM  sector u8, ok u8, CRC-16 u16          the CRC-16 of a sector of the font area (#602): the install skips one
 //                                                    that holds its bytes already
@@ -1409,7 +1409,7 @@ export interface PaletteScene { name: string; atOnce: boolean }
 export interface PaletteEntry { slot: number; pattern: number; name: string; devices: PaletteDevice[]; tempo?: number; scene?: PaletteScene }
 /** a position as PALETTE_NOW lists it: 0 empty, 1 ok, 2 missing; hash: CRC-16 of the entry's bytes; len: the slot's
  *  binary length now (0 when missing or empty), for D-605 matching */
-export interface PalettePos { state: 0 | 1 | 2; slot: number; pattern: number; hash: number; len: number; name: string }
+export interface PalettePos { state: 0 | 1 | 2; slot: number; pattern: number; hash: number; len: number; name: string; multitrack?: boolean }
 /** PALETTE_NOW: the position playing and the one waiting for the bar line (null none), the running patch edited, the
  *  record's sequence number, the 8 positions */
 export interface PaletteNow { version: number; cur: number | null; next: number | null; edited: boolean; seq: number; positions: PalettePos[] }
@@ -1482,11 +1482,14 @@ export const paletteNameFrame = (name: string): Uint8Array => frame(PALETTE.cmd,
 
 /** a PALETTE_NOW payload, null when short or of another version */
 export function parsePaletteNow(p: number[]): PaletteNow | null {
-  if (p.length < 6 + PALETTE_SIZE * 27 || p[0] !== 1) return null;
+  const end = 6 + PALETTE_SIZE * 27;
+  if (p.length < end || p[0] !== 1) return null;
+  const multi = p[end] ?? 0;
   const positions: PalettePos[] = [];
   for (let i = 0; i < PALETTE_SIZE; i++) {
     const at = 6 + i * 27;
     positions.push({ state: (p[at] <= 2 ? p[at] : 0) as 0 | 1 | 2, slot: p[at + 1], pattern: p[at + 2], hash: p[at + 3] | (p[at + 4] << 8), len: p[at + 5] | (p[at + 6] << 8), name: readName(p, at + 7, NAME_BYTES) });
+    if (multi & (1 << i)) positions[i].multitrack = true;
   }
   const pos = (v: number): number | null => (v < PALETTE_SIZE ? v : null);
   return { version: p[0], cur: pos(p[1]), next: pos(p[2]), edited: !!(p[3] & 1), seq: p[4] | (p[5] << 8), positions };

@@ -101,7 +101,7 @@ interface Exports {
   fm1w_layout?(): number; fm1w_set_layout?(l: number): void;
   /** (absent from a wasm built before #1196) the palette the copy shows: 8 x 24 bytes {state, slot, pattern, flags,
    * name[20]} at fm1w_palette_buf (flags, #1481: bit 0 a scene, bit 1 it lands at once, bit 2 it is of the patch the page
-   * plays), taken with the position playing and the one waiting (0xFF none) */
+   * plays, bit 3 a multitrack sound), taken with the position playing and the one waiting (0xFF none) */
   fm1w_palette_buf?(): number; fm1w_palette?(cur: number, next: number): void;
   /** (absent from a wasm built before D-942's preset names) each position's first preset name, a scene's name: 8 x 16
    *  bytes */
@@ -237,7 +237,7 @@ export class Fm1Ui {
    *  pattern, name, preset: the entry's first device preset's name, '' none (D-942); a scene (#1481): its name there,
    *  when it lands and whether it is of the patch the page plays}, the one playing and the one waiting (null none); a
    *  wasm built before it ignores it */
-  palette(positions: readonly { state: number; slot: number; pattern: number; name: string; preset?: string; scene?: { atOnce: boolean; here: boolean } }[], cur: number | null, next: number | null): void {
+  palette(positions: readonly { state: number; slot: number; pattern: number; name: string; preset?: string; multitrack?: boolean; scene?: { atOnce: boolean; here: boolean } }[], cur: number | null, next: number | null): void {
     const at = this.x.fm1w_palette_buf?.();
     if (at === undefined || !this.x.fm1w_palette) return;
     const buf = new Uint8Array(this.x.memory.buffer, at, 8 * 24);
@@ -246,7 +246,7 @@ export class Fm1Ui {
     buf.fill(0);
     pbuf?.fill(0);
     positions.slice(0, 8).forEach((p, i) => {
-      const flags = p.scene ? 1 | (p.scene.atOnce ? 2 : 0) | (p.scene.here ? 4 : 0) : 0;
+      const flags = p.scene ? 1 | (p.scene.atOnce ? 2 : 0) | (p.scene.here ? 4 : 0) : p.multitrack ? 8 : 0;
       buf.set([p.state, p.slot, p.pattern, flags], i * 24);
       for (let k = 0; k < 20 && k < p.name.length; k++) buf[i * 24 + 4 + k] = p.name.charCodeAt(k) & 0x7f;
       const pre = p.preset ?? '';

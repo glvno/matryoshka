@@ -307,6 +307,8 @@ static uint32_t pal_scene_names(const uint8_t *e, uint32_t n, uint32_t mk, uint8
     (void)mk;
     return w + n - (PAL_FIXED + 10u + e[PAL_FIXED + 9u]);
 }
+#define FM1_LAYOUT 1
+static uint8_t mt_multi[(M1_SLOTS + 7u) / 8u];
 #include "../src/palette.c"
 /* main.c's: bank_buf past the glide area, 0 while a palette switch holds it (or a test says it is held) */
 static uint8_t stage_held;
@@ -377,6 +379,15 @@ int main(void)
               now_pos(0, 2)[4] == 0x9Bu && now_pos(0, 2)[5] == (2758u & 255u) && now_pos(0, 2)[6] == 2758u >> 8 &&
               !memcmp(now_pos(0, 2) + 7, "MONOLITH D", 10) && now_pos(0, 0)[0] == PAL_EMPTY && now_pos(0, 0)[3] == 0u);
     }
+    /* A slot replaced under the same name and length can change its track count.
+     * Tell the copy which position should show the patch, not the first preset. */
+    mt_multi[0] = 1u;
+    ntx = 0;
+    pal_bank_changed();
+    CHECK(ntx == 1 && tx_cmd[0] == R_PALETTE_NOW && tx_len[0] == 223u && tx[0][222] == (1u << 2));
+    mt_multi[0] = 0;
+    pal_bank_changed();
+    CHECK(ntx == 2 && tx_len[1] == 222u);
     /* PUT answers ACK, then PALETTE_NOW; a slot that does not hold the name: MISSING; malformed: RANGE */
     put_entry(5, V2, sizeof V2);
     CHECK(ntx == 2u && acked(0, 5, S_OK, 0) && tx_cmd[1] == R_PALETTE_NOW && now_pos(1, 5)[0] == PAL_OK &&

@@ -890,7 +890,7 @@ A saved copy of the learner's patch kept by the tutorial, so work replaced by a 
 
 ### Verb
 
-In the MODERN controls layout, a button held with a key: it acts on that key's thing on the page on screen. For example, hold FX to switch a device, REC to arm a track or PLAY to mute one ([D-2050](device-ui.md#D-2050), [D-2051](device-ui.md#D-2051)). Hold ENV and press a black key to choose or add a track ([D-2068](device-ui.md#D-2068)).
+In the MODERN controls layout, a button held with a key: the button chooses the action and the key chooses what it affects. For example, hold FX to switch an effect, REC to arm a track or PLAY to mute one ([D-2050](device-ui.md#D-2050), [D-2077](device-ui.md#D-2077)). Hold ENV and press a black key to choose or add a track ([D-2068](device-ui.md#D-2068)).
 
 ### Version map
 

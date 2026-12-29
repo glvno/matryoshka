@@ -52,6 +52,15 @@ export function writeFxPanelFixtures(out: URL): void {
     write('fx-layers', p);
   }
   {
+    const p = newPatch(DEFS);
+    instrument(p, 'Monolith D', 300);
+    // Identical instrument types still have independent key inputs.
+    const b = instrument(p, 'Monolith D', 900), out = p.modules.find((m) => m.type === 'output')!;
+    p.cables = p.cables.filter((c) => !(c.to.module === out.id && c.to.port === 'r'));
+    connect(p, DEFS, { module: b.outputs[0].module, port: b.outputs[0].port }, { module: out.id, port: 'r' });
+    write('play-targets', p);
+  }
+  {
     // fx-empty: Monolith D with an empty drawer, no Output drawer
     const p = newPatch(DEFS);
     addDrawer(p, instrument(p, 'Monolith D', 300).id);

@@ -900,8 +900,8 @@ static int mt_mix_track(uint32_t k)
 
 static int mt_device(int n)
 {
-    uint8_t list[PG_DEVS];
-    return (uint32_t)n < mt_list(list) ? list[n] : -1;
+    uint8_t list[PG_DEVS + 1u];
+    return (uint32_t)n < mt_list(list) && list[n] < pg_ndev ? list[n] : -1;
 }
 
 /* A preset belongs to an instrument, never the Steps frame or an effect. Prefer the
@@ -3541,7 +3541,7 @@ static int fx_focus_effect(void)
 {
     return (page == 0u || page == PAGE_ENV) && pg_cur_dev < pg_ndev && fx_drawer_at(pg_dev[pg_cur_dev].bin) != UINT32_MAX;
 }
-/* MODERN: FX + Main's black key holds a gate, not a bypass. Installed Sallen 20 and Canvas wire the EDIT
+/* MODERN: the performance panel can hold a gate. Installed Sallen 20 and Canvas wire the EDIT
  * output (older copies: FX). Follow the cable, never a button's Toggle, page list or switched state. The
  * label names the signal on the key strip; it does not decide what the key does. Returns its signal bit. */
 static uint32_t dev_gate_label(uint32_t d, char *out)
@@ -3580,14 +3580,14 @@ static int dev_gate_down(uint32_t d, uint32_t n)
 }
 static void dev_gate_up(uint32_t n)
 {
-    if (dev_gate_bit && (n == dev_gate_key || n == 27u)) {   /* release the key or FX, in either order */
+    if (dev_gate_bit && (n == dev_gate_key || n == 27u)) {   /* release the key or ARP, in either order */
         if (dev_gate_gen == pages_gen())
             eng_buttons(eng_buttons_get() & ~(uint32_t)dev_gate_bit);
         dev_gate_bit = 0;
     }
 }
 
-/* MODERN switches these processors directly by device number, even without a Toggle in the patch. */
+/* MODERN's performance panel switches these processors, even without a Toggle in the patch. */
 static int dev_processor_on(uint32_t d)
 {
     int m = pg_dev[d].module, t = m < 0 ? -1 : eng_type((uint32_t)m);
@@ -3603,16 +3603,11 @@ static int dev_processor_on(uint32_t d)
  * module m of an effect type (DEF_EFFECT: the editor's isEffect, what fits a drawer; no helpers, its ⏻ is its bypass);
  * FX_SEL_TOGGLE when it is several modules all of effect types: the binary lists no targets for it, so the FM-1 cannot
  * tell which members its ⏻ switches (a member switched off by hand stays off, an effect's helpers play on). UINT32_MAX
- * none: an instrument, any other device, a bus page of no stage. The page's own, so it never asks pages_ensure */
-static uint32_t fx_sel_effect(void)
+ * none: an instrument, any other device, a bus page of no stage. Pass the shortcut's first page or 0 for the page in focus. */
+static uint32_t fx_sel_at(uint32_t d, const ppage_t *pg)
 {
-    const ppage_t *pg;
     const uint8_t *t;
-    uint32_t e, bin, k, j, n, d = pg_cur_dev, rack = 0;
-    if (page != 0u || d >= pg_ndev)
-        return UINT32_MAX;
-    if (ctl_modern && dev_processor_on(d) >= 0)
-        return FX_SEL_MODULE | (uint32_t)pg_dev[d].module;
+    uint32_t e, bin, k, j, n, rack = 0;
     bin = pg_dev[d].bin;
     for (e = 0; e < eng_fx_count(); e++) {         /* (formats 55..65: every stage is the Output drawer's) */
         if (eng_fx_device(e) != bin)
@@ -3620,7 +3615,8 @@ static uint32_t fx_sel_effect(void)
         if (eng_format() >= 66u)
             return fx_drawer_at(bin) != UINT32_MAX || !mset_any(env_listeners(d)) ? e : UINT32_MAX;
         rack = 1;
-        pg = pages_now();
+        if (!pg)
+            pg = pages_now();
         for (n = eng_fx_targets(e, &t), k = 0; pg && k < pg->nrows; k++)
             for (j = 0; j < n; j++)
                 if (pg->mod[k] == t[j])
@@ -3634,6 +3630,78 @@ static uint32_t fx_sel_effect(void)
         ;
     return pg_dev[d].nmem && k == pg_dev[d].nmem ? FX_SEL_TOGGLE : UINT32_MAX;
 }
+static uint32_t fx_sel_effect(void)
+{
+    if (page != 0u || pg_cur_dev >= pg_ndev)
+        return UINT32_MAX;
+    /* Processor pages still show OFF. Their switches live under ARP, not in the FX list. */
+    if (ctl_modern && dev_processor_on(pg_cur_dev) >= 0)
+        return FX_SEL_MODULE | (uint32_t)pg_dev[pg_cur_dev].module;
+    return fx_sel_at(pg_cur_dev, 0);
+}
+static int fx_switchable(uint32_t e)
+{
+    return e != FX_SEL_TOGGLE && ((e & FX_SEL_MODULE) || eng_fx_targets(e, 0));
+}
+
+#ifdef MT_CONTROLS
+/* Main -> Steps -> Harmony -> Arp -> instrument is one keyboard destination.
+ * Ignore processors fed by this track only when comparing destinations. Keep
+ * upstream processors, other inputs and the full mask used by dev_arm. */
+static eng_mset_t mt_play_path(uint32_t d)
+{
+    eng_mset_t a = env_listeners(d);
+    int t = seq_module();
+    if (mset_has(a, (uint32_t)t))
+        for (uint32_t m = 0; m < (uint32_t)eng_nmodules(); m++)
+            if (mset_has(a, m) && (eng_type(m) == T_ARP || eng_type(m) == T_HARM)
+                && mset_has(eng_arms(m), (uint32_t)t))
+                mset_flip(&a, m);
+    return a;
+}
+
+/* Keep SELECT's order, never its focus or the current arm/bypass state.
+ * FX uses the same first page as dev_key. SEL skips the Steps frame, not
+ * a kit with Steps inside it. Keep just the first card for each key path. */
+static int mt_play_device(int k, int fx)
+{
+    uint8_t list[PG_DEVS + 1u];
+    uint32_t n = mt_list(list), count = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t d = list[i];
+        if (d >= pg_ndev)
+            continue;
+        if (fx) {
+            uint32_t e = fx_sel_at(d, &pg_page[pg_dev[d].pg0]);
+            if (e == UINT32_MAX || !fx_switchable(e))
+                continue;
+        } else {
+            if (pages_frame(d, 0))
+                continue;
+            eng_mset_t a = mt_play_path(d);
+            if (!mset_any(a))
+                continue;
+            uint32_t j = 0;
+            while (j < count && !mset_eq(a, mt_play_path(list[j])))
+                j++;
+            if (j < count)
+                continue;
+        }
+        if (count == (uint32_t)k)
+            return (int)d;
+        list[count++] = (uint8_t)d;
+    }
+    return -1;
+}
+
+static int mt_play_on(uint32_t d, int fx)
+{
+    if (!fx)
+        return env_armed(d);
+    uint32_t e = fx_sel_at(d, &pg_page[pg_dev[d].pg0]);
+    return e & FX_SEL_MODULE ? !eng_bypass(e & 0xFFu) : eng_fx_on(e);
+}
+#endif
 /* the effect SEL switches on the page in focus is off (#1323: the header says NAME OFF, dim): a rack effect by
  * its on/off, a canvas effect module by its bypass; an effect of no runtime targets and a canvas device of several effect
  * modules (a Toggle switches them, fx_sel_switch) when every effect module of the device is bypassed. 0: on, or no effect */
@@ -5223,7 +5291,7 @@ static __attribute__((noinline)) void fx_sel_switch(uint32_t e)   /* (not inline
     char m[32];
     uint32_t mod = e & 0xFFu;
     int on = e & FX_SEL_MODULE ? eng_bypass(mod) : !eng_fx_on(e);
-    if (e == FX_SEL_TOGGLE || (!(e & FX_SEL_MODULE) && !eng_fx_targets(e, 0))) {
+    if (!fx_switchable(e)) {
         ui_msg(MSG_FX_TOGGLE_ONLY, 1200);
         return;
     }

@@ -1,80 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
-/* Installed sounds, not rebuilt fixtures: a numbered device must still reach the factory signal or processor. */
-static uint32_t fxc_dev(int type, int single);
-
-/* Read the FX sidebar, including its OCT banks. Device numbers are local to the track. */
-static uint32_t candidate_fx_key(const char *label)
-{
-    char s[24];
-    later(HL_VIEW_MS + 100u);
-    for (uint32_t base = 0; base < pg_ndev && base < 32u && hl_b == HL_FX; base += 8u) {
-        if (base)
-            tap(BTN_OCT_UP);
-        for (int i = 0; i < 8; i++)
-            if (hl_label("on/off", 0, 0, (uint32_t)i, s) != KM_NONE && !strcmp(s, label))
-                return ct_black(i);
-    }
-    return 27u;
-}
-
-static int candidate_gate(const char *name, const char *label, int fx_first)
-{
-    uint32_t key, gate = 1u << (FM1_O_EDIT - FM1_O_FX), before, home;
-    int ok;
-    if (ct_load_factory(name))
-        return 0;
-    before = eng_buttons_get();
-    home = pg_cur_dev;
-    ct_down(BTN_EDIT);
-    ok = !(eng_buttons_get() & gate);
-    ct_up(BTN_EDIT);
-    ct_down(BTN_ACC);
-    if ((key = candidate_fx_key(label)) >= 27u) {
-        ct_up(BTN_ACC);
-        return 0;
-    }
-    ct_key(key, 1);
-    later(700);
-    ok &= eng_buttons_get() == (before | gate) && !key_sounding;
-    if (fx_first) {
-        ct_up(BTN_ACC);
-        ok &= eng_buttons_get() == before;
-        ct_key(key, 0);
-    } else {
-        ct_key(key, 0);
-        ok &= eng_buttons_get() == before;
-        ct_up(BTN_ACC);
-    }
-    return ok && pg_cur_dev == home && !page && eng_buttons_get() == before;
-}
-
-static int candidate_processor(const char *name, int type)
-{
-    uint32_t d, home, m, k, i, at;
-    int off, ok;
-    if (ct_load_factory(name) || (d = fxc_dev(type, 1)) >= pg_ndev)
-        return 0;
-    home = pg_cur_dev;
-    m = (uint32_t)pg_dev[d].module;
-    off = eng_bypass(m);
-    char label[24];
-    caps(label, pg_dev[d].name, pg_dev[d].nlen, 14u);
-    ct_down(BTN_ACC);
-    if ((k = candidate_fx_key(label)) >= 27u) {
-        ct_up(BTN_ACC);
-        return 0;
-    }
-    ct_key(k, 1);
-    ct_key(k, 0);
-    ct_up(BTN_ACC);
-    ok = eng_bypass(m) != off && !key_sounding && !page && pg_cur_dev == home;
-    /* SAVE takes the running binary, not a transient switch in the engine. */
-    for (i = 0, at = eng_records_at(pv_bin, pv_len); i < m; i++)
-        at += eng_rec_size(pv_bin, at);
-    return ok && (pv_bin[at] >> 7) != off;
-}
-
+/* Installed sounds: performance switches belong to ARP, not to the effects list. */
 static void performance_suite(void)
 {
     int ok = ct_performance(HS_DRUM);
@@ -116,20 +42,16 @@ static void performance_suite(void)
 #ifdef MT_CONTROLS
     tap(BTN_HOME);
     ct_down(BTN_ACC);
-    uint32_t key = candidate_fx_key("ARPEGGIATOR");
-    ok = key < 27u && on_screen_whole("SC OUT") && !on_screen_whole("HARMONIZER") && !on_screen_whole("COMPRESSOR");
+    later(HL_VIEW_MS + 100u);
+    ok = !on_screen_whole("SC OUT") && !on_screen_whole("ARPEGGIATOR") && !on_screen_whole("COMPRESSOR");
     ct_up(BTN_ACC);
     ct_pick_track(1);
     ct_down(BTN_ACC);
-    key = candidate_fx_key("ARPEGGIATOR");
-    ok &= key < 27u && !on_screen_whole("SC OUT") && on_screen_whole("HARMONIZER") && on_screen_whole("COMPRESSOR");
-    if (key < 27u) {
-        ct_key(key, 1);
-        ct_key(key, 0);
-    }
+    later(HL_VIEW_MS + 100u);
+    ok &= !on_screen_whole("HARMONIZER") && !on_screen_whole("ARPEGGIATOR") && on_screen_whole("COMPRESSOR");
     ct_up(BTN_ACC);
-    check("FX shows only this track's processors and switches the pad's ARP without switching the kit's",
-          ok && !page && seq_trk == 1u && eng_bypass(pad) && eng_bypass(kit));
+    check("FX lists the pad compressor, not performance controls, without changing either ARP",
+          ok && !page && seq_trk == 1u && !eng_bypass(pad) && eng_bypass(kit));
 #endif
     for (int first = 0; first < 2; first++) {
         ok = !ct_load_factory(first ? "CANVAS" : "SALLEN 20");
@@ -179,11 +101,6 @@ static void performance_suite(void)
 static void candidate_factory_suite(void)
 {
     cfg.layout = 1;
-    check("MODERN: Sallen 20 SWITCH follows FX + Main until the key comes up, not EDIT", candidate_gate("SALLEN 20", "SWITCH", 0));
-    check("MODERN: Canvas PULSER ends when FX comes up before Main's key", candidate_gate("CANVAS", "PULSER", 1));
-    check("MODERN: FX switches the numbered Arpeggiator and keeps the page", candidate_processor("SILVER BOX", T_ARP));
-    check("MODERN: FX switches the numbered Harmonizer and keeps the page", candidate_processor("SILVER BOX", T_HARM));
-    check("MODERN: FX switches SC OUT and keeps the page", candidate_processor("808 KIT", T_NOUT));
     performance_suite();
     ct_reset();
     cfg.layout = 0;

@@ -1160,7 +1160,8 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
   - **Names** ([D-942](ledger/device-ui.md#D-942), [D-1457](ledger/device-ui.md#D-1457)): the sidebar's keys and the bar's
     `NEXT:` (`ui.c` `header_draw_now`) name an entry by `pal_name` (`ui.c`): its device presets' names joined with
     ` + `, or its scene's name, with no patch name; the patch's name only when the entry keeps no preset or its preset is
-    Init. A key cuts the name at its end to 60 px (`fit`), keeping the playing entry's live asterisk; the bar cuts it to
+    Init. In MODERN, a sound with more than one track shows the saved patch name instead, including in the screen mirror.
+    A scene still shows its own name. A key cuts the name at its end to 60 px (`fit`), keeping the playing entry's live asterisk; the bar cuts it to
     236 px. The screen mirror's name (`fm1live.c`) is `pal_label`: the presets, ` | `, the patch's name. The preset's
     name is read on demand through `pal_preset` (palette.h), not kept in `pal_ix`: the device reads the entry's devices
     from the record (`palette.c`), the FM-1 tab takes its first preset from the page (`fm1w_palette_presets`,
@@ -1171,10 +1172,11 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     (seq pos, aux 0 at once, 1 waiting, 2 cancelled), PALETTE_NOW; 5 NAME name[20], no answer. ACK statuses: S_OK,
     S_RANGE (bad pos, op or entry), S_FLASH, S_CMD (aux 1: sandbox mode), S_NONE (GO to an empty position), S_LOAD (GO to
     a scene of which nothing fits), S_MISSING
-    (GO to a missing entry; PUT whose slot does not hold its name). PALETTE_NOW (0x66, 222 B): `u8 version 1, u8 cur,
+    (GO to a missing entry; PUT whose slot does not hold its name). PALETTE_NOW (0x66, 222 or 223 B): `u8 version 1, u8 cur,
     u8 next (0xFF none), u8 flags (bit 0 edited), u16 seq`, then 8 × `{u8 state (0 empty, 1 ok, 2 missing), u8 slot, u8
-    pattern, u16 hash (CRC-16 of the entry), u16 len (the slot's length now), u8 name[20]}`; unasked after every change,
-    once the editor has sent GET since its HELLO. Feature bit 31 (INFO byte 14 bit 7). Shared test vectors (asserted by
+    pattern, u16 hash (CRC-16 of the entry), u16 len (the slot's length now), u8 name[20]}`. MODERN adds one byte when
+    any sound has more than one track. Bit 0 names position 1, through bit 7 for position 8. A missing byte means zero.
+    After the first GET since HELLO, the FM-1 sends updates on every change. Feature bit 31 (INFO byte 14 bit 7). Shared test vectors (asserted by
     `firmware/test/palette_test.c`, `tools/m1_link_test.py` and the editor's `protocol.test.ts`): slot 0, pattern 2,
     "MONOLITH D", one device (dev 0, structure and pstructure 0x12345678, "WARM1"), 38 B, hash 0x9B74:
     `00 02 4D 4F 4E 4F 4C 49 54 48 20 44 00×10 01 00 78 56 34 12 78 56 34 12 05 57 41 52 4D 31`; slot 16, pattern 0,

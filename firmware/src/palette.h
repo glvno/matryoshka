@@ -26,10 +26,11 @@
 #define PAL_IX_SCENE 1u                          /* pal_ix_t.rsv: the entry is a scene */
 #define PAL_IX_NOW 2u                            /* ... that lands at once while playing */
 #define PAL_IX_HERE 4u                           /* (the FM-1 tab: the scene is of the patch the page plays, pal_here) */
+#define PAL_IX_MULTI 8u                          /* a sound whose slot has more than one Steps track */
 enum { PAL_EMPTY, PAL_OK, PAL_MISSING };         /* a position's state (PALETTE_NOW's too) */
 
 /* the index in RAM, made from the record at boot and after every change to the bank or the palette (palette.c
- * pal_check): the slot, the pattern, the state, the scene bits (rsv: PAL_IX_SCENE, PAL_IX_NOW), the entry's hash (CRC-16
+ * pal_check): the slot, the pattern, the state, the scene and multitrack bits (rsv), the entry's hash (CRC-16
  * of its bytes), the slot's binary length now (0 when empty or missing) and the patch's name */
 typedef struct {
     uint8_t slot, pattern, state, rsv;

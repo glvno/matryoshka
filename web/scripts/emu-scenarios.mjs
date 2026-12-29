@@ -811,7 +811,7 @@ async function main() {
   }, ms);
   // The mirror's device number is patch-wide. MODERN numbers the selected track first,
   // then shared devices. Read the shortcuts on the held layer, as a player would.
-  async function deviceKey(name) {
+  async function deviceKey(name, optional = false) {
     const label = name.toUpperCase();
     const seen = [];
     for (let bank = 0; bank < 4; bank++) {   // panel.c: OCT pages through up to 32 devices
@@ -826,7 +826,15 @@ async function main() {
       seen.push(...keys.map(t => t.s));
       if (keys.length < BLACK.length) break;
     }
+    if (optional) return null;
     throw new Error(`no device key for ${name}: ${seen.join(', ')}`);
+  }
+  async function omittedDevice(button, name) {
+    await seqWith(button, async () => {
+      await emu.elapse(800);
+      const legend = button === B.fx ? /FX on\/off|No effects/ : /Play only|No key input/;
+      await check(`held layer omits ${name}`, (await emu.texts()).some(t => legend.test(t)) && await deviceKey(name, true) === null);
+    });
   }
   async function deviceVerb(button) {
     const { layout, focusName } = await T();
@@ -4457,8 +4465,13 @@ async function main() {
       }
       await check('arming: SELECT walks on past SC OUT to the Output', scOut && await emu.waitText('OUTPUT', 2000));
       await emu.elapse(300);
-      await deviceVerb(B.scl);
-      await check('arming: SEL on a device that takes no keys says so', await emu.waitText(noKeys, 1500));
+      if (modern) {
+        await omittedDevice(B.scl, 'OUTPUT');
+        await check('arming: inspecting the instrument list keeps DRUMS armed', await drumsArmed());
+      } else {
+        await deviceVerb(B.scl);
+        await check('arming: SEL on a device that takes no keys says so', await emu.waitText(noKeys, 1500));
+      }
       await emu.turn(ENC.select, modern ? -5 : -4);
       await emu.elapse(1300);
       await emu.tap(B.seq, 120);
@@ -4553,16 +4566,22 @@ async function main() {
       await emu.elapse(1300);
       await emu.turn(ENC.select, -1);               // the device before: the Arpeggiator
       await emu.elapse(300);
-      await deviceVerb(B.scl);
-      await check('arming: SEL on the Arpeggiator alone: nothing here takes keys', await emu.waitText(noKeys, 1500));
+      if (modern) await omittedDevice(B.scl, 'ARPEGGIATOR');
+      else {
+        await deviceVerb(B.scl);
+        await check('arming: SEL on the Arpeggiator alone: nothing here takes keys', await emu.waitText(noKeys, 1500));
+      }
       await emu.snap('arming-instrument');
       // #215 (D-905): an instrument that no keys cable reaches, marked by the editor in the device extras, says so on SEL
       // (Monolith D: a mono engine, so its Voicing leaves the patch the FM-1 gets) and arms nothing
       await emu.elapse(1300);
       await check('arming: Monolith D with no keys cables opens, synced',
         await openSynced('Monolith D', (n) => page.evaluate((x) => window.__m1test.openUnkeyed(x), n)));
-      await deviceVerb(B.scl);
-      await check(`arming: SEL on an instrument no keys cable reaches: ${unreached} (#215)`, await emu.waitText(unreached, 1500));
+      if (modern) await omittedDevice(B.scl, 'MONOLITH D');
+      else {
+        await deviceVerb(B.scl);
+        await check(`arming: SEL on an instrument no keys cable reaches: ${unreached} (#215)`, await emu.waitText(unreached, 1500));
+      }
       await check('arming: nothing armed, in the editor either', await noneArmed());
       await emu.snap('arming-unreached');
       // D-905 / D-818: a poly engine too (Basic Poly keeps its group without its Voicing): SEL on its page and on its
@@ -4571,8 +4590,11 @@ async function main() {
       await check('arming: Basic Poly with no keys cables opens, synced',
         await openSynced('Basic Poly', (n) => page.evaluate((x) => window.__m1test.openUnkeyed(x), n)));
       await check('arming: its device page is the one in focus', /basic poly/i.test((await T()).focusName), (await T()).focusName);
-      await deviceVerb(B.scl);
-      await check(`arming: SEL on a poly engine no keys cable reaches: ${unreached} (D-905)`, await emu.waitText(unreached, 1500));
+      if (modern) await omittedDevice(B.scl, 'BASIC POLY');
+      else {
+        await deviceVerb(B.scl);
+        await check(`arming: SEL on a poly engine no keys cable reaches: ${unreached} (D-905)`, await emu.waitText(unreached, 1500));
+      }
       await check('arming: the poly engine is not armed, in the editor either', await noneArmed());
       // the editor's ARM dot of an engine no keys reach (D-905): marked no-keys, and a click on it arms nothing
       const dot = await page.evaluate(() => document.querySelector('.arm-dot.no-keys')?.title ?? null);
@@ -4580,19 +4602,13 @@ async function main() {
       await page.evaluate(() => document.querySelector('.arm-dot.no-keys')?.click());
       await check('arming: a click on that ARM dot arms nothing', !(await until(async () => ((await T()).armed.length > 0 ? true : null), 400)), JSON.stringify((await T()).armed));
       await emu.elapse(1300);
-      // Layering: FX + the device key in MODERN, SEL on its environment row in LEGACY.
-      if (modern) {
-        await emu.key(B.fx, true);
-        await emu.elapse(900);
-        await check('arming: FX opens the device layer for switching', await emu.waitText('on/off', 1500));
-        await emu.tap(await deviceKey((await T()).focusName));
-        await emu.key(B.fx, false);
-      } else {
+      if (modern) await omittedDevice(B.fx, 'BASIC POLY');
+      else {
         await emu.tap(B.env, 120);
         await check('arming: ENV opens the environment on the poly engine\'s row', await emu.waitText('ENVIRONMENT', 3000));
         await emu.tap(B.scl);
+        await check(`arming: adding the poly engine as a layer: ${unreached}`, await emu.waitText(unreached, 1500));
       }
-      await check(`arming: adding the poly engine as a layer: ${unreached}`, await emu.waitText(unreached, 1500));
       await emu.elapse(600);
       await check('arming: still nothing armed, in the editor either', (await T()).armed.length === 0);
       await emu.snap('arming-unreached-poly');
@@ -5284,7 +5300,11 @@ async function main() {
       // the tail: the window from 300 ms to 1.5 s after a hit, the Reverb on throughout, switched off at 250 ms, off before
       // FX + the Reverb key acts on key-down. Keep the measurement window the same
       // as wet and dry: hold FX in the 50 ms before the switch, release after marking.
-      const reverb = modern ? BLACK[2] : null;   // 909 Kit, Drive, Reverb; shared Main follows the track
+      let reverb;
+      if (modern) await seqWith(B.fx, async () => {
+        await emu.elapse(750);
+        reverb = await deviceKey('REVERB');
+      });
       const tail = async (how) => {
         const switchFx = modern && how === 'switch';
         await emu.key(BLACK[0], true);
@@ -5485,8 +5505,11 @@ async function main() {
         await switchEffect('REVERB', true) && !!(await until(async () => (!(await state()).reverb.some(Boolean) ? true : null), 3000)));
       await emu.elapse(1300);
       await check('sel canvas: SELECT reaches Overdrive', await walkTo(/overdrive/i), (await T()).focusName);
-      await deviceVerb(B.fx);
-      await check(`sel canvas: ${verb} on Overdrive (no rack targets) says SWITCH IT WITH A TOGGLE`, await waitMessage('SWITCH IT WITH A TOGGLE', 1500));
+      if (modern) await omittedDevice(B.fx, 'OVERDRIVE');
+      else {
+        await deviceVerb(B.fx);
+        await check(`sel canvas: ${verb} on Overdrive (no rack targets) says SWITCH IT WITH A TOGGLE`, await waitMessage('SWITCH IT WITH A TOGGLE', 1500));
+      }
       await emu.snap('sel-canvas-toggle');
       await emu.elapse(1000);
       const s1 = await state();

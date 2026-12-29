@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **MODERN:** On a device page, hold SEL to choose an instrument for the keyboard. Hold FX to switch effects only. Hold ARP to see the performance switches on their black keys. To play several tracks from the keyboard, hold REC and press their black keys.
+- **MODERN:** On the piano roll, hold SEL to see step numbers on the white keys. Black keys still jump to a pitch. In the palette, a multitrack patch shows its saved name instead of the first preset.
+
 - **Tracks on MODERN:** Hold ENV and press a black key to select a track or add a silent one. With playback stopped, hold ENV, turn PRESET to an instrument and release ENV to load it. Choose **None** to keep the music without the instrument. Turn PRESET alone to change the sound on this track, including its effects.
 - **Removing music on MODERN:** ENV + LFO asks to delete the selected track. Hold ENV and tap REC twice to clear the patterns and songs on every track without removing the instruments. Press SEL to confirm or HOME to cancel.
 

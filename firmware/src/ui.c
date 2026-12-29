@@ -527,8 +527,16 @@ static uint8_t ui_header_due;                   /* a header_draw asked for meanw
 static void header_draw_now(void);
 static int snd_star(void);                      /* pages_ui.c: some engine plays other values than its preset (N7) */
 static void fit(char *s, const font_t *f, uint32_t max);   /* pages_ui.c: s cut at its end to max px */
+/* One device's preset (possibly the effect drawer's) cannot name a multitrack
+ * patch. Use the slot name without changing the presets recalled with it. */
+static uint32_t pal_title(uint32_t pos, char *out)
+{
+    if (ctl_modern && (pal_ix[pos].rsv & PAL_IX_MULTI))
+        return 0;
+    return pal_preset(pos, out);
+}
 /* position pos's name for the screen mirror (fm1live.c, D-942): its presets' names in capitals (N1: joined with " + "),
- * then the patch's (BRIGHT PAD | HERA 6), or the patch's alone when the entry keeps no preset. A scene (#1481, D-1470):
+ * then the patch's (BRIGHT PAD | HERA 6), or the patch's alone with no preset title (pal_title). A scene (#1481, D-1470):
  * its name (pal_preset), then the patch's only when its recall would load that patch (DROP, DROP | MONOLITH D). The entry
  * playing gets the live asterisk (N7, D-1694): after its presets while an engine plays other values than its preset
  * holds, after the patch's name while an entry of no preset has edits not saved. out: PAL_LABEL bytes, zero ended.
@@ -537,7 +545,7 @@ static char *pal_label(char *out, uint32_t pos)
 {
     char pn[PAL_PJOIN + 1u], *q = out;
     const char *nm = pal_ix[pos].name;
-    uint32_t np = pal_preset(pos, pn), nn = 0, k;
+    uint32_t np = pal_title(pos, pn), nn = 0, k;
     int star = pos == pal_cur && (np ? snd_star() : m1_edited != 0);
     if (!PAL_SHOW_INIT && np == 4u && (pn[0] | 32) == 'i' && (pn[1] | 32) == 'n' && (pn[2] | 32) == 'i' && (pn[3] | 32) == 't')
         np = 0;                                 /* (Init: no name of its own, D-1457) */
@@ -559,13 +567,13 @@ static char *pal_label(char *out, uint32_t pos)
     return q;
 }
 /* position pos's name on the palette's sidebar (pal_ui.c) and in the bar's NEXT: (D-942): its presets' names (N1: joined
- * with " + ") or its scene's, in capitals, no patch name; the patch's name alone when it keeps no preset or its preset
+ * with " + ") or its scene's, in capitals, no patch name; the patch's name alone with no preset title or when its preset
  * is Init (D-1457). out: PAL_PJOIN + 1 bytes, zero ended. Returns, for the entry playing, 1 when it gets the live
  * asterisk (N7, D-1694: an engine plays other values than its preset), 2 when it keeps no preset and the patch has
  * changes that are not saved (the edited dot before its name, #1931); else 0 */
 static int pal_name(char *out, uint32_t pos)
 {
-    uint32_t n = pal_preset(pos, out), k;
+    uint32_t n = pal_title(pos, out), k;
     int star = pos != pal_cur ? 0 : n ? snd_star() : 2 * (m1_edited != 0);
     if (n == 4u && (out[0] | 32) == 'i' && (out[1] | 32) == 'n' && (out[2] | 32) == 'i' && (out[3] | 32) == 't')
         n = 0;

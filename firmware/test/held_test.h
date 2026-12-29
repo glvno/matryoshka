@@ -234,7 +234,7 @@ static void held_sized_suite(void)
     g1_set(1, 0);
     check("(a device page: seven devices)", page == 0u && pg_ndev == 7u);
 #ifdef MT_CONTROLS
-    hk_sized(BTN_SEL, 6u, "SEL held on DRUMS: its three devices, MAIN and OUTPUT, down to E4");
+    hk_sized(BTN_SEL, 3u, "SEL held on DRUMS: just the playable instrument");
     hk_sized(BTN_ENV, 3u, "ENV held on DRUMS: two tracks and the free slot on A#3, down to B3");
 #else
     hk_sized(BTN_SEL, 9u, "SEL held on a device page, the seventh device on G#4: the white key under it, A4");
@@ -242,6 +242,16 @@ static void held_sized_suite(void)
     g1_set(3, 0);
     hk_sized(BTN_REC, 7u, "REC held on STEPS: one octave and a continuation key, down to F4");
     hk_sized(BTN_SEL, 10u, "SEL held on the drum grid, its eighth row on A#4");
+    g1_set(3, 1);
+    held_down(BTN_SEL, HL_VIEW_MS + 100u);
+    int ok = hk_octave() && on_screen_whole("STEP 1") && on_screen_whole("STEP 7");
+    for (uint32_t i = 0; i < SCR_N; i++)
+        if (scr_text[i].w && scr_text[i].x >= OVL_SX + 45u && scr_text[i].y >= KS_Y0 && scr_text[i].y < lcd_ovl_ky1)
+            ok = 0;
+    check("Piano roll SEL names steps, not pitch jumps", ok);
+    held_snap("sel-steps");
+    held_up(BTN_SEL);
+    g1_set(3, 0);
 }
 
 static void hl_bar_text(char *out, size_t size);
@@ -1247,7 +1257,7 @@ static void held_suite(void)
      * names them (D-1915); GLO + a black key is the palette from any set */
     g1_set(1, 0);
     check("DEVICE: SEL, FX and SAVE name devices; PLAY mutes tracks",
-          g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "alone") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, "on/off")
+          g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "Play only") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, mt_play_device(0, 1) < 0 ? "No effects" : "FX on/off")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "store") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "mute"));
     g1_set(2, 0);
     check("TRACKS: REC arm, SEL solo, PLAY mute, SEQ pattern, SAVE all tracks",
@@ -2077,6 +2087,8 @@ static void held_modern_suite(void)
                     for (i = 0; i < n; i++) {
                         int key = (HL_COND[it[i]] & HL_KEYROW) != 0, ok;
                         ok = (!key && caps) || (hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i]))));
+                        if (key && !page && (b == HL_FX || b == HL_SEL) && mt_play_device(0, b == HL_FX) < 0)
+                            ok = hl_drawn(b == HL_FX ? "No effects" : "No key input");
                         for (j = 0; key && !ok && j < n; j++)   /* (a key row whose condition holds, drawn, acts on the keys
                                                          * instead: REC's erase during a take, not its step record) */
                             ok = j != i && (HL_COND[it[j]] & HL_KEYROW) && (HL_COND[it[j]] & 63u) && hl_drawn(hl_word(it[j]));
