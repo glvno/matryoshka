@@ -409,8 +409,8 @@ static void m1_track_name(uint32_t mod, char *out)     /* (proto.c's, on the pre
     for (i = 0; i < mod; i++)
         at += eng_rec_size(pv_bin, at);
     at += eng_rec_size(pv_bin, at) - DEFS[T_STEPS].ndata;
-    for (i = 0; i < TRACK_NAME_MAX && pv_bin[at + i]; i++)
-        out[i] = (char)pv_bin[at + i];
+    for (i = 0; i < TRACK_NAME_MAX && (pv_bin[at + i] & 127u); i++)
+        out[i] = (char)(pv_bin[at + i] & 127u);
     out[i] = 0;
 }
 /* a DX7's voice in the previewed binary (proto.c's m1_voice_at, #1338), 0 if module mod is no DX7 */

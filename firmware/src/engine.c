@@ -843,16 +843,17 @@ typedef struct {
 typedef struct {
     uint8_t type, disabled_inputs;
     uint16_t conn;                   /* bit i: input i has a cable (the Selector has 11 inputs) */
-    uint8_t morph;                   /* this module has a B side; legacy binaries morph every module */
+    uint8_t morph : 1;               /* this module has a B side; legacy binaries morph every module */
+    uint8_t cvp : 2;                 /* parameter inputs with a cable and a matrix destination */
+    uint8_t locked : 1;              /* a P-lock can set one of its parameters */
     uint8_t bypass;                  /* 1: process() is skipped, the outputs copy the through input (DEFS[].thru) or are silent */
     uint16_t inst0 : 9, ninst : 4;   /* its instances in inst_pool[]: one per part of its poly group, else one */
     uint16_t rest : 1;               /* it rests while its VCA (ksrc) is closed (rest_build, unheard) */
     uint16_t reuse : 1;              /* at least one output succeeds another value this block */
     uint16_t multi_out : 1;          /* sig_forget needs the actual count: no outputs or one connected beyond the first */
-    uint8_t grp;                     /* its poly group (E.grp[]): 0 = it runs once and plays the shared keyboard */
-    uint8_t cvp;                     /* bit s: parameter input s (p1, p2) has a cable and parameters in the matrix (eng_load,
-                                      * for apply_cv; in what was padding, so a node is no larger) */
-    uint16_t side;                   /* bit i: input i has side routes (input_map[i] != 0; eng_load, for apply_cv) */
+    uint16_t mix_exit;               /* audio outputs crossing into a shared bus */
+    uint16_t side : 11;              /* bit i: input i has side routes (input_map[i] != 0; eng_load, for apply_cv) */
+    uint16_t mix_owner : 5;          /* 0: none; 1 + Steps ordinal; MIX_SHARED: multiple tracks */
     uint32_t map[2];                 /* the matrix: bit j of map[s] = source s (p1, p2) controls parameter j */
     uint32_t input_map[MAX_IN];      /* additional side-input destinations, independent of fixed links */
     int32_t att[2];                  /* attenuverters of p1, p2: Q16, -2..2 (patch.ts DEPTH_MAX, #526) */
@@ -862,7 +863,7 @@ typedef struct {
     uint32_t ranged[2];              /* bit j: input p1 / p2 has a macro range on parameter j (the entry is in E.ranges) */
     uint8_t trk;                     /* a Steps module: its track (E.trk_first / trk_n / trk_snd); a VCA others rest with: what
                                       * shuts it (rest_root) */
-    uint8_t locked;                  /* a P-lock (#524) can set one of its parameters (apply_cv: lock_base) */
+    uint8_t grp;                     /* 0 = it runs once and plays the shared keyboard */
     uint8_t ksrc;                    /* a Drum map: where its keys come from (0 none, 1 the keys, 2 + a Steps module's or an
                                       * Arpeggiator's index); a Steps module: 1 = a cable from Main's keys into its keys in
                                       * (engine.ts fed); an Arpeggiator: 0 Main's keys, 2 + the Steps module cabled into its
@@ -870,6 +871,7 @@ typedef struct {
     uint8_t fxrun;                   /* an effect's target (fx_effect): 1 + its run (fx.run), 0 an ordinary module (in what
                                       * was the node's last padding byte, so a node is no larger) */
 } node_t;
+_Static_assert(MAX_IN <= 11 && ENG_MAX_TRACKS < 31, "node routing fields");
 /* Only the rack's effects (format 66) or a validated master bus (55..65) opt into spillover. No node/instance arena
  * layout change: static, the bus's 4 x 8 runs.
  * gain: 1024 samples from dry to effect; fade: Q30, bounded by two seconds for a
@@ -2248,12 +2250,13 @@ static __attribute__((noinline)) void gl_dip(uint32_t m, uint32_t v, uint32_t n)
                 o[i] = mul16(o[i], g0 + ((d * (int32_t)(i + 1u)) >> 8));
         }
 }
-/* after part v of module m rendered (render_mods, sch_item): the velocity to level's outputs that leave its group (D-1460,
- * vl_part) and a preset load's dip (#1545, gl_dip). item_post says either runs this block (set before render_sched), so
- * a block with neither pays one test a copy. In render_item's callers, not in render_item: there m, v and n would stay live
+/* after part v of module m rendered (render_mods, sch_item): velocity to level (D-1460, vl_part), a preset load's dip
+ * (#1545, gl_dip), then the track level. item_post says whether any run this block (set before render_sched), so
+ * a block with none pays one test a copy. In render_item's callers, not in render_item: there m, v and n would stay live
  * across the inlined module code, and every copy of every patch would pay for it */
 static uint8_t item_post;
 static void sig_forget(const node_t *nd, const inst_t *it);
+#include "track_mix.h"
 static __attribute__((noinline)) void item_post_part(uint32_t m, uint32_t v, uint32_t n)
 {
     if (vl_pa && (vl_mod[m >> 3] >> (m & 7u) & 1u))
@@ -2262,8 +2265,12 @@ static __attribute__((noinline)) void item_post_part(uint32_t m, uint32_t v, uin
         gl_dip(m, v, n);
         sig_forget(&E.node[m], &inst_pool[E.node[m].inst0 + v]);
     }
+    if (E.node[m].mix_exit)
+        mix_part(m, v, n);
 }
-#define item_after(m, v, n) do { if (ENG_RARELY(item_post & 1u)) item_post_part(m, v, n); } while (0)
+/* Bit 0: velocity or preset dip; 1: locks; 2: track levels. A track
+ * fader alone need not take unrelated copies off the fast lane. */
+#define item_after(m, v, n) do { if (ENG_RARELY(item_post & 5u)) item_post_part(m, v, n); } while (0)
 
 static inline int32_t rd32(const uint8_t *p)
 {
@@ -3053,6 +3060,49 @@ static uint32_t eng_rec_at(const uint8_t *p, uint32_t len, uint32_t mod)
     }
     return eng_rec_ok(p, len, at) ? at : 0;
 }
+/* Format 83: each of the first seven ASCII name bytes lends its high bit
+ * to the track's attenuation in percent, least significant bit first. An
+ * untouched name means unity, including on patches with no free bytes. */
+static unsigned mix_saved(const uint8_t *name)
+{
+    unsigned cut = 0;
+    for (unsigned i = 0; i < 7; i++)
+        cut |= (unsigned)(name[i] >> 7) << i;
+    return cut > 100 ? 0 : 100 - cut;
+}
+
+/* A cable rewrite may shrink the side table only if its other format-83
+ * feature, the mix, would survive a downgrade too. */
+static inline int mix_stored(const uint8_t *p, unsigned len)
+{
+    if (p[1] < ENG_CABLE16)
+        return 0;
+    unsigned at = eng_records_at(p, len);
+    for (unsigned m = 0; m < p[2]; m++) {
+        unsigned type = p[at] & 127u;
+        at += eng_rec_size(p, at);
+        if (type == T_STEPS && mix_saved(p + at - STEPS_NDATA) != 100)
+            return 1;
+    }
+    return 0;
+}
+
+int eng_mix_store(uint8_t *p, uint32_t *len, uint32_t cap, unsigned mod, unsigned percent)
+{
+    if (percent > 100 || eng_type(mod) != T_STEPS || *len < 8)
+        return 0;
+    if (p[1] < ENG_CABLE16 && eng_raise(p, len, cap, ENG_CABLE16))
+        return 0;
+    unsigned at = eng_rec_at(p, *len, mod);
+    if (!at || (p[at] & 127u) != T_STEPS)
+        return 0;
+    uint8_t *name = p + at + eng_rec_size(p, at) - STEPS_NDATA;
+    for (unsigned i = 0; i < 7; i++)
+        name[i] = (uint8_t)((name[i] & 127u) | (((100u - percent) >> i) << 7));
+    mix_set(E.node[mod].trk, percent);
+    return 1;
+}
+
 /* the offset of module `mod`'s B bitmap in a counted binary (eng_bset_walk), 0 when it has no B side or no B set; *bad
  * set when the binary is malformed */
 static uint32_t eng_b_at(const uint8_t *p, uint32_t len, uint32_t mod, int *bad)
@@ -4185,6 +4235,7 @@ static void sparse_build(uint8_t *pos)
 int eng_load(const uint8_t *p, uint32_t len)
 {
     uint32_t i, j, c, k, v, at, ncab, n0, nl, devices = 0;
+    uint8_t levels[ENG_MAX_TRACKS];
     load_scratch_t s;                            /* (on the main loop's stack: not the RAM region's, which the interrupts need) */
     uint8_t *const member = s.rd.member, *const held = s.rd.held, *const st = s.rd.st;   /* held: the parameters each record
                                                   * holds (member and held until the morph set, st until the order) */
@@ -4392,6 +4443,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 return -2;
             nd->trk = E.ntrk++;
             E.trk_node[nd->trk] = (uint8_t)i;
+            levels[nd->trk] = p[1] >= ENG_CABLE16 ? mix_saved(p + at) : 100;
             for (j = 0; j < ENG_PATTERNS; j++) {
                 E.pat_first[nd->trk][j] = 0;             /* (each slice's count until pat_layout) */
                 E.pat_len[nd->trk][j] = 0;
@@ -5172,6 +5224,7 @@ int eng_load(const uint8_t *p, uint32_t len)
         tempo_apply();
     ENG_LMARK(LM_TAIL);
     aot_bind(p, len, c);                         /* (#808: the compiled assemblies' state goes after the lines and tables) */
+    mix_init(levels);
     idle_index();                                /* last: reuses cab_index's scratch */
     ENG_LMARK(LM_AOT);
     return 0;
@@ -5391,6 +5444,10 @@ static void tempo_follow(uint32_t module, uint32_t param, int32_t q16)
 
 void eng_set_param(uint32_t module, uint32_t param, int32_t q16)
 {
+    if (param == 0xfeu && (uint32_t)q16 <= 100u && eng_type(module) == T_STEPS) {
+        mix_set(E.node[module].trk, (unsigned)q16);
+        return;
+    }
     if (module < E.nmod && param < DEFS[E.node[module].type].npar && !DEF_FIXED(E.node[module].type, param)) {   /* (a row set
                                                      * when the patch loads, a Delay's length: only a load changes it) */
         E.node[module].par[param] = q16 = par_fit(E.node[module].type, param, q16);   /* (D-1129) */
@@ -20753,7 +20810,7 @@ static void sch_lane(uint32_t l, uint32_t n)
             seen = sch_wait(l, sch.need[base + i], n);
         ENG_LANE_ITEM();
         const uint32_t x = sch.it[base + i];
-        if (!(x & SCH_CHECK) && !item_post) {
+        if (!(x & SCH_CHECK) && (!item_post || (item_post == 4u && !E.node[SCH_MODULE(x)].mix_exit))) {
             /* No VCA check, output gain or step lock. A skipped copy
              * still publishes its place, just like sch_item. */
             const node_t *nd = &E.node[SCH_MODULE(x)];
@@ -20831,7 +20888,7 @@ static __attribute__((noinline)) ENG_SMALL void render_split(uint32_t n)
     uint32_t k = 0, e;
     while (k < E.norder) {
         const node_t *nd = &E.node[E.order[k]];
-        if (AOT_OWNS(k, n)) {                    /* a compiled assembly's member: its first renders them all */
+        if (!(item_post & 5u) && AOT_OWNS(k, n)) {   /* compiled members skip the per-copy output gains */
             k++;
             continue;
         }
@@ -21448,7 +21505,7 @@ static __attribute__((noinline)) ENG_SMALL void render_voice(int32_t *left, int3
         E.idle_blk = (uint8_t)((E.idle_blk + 1u) % IDLE_CHECK);
         ENG_TMARK(0);
         vl_pa = vl_mode == VL_POLY ? vl_set : 0;   /* (the velocity to level's amount for this block's parts, D-1460) */
-        item_post = (uint8_t)((vl_pa || gl.on) | (E.nlt ? 2u : 0u));   /* output scaling, step locks */
+        item_post = (uint8_t)((vl_pa || gl.on) | (E.nlt ? 2u : 0u) | (mix_block(n) << 2));
         ch_sweep_t sweep;
         sweep.n = 0;
         ch_sweeps[0] = ch_sweeps[1] = &sweep;

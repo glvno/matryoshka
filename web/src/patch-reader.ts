@@ -28,7 +28,7 @@ import {
 } from './patch';
 import { assembliesOf, boundary, type AssemblyDef, type AssemblyInst, type ParamRef, type PortRef } from './assembly';
 import { toggleTargets } from './buttons';
-import { encodePatch, mapSource, POLY_ROW, POLY_ROW_PARAMS, Q, toQ16 } from './patchbin';
+import { encodePatch, FORMAT_CABLE16, mapSource, POLY_ROW, POLY_ROW_PARAMS, Q, toQ16 } from './patchbin';
 import { parseBinary, type BinGroup, type BinPatch } from './bin-parse';
 import { rtSwing, SWING_LEVELS, wordShort, wordsNotes, type Pattern, type StepLock } from './track';
 import { applyPayload, fnv, FNV0 } from './pattern-store';
@@ -111,8 +111,13 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
       m.map = map;
     }
     if (type === 'steps') {
-      const s = String.fromCharCode(...bm.data.filter((c) => c));
+      let s = '', cut = 0;
+      for (const [j, byte] of bm.data.entries()) {
+        if (j < 7 && b.version >= FORMAT_CABLE16) cut |= (byte >> 7) << j;
+        if (byte & 127) s += String.fromCharCode(byte & 127);
+      }
       if (s) m.name = s;
+      if (cut) m.trackLevel = Math.max(0, 100 - cut);
     }
     if (type === 'dx7') m.voice = voiceHex(bm.data);   // (its packed voice, the record's data)
     if (type === 'speak') m.phrase = speakText(bm.data);   // (its phoneme string, the record's data)

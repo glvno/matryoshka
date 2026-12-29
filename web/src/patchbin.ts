@@ -41,7 +41,8 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 //                order; there are no knob masks; format 67 (#1141): bit 6 of the count byte (REC_STEREO) says the module
 //                runs in stereo mode (an eligible type outside every poly group: two copies, L and R);
 //                then the module's data (ModuleDef.data bytes): a Steps module's name (TRACK_NAME_MAX bytes, ASCII, zero
-//                padded); a Drum map's u8 keys source (0 none, 1 Main's keys, 2 + the module index of a Steps module)
+//                padded; in format 83 the top bits of bytes 0..6 hold 100 minus the level, low bit first);
+//                a Drum map's u8 keys source (0 none, 1 Main's keys, 2 + the module index of a Steps module)
 //   per cable:   u8 from module index, u8 from output index, u8 to module index, u8 to input index; with flag bit 12 (format 51,
 //                D-1002, when every port index of the patch's cables is under 16): u8 from module index, u8 to module index, u8 from
 //                output index << 4 | to input index; format 64 (SLIM, D-1025) with flag bit 12 (cablesGrouped: every port index
@@ -738,7 +739,7 @@ export function baseFormat(source: Patch, dev: Patch = deviceView(source, true).
   const late = (type: string): ParamDef[] => DEFS[type].params.filter((q) => (q.since ?? 0) > WRITE_FLOOR || (q.grew?.since ?? 0) > WRITE_FLOOR);
   const count = copiesOf(dev, [...groups]);
   // (more copies than a byte counts, #2139: firmware before format 82 would refuse it at the load, so it is told to update)
-  if (dev.cables.length > LEGACY_CABLES) return FORMAT_CABLE16;
+  if (dev.cables.length > LEGACY_CABLES || dev.modules.some(m => m.type === 'steps' && (m.trackLevel ?? 100) !== 100)) return FORMAT_CABLE16;
   const floor = Math.max(dev.modules.reduce((n, m) => n + count(m.id), 0) > COPIES_1_45 ? PACKED : usesMotion(source) ? FORMAT_MOTION : usesSwing8(dev) ? FORMAT_1_44 : usesSwingRepeat(source, dev) ? FORMAT_1_43 : 0, cabledSince(dev), typesSince(dev), usesScales(dev) ? FORMAT_1_39 : 0, dev.cables.some(cableScaled) || usesWavetables(dev) || usesFlam(dev) ? FORMAT_1_33 : 0, uses127(source, dev, groups) ? FORMAT_1_27 : rackPlan(source, { patch: dev, groups: [] }) ? FORMAT_RACK : source.midiLearn?.length ? FORMAT_1_23 : uses122(dev) ? FORMAT_1_22 : uses120(dev) ? FORMAT_1_20 : uses119(dev) ? FORMAT_1_19 : usesPriorityCable(dev) ? FORMAT_PRIORITY_CABLE : usesConds(dev) ? FORMAT_CONDS : harmonyLfo(source, dev) ? 55 : originRecord(dev).length ? 54 : chainedHarmonizer(source) ? 53 : uses112(dev) ? FORMAT_1_12 : uses111(source, dev) ? FORMAT_1_11 : uses110(dev) ? FORMAT_1_10 : uses19(source, dev) ? FORMAT_1_9 : patternRecord(source, dev).length ? 48 : WRITE_FLOOR);
   if (!dev.modules.some((m) => late(m.type).length)) return floor;
   let v = floor;
@@ -1598,6 +1599,8 @@ export function encodePatch(given: Patch, anyway = false, force = 0, allocation:
     if (m.type === 'steps') {
       const name = trackName(m.name);
       for (let j = 0; j < name.length; j++) out[at + j] = name.charCodeAt(j);
+      const cut = 100 - (m.trackLevel ?? 100);
+      for (let j = 0; j < 7; j++) out[at + j] |= ((cut >> j) & 1) << 7;
     }
     if (m.type === 'drummap') {
       const from = keysInto(source, source.modules.find((x) => x.id === m.id) ?? m);

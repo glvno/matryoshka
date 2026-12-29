@@ -11,6 +11,7 @@ import { FNV0, fnv, PAYLOAD_MAX, PAYLOAD_MOTION, storePlan, withLinks } from './
 import { deviceView } from './poly';
 import type { HostMsg } from './worklet';
 import { isEmulatorPort } from './input';
+import { paramNowValue, TRACK_LEVEL_PARAM } from './protocol';
 import { bluetoothOnly, isBluetoothPort } from './flasher/fm1ota.js';
 
 /** a module's index on the FM-1: its place in the patch's device form (poly.ts deviceView: editor-only modules such as
@@ -629,8 +630,8 @@ export class DeviceLink {
       const an = p?.cmd === CMD.armsNow ? parseArmsNow(p.payload) : null;
       if (an) return this.onEvent({ kind: 'arms', words: an });
       if (p?.cmd === CMD.paramNow && p.payload.length >= 6) {
-        const v = new DataView(Uint8Array.from(p.payload.slice(2, 6)).buffer).getInt32(0, true) / 65536;
-        return this.onEvent({ kind: 'param', module: p.payload[0], param: p.payload[1], value: v });
+        const [module, param, a, b, c, d] = p.payload;
+        return this.onEvent({ kind: 'param', module, param, value: paramNowValue(param, a | b << 8 | c << 16 | d << 24) });
       }
       const mn = p?.cmd === MAP_CMD.mapNow ? parseMapNow(p.payload) : null;
       if (mn) return this.onEvent({ kind: 'maps', ...mn });
@@ -1273,7 +1274,17 @@ export class DeviceLink {
     if (mi < 0) return;
     const pds = DEFS[patch.modules.find((m) => m.id === moduleId)!.type].params, pi = pds.findIndex((p) => p.name === name);
     if (pi < 0) return;
-    this.paramQueue.set(`${mi}.${pi}`, [mi, pi, toQ16(safeValue(pds[pi], value))]);
+    this.queueParam(mi, pi, toQ16(safeValue(pds[pi], value)));
+  }
+
+  /** The FM-1 tab reports the Steps index in the device form already. */
+  trackLevel(index: number, percent: number): void {
+    if (this.connected && (this.info?.patchFormats?.max ?? 0) >= FORMAT_CABLE16)
+      this.queueParam(index, TRACK_LEVEL_PARAM, percent);
+  }
+
+  private queueParam(mi: number, pi: number, raw: number): void {
+    this.paramQueue.set(`${mi}.${pi}`, [mi, pi, raw]);
     if (!this.paramTimer)
       this.paramTimer = window.setTimeout(() => {
         this.paramTimer = 0;

@@ -874,6 +874,9 @@ export const fontWriteFrame = (sector: number, off: number, bytes: ArrayLike<num
 export const fontCommitFrame = (image: Uint8Array): Uint8Array => frame(FONT.cmd, [FONT.commit, ...image.subarray(0, FACT_HEADER)]);
 /** PARAM_NOW's parameter sentinel: logical FX kernel bypass, value 0/1 in Q16. */
 export const FX_BYPASS_PARAM = 0xff;
+/** Steps mixer levels are raw percentages in both PARAM and PARAM_NOW, unlike Q16 rows and bypass reports. */
+export const TRACK_LEVEL_PARAM = 0xfe;
+export const paramNowValue = (param: number, raw: number): number => param === TRACK_LEVEL_PARAM ? raw : raw / 65536;
 
 /** INFO's flags bit 3: EDITOR at IGNORE (with feature bit 19) */
 const INFO_EDITOR_IGNORE = 8;

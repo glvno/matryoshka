@@ -13,7 +13,7 @@ export interface Fm1Events {
   /** the device page in focus moved (SELECT / ALGO / HOME): the binary's device and page indices */
   focus?(device: number, page: number): void;
   /** a knob turned a parameter: module index (the device form's), parameter index (bit 7: a poly row, patchbin.ts
-   * POLY_ROW), Q16 value */
+   * POLY_ROW), Q16 value except for a Steps mixer level (0xfe, raw percent) */
   param?(module: number, param: number, value: number): void;
   /** PRESET turned: the next / previous patch */
   preset?(d: number): void;

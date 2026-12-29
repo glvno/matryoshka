@@ -125,7 +125,7 @@ static int mt_cables(mt_out_t *o, const mt_plan_t *q, unsigned main_mod)
         }
         if (pass) break;
         drw_count(o->p, 4u, 1u, n);
-        o->p[1] = n > 255u ? ENG_CABLE16 : ENG_PACKED;
+        o->p[1] = n > 255u || mix_stored(o->p, o->len) ? ENG_CABLE16 : ENG_PACKED;
         w = eng_side_width(o->p);
         uint8_t *d = mt_put(o, 0, (q->nmod + 1u) / 2u);
         if (!d) return -2;

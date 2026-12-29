@@ -273,7 +273,7 @@ static void screen_back(void)
     if (ctl_modern && restore && d < pg_ndev && mt_owner[d] < pg_ndev && mt_owner[d] != pages_track_device(seq_module()))
         restore = 0;
 #endif
-    if (restore && pages_focus(d, trail[trail_n].pg))
+    if (restore && pages_focus(d, trail[trail_n].pg) && pg_cur_dev < pg_ndev)
         m1_focus_now(pg_cur_dev, pg_cur_page);
     page_show(trail[trail_n].page);
     page_mask();
@@ -357,7 +357,8 @@ static void home_tap(void)
     home = pages_home();
     if (pg_cur_page != 0u ? pages_focus(pg_cur_dev, 0) : pg_cur_dev != home && pages_focus(home, 0)) {
         pages_moved();
-        m1_focus_now(pg_cur_dev, pg_cur_page);
+        if (pg_cur_dev < pg_ndev)
+            m1_focus_now(pg_cur_dev, pg_cur_page);
         ui_rows();
     }
     if (pg_cur_dev == home && pg_cur_page == 0u)
@@ -471,7 +472,7 @@ static void page_peek_end(void)
     pg_list_peek = 0;
     pg_list_btn = peek_btn;
     pg_list_step = peek_step;
-    if (pages_focus(peek_dev, peek_pg))
+    if (pages_focus(peek_dev, peek_pg) && pg_cur_dev < pg_ndev)
         m1_focus_now(pg_cur_dev, pg_cur_page);
     pg_strip_dirty = 1;
     ui_dirty = 2;
@@ -1359,6 +1360,8 @@ static void ctl_switched(void)
     uint32_t k;
 #ifdef MT_CONTROLS
     mt_forget();
+    if (!ctl_modern && pg_cur_dev == MT_MIXER)
+        pages_focus(pages_home(), 0);
 #endif
     editor_info_due = 1;
     perf_close();
@@ -2185,7 +2188,8 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
             int dev = pages_select(st[0]), pg = pages_page(st[1]);
             if (dev | pg) {
                 pages_moved();
-                m1_focus_now(pg_cur_dev, pg_cur_page);
+                if (pg_cur_dev < pg_ndev)
+                    m1_focus_now(pg_cur_dev, pg_cur_page);
                 ui_rows();
             }
             break;

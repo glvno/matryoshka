@@ -30,6 +30,7 @@ export type HostMsg =
   | { t: 'param'; id: number; name: string; value: number }
   | { t: 'att'; id: number; index: number; value: number }
   | { t: 'bypass'; id: number; on: boolean }
+  | { t: 'trackLevel'; id: number; percent: number }
   | { t: 'range'; id: number; index: number; name: string; range: Range | null }
   | { t: 'transport'; on: boolean }
   /** play once (#632, Engine.playOnce): a bar counted in with a click, the pattern or song once, then it stops; with
@@ -264,6 +265,7 @@ class ModularProcessor extends AudioWorkletProcessor {
         else if (m.t === 'param') this.engine.setParam(m.id, m.name, m.value);
         else if (m.t === 'att') this.engine.setAtt(m.id, m.index, m.value);
         else if (m.t === 'bypass') this.engine.setBypass(m.id, m.on);
+        else if (m.t === 'trackLevel') this.engine.setTrackLevel(m.id, m.percent);
         else if (m.t === 'range') this.engine.setRange(m.id, m.index, m.name, m.range);
         else if (m.t === 'watch') this.watched.set(m.key, { id: m.id, port: m.port, sum: 0, n: 0 });
         else if (m.t === 'unwatch') this.watched.delete(m.key);

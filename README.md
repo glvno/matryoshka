@@ -125,6 +125,8 @@ A patch can play several tracks at once. Each track has its own notes for each p
 
 You can choose an existing track during playback, but end recording first. To add or delete a track or change its instrument, stop playback and turn off **Live** in the editor. If you see `FINISH OTHER EDIT`, check that Live is off and let any transfer or palette switch finish. `CHECK STORED PATTERNS` means the FM-1 can’t read a pattern the patch uses. The 11 black keys give you 11 positions, not a guarantee that every combination fits. `CAN'T SEPARATE TRACK` can mean the tracks share part of the sound or a recorded control would lose its target. `NOT ENOUGH ROOM` means the change won’t fit. `CHECK FACTORY SOUNDS` means the FM-1 can’t verify the factory instrument.
 
+**Balance the tracks.** On a device page, turn **SELECT** to **MIXER**, the last stop after the shared devices. Turn **ALGO** to choose tracks **1–4**, **5–8** or **9–11**. **K1–K4** adjust the four rows in order. For example, track 6 is always **K2** on **5–8**, even if track 5 is empty. **100%** keeps the original volume. **0%** silences the track. You can mix during playback, but end a recording first. Save the patch to keep the mix. Changing an instrument or preset leaves its track’s level alone.
+
 **Delete one track or clear the music?** Stop playback and recording first. Hold **ENV** and press **LFO** to delete the selected track, including its sound and its part in every pattern. To keep the instruments and mix but erase **all patterns and songs**, hold **ENV** and press **REC** twice within three seconds instead. In either case, read the question, release both buttons, then press **SEL** alone to confirm or **HOME** to cancel.
 
 ### Controls

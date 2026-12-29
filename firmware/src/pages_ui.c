@@ -61,7 +61,17 @@ typedef struct {
     uint16_t xo[PG_ROWS];                               /* where the row's extras start in the binary (ENG_ROW_MORE: the further
                                                          * parameters it sets, its positions' names; #357, #358), 0 none */
 } ppage_t;
+#ifdef MT_CONTROLS
+/* One local focus beyond the binary's device indices. No patch slot or pg_page
+ * entry: the mixer has bars, but no parameters for MIDI learn, CCs or locks. */
+#define MT_MIXER PG_DEVS
+static pdev_t pg_dev[PG_DEVS + 1u] UI_POOL;
+static void mt_mix_set(unsigned ordinal, unsigned percent);
+static int mt_recording_now(void);
+static int learn_live(void);
+#else
 static pdev_t pg_dev[PG_DEVS] UI_POOL;
+#endif
 /* the k-th module device d is made of (k < nmem) */
 static uint32_t pg_mem(uint32_t d, uint32_t k) { return pg_dev[d].mrun ? pg_dev[d].mem[0] + k : pg_dev[d].mem[k]; }
 /* the Steps track device d is (#196), -1 none: a track's own device, or a card with the track inside, which the device
@@ -825,6 +835,10 @@ static void pages_build(void)
     pages_dx7_cards();
 #ifdef MT_CONTROLS
     mt_owners();
+    pg_dev[MT_MIXER].npg = 3;
+    pg_dev[MT_MIXER].track = ENG_NO_TRACK;
+    if (pg_cur_dev == MT_MIXER && ctl_modern && eng_steps_count())
+        return;                                         /* same patch, its binary moved */
 #endif
     if (pg_cur_dev >= pg_ndev)
         pg_cur_dev = 0;
@@ -866,6 +880,22 @@ static uint32_t mt_list(uint8_t *list)
         if (track == pg_ndev || mt_owner[d] >= pg_ndev)
             list[n++] = (uint8_t)d;
     return n;
+}
+
+/* Append MIXER only to SELECT and its dashes. Numbered shortcuts still
+ * address the real devices, including when all PG_DEVS slots are occupied. */
+static uint32_t mt_select_list(uint8_t *list)
+{
+    uint32_t n = mt_list(list);
+    if (eng_steps_count())
+        list[n++] = MT_MIXER;
+    return n;
+}
+
+static int mt_mix_track(uint32_t k)
+{
+    uint32_t key = PG_ROWS * pg_cur_page + k;
+    return key < 11u ? mt_ordinal((int)key) : -1;
 }
 
 static int mt_device(int n)
@@ -1148,7 +1178,7 @@ static const ppage_t *pages_now(void)
         return vp_page();
     if (menu_page())
         return menu_rows_page();
-    return pg_ndev ? &pg_page[pg_dev[pg_cur_dev].pg0 + pg_cur_page] : 0;
+    return pg_cur_dev < pg_ndev ? &pg_page[pg_dev[pg_cur_dev].pg0 + pg_cur_page] : 0;
 }
 
 /* ---- the focus */
@@ -1179,7 +1209,10 @@ static int pages_focus(uint32_t d, uint32_t g)
     pages_ensure();
     if (!pg_ndev)
         return 0;
-    d = d < pg_ndev ? d : pg_ndev - 1u;
+#ifdef MT_CONTROLS
+    if (d != MT_MIXER || !ctl_modern || !eng_steps_count())
+#endif
+        d = d < pg_ndev ? d : pg_ndev - 1u;
     g = g < pg_dev[d].npg ? g : pg_dev[d].npg - 1u;
     if (d == pg_cur_dev && g == pg_cur_page)
         return 0;
@@ -1241,8 +1274,8 @@ static __attribute__((noinline)) int pages_select(int32_t s)
         return 0;
 #ifdef MT_CONTROLS
     if (ctl_modern) {
-        uint8_t list[PG_DEVS];
-        int32_t n = (int32_t)mt_list(list), at = 0;
+        uint8_t list[PG_DEVS + 1u];
+        int32_t n = (int32_t)mt_select_list(list), at = 0;
         while (at < n && list[at] != pg_cur_dev)
             at++;
         if (at == n && s > 0)                          /* (leaving an explicit page list or editor jump) */
@@ -1301,6 +1334,10 @@ static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fa
 static int pages_edits(uint32_t k)
 {
     const ppage_t *pg = pages_now();
+#ifdef MT_CONTROLS
+    if (!pg && pg_cur_dev == MT_MIXER)
+        return 1;
+#endif
     return pg && k < pg->nrows && (pg->mod[k] != SETTING_ROW || pg->par[k] == MR_SWING_NOTE);
 }
 
@@ -1312,6 +1349,21 @@ static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *
 {
     const ppage_t *pg = pages_now();
     uint32_t m, j;
+#ifdef MT_CONTROLS
+    if (!pg && pg_cur_dev == MT_MIXER) {
+        int t = mt_mix_track(k);
+        if (t < 0)
+            return PAGE_NO_ROW;
+        if (learn_live() || mt_recording_now()) {
+            ui_msg(learn_live() ? "HOME: END MIDI LEARN" : "END TAKE FIRST", 1200);
+            return -1;
+        }
+        toast_end();
+        mt_mix_set(t, clampi((int)mix_level(t) + clicks * (fast && !fine ? 5 : 1), 0, 100));
+        pg_row_dirty |= (uint8_t)(1u << k);
+        return 2;
+    }
+#endif
     if (!pg || k >= pg->nrows || !clicks)
         return PAGE_NO_ROW;
     m = pg->mod[k];
@@ -1888,10 +1940,19 @@ static void head_layout(head_t *h)
         h->cd = (uint8_t)pg_cur_dev;
 #ifdef MT_CONTROLS
         if (ctl_modern) {
-            uint8_t list[PG_DEVS];
-            h->nd = (uint8_t)mt_list(list);
+            uint8_t list[PG_DEVS + 1u];
+            h->nd = (uint8_t)mt_select_list(list);
             for (h->cd = 0; h->cd < h->nd && list[h->cd] != pg_cur_dev; h->cd++)
                 ;
+            if (pg_cur_dev == MT_MIXER) {
+                h->ng = (uint8_t)np;
+                h->cg = (uint8_t)pg_cur_page;
+                h->ns = 1;
+                put0(h->a, "MIXER");
+                put0(h->b, pg_cur_page == 0u ? "1-4" : pg_cur_page == 1u ? "5-8" : "9-11");
+                head_widths(h);
+                return;
+            }
         }
 #endif
         for (i = 0; i < np; i++) {
@@ -2716,6 +2777,23 @@ static void pages_row(const ppage_t *pg, uint32_t k, bar_t *b)
     b->cur = 0;
     b->name[0] = b->num[0] = b->unit[0] = 0;
     b->base = b->live = 0;
+#ifdef MT_CONTROLS
+    if (!pg && pg_cur_dev == MT_MIXER) {
+        int t = mt_mix_track(k);
+        if (t >= 0) {
+            int key = (int)(PG_ROWS * pg_cur_page + k);
+            const char *name = mt_label(key);
+            unsigned level = mix_level(t);
+            b->used = 1;
+            caps(put(put_int(b->name, key + 1), " "), name, str_len(name), 19u);
+            fmt_int(b->num, (int)level);
+            put0(b->unit, "%");
+            b->base = b->live = level * BAR_W / 100u;
+        }
+        bar_layout(b);
+        return;
+    }
+#endif
     if (b->used) {
         row_show(pg, k, b->num, b->unit, BAR_W, &b->base, &b->live);
         const char *hint = erase_hint(pg, k);

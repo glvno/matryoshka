@@ -833,6 +833,8 @@ int eng_b_keep(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t p
  * binary (presence byte ENG_PRES_ALL; the ones it left out at their template), so an edit can go in place: they start
  * at the returned offset, att1, att2, p1, p2. 0: malformed, no parameter inputs, or too big for cap (left as it was). */
 uint32_t eng_rec_matrix(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod);
+/* Steps level, in percent. Update both the running engine and its patch on success (1). */
+int eng_mix_store(uint8_t *p, uint32_t *len, uint32_t cap, unsigned mod, unsigned percent);
 void eng_set_param(uint32_t module, uint32_t param, int32_t q16);
 /* a value the running patch's module `module` takes in parameter `param` from an edit: 1, else 0 (a module past the patch,
  * a parameter its type lacks or only a load sets, a value outside pmin .. its stretch; #1453) */
