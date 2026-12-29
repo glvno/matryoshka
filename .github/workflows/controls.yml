@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'targeted (panel and replay), exhaustive (all charts), or rc (all charts on a frozen commit)'
+        description: 'targeted (panel and replay), exhaustive (manual only), or rc (targeted on a frozen commit)'
         type: choice
         options: [targeted, exhaustive, rc]
         default: targeted
@@ -49,7 +49,17 @@ jobs:
         env:
           MODE: ${{ inputs.mode || 'targeted' }}
           RC_SHA: ${{ inputs.rc_sha }}
-        run: npx vite-node scripts/controls-chart/list-runs.ts -- --ci >> "$GITHUB_OUTPUT"
+        run: |
+          # Older frozen commits expand rc to every chart. Select the bounded mode before calling their planner.
+          if [[ "$MODE" == rc ]]; then
+            [[ "$RC_SHA" == "$(git rev-parse HEAD)" ]] || { echo "::error::Expected the frozen commit"; exit 1; }
+            MODE=targeted
+          fi
+          npx vite-node scripts/controls-chart/list-runs.ts -- --ci >> "$GITHUB_OUTPUT"
+      - name: Require the current MODERN proof with no problems
+        if: inputs.mode == 'rc'
+        working-directory: web
+        run: npm run chart-join -- --verify
       - name: Replay previous failures and try representative panel inputs
         run: npm --prefix web run chart-quick -- --representative
       - name: Exercise the panel on the host
