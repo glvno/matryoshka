@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* From the held strip through the physical key to the live graph. */
-static int fx_fixture(const char *name);
 
 static void play_targets_suite(void)
 {
@@ -14,16 +13,19 @@ static void play_targets_suite(void)
     seq_arm_set(mset_none());
     ct_down(BTN_SEL);
     later(HL_VIEW_MS + 100u);
-    int ok = hl_b == HL_SEL && hl_label("alone", 0, 0, 0, label) != KM_NONE && strstr(label, "MONOLITH D")
-        && hl_label("alone", 0, 0, 1, label) == KM_NONE;
+    int ok = hl_b == HL_NONE && msg_until && on_screen("ENV:") && on_screen("PLAY:") && !on_screen("Play only");
     ct_key(ct_black(0), 1);
+    ok &= !key_sounding && !mset_any(eng_arm_mask_get());
     ct_key(ct_black(0), 0);
-    eng_mset_t armed = eng_arm_mask_get();
     ct_key(ct_black(1), 1);
     ct_key(ct_black(1), 0);
     ct_up(BTN_SEL);
-    check("SEL gives Monolith one key, not another for its Steps source; the blank key cannot disarm it",
-          ok && seq_mod_armed(seq_module()) && mset_eq(armed, eng_arm_mask_get()) && !key_sounding && pg_cur_dev == home);
+    check("Monolith and its Steps source are one destination: SEL hints ENV and PLAY, neither key arms it",
+          ok && !mset_any(eng_arm_mask_get()) && !key_sounding && pg_cur_dev == home);
+    ct_pick_track(0);
+    eng_mset_t armed = eng_arm_mask_get();
+    held_key(BTN_SEL, ct_black(0));
+    check("SEL + black cannot disarm the sole instrument", seq_mod_armed(seq_module()) && mset_eq(armed, eng_arm_mask_get()));
 
     ct_down(BTN_ACC);
     later(HL_VIEW_MS + 100u);
@@ -47,14 +49,19 @@ static void play_targets_suite(void)
     home = pg_cur_dev;
     uint32_t other = (uint32_t)mt_play_device(1, 0);
     ct_down(BTN_SEL);
+    later(HL_VIEW_MS + 100u);
+    ok = hl_b == HL_SEL && on_screen("Play only") && hl_label("alone", 0, 0, 0, label) != KM_NONE
+        && hl_label("alone", 0, 0, 1, label) != KM_NONE && hl_label("alone", 0, 0, 2, label) == KM_NONE;
     ct_key(ct_black(0), 1);
     ct_key(ct_black(0), 0);
-    ok = other < pg_ndev && other != home && env_armed(home) && !env_armed(other);
+    ok = ok && other < pg_ndev && other != home && env_armed(home) && !env_armed(other);
     ct_key(ct_black(1), 1);
     ct_key(ct_black(1), 0);
     ct_up(BTN_SEL);
     check("SEL keeps two independent instruments separate even without Steps",
           ok && env_armed(other) && !env_armed(home) && pg_cur_dev == home);
+    held_key(BTN_SEL, ct_black(1));
+    check("SEL + the same key again disarms the chosen instrument", !mset_any(eng_arm_mask_get()) && pg_cur_dev == home);
 
     if (!ct_fx_load()) {
         check("MODERN play keys: load the FX drawer", 0);

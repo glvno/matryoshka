@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- **MODERN:** On a device page, hold SEL to choose an instrument for the keyboard. Hold FX to switch effects only. Hold ARP to see the performance switches on their black keys. To play several tracks from the keyboard, hold REC and press their black keys.
-- **MODERN:** On the piano roll, hold SEL to see step numbers on the white keys. Black keys still jump to a pitch. In the palette, a multitrack patch shows its saved name instead of the first preset.
+- **Mixing on MODERN:** Hold PLAY and press a black key to mute a track or a white key to solo it, even while recording. On a drum grid the keys control rows instead. Track and row solos stay marked and work independently. Move a solo with another white key. Press the current solo’s key again with PLAY held to restore your earlier mutes, or change a mute to keep the new mix.
+- **SONG on MODERN:** Hold SEQ instead of PLAY to choose a song with a black key or cue an entry with a white key. SEL and a white key still select an entry or step. With SEL held, black keys no longer jump to a pitch or solo a row or track.
+- **MODERN:** On a device page, hold SEL to choose an instrument for the keyboard when there’s more than one choice. Hold FX to switch effects only. Hold ARP to see performance controls over the current page. To play several tracks from the keyboard, hold REC and press their black keys.
+- **MODERN:** On the piano roll, hold SEL to see step numbers on the white keys. In the palette, a multitrack patch shows its saved name instead of the first preset.
 
 - **Tracks on MODERN:** Hold ENV and press a black key to select a track or add a silent one. With playback stopped, hold ENV, turn PRESET to an instrument and release ENV to load it. Choose **None** to keep the music without the instrument. Turn PRESET alone to change the sound on this track, including its effects.
 - **Removing music on MODERN:** ENV + LFO asks to delete the selected track. Hold ENV and tap REC twice to clear the patterns and songs on every track without removing the instruments. Press SEL to confirm or HOME to cancel.

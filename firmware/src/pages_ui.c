@@ -1848,6 +1848,7 @@ typedef struct {
     uint8_t bmin;                                       /* the group's section as if its name were this wide at least, px
                                                          * (STEPS' PATTERN 3: 17-32: as with the widest digits) */
     uint8_t clear;                                      /* SEQ held: REC TWICE above the clear target in b */
+    uint8_t solo;                                       /* space reserved beside the page bars */
     char a[40], b[24];                                  /* the device's and the group's names (the bands: their texts) */
     int32_t xd, xs;                                     /* where the second and the third section start, 1/16 px */
 } head_t;
@@ -1981,10 +1982,13 @@ static void head_layout(head_t *h)
 }
 
 /* the device page's header: where its sections start, from their names (cut to fit together) */
+static int seq_solo_active(void);
 static void head_widths(head_t *h)
 {
     uint32_t i, n0, n1, n2, w[3], need[3], j;
-    n2 = (12u + LK_AD) * 16u;                          /* what each section needs (1/16 px); long names cut to fit together */
+    if (ctl_modern && seq_solo_active())
+        h->solo = (uint8_t)(text_w(&FONT_S, "SOLO", -1) + 4u);
+    n2 = (12u + LK_AD + h->solo) * 16u;                /* what each section needs (1/16 px); long names cut to fit together */
     for (;;) {
         n0 = (text_w(&FONT_H, h->a, -1) + 14u) * 16u;
         n1 = text_w(&FONT_H, h->b, -1);
@@ -2092,6 +2096,10 @@ static void head_row(const head_t *h, uint32_t y, uint16_t *row, uint32_t w)
                             c[HDC_D2_OFF]);
         }
     }
+    if (h->solo) {
+        w -= h->solo;
+        text_at(row, 240, &FONT_S, y, BASE6(LK_HH, FONT_S_PX), "SOLO", w, c[HDC_INK]);
+    }
     if (y >= LK_SI && y < LK_HH - LK_SI) {              /* the stack: a bar per page of the group, the left edge along the notch */
         uint32_t n = h->ns ? h->ns : 1u, span = LK_HH - 2u * LK_SI, k, l;
         for (k = 0; k < n; k++) {
@@ -2143,7 +2151,7 @@ static void head_draw(int whole)
         a = a < (h.xd >> 4) - 1 ? a : (h.xd >> 4) - 1;
         b = b > (h.xs + (int32_t)LK_AD * 16 + 40 + 15) >> 4 ? b : (h.xs + (int32_t)LK_AD * 16 + 40 + 15) >> 4;
     }
-    if (h.ns != hd_drawn.ns || h.cs != hd_drawn.cs) {
+    if (h.ns != hd_drawn.ns || h.cs != hd_drawn.cs || h.solo != hd_drawn.solo) {
         a = a < (h.xs >> 4) ? a : (h.xs >> 4);
         b = 240;
     }
@@ -2209,7 +2217,7 @@ static int msg_slot(const char *s)
         /* Keep the whole action (especially SOLO OFF). If the two labels cannot fit,
          * leave just the page dashes rather than cutting either the action or the range. */
         h.bmin = 0;
-        if (text_w(&FONT_H, h.a, -1) + text_w(&FONT_H, h.b, -1) > 240u - 2u * LK_AD - 40u)
+        if (text_w(&FONT_H, h.a, -1) + text_w(&FONT_H, h.b, -1) + h.solo > 240u - 2u * LK_AD - 40u)
             h.b[0] = 0;
         head_widths(&h);
         head_out(&h, 0, 240);
@@ -3662,7 +3670,8 @@ static eng_mset_t mt_play_path(uint32_t d)
 
 /* Keep SELECT's order, never its focus or the current arm/bypass state.
  * FX uses the same first page as dev_key. SEL skips the Steps frame, not
- * a kit with Steps inside it. Keep just the first card for each key path. */
+ * a kit with Steps inside it. Keep just the first card for each key path.
+ * Play only needs a choice: don't offer the first path until there's a second. */
 static int mt_play_device(int k, int fx)
 {
     uint8_t list[PG_DEVS + 1u];
@@ -3686,8 +3695,10 @@ static int mt_play_device(int k, int fx)
                 j++;
             if (j < count)
                 continue;
+            if (!k && count)
+                return list[0];
         }
-        if (count == (uint32_t)k)
+        if (count == (uint32_t)k && (fx || k))
             return (int)d;
         list[count++] = (uint8_t)d;
     }

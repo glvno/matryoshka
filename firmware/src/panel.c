@@ -1450,7 +1450,6 @@ static int bind_if(uint32_t c)
     BI_CASE(BI_HOME_VIEW) return home_ready();
     BI_CASE(BI_PAGED) return g1s.verb_pg != 0u;            /* (G1: OCT turned a held verb's keys to their next things) */
     BI_CASE(BI_VERB_HELD) return (panel_held & PAGER_BTNS) != 0u;
-    BI_CASE(BI_DRUM) return seq_map() >= 0;
     BI_CASE(BI_HAND) return hand_on() || song_hand >= 0;   /* (a step in hand, D-1930; SONG's entry) */
     BI_CASE(BI_KEYS_FREE) return !(panel_held & 0x3FFFu) && !help_on && !sb_on;   /* (a key alone: no button held, D-1982) */
     BI_CASE(BI_ROLL_KEY) return keys_now && seq_held < 0 && seq_play_keys();   /* (a note held on the roll, no step, D-2036) */
@@ -2352,8 +2351,6 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
             uint32_t held = r->hpc & 15u;
             if (held == BTN_SEQ && (page == PAGE_SEQ || page == PAGE_ENV))
                 ui_msg(sr_on ? MSG_END_STEP_M : MSG_PATTERNS_KEYS_M, NUDGE_MS);
-            else if (held == BTN_PLAY && page != PAGE_SONG)
-                ui_msg("MUTE: BLACK KEYS", NUDGE_MS);
             else if (held == BTN_LFO)
                 ui_msg(MSG_LFO_WHERE_M, NUDGE_MS);
             else if (held == BTN_REC && page != PAGE_SONG)
@@ -2362,10 +2359,8 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
                 ui_msg("DEVICES: BLACK KEYS", NUDGE_MS);
             break;
         }
-        BF_CASE(BF_KEYS_CUE_KEY) song_cue_key(n); break;   /* SONG: PLAY + white key n, entry n of the 16 on screen plays
-                                                     * next, the song on (stopped: PLAY starts there) */
-        BF_CASE(BF_KEYS_LOOP_KEY) song_loop_key(n); break;   /* SONG: PLAY + black key n, row n's pattern loops next, the
-                                                     * song left */
+        BF_CASE(BF_KEYS_CUE_KEY) song_cue_key(n); break;     /* SONG: SEQ + white key cues an entry */
+        BF_CASE(BF_KEYS_LOOP_KEY) song_loop_key(n); break;   /* SEQ + black key chooses a song or pattern */
         BF_CASE(BF_KEYS_SONG_KEY)                    /* SONG, a key alone: white key n held, entry n the knob row's (let go:
                                                      * switched); black key n, row n selected (D-1982) */
             if (seq_white(n) >= 0)
@@ -2381,7 +2376,7 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
             else if (!song_rec)
                 song_copy_to(n);
             break;
-        BF_CASE(BF_KEYS_DEV_KEY) dev_key(n, r->hpc & 15u); break;   /* a device page: SEL, PLAY or SAVE + black key n, device n */
+        BF_CASE(BF_KEYS_DEV_KEY) dev_key(n, r->hpc & 15u); break;   /* a device page: SEL, FX or SAVE */
         BF_CASE(BF_KEYS_SAVE_WHERE)                  /* MODERN: SAVE + a key with no SAVE job here: where it has one (D-2004;
                                                      * a sequencer page's white key: the black keys copy patterns there) */
             ui_msg(seq_white(n) < 0 ? MSG_STORE_WHERE_M : page && page != PAGE_MENU ? MSG_COPY_KEYS_M : MSG_COPY_WHERE_M, 1500);
@@ -2392,7 +2387,6 @@ static __attribute__((noinline)) int bind_keys(uint32_t n, int down)
             else
                 hand_take(n);
             break;
-        BF_CASE(BF_KEYS_ROLL_JUMP) seq_roll_jump(n); break;   /* (MODERN: SEL + a black key on the roll, its pitch shown, D-2025) */
         BF_CASE(BF_KEYS_SR_JUMP) sr_jump(n); break;   /* (MODERN: SEL + white key n in step record, the cursor on step n) */
         BF_CASE(BF_KEYS_PALETTE_UP)                  /* (CLASSIC: a key taken so let go: no note to end; the palette key's tap) */
             if (pal_key_up(n))
@@ -2868,12 +2862,11 @@ static void panel_draw_now(void)
                                                      * draws, so the frame shows it and not the grid's hint under it) */
         (void)hl_poll();
     panel_patch_follow();
-    if (ctl_modern && perf_stage >= 2u) {
-        if (perf_stage == 2u) perf_draw();
-        return;
-    }
     pal_follow();                                   /* the palette's overview (pal_ui.c) and its NEXT: bar, as the card */
-    if (hl_due)
+    if (ctl_modern && perf_stage >= 2u) {
+        if (perf_stage == 2u || hl_due || lcd_ovl != OVL_HELD)
+            perf_draw();
+    } else if (hl_due)
         hl_draw();                                  /* a held layer's key side and bar (held_ui.c, D-1901) */
     if (seq_side_due)
         seq_side_draw();                            /* SEQ's sidebar (help_ui.c, D-1489, CLASSIC) */

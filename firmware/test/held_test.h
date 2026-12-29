@@ -207,7 +207,8 @@ static void hk_sized(uint32_t btn, uint32_t w, const char *what)
              (unsigned)out);
     check(m, hl_side == HL_KEYS && lcd_ovl_ky1 == foot && in > 0u && out == 0u && under == 0u);
     if (w == 7u)
-        check("  steps 1 .. 7, then etc. on the last white key", hk_octave() && on_screen_whole("1") && on_screen_whole("7"));
+        check("  steps 1 .. 7, then etc. on the last white key", hk_octave() && on_screen_whole(btn == BTN_SEL ? "STEP 1" : "1")
+              && on_screen_whole(btn == BTN_SEL ? "STEP 7" : "7"));
 #ifdef MT_CONTROLS
     if (btn == BTN_ENV)
         check("  ENV: both instruments, then only the next free slot, dim", on_screen_whole("1 909 KIT")
@@ -234,14 +235,17 @@ static void held_sized_suite(void)
     g1_set(1, 0);
     check("(a device page: seven devices)", page == 0u && pg_ndev == 7u);
 #ifdef MT_CONTROLS
-    hk_sized(BTN_SEL, 3u, "SEL held on DRUMS: just the playable instrument");
+    hk_sized(BTN_PLAY, 3u, "PLAY held on DRUMS: both tracks");
     hk_sized(BTN_ENV, 3u, "ENV held on DRUMS: two tracks and the free slot on A#3, down to B3");
 #else
     hk_sized(BTN_SEL, 9u, "SEL held on a device page, the seventh device on G#4: the white key under it, A4");
 #endif
     g1_set(3, 0);
     hk_sized(BTN_REC, 7u, "REC held on STEPS: one octave and a continuation key, down to F4");
-    hk_sized(BTN_SEL, 10u, "SEL held on the drum grid, its eighth row on A#4");
+    hk_sized(BTN_SEL, 7u, "SEL held on the drum grid: steps on the white keys");
+    int row = seq_row, mod = seq_module();
+    held_key(BTN_SEL, ct_black(1));
+    check("SEL + black on a drum grid neither picks nor solos a row", seq_row == row && !rows_any((uint32_t)mod));
     g1_set(3, 1);
     held_down(BTN_SEL, HL_VIEW_MS + 100u);
     int ok = hk_octave() && on_screen_whole("STEP 1") && on_screen_whole("STEP 7");
@@ -1256,19 +1260,20 @@ static void held_suite(void)
     /* ---- the verbs: held + black key n acts on thing n of the set on screen, + white key n on place n; each key side
      * names them (D-1915); GLO + a black key is the palette from any set */
     g1_set(1, 0);
-    check("DEVICE: SEL, FX and SAVE name devices; PLAY mutes tracks",
-          g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "Play only") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, mt_play_device(0, 1) < 0 ? "No effects" : "FX on/off")
+    check("DEVICE: FX and SAVE name devices; PLAY mutes and solos tracks",
+          g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "solo") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, mt_play_device(0, 1) < 0 ? "No effects" : "FX on/off")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "store") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "mute"));
     g1_set(2, 0);
-    check("TRACKS: REC arm, SEL solo, PLAY mute, SEQ pattern, SAVE all tracks",
-          g1_layer(BTN_REC, HL_REC, HL_KEYS, "arm") && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "solo")
+    check("TRACKS: REC arm, PLAY mute and solo, SEQ pattern, SAVE all tracks",
+          g1_layer(BTN_REC, HL_REC, HL_KEYS, "arm") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "solo")
           && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "pattern") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "mute")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "all tracks"));
     g1_set(3, 0);
-    check("STEPS: REC step rec, FX accent, SAVE part or hit, SEL solo, PLAY mute, SEQ pattern",
+    check("STEPS: REC step rec, FX accent, SAVE part or hit, SEL select, PLAY mute and solo, SEQ pattern",
           g1_layer(BTN_REC, HL_REC, HL_KEYS, "step rec") && g1_layer(BTN_ACC, HL_FX, HL_KEYS, "accent")
           && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "part") && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "hit")
-          && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "solo") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "mute")
+          && g1_layer(BTN_SEL, HL_SEL, HL_KEYS, "STEP 1") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "mute")
+          && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "solo")
           && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "pattern"));
     held_down(BTN_EDIT, HL_VIEW_MS + 100u);
     ok = hl_side == HL_BAR && hv_krow() == HL_EDIT && on_screen("SHIFT") && on_screen("SWING") && on_screen("SIZE");
@@ -1346,9 +1351,10 @@ static void held_suite(void)
     (void)eng_song_put(0, 0, 0, 0);
     (void)eng_song_put(0, 1, 1, 0);
     g1_set(4, 0);
-    check("SONG: PLAY next, SEL select, SAVE copy (entry n on the white keys), SEQ mute",
-          page == PAGE_SONG && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "next") && g1_layer(BTN_PEN, HL_SEL, HL_KEYS, "select")
-          && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy") && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "mute"));
+    check("SONG: SEQ cue, SEL select, SAVE copy (entry n on the white keys), PLAY mute and solo",
+          page == PAGE_SONG && g1_layer(BTN_SEQ, HL_SEQ, HL_KEYS, "cue") && g1_layer(BTN_PEN, HL_SEL, HL_KEYS, "select")
+          && g1_layer(BTN_SAVE, HL_SAVE, HL_KEYS, "copy") && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "mute")
+          && g1_layer(BTN_PLAY, HL_PLAY, HL_KEYS, "solo"));
     for (n = 1, ok = 1; n < 5u; n++) {
         g1_set(n, 0);
         held_down(BTN_ENV, HL_VIEW_MS + 100u);
@@ -1436,7 +1442,7 @@ static void held_suite(void)
     later(NUDGE_MS + 100u);
     check("  SEL, ENV tapped alone: nothing (no page, no layer, D-1917)", page == 0u && hl_b == HL_NONE);
 
-    /* ---- PLAY held + a key or a knob, let go before its layer (#2048, D-1917): the key does nothing, the knob its job,
+    /* ---- PLAY held + a key or a knob, let go before its layer: the key solos, the knob does its job,
      * and PLAY's release then neither stops nor starts */
     g1_set(3, 0);
     tap(BTN_PLAY);
@@ -1448,8 +1454,9 @@ static void held_suite(void)
     ct_key(ct_white(1), 0);
     held_up(BTN_PLAY);
     later(100u);
-    check("G1: running, PLAY held + white key 1 on STEPS, let go at once: no step switched, the music plays on",
-          ok && eng_transport_running() && g1_notes() == k);
+    check("G1: running, PLAY held + white key 2 on STEPS, let go at once: row solo, no step switched, the music plays on",
+          ok && eng_transport_running() && g1_notes() == k && rows_any((uint32_t)drums));
+    held_key(BTN_PLAY, ct_white(1));
     if (!eng_transport_running())
         tap(BTN_PLAY);
     later(100u);
@@ -1474,8 +1481,9 @@ static void held_suite(void)
     ct_key(ct_white(1), 0);
     held_up(BTN_PLAY);
     later(100u);
-    check("  on a device page: PLAY held + a white key plays no note, and PLAY's release does not stop",
-          ok && eng_transport_running());
+    check("  on a device page: PLAY held + white 2 solos track 2 without a note, and PLAY's release does not stop",
+          ok && eng_transport_running() && eng_steps_muted((uint32_t)drums) && !eng_steps_muted((uint32_t)pat));
+    held_key(BTN_PLAY, ct_white(1));
     tap(BTN_PLAY);
     blocks(400);
     later(NUDGE_MS + 100u);
@@ -1533,15 +1541,18 @@ static void held_suite(void)
     page_show(0);
     later(NUDGE_MS + 100u);
     {
-        static const uint8_t NONE_BTNS[3] = {BTN_OCT_DOWN, BTN_OCT_UP, 10u}   /* (ARP 10) */;
         uint32_t any = 0;
-        for (n = 0; n < 3u; n++) {
-            held_down(NONE_BTNS[n], HL_VIEW_MS + 100u);
+        for (n = BTN_OCT_DOWN; n <= BTN_OCT_UP; n++) {
+            held_down(n, HL_VIEW_MS + 100u);
             any |= hl_b != HL_NONE || lcd_ovl;
-            held_up(NONE_BTNS[n]);
+            held_up(n);
             later(NUDGE_MS + 100u);
         }
-        check("OCT-, OCT+, ARP held alone on a device page: no layer", !any);
+        check("OCT- and OCT+ held alone on a device page: no layer", !any);
+        held_down(BTN_ARP, HL_VIEW_MS + 100u);
+        check("ARP held on a device page: performance overlay", lcd_ovl == OVL_HELD && on_screen("PERFORMANCE"));
+        held_up(BTN_ARP);
+        later(NUDGE_MS + 100u);
     }
     held_wire(2);
     held_down(BTN_ENV, HL_VIEW_MS + 100u);
@@ -1557,9 +1568,22 @@ static void held_suite(void)
     later(2000);
     held_seq_page(0);
     held_down(BTN_PLAY, HL_VIEW_MS + 100u);
-    check("PLAY held on the 909 Kit's drum grid: its rows on the black keys, LOW TOM and HI TOM whole",
-          hl_b == HL_PLAY && hl_side == HL_KEYS && on_screen_whole("LOW TOM") && on_screen_whole("HI TOM"));
+    check("PLAY held on the 909 Kit's drum grid: black row names, numbered white keys, then etc.",
+          hl_b == HL_PLAY && hl_side == HL_KEYS && hk_octave() && on_screen_whole("KICK") && on_screen_whole("SNARE")
+          && on_screen_whole("1") && on_screen_whole("7"));
     held_snap("play-drum-909");
+    ct_key(ct_black(5), 1);
+    ct_key(ct_black(5), 0);
+    ct_key(ct_white(7), 1);
+    ct_key(ct_white(7), 0);
+    check("Beyond the first octave: white 8 solos HI TOM",
+          !eng_steps_row_muted(seq_module(), seq_list_note(7)) && eng_steps_row_muted(seq_module(), seq_list_note(0)));
+    ct_key(ct_white(7), 1);
+    ct_key(ct_white(7), 0);
+    check("White 8 again restores black 6's LOW TOM mute",
+          eng_steps_row_muted(seq_module(), seq_list_note(5)) && !eng_steps_row_muted(seq_module(), seq_list_note(0)));
+    ct_key(ct_black(5), 1);
+    ct_key(ct_black(5), 0);
     held_up(BTN_PLAY);
     later(NUDGE_MS + 100u);
     check("(SCROUNGE: 8 tracks)", load("SCROUNGE") == 0 && eng_steps_count() == 8);
@@ -1628,8 +1652,8 @@ static void held_lock_suite(void)
 }
 /* MODERN: what a locked layer's message covers, and what its sides leave, is drawn at the next frame, in part (the feedback
  * audit's 4 and 7). SEL locked as the audit locks it (SEL, HOME, SEL let go, HOME let go, 20 ms apart), then: HOME again
- * on a drum grid, the sides and LOCKED gone; PRESET on SONG, the next song in the header; SEL + a black key on the roll,
- * its pitch in the header and the roll. A knob or a key finds the locked button out of panel_held, as main.c's knobs_poll
+ * on a drum grid, the sides and LOCKED gone; PRESET on SONG, the next song in the header; SEL + a white key on the roll,
+ * the selected step. A knob or a key finds the locked button out of panel_held, as main.c's knobs_poll
  * and keys_poll leave it. Last, SEL held past its layer on SONG (not locked) + PRESET: the layer closes as the song
  * changes, and the rows it never covered are the new song's too */
 static void lock_redraw_suite(void)
@@ -1637,7 +1661,7 @@ static void lock_redraw_suite(void)
     static const uint32_t ST[4] = {HS_DRUM, HS_SONG, HS_ROLL, HS_SONG};
     static const char *const NM[4] = {"SEL locked, STEPS, drum grid: HOME again drops the layer's sides and LOCKED",
                                       "SEL locked, SONG: PRESET drops LOCKED, the header names the next song",
-                                      "SEL locked, the roll: SEL + a black key drops LOCKED, its pitch shown",
+                                      "SEL locked, the roll: SEL + a white key drops LOCKED, its step selected",
                                       "SEL held on SONG, its layer up: PRESET closes it, every row the next song's"};
     char m[300];
     uint32_t i, sends, stale;
@@ -1668,7 +1692,7 @@ static void lock_redraw_suite(void)
         } else {
             panel_held &= ~lay_lock_bit;
             if (i == 2u)
-                ct_key(ct_black(1), 1);
+                ct_key(ct_white(1), 1);
             else
                 enc(6, 1);
         }
@@ -1684,7 +1708,7 @@ static void lock_redraw_suite(void)
             held_up(BTN_SEL);
         else {
             if (i == 2u)
-                ct_key(ct_black(1), 0);
+                ct_key(ct_white(1), 0);
             tap(BTN_HOME);
         }
         later(NUDGE_MS + 100u);
@@ -1957,7 +1981,7 @@ static void toast_suite(void)
     ok = !msg_until && mset_any(eng_arm_mask_get()) && on_screen("ARMED");
     dev_arm(0);
     later(100u);
-    check("MODERN: a device armed and disarmed (SEL + its black key) shows no message; the footer names what is armed "
+    check("MODERN: a device armed and disarmed shows no message; the footer names what is armed "
           "(D-1976)", ok && !msg_until && !mset_any(eng_arm_mask_get()));
     dp_none_msg(pg_ndev);
     check("MODERN: PRESET on a module says where its patches are: PATCHES: HOLD GLO",
@@ -2087,8 +2111,8 @@ static void held_modern_suite(void)
                     for (i = 0; i < n; i++) {
                         int key = (HL_COND[it[i]] & HL_KEYROW) != 0, ok;
                         ok = (!key && caps) || (hl_drawn(hl_word(it[i])) && (key || hl_drawn(hl_key(it[i]))));
-                        if (key && !page && (b == HL_FX || b == HL_SEL) && mt_play_device(0, b == HL_FX) < 0)
-                            ok = hl_drawn(b == HL_FX ? "No effects" : "No key input");
+                        if (key && !page && b == HL_FX && mt_play_device(0, 1) < 0)
+                            ok = hl_drawn("No effects");
                         for (j = 0; key && !ok && j < n; j++)   /* (a key row whose condition holds, drawn, acts on the keys
                                                          * instead: REC's erase during a take, not its step record) */
                             ok = j != i && (HL_COND[it[j]] & HL_KEYROW) && (HL_COND[it[j]] & 63u) && hl_drawn(hl_word(it[j]));

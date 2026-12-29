@@ -86,6 +86,19 @@ describe('row mutes in the engine', () => {
     expect(hits(p, id, rowsOf([42]))).toEqual({ l: free.l, r: [] });
   });
 
+  it('soloing another row ends a sounding drone without cutting the soloed drone', () => {
+    const { p, id } = rig([36, 42].map((n) => note(0, n, { len: 64, wrap: true })));
+    const e = new Engine(SR);
+    e.load(p);
+    e.transport(true);
+    const l = new Float32Array(12000), r = new Float32Array(l.length);
+    e.render(l, r);
+    expect([l[10000], r[10000]]).toEqual([1, 1]);
+    e.setRowMutes(id, soloRows([36, 42], 42));
+    e.render(l, r);
+    expect([l[10000], r[10000]]).toEqual([0, 1]);
+  });
+
   it('the kick\'s row muted: its ratchet\'s hits go too; the hat plays', () => {
     expect(hits(p, id, rowsOf([36]))).toEqual({ l: [], r: free.r });
   });

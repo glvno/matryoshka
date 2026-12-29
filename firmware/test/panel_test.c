@@ -608,6 +608,7 @@ static uint32_t panel_buttons_at(void)
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
 #include "play_targets_test.h"
+#include "solo_mix_test.h"
 #include "mt_panel_test.h"
 #include "mt_mixer_test.h"
 #include "mt_capacity_test.h"
@@ -8089,6 +8090,7 @@ int main(void)
     host_pt_init();                                     /* (the pattern store on: the SEQ page's pattern rows show, #901) */
     controls_suite();
     play_targets_suite();
+    solo_mix_suite();
     pal_wait_sweep();                                   /* (a palette switch waiting refuses every edit, the owner 2026-12-20) */
     pal_wait_suite();                                   /* (the owner's case: K1 during the wait, both layouts) */
     held_modern_suite();                                /* (#552: every binding on MODERN's held layers, in the controls fixtures) */
@@ -8115,7 +8117,7 @@ int main(void)
     roll_mark_suite();                                  /* (a roll note's micro timing marked: roll_fix_test.h) */
     roll_home_suite();                                  /* (HOME ends step record, says so: roll_fix_test.h) */
     roll_cur_suite();                                   /* (a selected step is the cursor's: roll_fix_test.h) */
-    roll_jump_suite();                                  /* (SEL + a black key on the roll: roll_fix_test.h) */
+    roll_sel_black_suite();                             /* (SEL + a black key on the roll: roll_fix_test.h) */
     roll_micro_suite();                                 /* (OCT- + K1 on a selected step: roll_fix_test.h) */
     oct_tap_suite();                                    /* (OCT tapped on a selected or held step: the octave alone) */
     roll_ratchet_suite();                               /* (FX on the roll: the step's notes, none added: roll_fix_test.h) */

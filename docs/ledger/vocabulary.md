@@ -746,7 +746,7 @@ A list of up to 64 entries, each a pattern number and a shift (a transpose of up
 
 ### SONG page
 
-The FM-1's page for a patch's songs, opened from the SEQ page by tapping SEL: one row per entry, the song's number, and whether the patch plays its songs or its selected pattern.
+The FM-1’s page for a patch’s songs. In MODERN, tap SEQ on STEPS to open it. Each row is a pattern and each column a song entry ([D-1980](device-ui.md#D-1980), [D-1981](device-ui.md#D-1981)). In LEGACY, tap SEL on the SEQ page to see one row per entry.
 
 ### Sound
 
@@ -890,7 +890,7 @@ A saved copy of the learner's patch kept by the tutorial, so work replaced by a 
 
 ### Verb
 
-In the MODERN controls layout, a button held with a key: the button chooses the action and the key chooses what it affects. For example, hold FX to switch an effect, REC to arm a track or PLAY to mute one ([D-2050](device-ui.md#D-2050), [D-2077](device-ui.md#D-2077)). Hold ENV and press a black key to choose or add a track ([D-2068](device-ui.md#D-2068)).
+In the MODERN controls layout, a button held with a key: the button chooses the action and the key chooses what it affects. For example, hold FX to switch an effect, REC to arm a track or PLAY to mute or solo one ([D-2050](device-ui.md#D-2050), [D-2078](device-ui.md#D-2078)). Hold ENV and press a black key to choose or add a track ([D-2068](device-ui.md#D-2068)).
 
 ### Version map
 

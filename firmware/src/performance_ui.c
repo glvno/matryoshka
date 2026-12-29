@@ -116,20 +116,22 @@ static uint32_t perf_key_label(uint32_t k, char *s)
     return on ? KM_ON : KM_PLAIN;
 }
 
-static void perf_text(uint32_t y, const char *s, uint16_t ink)
-{
-    text_bc(&FONT_S, 9, y, s, ink, C_BG, OVL_SX - 9u, TA_LEFT);
-}
-
+/* Keep the page drawing around the switches and the knob strip, just like a held layer.
+ * The keyboard ends at the last switch; the strip needs two fewer lines without an ARP. */
 static void perf_draw(void)
 {
     uint32_t dim = 0, m = perf_target[PF_ARP];
+    uint32_t n = perf_target[PF_GATE] == 255u ? PF_GATE : PF_COUNT;
+    uint32_t foot = KS_Y0 + (KS_AT[n - 1u] + 1u) * KS_P + 1u;
+    uint32_t top = m == 255u ? 212u : 184u;
     char s[40];
-    lcd_fill(0, 0, 240, 240, C_BG);
-    perf_text(12, "PERFORMANCE", C_FG);
-    if (perf_dev < pg_ndev) caps(s, pg_dev[perf_dev].name, pg_dev[perf_dev].nlen, 16);
-    else put0(s, "NO INSTRUMENT");
-    perf_text(40, s, P_SKY);
+    perf_stage = 3;
+    hl_due = 0;
+    lcd_ovl_move(OVL_SX, foot, top);
+    lcd_ovl = OVL_HELD;
+    lcd_ovl_kx = OVL_SX;
+    lcd_ovl_ky1 = (uint8_t)foot;
+    lcd_ovl_by = (uint8_t)top;
     perf_lit = 0;
     for (uint32_t k = 0; k < PF_COUNT; k++) {
         if (perf_target[k] == 255u) continue;
@@ -137,18 +139,23 @@ static void perf_draw(void)
         else dim |= 1u << perf_key[k];
     }
     keys_light(perf_lit, 0, dim);
-    hl_keys(0, perf_target[PF_GATE] == 255u ? PF_GATE : PF_COUNT);
+    hl_keys(0, n);
+    lcd_ovl_self = 1;
+    text_bc(&FONT_S, 0, top, "PERFORMANCE", P_NIGHT, P_SKY, KS_W, TA_CENTER);
+    if (perf_dev < pg_ndev) caps(s, pg_dev[perf_dev].name, pg_dev[perf_dev].nlen, 16);
+    else put0(s, "NO INSTRUMENT");
+    text_bc(&FONT_S, KS_W, top, s, P_INK, P_PANEL, OVL_SX, TA_CENTER);
     if (m != 255u) {
         for (uint32_t k = 0; k < 4u; k++) {
             char *p = put(put_int(put(s, "K"), k + 1u), " ");
             put0(p, def_pname(&DEFS[T_ARP], k));
-            perf_text(64u + k * 33u, s, C_DIM);
+            text_bc(&FONT_S, k * 60u, 198, s, P_DIM, P_PANEL, 60, TA_CENTER);
             put_param(s, &DEFS[T_ARP], k, eng_get_param(m, k));
-            perf_text(79u + k * 33u, s, C_FG);
+            text_bc(&FONT_S, k * 60u, 212, s, P_INK, P_PANEL, 60, TA_CENTER);
         }
     }
-    perf_text(201, "SELECT: INSTRUMENT", C_DIM);
-    perf_stage = 3;
+    text_bc(&FONT_S, 0, 226, "SELECT: INSTRUMENT", P_SKY, P_PANEL, 240, TA_CENTER);
+    lcd_ovl_self = 0;
     leds_panel();
 }
 
@@ -157,8 +164,7 @@ static void perf_close(void)
     if (perf_stage >= 2u) {
         song_led_ok = 0;
         keys_light(0, 0, 0);
-        ui_full = 1;
-        hl_due = hl_side;
+        if (!help_on) hl_set(hl_side);
     }
     perf_stage = 0;
     leds_panel();

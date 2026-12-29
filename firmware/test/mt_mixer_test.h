@@ -30,6 +30,24 @@ static void mt_mixer_suite(void)
           && on_screen("1 SILVER") && on_screen("4 MONO") && on_screen_whole("%"));
     if (pg_cur_dev != MT_MIXER)
         goto done;
+    eng_mset_t arms = eng_arm_mask_get();
+    int first = eng_steps_module(0), fourth = eng_steps_module(1);
+    held_key(BTN_PLAY, ct_black(3));
+    check("MIXER: black 4 mutes the second instrument, even with no notes",
+          eng_steps_muted(fourth) && !eng_steps_muted(first) && !sr_notes(fourth));
+    held_key(BTN_PLAY, ct_white(3));
+    held_key(BTN_PLAY, ct_black(1));
+    held_key(BTN_PLAY, ct_white(2));
+    check("MIXER: white 4 solos through the gaps; both empty keys leave the solo alone",
+          eng_steps_muted(first) && !eng_steps_muted(fourth) && eng_steps_count() == 4);
+    held_key(BTN_PLAY, ct_white(0));
+    held_key(BTN_PLAY, ct_white(0));
+    check("MIXER: moving and releasing solo restores the original mute without moving focus, arming or starting",
+          !eng_steps_muted(first) && eng_steps_muted(fourth) && !eng_steps_muted(eng_steps_module(2))
+          && !eng_steps_muted(eng_steps_module(3)) && pg_cur_dev == MT_MIXER && mt_focus_key() == 0
+          && mset_eq(arms, eng_arm_mask_get()) && !eng_transport_running());
+    held_key(BTN_PLAY, ct_black(3));
+    later(2000);
     enc(2, -25);
     enc(5, -42);
     check("K1 and K4 change only their own levels, not the instrument parameters",
@@ -60,6 +78,11 @@ static void mt_mixer_suite(void)
     learn_mode(0);
     tap(BTN_PLAY);
     tap(BTN_REC);
+    held_key(BTN_PLAY, ct_white(3));
+    check("A live take keeps running on the armed track while another instrument is soloed",
+          seq_rec && eng_transport_running() && eng_steps_muted(first) && !eng_steps_muted(fourth)
+          && mset_eq(arms, eng_arm_mask_get()) && mt_focus_key() == 0 && pg_cur_dev == MT_MIXER);
+    held_key(BTN_PLAY, ct_white(3));
     enc(2, -1);
     check("A live take cannot record a mixer turn as motion or change its level",
           seq_rec && mix_level(0) == 75 && !seq_lrec[0].on && param_now == sent + 4);

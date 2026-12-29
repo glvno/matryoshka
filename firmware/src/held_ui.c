@@ -422,7 +422,7 @@ static uint32_t hl_rows(uint32_t b, uint8_t *it, uint32_t *sides, uint32_t *sig)
     if (b == HL_ENV)
         m = m * 61u + (uint32_t)(mt_current() + 1);
 #endif
-    if (b == HL_SEQ || b == HL_SAVE || (b == HL_PLAY && page == PAGE_SONG))
+    if (b == HL_SEQ || b == HL_SAVE)
         m = m * 61u + seq_pat_state();
     if (b == HL_STEP) {
         *sig = m;
@@ -667,11 +667,11 @@ static int hl_selected_track;
 #endif
 
 /* white key i (0..9: F3 .. A4) or black key i (0..7: F#3 .. A#4) on the key side: its name into s (24 bytes) and its mark.
- * row: the word of the row for that colour (0: none, the key keeps its job); key: SEL's rows for any key (its pitch) */
+ * row: the word of the row for that colour (0: none, the key keeps its job); key: LFO's rows for any key (its pitch) */
 static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *s)
 {
     static const uint8_t W[10] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16}, B[8] = {1, 3, 5, 8, 10, 13, 15, 17};
-    int mod = seq_rows_mod(), on, off = 0, k = (int)i + (white ? 16 : 8) * (int)g1s.verb_pg;   /* (thing k: G1) */
+    int mod, on, k = (int)i + 8 * (int)g1s.verb_pg;
     s[0] = 0;
     if (key) {
         int map = seq_map(), pitch = sr_pitch(map, white ? W[i] : B[i]);
@@ -685,6 +685,37 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
     }
     if (!row)
         return KM_SAME;
+    if ((hl_b == HL_PLAY || (hl_b == HL_FX && !white)) && (mod = seq_rows_mod()) >= 0) {
+        if ((k = seq_mix_row((int)i)) < 0)
+            return KM_NONE;
+        if (white) {
+            fmt_int(s, k + 1);
+            return seq_row_soloed(k) ? KM_ON : KM_PLAIN;
+        }
+        drum_row_name(seq_rl_map, seq_rl_row, (uint32_t)k, s);
+        if (hl_b == HL_FX)
+            return seq_row_soloed(k) ? KM_ON : KM_PLAIN;
+        return eng_steps_row_muted((uint32_t)mod, seq_list_note((uint32_t)k)) ? KM_OFF : KM_PLAIN;
+    }
+    if (hl_b == HL_PLAY) {                          /* Both colours count the same slots. White ends fit the number alone. */
+        int t = seq_mix_track(k);
+        if (t < 0)
+            return KM_NONE;
+        char *p = put_int(s, k + 1);
+        if (white)
+            return seq_solo == t ? KM_ON : KM_PLAIN;
+        mod = eng_steps_module((uint32_t)t);
+        m1_track_name((uint32_t)mod, p + 1);
+#ifdef MT_CONTROLS
+        /* TRACK n is the slot marker written by ENV, not an instrument name. */
+        if (!p[1] || (!memcmp(p + 1, "TRACK ", 6) && str_eq(p + 7, s))) {
+            const char *name = mt_label(k);
+            caps(p + 1, name, str_len(name), 19u);
+        }
+#endif
+        *p = ' ';
+        return eng_steps_muted((uint32_t)mod) ? KM_OFF : KM_PLAIN;
+    }
     if (white) {
         if (page == PAGE_SONG) {                    /* SONG: entry k of the 16 the cursor is among (SAVE: one past the
                                                      * last adds one) */
@@ -692,7 +723,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
                 return KM_NONE;
             put2(put(s, "E"), k + 1);
         } else {
-            k += seq_pg * 16;
+            k = (int)i + (seq_pg + g1s.verb_pg) * 16;
             if (k >= seq_len(seq_module()))
                 return KM_NONE;
             fmt_int(hl_b == HL_SEL ? put(s, "STEP ") : s, k + 1);
@@ -723,8 +754,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
         return mod < 0 ? KM_PLAIN : eng_pattern_playing((uint32_t)mod) == k ? KM_ON
                : k && !eng_pattern_has((uint32_t)mod, (uint32_t)k) ? KM_OFF : KM_PLAIN;
     }
-    if (page == PAGE_SONG && hl_b == HL_PLAY) {     /* SONG, PLAY held: song k (the owner 2026-12-18), the one on lit, an
-                                                     * empty one dim */
+    if (page == PAGE_SONG && hl_b == HL_SEQ) {      /* The selected song lit, empty songs dim. */
         if (k >= (int)ENG_SONGS)
             return KM_NONE;
         s[0] = 'S';
@@ -739,7 +769,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
         put2(put(s, "P"), (int32_t)p + 1);
         return KM_PLAIN;
     }
-    if (!page && hl_b != HL_PLAY) {                 /* FX, SEL and SAVE name devices; PLAY always names tracks here */
+    if (!page) {                                    /* FX, SEL and SAVE name devices */
 #ifdef MT_CONTROLS
         k = hl_b == HL_SAVE ? mt_device(k) : mt_play_device(k, hl_b == HL_FX);
         if (k < 0)
@@ -753,26 +783,16 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
 #else
         on = env_armed((uint32_t)k);
 #endif
-    } else if (mod >= 0 && hl_b != HL_REC) {        /* a drum grid: its rows, the keys' bank (D-1552) and OCT's next; soloed
-                                                     * (SEL) sky, muted grey */
-        if ((k = drum_key_row(seq_rl_n, (int)i)) < 0)
-            return KM_NONE;
-        drum_row_name(seq_rl_map, seq_rl_row, (uint32_t)k, s);
-        s[ENG_DRUM_NAME] = 0;
-        on = seq_solo == (int8_t)seq_trk && seq_solo_row == (int8_t)k;
-        off = eng_steps_row_muted((uint32_t)mod, seq_list_note((uint32_t)k));
-    } else {                                        /* the tracks: armed (REC) or soloed (SEL) sky, muted grey */
+    } else {                                        /* REC: armed tracks */
 #ifdef MT_CONTROLS
         k = mt_ordinal(k);
 #endif
         if (k < 0 || k >= eng_steps_count())
             return KM_NONE;
         seq_name((uint32_t)k, s);
-        mod = eng_steps_module((uint32_t)k);
-        on = hl_b == HL_REC ? seq_mod_armed(mod) : seq_solo == (int8_t)k && seq_solo_row < 0;
-        off = eng_steps_muted((uint32_t)mod);
+        on = seq_mod_armed(eng_steps_module((uint32_t)k));
     }
-    return hl_b == HL_PLAY || hl_b == HL_SEQ ? (off ? KM_OFF : KM_PLAIN) : on ? KM_ON : KM_PLAIN;
+    return on ? KM_ON : KM_PLAIN;
 }
 
 /* Keep the labels legible even for long names. */
@@ -782,7 +802,7 @@ static void hl_tile_text(uint32_t x, uint32_t y, uint32_t th, uint32_t room, cha
     text_bc(&FONT_S, x, y + (th - FONT_S.h) / 2u, s, ink, bg, 0, TA_LEFT);
 }
 
-/* the key side's words of rows it[0..n): the black keys' row's (*lb), the white keys' (*lw), SEL's for any key (*lk) */
+/* the key side's words of rows it[0..n): the black keys' row's (*lb), the white keys' (*lw), LFO's for any key (*lk) */
 static void hl_legend(const uint8_t *it, uint32_t n, const char **lb, const char **lw, const char **lk)
 {
     const char *k;
@@ -816,8 +836,12 @@ static uint32_t hl_foot(const uint8_t *it, uint32_t n)
     char s[24];
     uint32_t i, m, last = hl_b == HL_ENV ? 0u : 3u;
     hl_legend(it, n, &lb, &lw, &lk);
-    int numbered = (hl_b == HL_SAVE && page) || (hl_b == HL_SEQ && page != PAGE_SONG)
-        || (hl_b == HL_PLAY && page == PAGE_SONG) || lk || (hl_b == HL_SEL && page == PAGE_SEQ && seq_map() < 0);
+    int numbered = (hl_b == HL_SAVE && page) || hl_b == HL_SEQ || hl_b == HL_PLAY || lk || (hl_b == HL_SEL && page);
+    /* A gap before the next octave must not hide the continuation. */
+    if (hl_b == HL_PLAY && lw)
+        for (i = 5u; i < 11u; i++)
+            if (hl_label(lw, 0, 1, i, s) != KM_NONE)
+                return KS_Y0 + 8u * KS_P + 1u;
     for (i = numbered ? 5u : 8u; i-- > 0u && KS_AT[i] > last;)
         if ((m = hl_label(lb, lk != 0, 0, i, s)) != KM_SAME && m != KM_NONE)
             last = KS_AT[i];
@@ -834,7 +858,7 @@ static uint32_t hl_foot(const uint8_t *it, uint32_t n)
     return last >= 10u ? OVL_SY1 : KS_Y0 + (last + 1u) * KS_P + 1u;
 }
 
-/* the key side (not GLO's: the palette): the legend band (a black key's swatch and word, a white key's; SEL's word alone),
+/* the key side (not GLO's: the palette): the legend band (a black key's swatch and word, a white key's; LFO's word alone),
  * the white keys' ends and edges, the black keys over them to the edge, each key named and marked (hl_label), down to
  * its foot (lcd_ovl_ky1, hl_foot): the white keys above it, the black keys on their edges */
 static uint32_t perf_key_label(uint32_t i, char *s);  /* ARP uses this keyboard on its own screen (it == 0). */
@@ -859,8 +883,8 @@ static void hl_keys(const uint8_t *it, uint32_t n)
 #ifdef MT_CONTROLS
     if (it && hl_b == HL_ENV && hl_selected_track >= 0)
         title = "LFO: Delete track";
-    if (it && !page && (hl_b == HL_SEL || hl_b == HL_FX) && mt_play_device(0, hl_b == HL_FX) < 0)
-        title = hl_b == HL_FX ? "No effects" : "No key input";
+    if (it && !page && hl_b == HL_FX && mt_play_device(0, 1) < 0)
+        title = "No effects";
 #endif
     if (title)
         text_bc(&FONT_S, cx, OVL_SY0 + 1u, title, P_NIGHT, P_SKY, 240u - cx, TA_LEFT);
@@ -1137,6 +1161,12 @@ static uint32_t hl_poll(void)
         || fm1_ms - hl_t0 < HL_VIEW_MS)
         return 0;
     hl_used = 1;
+#ifdef MT_CONTROLS
+    if (b == HL_SEL && !page && mt_play_device(0, 0) < 0) {
+        ui_msg("ENV: tracks  PLAY: mix", 1200);
+        return 0;
+    }
+#endif
     (void)hl_rows(b, it, &sides, &hl_sig);
     if (!(sides & ~(uint32_t)hl_shut))
         return 0;

@@ -407,7 +407,7 @@ static void preset_tracks_suite(void)
 }
 
 /* SAVE + a key on the sequencer's pages (the owner 2026-12-20): black key n copies the pattern on screen to pattern n on
- * STEPS, TRACKS and SONG, as PLAY + black key n picks it; white key n copies only the selected step (a drum grid) or the
+ * STEPS, TRACKS and SONG; white key n copies only the selected step (a drum grid) or the
  * selected entry (SONG); TRACKS' white keys copy nothing and say where patterns are copied */
 static void save_copy_suite(void)
 {
