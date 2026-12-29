@@ -50,6 +50,28 @@ static void mt_panel_suite(void)
     if (!assigned)
         goto done;
 
+    /* A PRESET turn on a silent instrument must not make the playing track
+     * re-evaluate its unchanged parameters on every block of the glide. */
+    eng_steps_set_notes(seq_module(), 0, 0);
+    eng_transport(1);
+    blocks(16);
+    int playing = eng_steps_module(0);
+    const inst_t *steps = &inst_pool[E.node[playing].inst0];
+    int isolated = steps->effok;
+    uint32_t generation = eng_generation();
+    for (int turn = 0; turn < 3; turn++) {
+        enc(6, 1);
+        isolated &= gl.n || gl.nh;
+        for (int block = 0; block < GL_BLOCKS; block++) {
+            blocks(1);
+            isolated &= steps->effok;
+        }
+    }
+    check("Scrolling Monolith presets without a phrase leaves the playing Silver Box track cached",
+          isolated && eng_transport_running() && eng_generation() == generation && !sr_notes(seq_module())
+          && eng_steps_note(playing, 1, 42) == bass);
+    eng_transport(0);
+    eng_steps_set_notes(seq_module(), &lead, 1);
     ct_pick_track(0);
     check("Black 1 brings the keyboard and SOUND back to Silver Box", mt_panel_home(0, "SILVER BOX")
           && !seq_mod_armed(eng_steps_module(1)) && eng_steps_note(seq_module(), 1, 42) == bass);
