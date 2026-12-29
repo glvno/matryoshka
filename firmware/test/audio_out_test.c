@@ -28,7 +28,8 @@ static uint8_t fm1_audio_pending(void) { return FM1_AUDIO_HALF; }
 static void fm1_audio_ack_aux(uint8_t p) { (void)p; }
 static uint32_t fm1_audio_free_half(void) { return 0; }
 static void fm1_audio_ack_half(void) {}
-static uint32_t fm1_ticks(void) { return 0; }
+static uint32_t ticks, render_ticks;
+static uint32_t fm1_ticks(void) { return ticks; }
 static void fm1_audio_init(int32_t *b, uint32_t n, void (*isr)(void), int prio) { (void)b; (void)n; (void)isr; (void)prio; }
 static void isr_alnk0(void) {}
 static int can_shed = 1, playing, held;
@@ -37,7 +38,12 @@ static void eng_transport(int on) { playing = on; }
 static void eng_all_notes_off(void) { held = 0; }
 static void eng_restore_part(void) {}
 static int32_t sig_l[128], sig_r[128];
-static void eng_render(int32_t *l, int32_t *r, uint32_t n) { memcpy(l, sig_l, n * 4u); memcpy(r, sig_r, n * 4u); }
+static void eng_render(int32_t *l, int32_t *r, uint32_t n)
+{
+    ticks += render_ticks;
+    memcpy(l, sig_l, n * 4u);
+    memcpy(r, sig_r, n * 4u);
+}
 static void eng_clock_heard(uint32_t t) { (void)t; }
 static int click_on;                                    /* a count-in's click this half (engine.c eng_click_mix: analog only) */
 static int eng_click_mix(int32_t *l, int32_t *r, uint32_t n)
@@ -492,26 +498,46 @@ int main(void)
         master_q12 = 2048;
     }
     {
-        can_shed = 0;
+        /* #2155: a burst well after load can trip the mean without a single late half. */
+        eng_overload_clear();
         held = playing = 1;
-        shed_req = 1;
-        fm1_alnk0_irq();
+        render_ticks = OVL_HALF_TICKS / 2u;
+        for (unsigned k = 0; k < OVL_GRACE + 344u; k++)
+            fm1_alnk0_irq();
+        render_ticks = OVL_HALF_TICKS * 95u / 100u;
+        for (int k = 0; k < 40 && !eng_shed_count; k++)
+            fm1_alnk0_irq();
+        CHECK(eng_shed_count == 1 && playing && held && !silent(usb) && !silent(abuf),
+              "a part can drop: sound and transport continue");
+        can_shed = 0;
+        for (int k = 0; k < 40 && eng_run; k++)
+            fm1_alnk0_irq();
         CHECK(!eng_run && eng_overload == 1 && silent(usb) && silent(abuf), "no voices left to shed: mute both outputs");
         overload_retry();
         CHECK(!playing && !held, "recovery releases the keys and stops the sequencer");
         int quiet = 1, renders = 0;
         click_on = usb_fixed = 1;
+        for (int k = 0; k < 200; k++) {
+            fm1_alnk0_irq();
+            quiet &= silent(usb) && silent(abuf);
+        }
+        CHECK(eng_overload == 1 && quiet && !ovl_g.cool, "a patch still near overload stays muted");
+        render_ticks = 0;
         for (int k = 0; k < 126; k++) {
             fm1_alnk0_irq();
             quiet &= silent(usb) && silent(abuf);
             renders += clk_rendered;
         }
         CHECK(eng_overload == 1 && quiet && renders == 63, "silent probes leave every other half free, even with click and fixed USB level");
-        overload_watch(OVL_HALF_TICKS, 1);
-        CHECK(eng_overload == 1 && !ovl_g.cool, "a late probe resets recovery");
-        for (int k = 0; k < 100; k++)
-            overload_watch(OVL_HALF_TICKS * 95u / 100u, 0);
-        CHECK(eng_overload == 1 && !ovl_g.cool, "a patch still near overload stays muted");
+        st_busy = 1;
+        for (int k = 0; k < 2; k++) {
+            fm1_alnk0_irq();
+            quiet &= !clk_rendered && silent(usb) && silent(abuf);
+        }
+        st_busy = 0;
+        CHECK(eng_overload == 1 && quiet, "a store write suspends probes even one clean render from recovery");
+        overload_watch(OVL_HALF_TICKS / 2u, 1);
+        CHECK(eng_overload == 1 && !ovl_g.cool, "a late probe resets recovery even with a low measured cost");
         click_on = usb_fixed = 0;
         eng_halves = 1;
         for (int k = 0; k < 128; k++)
@@ -519,6 +545,7 @@ int main(void)
         CHECK(!eng_overload && eng_run && silent(usb) && silent(abuf), "64 clean probes rearm without playing the probe");
         fm1_alnk0_irq();
         CHECK(usb[0] >= 0 && usb[0] < usb[254] / 64 && abuf[0] == usb[0] && abuf[254] == usb[254], "first recovered half fades in on both outputs");
+        CHECK(!playing && !held, "recovering sound does not restart the sequencer or replay held notes");
         eng_run = 0;
         eng_overload = 2;
         eng_resume();
