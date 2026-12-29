@@ -1335,6 +1335,14 @@ static int lay_held(void)
 /* Closing a layer spends its button's tap, whether tapped shut or still held through HOME again (D-2041).
  * Only reset the mark if the button was already let go while locked and its release was swallowed. */
 static void bind_fresh(uint32_t b);
+/* A confirmation can consume the last paging button's release or close its locked layer. */
+static void pager_released(void)
+{
+    if (!((panel_held | lay_lock_bit) & PAGER_BTNS) && g1s.verb_pg) {
+        g1s.verb_pg = 0;
+        leds_octave();
+    }
+}
 static void lay_unlock(int down)
 {
     uint32_t b = bind_btn(lay_lock_bit);
@@ -1841,8 +1849,10 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel, uint3
         BF_CASE(BF_EDGES_TRACK_DELETE)
         BF_CASE(BF_EDGES_MUSIC_CLEAR)
             mt_question(r->fire == BF_EDGES_MUSIC_CLEAR);
-            if (help_on == HELP_TRACK)
+            if (help_on == HELP_TRACK) {
                 lay_unlock(1);            /* The card consumed the locked gesture, even after physical release. */
+                pager_released();
+            }
             break;
 #endif
         BF_CASE(BF_EDGES_CLEAR_ALL) seq_clear_all_press(); break;   /* (#1178, asked first) */
@@ -1854,10 +1864,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel, uint3
         /* (MODERN, #552; G1, D-1914..D-1921) */
         BF_CASE(BF_EDGES_POLL)                       /* live erase and the held keyboard's bank */
             erase_poll();
-            if (!((panel_held | lay_lock_bit) & PAGER_BTNS) && g1s.verb_pg) {
-                g1s.verb_pg = 0;
-                leds_octave();                      /* (the OCT lights back to the octave or the bank) */
-            }
+            pager_released();
             break;
         BF_CASE(BF_EDGES_PAGE_KEYS) {                  /* OCT under a held verb: its keys' next things (D-1919), its key side at
                                                      * once (the verbs held are used: tap_use) */
@@ -2533,6 +2540,7 @@ static void panel_edges(uint32_t p, uint32_t rel)
         if (rel >> BTN_ENV & 1u)
             mt_finish_turn();
         if (help_on == HELP_TRACK) {
+            pager_released();
             panel_release_quiet(rel);
             if (p) {
                 tap_use(p, 0);
@@ -2554,10 +2562,7 @@ static void panel_edges(uint32_t p, uint32_t rel)
         if (ctl_modern) {
             erase_key = -1;
             lfo_mode = 0;
-            if (!(panel_held & PAGER_BTNS) && g1s.verb_pg) {
-                g1s.verb_pg = 0;
-                leds_octave();
-            }
+            pager_released();
         }
         help_edges(p, rel, pair);
         return;
