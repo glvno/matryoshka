@@ -2,7 +2,7 @@
 #pragma once
 /* On validated binaries only. Use the eventual module map as a disjoint-set
  * forest. Nothing about a track's members, players, or rack has to be in
- * record order. Only Main and Output may be shared by two tracks. */
+ * record order. A track being replaced may share only Main and Output. */
 static unsigned mt_root(uint8_t *mm, unsigned m)
 {
     while (mm[m] != m) {
@@ -124,8 +124,8 @@ static int mt_map_part(mt_plan_t *q, mt_input_t *s, unsigned *main, unsigned *ou
     int nd = mt_devices(s);
     if (nd < 0)
         return nd;
-    /* Flatten before reusing the map. Each component other than the panel
-     * and mix must have exactly one player: no stranded or shared chains. */
+    /* Flatten before reusing the map. Existing shared buses stay intact.
+     * Only the component being removed needs an exclusive player. */
     unsigned roots = 0;
     for (unsigned m = 0; m < p[2]; m++) {
         unsigned root = mt_root(mm, m);
@@ -134,14 +134,13 @@ static int mt_map_part(mt_plan_t *q, mt_input_t *s, unsigned *main, unsigned *ou
             return -1;
         roots += root == m;
     }
-    if (roots != nt + 2u || mm[panel] == mm[out])
+    if ((add && roots != 3u) || mm[panel] == mm[out])
         return -1;
-    for (unsigned i = 0; i < nt; i++)
-        for (unsigned j = 0; j < i; j++)
-            if (mm[steps[i]] == mm[steps[j]])
-                return -1;
     unsigned player = add ? steps[0] : q->target == nt ? 255 : steps[q->target];
     unsigned drop = !add && player != 255 ? mm[player] : 255;
+    for (unsigned i = 0; i < nt; i++)
+        if (steps[i] != player && mm[steps[i]] == drop)
+            return -1;
     for (int d = 0; d < nd; d++) {
         unsigned m = s->dm[d];
         s->dm[d] = mm[m] == drop || (add && (m == panel || m == out)) ? 255 : (uint8_t)q->ndev++;

@@ -280,6 +280,7 @@ static void mt_choose(int key)
 {
     int t = mt_ordinal(key);
     if (t >= 0) mt_focus(t, 1);
+    else if (eng_nmodules() == ENG_MAX_MODULES) ui_msg("MODULE LIMIT", 1800);
     else mt_change(key, -1, 0);
 }
 static void mt_cancel(void) { mt_pending = -2; }

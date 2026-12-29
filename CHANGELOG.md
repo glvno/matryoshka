@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Adding tracks on MODERN:** A patch with a shared mixer can take an independent track when there’s room. Even an empty track needs one sequencer module. If all 254 modules are in use, the FM-1 says `MODULE LIMIT`. Changing or removing an instrument that shares its wiring with another track still shows `CAN’T SEPARATE TRACK`.
+
 - **Keep your MODERN shortcuts:** Choose **MODERN with 1.46.1 shortcuts** when installing to keep ENV for patches and the palette, SEL for solos on TRACKS and drum grids, and PLAY for choosing songs and cueing entries. Use GLO for the new track controls. This choice does not restore removed actions. Leave both controls boxes unticked for the MODERN shortcuts below.
 
 - **Mixing on MODERN:** Hold PLAY and press a black key to mute a track or a white key to solo it, even while recording. On a drum grid the keys control rows instead. Track and row solos stay marked and work independently. Move a solo with another white key. Press the current solo’s key again with PLAY held to restore your earlier mutes, or change a mute to keep the new mix.
