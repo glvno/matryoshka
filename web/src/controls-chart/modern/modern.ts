@@ -491,8 +491,6 @@ for (const g of Object.keys(GROUPS)) {
 const MENU_KINDS = new Set(['TEMPO', 'RECORD', 'LEARN', 'PADS', 'UPDATE', 'INFO', 'GUIDE']);
 const CHART_TEST: Record<string, AgreeSpec['test']> = Object.fromEntries(['tempo', 'layers', 'keys', 'verbs', 'history'].map((g) => [`S7/${g}`,
   (c: Cfg, k: Compiled) => MENU_KINDS.has(stateOf(k, c, 'mpg'))]));
-// (a latched fill's pass end: the harness renders no audio, so no pass ends there; the chart's `after fillPass` is not tested)
-const passEnd: AgreeSpec['skip'] = (_c, _k, e) => e === 'after fillPass';
 export const specOf = (fixture: string, chart = ''): AgreeSpec => {
   const spec = modernAgree(fixture, FIXTURES[fixture].env, FIXTURES[fixture].start);
   // An exit skips the usual field comparisons. Leaving TRACKS must not overwrite P01 either.
@@ -501,5 +499,5 @@ export const specOf = (fixture: string, chart = ''): AgreeSpec => {
       if (name !== 'pattern replaced') spec.exits[name] = (a, b) => b.destination === 0 && seen(a, b);
     }
   }
-  return { ...spec, test: FIXTURES[fixture].test ?? CHART_TEST[chart], skip: passEnd };
+  return { ...spec, test: FIXTURES[fixture].test ?? CHART_TEST[chart] };
 };

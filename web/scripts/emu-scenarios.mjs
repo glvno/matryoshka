@@ -5175,28 +5175,24 @@ async function main() {
       await check('preset live: most stepped steps dip the sound under 0.6 of the sound before it', 2 * dipped > stepped, `${dipped} of ${stepped}`);
       await emu.elapse(600);
     },
-    // #1214 (the FX drawer, 1.26.3): Oracle V with the old master FX bus (factory-bank.ts withFxBus, as the factory bank
-    // shipped it) becomes Oracle V with its FX drawer when the editor opens it (validatePatch); on the FM-1 FX opens the
+    // #1214 (the FX drawer, 1.26.3): the shipped 1.14 Oracle V master FX bus becomes its FX drawer when the editor opens
+    // it (validatePatch). Today's Oracle V already has a drawer: adding a bus would stack two racks. On the FM-1 FX opens the
     // drawer's first effect and SELECT walks its effects in chain order (devices right after the instrument); a patch with
     // no FX rack and FX set to Nothing says NO FX IN THE RACK
     async fxDrawer() {
       const shown = (name) => emu.waitText(name.toUpperCase().slice(0, 10), 2000);
-      const legacy = await page.evaluate(async () => {
-        const { PRESETS } = await import('/src/presets.ts');
-        const { withFxBus } = await import('/src/factory-bank.ts');
-        const p = withFxBus(PRESETS['Oracle V']());
-        p.name = 'T1214 ORACLE BUS';
-        window.__m1test.save(JSON.stringify(p));
-        return p.name;
-      });
-      await check('fx drawer: Oracle V with the old master FX bus opens converted, synced', await openSynced(legacy));
+      const legacy = JSON.parse(readFileSync(join(ROOT, 'web/src/cpu-survey-factory-1.14.json'), 'utf8')).patches['Oracle V'];
+      legacy.name = 'T1214 ORACLE BUS';
+      await page.evaluate((json) => window.__m1test.save(json), JSON.stringify(legacy));
+      await check('fx drawer: Oracle V with the old master FX bus opens converted, synced', await openSynced(legacy.name));
       const { instrument, effects } = await page.evaluate(() => {
         const p = JSON.parse(window.__m1test.patchJson()), all = (p.assemblies ?? []).filter(Boolean);
         const drawer = all.find((a) => a.drawer?.taps);
         const owner = drawer && all.find((a) => a.children?.includes(drawer.id));
         return { instrument: owner?.label ?? '', effects: (drawer?.children ?? []).map((id) => all.find((a) => a.id === id)?.label ?? '') };
       });
-      await check('fx drawer: its instrument owns an FX drawer of effects', !!instrument && effects.length > 1, JSON.stringify({ instrument, effects }));
+      await check('fx drawer: Oracle V owns both converted bus stages in order', instrument === 'Oracle V' && effects.length === 2 &&
+        effects[0] === 'Drive' && effects[1] === 'Chorus', JSON.stringify({ instrument, effects }));
       await emu.elapse(300);
       await check(`fx drawer: the FM-1 opens on ${instrument}`, !!instrument && (await shown(instrument)));
       await emu.tap(B.fx);

@@ -16,7 +16,8 @@ import { deflateSync } from 'node:zlib';
 import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 import { parseObs, plan, startOf, type Obs } from '../../src/controls-chart/agree.ts';
-import { compile, type Cfg, type Compiled } from '../../src/controls-chart/format.ts';
+import type { Cfg, Compiled } from '../../src/controls-chart/format.ts';
+import { compilePanel } from './harness.ts';
 import { RUNS } from '../../src/controls-chart/modern/modern.ts';
 import { chartNamed } from './charts.ts';
 
@@ -230,9 +231,8 @@ async function audit(): Promise<void> {
   const driven: Promise<void>[] = [];
   for (const chart of chartList) for (const fixture of RUNS[chart]) {
     const { chart: ch, spec } = chartNamed(chart, fixture);
-    const k = compile({ ...ch, maxHeld: held }, spec.settings);
+    const k = compilePanel(ch, spec, held);
     if (k.errors.length) throw new Error(`feedback: ${chart}: ${k.errors[0]}`);
-    Object.assign(k.env, spec.env);
     const p = plan(k, startOf(k, spec), spec.test ? (c) => spec.test!(c, k) : undefined);
     // (the patch and its data: on STEPS and in step record the grid, the 808 Kit's drums or <7PH's roll, whichever
     // fixture reached it; elsewhere the fixture, its transport and card aside)

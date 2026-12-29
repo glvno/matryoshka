@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// (in web/) vite-node scripts/controls-chart/quick.ts -- [--chart NAME] [--fixture NAME]
-// No filters: replay earlier failures. Explicit targets without a failure: try every first input.
-// This is local feedback, not a substitute for the agreement walk.
+// (in web/) vite-node scripts/controls-chart/quick.ts -- [--chart NAME] [--fixture NAME] [--representative]
+// Replay earlier failures. With --representative also try each available first input on every selected fixture.
+// An explicit chart or fixture without a saved failure always gets the first inputs.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { compare, GAP, observation, parseFacts, startOf, type Node, type Obs } from '../../src/controls-chart/agree.ts';
-import { compile, possible, step } from '../../src/controls-chart/format.ts';
+import { possible, step } from '../../src/controls-chart/format.ts';
 import { RUNS } from '../../src/controls-chart/modern/modern.ts';
 import { chartNamed } from './charts.ts';
-import { buildHarness } from './harness.ts';
+import { buildHarness, compilePanel } from './harness.ts';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const args = process.argv.slice(2);
 if (args[0] === '--') args.shift();
-const { values, tokens } = parseArgs({ args, options: { chart: { type: 'string' }, fixture: { type: 'string' } }, tokens: true });
-if (tokens.length !== Object.keys(values).length) throw new Error('Specify --chart and --fixture at most once each');
+const { values, tokens } = parseArgs({ args, options: {
+  chart: { type: 'string' }, fixture: { type: 'string' }, representative: { type: 'boolean' },
+}, tokens: true });
+if (tokens.length !== Object.keys(values).length) throw new Error('Specify each option at most once');
 
 // One witness per distinct (chart, fixture, path). Keep the entire prefix, even when only the last input differed.
 const witnesses = new Map<string, string[][]>();
@@ -40,9 +42,18 @@ record(['mini'], 'steps-drum', `press SEQ, ${clear}, release REC, ${clear}`,
   `press SEQ, ${clear}, release REC, press ENV, release ENV, ${clear}`);
 record(['S2/tempo'], 'tracks-multi', `press SEQ, turn ALGO, turn K4, turn SELECT, ${clear}`,
   'press GLO, turn SELECT, release GLO, turn ALGO, press ENV, down B1, turn K4');
-record(['S1/keys', 'S1/layers'], 'steps-drum',
+const drumKeys = [
   'press LFO, down W2, release LFO, down W1, turn K1, turn K1, up W2',
-  'press SEQ, press OCT+, press REC, release REC, press OCT-, release OCT-, press FX, release FX');
+  'press SEQ, press OCT+, press REC, release REC, press OCT-, release OCT-, press FX, release FX',
+];
+record(['S1/layers'], 'steps-drum', ...drumKeys);
+record(['S1/keys'], 'steps-drum', ...drumKeys,
+  // The ENV deadline must fire without advancing the sequencer's latched fill.
+  'press PLAY, release PLAY, press SEL, press GLO, down W1, release SEL, press PLAY, after keysTapB, up W1, press FX, release FX, after glo2s, release PLAY, press FX, release FX, press ENV, after tapENV');
+// Let go of the last pager under DELETE TRACK or CLEAR MUSIC, or consume a locked pager.
+const pageSel = 'press FX, press SEL, press OCT+, release OCT+, release FX, press ENV';
+record(['S1/keys'], 'steps-roll', `${pageSel}, press LFO, release SEL`, `${pageSel}, ${clear}, release SEL, release REC`);
+record(['S1/history'], 'steps-drum-run', `${pageSel}, press PLAY, release PLAY, ${clear}, release REC, release SEL`);
 record(['S1/layers'], 'steps-roll',
   'press FX, press HOME, release HOME, press HOME, release HOME, release FX',
   'press SEL, down W1, release SEL, up W1, press FX, press HOME, release HOME, press HOME, release HOME, release FX',
@@ -99,6 +110,7 @@ record(['S1+S5+S6/history'], 'steprec-live',
   swapAfter(`press HOME, release HOME, press PLAY, release PLAY, ${disarm}`),
   `press HOME, release HOME, press SAVE, press EDIT, release SAVE, ${lockEdit}, press PLAY, release PLAY, ${swap}`);
 record(['S1+S5+S6/layers'], 'steprec-drum',
+  'press FX, press SAVE, press OCT+, release OCT+, release FX, press HOME, release HOME, release SAVE, press REC, release REC, press ENV, press LFO',
   endAndSwap(fxEdit), endAndSwap('press EDIT'), fxDisarm, swapAfter(`press HOME, release HOME, ${disarm}`),
   swapAfter(`${fxSel}, ${selected('W1')}`),
   swapAfter(`${fxSelLfo}, press REC, release REC, down W1, release SEL, press GLO, up W1, press REC, release GLO, down B1, release REC, press EDIT, up B1`),
@@ -134,11 +146,14 @@ if (!targets.length) throw new Error(`No controls runs for chart ${values.chart 
 
 function replay(bin: string, { name, fixture, key, paths }: typeof targets[number]) {
   const { chart, spec } = chartNamed(name, fixture);
-  const k = compile({ ...chart, maxHeld: 3 }, spec.settings);
+  const k = compilePanel(chart, spec, 3);
   if (k.errors.length) throw new Error(`${key}: ${k.errors.join('; ')}`);
-  Object.assign(k.env, spec.env);
   const start = startOf(k, spec), cfgs = [start], nodes: Node[] = [];
-  const cases = paths ?? k.events.flatMap((e, i) => !k.timerOfEvent.has(i) && possible(k, start, i) ? [[e]] : []);
+  const cases = paths ? [...paths] : [];
+  if (!paths || values.representative) {
+    for (const [i, event] of k.events.entries())
+      if (!k.timerOfEvent.has(i) && possible(k, start, i)) cases.push([event]);
+  }
   if (!cases.length) throw new Error(`${key}: no inputs`);
 
   // Depth zero restores the fixture. The harness can play the whole batch in one process without sharing edits.
@@ -194,7 +209,7 @@ function replay(bin: string, { name, fixture, key, paths }: typeof targets[numbe
   for (const id of commits) {
     if (obs.get(id)!.graph === obs.get(nodes[id].parent)!.graph) throw new Error(`${key}: instrument swap did not commit at node ${id}`);
   }
-  console.log(`${key}: ${paths ? 'witnesses' : 'first inputs'}: ${cases.length}, ${tested} edges checked`);
+  console.log(`${key}: ${cases.length} paths, ${tested} edges checked`);
   return { count: cases.length, tested };
 }
 

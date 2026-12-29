@@ -3,7 +3,7 @@
 // and the FM-1's state after each compared with the chart's. Builds the harness, plans the tree, runs it in SHARDS
 // processes, prints each kind of difference once (with the first path that shows it). Exit 1 on any difference.
 //   (in web/) npm run chart-agree -- [--chart NAME] [--fixture F] [--held N] [--json OUT] [--shards N]
-//   (NAME: a slice of MODERN, e.g. S1, or `spike`; N held: 2 per push, 3 nightly)
+//   (NAME: a slice of MODERN, e.g. S1, or `spike`; N held: 2 by default, 3 for full checks)
 //   --part K/N replays part K of N on this machine, split between its SHARDS processes.
 //   --harness PATH reuses a host binary built from this checkout (compile once for a CI matrix of fixtures).
 import { spawn } from 'node:child_process';
@@ -13,9 +13,8 @@ import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { comparison, observation, parseFacts, replayPlan, startOf, type Obs } from '../../src/controls-chart/agree.ts';
-import { compile } from '../../src/controls-chart/format.ts';
 import { chartNamed } from './charts.ts';
-import { buildHarness } from './harness.ts';
+import { buildHarness, compilePanel } from './harness.ts';
 
 const ROOT = new URL('../../../', import.meta.url).pathname;
 const arg = (name: string, d: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : d);
@@ -29,9 +28,8 @@ if (!/^\d+\/\d+$/.test(part) || !Number.isSafeInteger(parts) || index < 1 || ind
   throw new Error(`--part ${part}: K/N, a whole K from 1 to N`);
 const t0 = performance.now();
 const { chart, spec } = chartNamed(name, process.argv.includes('--fixture') ? arg('--fixture', '') : undefined);
-const k = compile({ ...chart, maxHeld: held }, spec.settings);
+const k = compilePanel(chart, spec, held);
 if (k.errors.length) throw new Error(`controls-chart: ${name}: ${k.errors.slice(0, 5).join('; ')}`);
-Object.assign(k.env, spec.env);
 const p = replayPlan(k, startOf(k, spec), spec.test ? (c) => spec.test!(c, k) : undefined);
 const run = comparison(k, p.cfgs, spec);
 const bin = process.argv.includes('--harness') ? resolve(arg('--harness', '')) : buildHarness();
