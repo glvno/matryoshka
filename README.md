@@ -131,6 +131,8 @@ You can choose an existing track during playback, but end recording first. To ad
 
 ### Controls
 
+**Custom controls.** In **FM-1 & MIDI › Controls**, open **Custom controls (.json)**. Start with LEGACY or MODERN, swap button or knob roles, and change individual shortcuts. Try the file in Emu before sending it to a compatible FM-1. [Examples and instructions for a language model](docs/CUSTOM-CONTROLS.md).
+
 The FM-1's controls, by where it is (the same table makes the FM-1's controls sheet, OCT- + OCT+, and the editor's ? card; step record: [D-804](docs/ledger/steps.md#D-804), REC: [D-548](docs/ledger/steps.md#D-548), piano-roll keys: [D-823](docs/ledger/steps.md#D-823), its view: [D-809](docs/ledger/steps.md#D-809)):
 
 <!-- controls: generated from web/src/controls.ts by `npm run export-defs`; edit the table, not this list -->

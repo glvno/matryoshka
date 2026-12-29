@@ -106,6 +106,8 @@ MIN_SIZE = frozenset((
     "apply_flaws", "locks_step", "reverb_gains", "dm_keys_in", "steps_thru", "steps_ff",
     # Delay's lower rates and Tape, including their fixed-time loops. Leave the normal-rate path at -Os.
     "dly_modes", "dly_slow", "slow_fast", "dly_tape", "tape_fast", "tape_loop",
+    # Keep the existing out-of-line boundaries and floating-point operations.
+    "m_osc_ana", "osc_ana", "m_lfo", "lfo_free", "m_mixer", "m_dx7", "m_math", "dly_glide",
 ))
 # main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
 # (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
@@ -115,7 +117,8 @@ LOAD_SPEED = ("wt_build",)
 # -Oz (#1904). Separate calls shorten live ranges and share function exits. Never impose these boundaries on an
 # interrupt or change the code built for speed. Check both layouts when changing the list.
 MAIN_OUTLINE = frozenset((
-    "ble_poll", "patch_boot", "po_tick", "seq_poll",
+    "ble_poll", "ble_ll_hw_rx", "patch_boot", "po_tick", "seq_poll",
+    "seq_solo_key", "seq_mute_key", "seq_copy_to",
     "sb_parse", "clk_in_take",
     "bufs_place", "fx_load", "idle_index", "rest_build", "sparse_build",
 ))

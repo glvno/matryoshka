@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "base": "legacy",
+  "buttons": [["SEQ", "PLAY"], ["OCT+", "OCT-"]],
+  "knobs": [["SELECT", "ALGO"], ["K4", "K1"]],
+  "shortcuts": ["menu-select-algo", "seq-select-algo", "double-halve"]
+}

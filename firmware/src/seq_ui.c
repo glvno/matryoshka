@@ -22,6 +22,7 @@
  */
 
 #include "controls.h"                             /* the controls table (web/src/controls.ts, #553): the hint lines */
+#include "custom_controls.h"
 
 static int editor_live(void);
 #define PAGE_SEQ 8u
@@ -596,7 +597,7 @@ static void seq_leds_off(void)
 {
     song_led_ok = 0;
     keys_light(0, 0, 0);
-    fm1_led_key(BTN_REC, 0);
+    fm1_led_key(custom_button(BTN_REC), 0);
 }
 
 /* does step k of `mod` start this note */
@@ -672,7 +673,7 @@ static void seq_leds(void)
         lv[2] |= (uint32_t)dim << n;
     }
     keys_light(lv[0], lv[1], lv[2]);
-    fm1_led_key(BTN_REC, seq_rec_lit() || sr_on);   /* (step record: lit, REC ends it) */
+    fm1_led_key(custom_button(BTN_REC), seq_rec_lit() || sr_on);   /* (step record: lit, REC ends it) */
 }
 
 /* ---- the panel */
@@ -3185,7 +3186,7 @@ static void seq_take(void)
     seq_rec_sync();
     seq_lrec_poll();                             /* (live P-lock recording's sweeps: after REC's state is settled) */
     if (page != PAGE_SEQ)
-        fm1_led_key(BTN_REC, seq_rec_lit());
+        fm1_led_key(custom_button(BTN_REC), seq_rec_lit());
 }
 
 /* ---- the LCD */

@@ -222,6 +222,9 @@ static uint32_t m1_fx_entry(uint32_t k, uint8_t *out);
 static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n);
 #include "tempo_glo.h"            /* the global tempo (D-907): proto.c, menu.c, main.c */
 #include "pad_map.h"              /* the global pad map (#1067): proto.c's PADS, ui.c's FACTORY RESET, midi_learn.c, main.c */
+#include "custom_controls.h"
+#define M1_CONTROLS 1
+static uint32_t m1_controls(const uint8_t *map);   /* custom_store.h: null queries readiness, otherwise persist then apply */
 #define M1_SAMPLES 1           /* the stored samples' link commands (smp_link.c, D-1614) */
 #include "proto.c"
 #if FELUCCA_OTA

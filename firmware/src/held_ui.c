@@ -561,7 +561,7 @@ static uint32_t hb_draw(uint32_t b, const uint8_t *it, uint32_t n, uint32_t y0, 
             if (i < n && (HL_COND[it[i]] & HL_KEYROW))
                 continue;
             if (i < n) {
-                ks = hl_key(it[i]);
+                ks = custom_label(hl_key(it[i]), custom_flags() & CUSTOM_UNDO, 0);
                 ws = hl_word(it[i]);
             } else {                                /* (the values after the rows) */
                 ks = q;

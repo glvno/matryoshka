@@ -20,6 +20,23 @@ static void save_state(void);                           /* SAVE */
 static void settings_store(void);                       /* the settings record now, alone (HOME + SAVE on the quick start) */
 static int poly_row_set(uint32_t mod, uint32_t field, int32_t v);
 
+/* At a live map change, clear old button lamps (not the playing keys) before relighting by role. */
+static inline void custom_leds(void)
+{
+    for (uint32_t i = 0; i < 14u; i++) {
+        led_bit(fm1_led, i, 0);
+        led_bit(fm1_led_dim, i, 0);
+        led_bit(fm1_led_mid, i, 0);
+        led_bit(fm1_led_breath, i, 0);
+    }
+    leds_avail();
+    leds_play();
+    leds_octave();
+    fm1_led_key(custom_button(BTN_REC), seq_rec_lit() || sr_on);
+    if (help_on) help_due = 2;
+    ui_dirty = 2;
+}
+
 static uint8_t knob_touched, button_touched;  /* the knob (1..6) / patch button (1..7) last moved: the bar shows it */
 static uint8_t seq_held_used;                 /* SEQ is held and a black key muted a track, a white key soloed one (D-849), a
                                                * knob shifted the pattern (D-848) or erased P-locks (#519 Q2): its release
@@ -778,6 +795,25 @@ static int bind_keys(uint32_t n, int down);
 static void panel_encoders(int32_t *st)
 {
     uint32_t k;
+    /* Swap each pair once, including simultaneous opposite turns. A page shortcut then
+     * swaps roles, not physical knobs. Test overlays before a turn can dismiss one. */
+    if (custom_map[0] && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6])) {
+        for (k = 0; k < 7u; k++) {
+            uint32_t j = custom_knob(k);
+            if (j > k) {
+                int32_t d = st[k];
+                st[k] = st[j];
+                st[j] = d;
+            }
+        }
+        if ((st[0] || st[1]) && custom_page_swap() && !panel_held && !lay_lock_bit && !help_on && !perf_stage
+            && !seq_br_at && !seq_clear_at && !seq_all_at && !song_del_at && !g1s.copy_ask && !learn_live()
+            && (page != PAGE_MENU || menu_armed == MR_COUNT)) {
+            int32_t d = st[0];
+            st[0] = st[1];
+            st[1] = d;
+        }
+    }
     if (ctl_modern) panel_held &= ~(uint32_t)perf_mask;
     int fine = panel_held >> BTN_HOME & 1u;         /* HOME held + K1..K4: fine turns (#340); HOME's release then goes nowhere */
     panel_patch_follow();
@@ -1363,6 +1399,7 @@ static void ctl_switched(void)
     if (!ctl_modern && pg_cur_dev == MT_MIXER)
         pages_focus(pages_home(), 0);
 #endif
+    custom_reset(CTL_LAYOUT);
     editor_info_due = 1;
     perf_close();
     lay_unlock(0);
@@ -1381,8 +1418,7 @@ static void ctl_switched(void)
             trail[k].page = 0;
     if (page == PAGE_ENV)
         page_show(0);
-    leds_play();
-    ui_dirty = 2;
+    custom_leds();
 }
 #endif
 
@@ -1697,8 +1733,8 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel, uint3
                 bind_mark(BTN_REC);                 /* (MODERN: REC's release then starts no step record, D-1948) */
             break;
         BF_CASE(BF_EDGES_SONG_DELETE) song_del_press(); break;
-        BF_CASE(BF_EDGES_PATTERN_DOUBLE) seq_resize_press(0); break;   /* (D-838) */
-        BF_CASE(BF_EDGES_PATTERN_HALVE) seq_resize_press(1); break;    /* (D-841) */
+        BF_CASE(BF_EDGES_PATTERN_DOUBLE) seq_resize_press(!!(custom_flags() & CUSTOM_RESIZE)); break;
+        BF_CASE(BF_EDGES_PATTERN_HALVE) seq_resize_press(!(custom_flags() & CUSTOM_RESIZE)); break;
         BF_CASE(BF_EDGES_DRUM_BANK) drum_bank_step(dir); break;        /* (D-520, D-521) */
         BF_CASE(BF_EDGES_PREVIEW) sr_preview_toggle(); break;
         BF_CASE(BF_EDGES_DRONE) seq_row_drone(); break;                /* (#384, D-819) */
@@ -1928,8 +1964,8 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel, uint3
             g1s.lock_until = msg_until;
             break;
         }
-        BF_CASE(BF_EDGES_UNDO_ONLY) seq_undo_only(0); break;
-        BF_CASE(BF_EDGES_REDO) seq_undo_only(1); break;
+        BF_CASE(BF_EDGES_UNDO_ONLY) seq_undo_only(!!(custom_flags() & CUSTOM_UNDO)); break;
+        BF_CASE(BF_EDGES_REDO) seq_undo_only(!(custom_flags() & CUSTOM_UNDO)); break;
         default: break;
         }
         if ((r->uses & BU_EAT) && r->on_hi >> 6 == BK_OFF)   /* (nothing after it sees the button) */

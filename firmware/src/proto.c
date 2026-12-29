@@ -199,6 +199,10 @@ enum { C_PALETTE = 0x1E, R_PALETTE_NOW = 0x66, R_PALETTE_ENTRY = 0x67 };   /* th
                                                              * ACK; PALETTE_NOW also unasked after a change, once the editor sent
                                                              * GET since its HELLO (m1_pal_asked) */
 static uint8_t m1_pal_asked;
+#ifdef M1_CONTROLS
+enum { C_CONTROLS = 0x70, R_CONTROLS = 0x71 };  /* empty -> current map; CUSTOM_LEN bytes -> ACK 0 after persistence */
+static uint8_t m1_controls_read;
+#endif
 enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#602, font_area.c): op u8 then 1 BEGIN; 2 WRITE
                                                              * sector u8, offset u16, 1..256 bytes inside one page; 3 SUM sector
                                                              * u8 -> FONT_SUM sector, ok u8, CRC-16 u16; 4 COMMIT the 64-byte
@@ -1462,6 +1466,23 @@ static int m1_handle(const uint8_t *f, uint32_t n)
     if (m1_wait_refused(f[3], d, len))
         return 1;
     switch (f[3]) {
+#ifdef M1_CONTROLS
+    case C_CONTROLS: {
+        uint32_t status = S_RANGE;
+        if (n == 4u) {
+            status = m1_controls(0);
+            if (status == S_OK) {
+                m1_controls_read = 1;
+                m1_reply(R_CONTROLS, custom_map, CUSTOM_LEN);
+                break;
+            }
+        } else if (len == CUSTOM_LEN && custom_valid(d, custom_map[1]))
+            status = m1_controls_read ? m1_controls(d) : S_NONE;
+        m1_controls_read = 0;
+        m1_ack(C_CONTROLS, 0, status, 0);
+        break;
+    }
+#endif
     case C_DEVICE_SETTINGS: {
         uint8_t out[45];                                     /* (45: the read 5's, D-1460, D-1128, D-908, D-1870) */
         _Static_assert(6u + (8u * sizeof out + 6u) / 7u <= sizeof m1_tx, "the longest reply fits m1_tx");
@@ -1481,6 +1502,9 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         m1_heard = 1;                                        /* (the editor is there: GUIDE_NOW, KEYS_NOW; main.c guide_poll) */
         m1_guide_due = 1;
         m1_pal_asked = 0;                                    /* (PALETTE_NOW unasked only after this editor's GET, #1196) */
+#ifdef M1_CONTROLS
+        m1_controls_read = 0;
+#endif
         break;
     case C_PALETTE:                                          /* #1196: palette.c m1_palette */
         m1_palette(d, len);

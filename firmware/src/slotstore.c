@@ -222,6 +222,12 @@ static int sl_read(uint32_t id, uint8_t *dst, uint32_t *len, char *name)
  * own settings record has none (the erased flash reads 0xFF) */
 #define SL_EXT_AT 3776u
 #define SL_EXT_MAX 64u
+/* The versioned control map and its CRC immediately precede the original extension.
+ * Old extension-only reads and writes still start at SL_EXT_AT. A move takes both. */
+#define SL_MAP_BYTES 26u
+#define SL_MAP_AT (SL_EXT_AT - SL_MAP_BYTES)
+#define SL_SETTINGS_TAIL (SL_MAP_BYTES + SL_EXT_MAX)
+static uint32_t sl_ext_at(uint32_t n) { return n == SL_SETTINGS_TAIL ? SL_MAP_AT : SL_EXT_AT; }
 /* Before a patch or sample write: enough free sectors to commit, and after retiring the old copy still one spare
  * and room for settings (even if not written yet). No flash or scratch-buffer access. */
 static int sl_space(uint32_t id, uint32_t len)
@@ -247,8 +253,13 @@ static int sl_program(uint32_t s, const sl_hdr_t *h, const uint8_t *p, uint32_t 
     int rc = st_erase(a);
     if (!rc)
         rc = st_prog(a + SL_PAYLOAD, p, len);
-    if (!rc && extn)
-        rc = st_prog(a + SL_PAYLOAD + SL_EXT_AT, ext, extn);
+    if (!rc && extn) {
+        uint32_t at = a + SL_PAYLOAD + sl_ext_at(extn);
+        /* sl_check covers only the base record. Verify the rest before committing
+         * its header; settings never need the second half of the patch scratch. */
+        if (st_prog(at, ext, extn) || st_read(at, sl_buf + SL_HALF, extn) || memcmp(sl_buf + SL_HALF, ext, extn))
+            return -1;
+    }
     if (!rc)
         rc = st_prog(a + 4u, (const uint8_t *)h + 4u, sizeof *h - 4u);
     return rc ? rc : st_prog(a, (const uint8_t *)h, 4u);
@@ -339,7 +350,8 @@ static int sl_put(uint32_t id, uint32_t magic, const char *name, const uint8_t *
                   uint32_t extn)
 {
     if (id == SL_SETTINGS) {
-        if (magic != SL_MAGIC || !len || len > SL_HALF || extn > SL_EXT_MAX || (extn && len > SL_EXT_AT))
+        if (magic != SL_MAGIC || !len || len > SL_HALF || (extn > SL_EXT_MAX && extn != SL_SETTINGS_TAIL)
+            || (extn && len > sl_ext_at(extn)))
             return -1;
     } else if (extn || (magic == SL_MAGIC_SMP ? len > SL_HALF || !sl_space(id, len) :
                         magic != SL_MAGIC || !sl_room(id, len))) {
@@ -363,9 +375,9 @@ static int sl_write(uint32_t id, const char *name, const uint8_t *p, uint32_t le
 static int sl_ext(uint32_t id, uint8_t *out, uint32_t n)
 {
     sl_hdr_t h;
-    if (n > SL_EXT_MAX || sl_head(id, &h, 0))
+    if ((n > SL_EXT_MAX && n != SL_SETTINGS_TAIL) || sl_head(id, &h, 0))
         return -1;
-    return st_read(sl_sector_addr(sl_sec[id]) + SL_PAYLOAD + SL_EXT_AT, out, n) ? -1 : 0;
+    return st_read(sl_sector_addr(sl_sec[id]) + SL_PAYLOAD + sl_ext_at(n), out, n) ? -1 : 0;
 }
 
 static int sl_erase(uint32_t id)
@@ -409,10 +421,10 @@ _Static_assert(SL_EXT_AT + SL_EXT_MAX <= SL_HALF, "the extension fits in the set
 static int sl_move(uint32_t from, uint32_t to)
 {
     sl_hdr_t h;
-    uint32_t extn = from == SL_SETTINGS ? SL_EXT_MAX : 0u;
-    if (sl_head(from, &h, 1) || (extn && sl_ext(from, sl_buf + SL_EXT_AT, extn)))
+    uint32_t extn = from == SL_SETTINGS ? SL_SETTINGS_TAIL : 0u;
+    if (sl_head(from, &h, 1) || (extn && sl_ext(from, sl_buf + SL_MAP_AT, extn)))
         return -1;
-    if (sl_store(to, h.magic, h.name, sl_buf, h.len, sl_buf + SL_EXT_AT, extn, from != to))
+    if (sl_store(to, h.magic, h.name, sl_buf, h.len, sl_buf + SL_MAP_AT, extn, from != to))
         return -1;
     return from == to ? 0 : sl_erase(from);
 }

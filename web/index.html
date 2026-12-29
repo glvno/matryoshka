@@ -182,6 +182,35 @@
         <span class="menu-heading">Controls</span>
         <div class="row"><label for="layout-sel">Layout</label><select id="layout-sel" aria-describedby="layout-note"><option value="classic">LEGACY</option><option value="modern">MODERN</option></select></div>
         <p id="layout-note" class="muted"></p>
+        <details class="controls-file" id="controls-file">
+          <summary>Custom controls (.json)</summary>
+          <p>Swap pairs of buttons or knobs across all patches, or change a shortcut. Keys stay put. The help and controls strip still show the stock roles.</p>
+          <div class="sync-line">
+            <button id="controls-open" type="button">Open file…</button>
+            <input id="controls-input" type="file" accept=".json,application/json" hidden>
+            <button id="controls-example" type="button">Save example</button>
+          </div>
+          <details><summary>How to edit the example</summary>
+            <p>Use a text editor. Keep the version and base. In each list, use a name only once. Remove a pair or shortcut to keep its stock action. Empty lists give you stock controls.</p>
+            <p id="controls-guide"></p>
+            <p>Each page shortcut swaps SELECT and ALGO after the knob swaps. It works only with no button held and no help or dialog open.</p>
+          </details>
+          <p id="controls-source"></p>
+          <p id="controls-map"></p>
+          <div class="sync-line">
+            <button id="controls-export" type="button">Save as .json</button>
+            <button id="controls-preview" type="button">Preview in Emu</button>
+          </div>
+          <p class="muted">Preview offline only. It ends on reload, layout change or connection. Opening a file never sends it.</p>
+          <p id="controls-compat"></p>
+          <div class="sync-line">
+            <button id="controls-read" type="button">Read FM-1</button>
+            <button id="controls-send" type="button">Send to FM-1…</button>
+            <button id="controls-stock" type="button">Restore stock…</button>
+          </div>
+          <p class="muted">Read FM-1, then Save as .json to back up its controls. Send and Restore stock replace the controls the FM-1 keeps. Restore stock needs no panel buttons.</p>
+          <p id="controls-status" role="status"></p>
+        </details>
         <span class="menu-heading">Follow the FM-1</span>
         <div class="row"><button id="mirror-btn">Follow its panel</button><select id="mirror-fw" aria-label="The FM-1's firmware"><option value="">firmware: detect</option><option value="matryoshka">Matryoshka</option><option value="mvave">M-VAVE</option><option value="felucca">Felucca / Sloop</option><option value="baudgirl">Baud Girl</option></select></div>
         <p class="muted">Its keys, knobs and buttons play this page, whatever firmware it runs (only what that firmware sends over MIDI).</p>

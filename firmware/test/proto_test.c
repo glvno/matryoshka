@@ -342,6 +342,16 @@ static int pal_refuse(void)
     return pal_waits;
 }
 static void pages_follow(void) {}                     /* (pages_ui.c's: no device pages here) */
+#include "../src/custom_controls.h"
+#define M1_CONTROLS 1
+/* Inject a store outcome here; device_identity_test.c exercises the real flash transaction. */
+static uint32_t controls_status;
+static uint32_t m1_controls(const uint8_t *map)
+{
+    if (map && !controls_status)
+        custom_apply(map);
+    return controls_status;
+}
 #include "../src/proto.c"
 #ifndef PROTO_TEST_FACTORY
 static uint32_t fact_begins, fact_sector, fact_off, fact_n, fact_commits;
@@ -1384,6 +1394,55 @@ static int param_range_test(const char *path)
     return 0;
 }
 
+static int controls_frame(const uint8_t *p, uint32_t len, uint32_t status)
+{
+    uint8_t reply[CUSTOM_LEN];
+    nreplies = 0;
+    CHECK(send_frame(0x70, p, len) && nreplies == 1u);
+    uint32_t n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, reply, sizeof reply);
+    if (!len && !status) {
+        CHECK(replies[0][4] == 0x71 && n == CUSTOM_LEN && !memcmp(reply, custom_map, n));
+    } else {
+        CHECK(replies[0][4] == R_ACK && n == 4u && reply[0] == 0x70 && !reply[1] && reply[2] == status && !reply[3]);
+    }
+    return 0;
+}
+
+static int controls_test(void)
+{
+    uint8_t map[CUSTOM_LEN], stock[CUSTOM_LEN];
+    for (unsigned base = 0; base < 2; base++) {
+        custom_reset(base);
+        memcpy(stock, custom_map, sizeof stock);
+        memcpy(map, stock, sizeof map);
+        map[2] = 13; map[15] = 0;
+        map[16] = 6; map[22] = 0;
+        map[23] = base ? CUSTOM_UNDO : CUSTOM_RESIZE;
+        CHECK(!controls_frame(map, sizeof map, S_NONE)); /* no GET */
+        CHECK(!controls_frame(0, 0, S_OK) && !controls_frame(map, sizeof map - 1u, S_RANGE));
+        map[1] ^= 1u;
+        map[23] = 0;
+        CHECK(!controls_frame(0, 0, S_OK) && !controls_frame(map, sizeof map, S_RANGE));
+        map[1] ^= 1u;
+        map[23] = base ? CUSTOM_RESIZE : CUSTOM_UNDO;
+        CHECK(!controls_frame(0, 0, S_OK) && !controls_frame(map, sizeof map, S_RANGE));
+        map[23] = base ? CUSTOM_UNDO : CUSTOM_RESIZE;
+        map[3] = 0; /* three-cycle, still a permutation */
+        map[15] = 1;
+        CHECK(!controls_frame(0, 0, S_OK) && !controls_frame(map, sizeof map, S_RANGE));
+        map[3] = 1; map[15] = 0;
+        CHECK(!controls_frame(0, 0, S_OK));
+        controls_status = S_FLASH;
+        CHECK(!controls_frame(map, sizeof map, S_FLASH) && !memcmp(custom_map, stock, sizeof stock));
+        controls_status = S_OK;
+        CHECK(!controls_frame(0, 0, S_OK) && !controls_frame(map, sizeof map, S_OK));
+        CHECK(!memcmp(custom_map, map, sizeof map) && !controls_frame(0, 0, S_OK));
+        CHECK(!controls_frame(stock, sizeof stock, S_OK) && !memcmp(custom_map, stock, sizeof stock));
+    }
+    puts("Controls: GET, matched SET, refusals, readback and stock restore");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--fx"))
@@ -1438,7 +1497,7 @@ int main(int argc, char **argv)
             printf("SLOT_GET: feature bit 34, chunks of 256, the running patch back after mode 1's last chunk and at another command\n");
         }
 #endif
-        return 0;
+        return controls_test();
     }
     if (argc >= 2 && !strcmp(argv[1], "--old"))
         return old_format(argc - 2, argv + 2);
