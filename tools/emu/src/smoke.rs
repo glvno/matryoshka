@@ -1674,8 +1674,9 @@ fn modern_song(m: &mut Machine, old: u8, t: &mut Run) -> Result<(), String> {
     t.screen(m, "song: PRESET returns to song 1", "SONG 1 OFF: 1-16");
     // Silver Box starts with pattern 2: an ivory hit in the first column of SONG's second row.
     t.view(m, "song: the first entry plays pattern 2", m.lcd()[(MODERN_GRID + 19 + 1) * 240 + 52] == 0xffbd);
-    chord(m, SEQ, BLACK1, 400)?;
-    t.view(m, "song: SEQ + black 1 turns song 1 on, stopped", font::on_screen(m.lcd(), "SONG 1: 1-16") && !playhead(m));
+    let (song, button) = if t.modern146 { (PLAY, "PLAY") } else { (SEQ, "SEQ") };
+    chord(m, song, BLACK1, 400)?;
+    t.view(m, &format!("song: {button} + black 1 turns song 1 on, stopped"), font::on_screen(m.lcd(), "SONG 1: 1-16") && !playhead(m));
     let mk = m.mark();
     m.tap(PLAY, 120, 2000)?;
     let p = m.peak_since(mk);
@@ -1683,8 +1684,8 @@ fn modern_song(m: &mut Machine, old: u8, t: &mut Run) -> Result<(), String> {
     t.view(m, "song: song 1 has a moving playhead", font::on_screen(m.lcd(), "SONG 1: 1-16") && playhead(m));
     t.snap(m, "song-page");
     m.tap(PLAY, 120, 300)?;
-    chord(m, SEQ, BLACK1, 400)?;
-    t.screen(m, "song: SEQ + black 1 again returns to the pattern", "SONG 1 OFF: 1-16");
+    chord(m, song, BLACK1, 400)?;
+    t.screen(m, &format!("song: {button} + black 1 again returns to the pattern"), "SONG 1 OFF: 1-16");
     m.tap(SEQ, 120, 400)?;
     t.screen(m, "song: SEQ returns to STEPS on the first entry's pattern", "PATTERN 2: 1-16");
     chord(m, SEQ, BLACK1, 1200)?;
