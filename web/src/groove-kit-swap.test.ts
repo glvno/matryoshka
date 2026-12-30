@@ -9,6 +9,7 @@ import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
 import { readFromFm1 } from './patch-reader';
 import { encodePatch } from './patchbin';
+import { deviceView } from './poly';
 import { noteWords } from './track';
 
 const steps = (p: Patch) => p.modules.find(m => m.type === 'steps')!;
@@ -133,7 +134,13 @@ describe('changing a drum kit', () => {
     const tracks = (p: Patch) => p.modules.filter(m => m.type === 'steps');
     const next = swap(p, '808 Core').patch;
     expect(tracks(next).map(m => m.id)).toEqual(tracks(p).map(m => m.id));
-    expect(tracks(next)[1]).toEqual(tracks(p)[1]);
+    // The other player moves in the device graph. Its saved seed must
+    // still resolve to the original position, not its new array index.
+    const player = (patch: Patch) => {
+      const track = tracks(patch)[1];
+      return { ...track, seedIndex: track.seedIndex ?? deviceView(patch).patch.modules.indexOf(track) };
+    };
+    expect(player(next)).toEqual(player(p));
     expect(assemblyOf(next, steps(next).id)).toBe(assemblyOf(next, maps(next)[0].id));
     const back = swap(next, 'Light Kit', p).patch;
     expect(tracks(back)).toEqual(tracks(p));
