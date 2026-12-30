@@ -305,7 +305,7 @@ int main(void)
                 off += !places_hold();
                 loads++;
                 moved += len != was;
-                for (d = 0; d < pv_bin[2]; d++) {
+                for (d = 0; d < eng_nmod(pv_bin); d++) {
                     uint32_t at = eng_rec_at(pv_bin, pv_len, d), bt = eng_rec_at(work, len, d);
                     for (q = 0; q < DEFS[pv_bin[at] & 0x7Fu].npar; q++)
                         if (held(pv_bin, at, q) != held(work, bt, q)
@@ -334,7 +334,7 @@ int main(void)
                     turns++;
                     moved += pv_len != was;
                     bad += !places_hold();
-                    for (n = 0, w = 0; w < pv_bin[2]; w++)
+                    for (n = 0, w = 0; w < eng_nmod(pv_bin); w++)
                         for (q = 0; q < DEFS[pv_bin[eng_rec_at(pv_bin, pv_len, w)] & 0x7Fu].npar; q++)
                             if (held(pv_bin, eng_rec_at(pv_bin, pv_len, w), q) != held(slot, eng_rec_at(slot, slot_len, w), q)) {
                                 const ppage_t *pg = &pg_page[pg_dev[d].pg0 + g];

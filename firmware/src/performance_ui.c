@@ -88,7 +88,7 @@ static void perf_knobs(const int32_t *st)
     if (m == 255u || pal_refuse()) return;
     for (uint32_t k = 0; k < 4u; k++) {
         int32_t v;
-        if (st[k + 2u] && !param_turn(k, m, k, st[k + 2u], 0, 0, &v)) {
+        if (st[k + 2u] && !param_turn(k, m, k, st[k + 2u], 0, 0, &v, 0)) {
             eng_knob_param(k, m, k, v);
             m1_patch_param(m, k, v);
             m1_param_now(m, k, v);

@@ -451,8 +451,9 @@ static __attribute__((noinline)) uint32_t inc_span(inc_ramp_t *r, const esig_t *
     for (i = 0, inc_start(&(r), pitch, (off)); i < n;)                                  \
         for (uint32_t e_ = INC_END(i), dt_ = inc_span(&(r), pitch, (off), INC_TO(e_)); i < e_; i++, dt_ += (uint32_t)(r).d)
 
-/* sin(2 pi phase), phase u32 turns -> Q16 */
-static int32_t sin_turn(uint32_t ph)
+/* sin(2 pi phase), phase u32 turns -> Q16. Share the RAM routine rather than
+ * duplicating the cached and folded lookup paths at each oscillator. */
+static __attribute__((noinline)) int32_t sin_turn(uint32_t ph)
 {
     uint32_t i = ph >> 22, fr = (ph >> 6) & 0xFFFFu;
     int32_t delta, s0 = sin_pair(i, &delta);

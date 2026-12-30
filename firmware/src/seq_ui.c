@@ -2970,7 +2970,7 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int t
             caps(t, pg->lab[r], pg->llen[r], 12u);
         } else
             pg = row_find(m, j, &r);
-        if (param_turn(k, m, j, clicks, fast, fine, &v) < 0)
+        if (param_turn(k, m, j, clicks, fast, fine, &v, pg ? row_more(pg, r) : 0) < 0)
             return;
         if (k < 3u && m == (uint32_t)mod && v != eng_get_param(m, j))   /* (pattern 1's: the others keep theirs) */
             pin = pl_pin(m, k ? 0u : pl_len(m, 0), k == 1u ? pl_rate(m, 0) : 15u, k == 2u ? pl_swing(m, 0) : 15u);

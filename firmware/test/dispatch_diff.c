@@ -401,13 +401,7 @@ static void key(uint32_t k, int down, FILE *log)
 /* where the patch's button section goes in pv_bin (panel_test.c's) */
 static uint32_t panel_buttons_at(void)
 {
-    uint32_t at = eng_cables_end(pv_bin, pv_len);
-    if (pv_bin[6] & 4u) at += pv_bin[2];
-    if (pv_bin[6] & 8u) at = eng_routes_end(pv_bin, pv_len, at);
-    at = eng_steps_end(pv_bin, pv_len, at);
-    if (pv_bin[6] & 32u) at = eng_devices_end(pv_bin, pv_len, at);
-    if (pv_bin[7] & ENG_FLAG_EXTRAS) at = eng_extras_end(pv_bin, pv_len, at);
-    return at;
+    return eng_section_at(pv_bin, pv_len, ENG_SEC_BUTTONS);
 }
 /* the SEQ page on a melodic track (the piano roll), if the patch has one */
 static void seq_roll(FILE *log)

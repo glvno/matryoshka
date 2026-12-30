@@ -328,6 +328,36 @@ static void mt_capacity_five(const char *last)
         for (int t = 0; ok && t < 6; t++)
             ok = eng_steps_note(eng_steps_module(t), t, 48 + t) == mt_capacity_note(t);
         check("IO 4 after Silver Box preserves all six phrases across reload", ok);
+        if (!ok) return;
+        /* Fill the remaining bytes with real page edits. An accepted turn must
+         * reach the stored record, not just the sounding engine. */
+        unsigned accepted = 0, refused = 0;
+        pages_ensure();
+        for (unsigned d = 0; d < pg_ndev; d++)
+            for (unsigned g = 0; g < pg_dev[d].npg; g++) {
+                pages_focus(d, g);
+                loop();
+                const ppage_t *pg = &pg_page[pg_dev[d].pg0 + g];
+                for (unsigned k = 0; k < pg->nrows; k++) {
+                    unsigned m = pg->mod[k], j = pg->par[k], mod, par;
+                    int32_t v;
+                    if (m >= eng_nmodules() || j >= 32 || eng_tempo_row(m, j)) continue;
+                    int32_t old = eng_get_param(m, j);
+                    msg_text[0] = 0;
+                    if (!pages_map_move(m, j, 22821, 0, &mod, &par, &v)) {
+                        if (!strcmp(msg_text, "PATCH FULL: NO CHANGE")) {
+                            refused++;
+                            ok &= eng_get_param(m, j) == old;
+                        }
+                        continue;
+                    }
+                    accepted++;
+                    unsigned at = eng_rec_at(pv_bin, pv_len, mod);
+                    ok &= at && par < eng_rec_npar(pv_bin, at) && eng_rec_get(pv_bin, at, par) == v;
+                }
+            }
+        check("Six-track edits persist or clearly refuse without changing the sound",
+              ok && accepted && refused && !eng_load(pv_bin, pv_len));
         return;
     }
     if (!strcmp(last, "VERNON 100")) {

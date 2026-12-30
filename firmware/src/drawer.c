@@ -539,7 +539,9 @@ static unsigned drw_encode_ids(uint8_t *out, const uint8_t *p, unsigned at, cons
         if (id >= ENG_NMOD8_MAX) wide = 1;
         drw_count(out, 3u + 2u * count++, 1u, id);
     }
-    form = run && count > 1 && first < ENG_NMOD8_MAX ? 1u : wide * 2u;
+    /* Match the editor: two low IDs stay explicit. The pair 253,254
+     * crosses the byte boundary and can still use a run. */
+    form = run && (count > 2 || wide) && first < ENG_NMOD8_MAX ? 1u : wide * 2u;
     unsigned head = count >= 128u || form == 2 ? 3u : 1u;
     out[0] = head == 3u ? ENG_MEMBER_WIDE : count | (form << 7);
     out[1] = count;

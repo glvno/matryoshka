@@ -157,24 +157,17 @@ static int poly_row_set(uint32_t mod, uint32_t field, int32_t v) { return host_p
  * keeps the rows a preset set before it (#448: Cassia 1's voices row comes after some of its rows) */
 static void m1_patch_value(uint32_t mod, uint32_t par, int32_t v)
 {
-    uint32_t at = eng_records_at(pv_bin, pv_len), i;
+    uint32_t at = eng_rec_at(pv_bin, pv_len, mod);
     if (!eng_tempo_row(mod, par))                       /* (proto.c: the global tempo is no part of the patch) */
         host_patch_wrote++;
-    if (!at || mod >= pv_bin[2])
-        return;
-    for (i = 0; i < mod; i++) {
-        if (!eng_rec_ok(pv_bin, pv_len, at))
-            return;
-        at += eng_rec_size(pv_bin, at);
-    }
-    if (!eng_rec_ok(pv_bin, pv_len, at) || DEF_FIXED(pv_bin[at] & 0x7Fu, par))   /* (a parameter appended after the binary's
+    if (!at || DEF_FIXED(pv_bin[at] & 0x7Fu, par))   /* (a parameter appended after the binary's
                                                      * format: eng_rec_grow raises the binary, or refuses) */
         return;
     if (par >= eng_rec_npar(pv_bin, at)) {
         if (pv_bin[1] < ENG_COUNTED || eng_rec_grow(pv_bin, &pv_len, sizeof pv_bin, mod, par + 1u))
             return;
-        for (at = eng_records_at(pv_bin, pv_len), i = 0; i < mod; i++)   /* (a raise to SLIM's layout moved the record) */
-            at += eng_rec_size(pv_bin, at);
+        if (!(at = eng_rec_at(pv_bin, pv_len, mod)))    /* a raise to SLIM moved the record */
+            return;
     }
     if (eng_b_keep(pv_bin, &pv_len, sizeof pv_bin, mod, par))
         return;
@@ -189,15 +182,8 @@ static void m1_patch_param(uint32_t mod, uint32_t par, int32_t v)
 }
 static void m1_patch_bypass(uint32_t mod, int on)
 {
-    uint32_t at = eng_records_at(pv_bin, pv_len), i;
-    if (!at || mod >= pv_bin[2])
-        return;
-    for (i = 0; i < mod; i++) {
-        if (!eng_rec_ok(pv_bin, pv_len, at))
-            return;
-        at += eng_rec_size(pv_bin, at);
-    }
-    if (!eng_rec_ok(pv_bin, pv_len, at))
+    uint32_t at = eng_rec_at(pv_bin, pv_len, mod);
+    if (!at)
         return;
     pv_bin[at] = (uint8_t)(on ? pv_bin[at] | 0x80u : pv_bin[at] & 0x7Fu);
     m1_edited = 1;
@@ -598,13 +584,7 @@ static uint32_t help_rows(uint32_t t, const char **r)
 /* Page-button fixture insertion walks forward, like the format readers: later optional sections stay intact. */
 static uint32_t panel_buttons_at(void)
 {
-    uint32_t at = eng_cables_end(pv_bin, pv_len);
-    if (pv_bin[6] & 4u) at += pv_bin[2];
-    if (pv_bin[6] & 8u) at = eng_routes_end(pv_bin, pv_len, at);
-    at = eng_steps_end(pv_bin, pv_len, at);
-    if (pv_bin[6] & 32u) at = eng_devices_end(pv_bin, pv_len, at);
-    if (pv_bin[7] & ENG_FLAG_EXTRAS) at = eng_extras_end(pv_bin, pv_len, at);
-    return at;
+    return eng_section_at(pv_bin, pv_len, ENG_SEC_BUTTONS);
 }
 #include "controls_test.h"                          /* #553: every row of the controls table driven, its effect checked */
 #include "play_targets_test.h"
