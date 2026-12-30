@@ -3019,7 +3019,7 @@
         ["select#45.pos","square",56],
         ["scale#10.gain","sync",15]
       ]},
-      {"structure": "c72849da", "rows": [
+      {"structure": "c72849da", "since": "1.47.0", "rows": [
         ["scale#49.gain","pw A",62],
         ["select#44.pos","tri",55],
         ["select#31.pos","freq A",50],
