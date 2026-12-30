@@ -1398,23 +1398,23 @@ const editor = new Editor($('canvas'), firstPatch, {
     if (fromDevice) uploadGate.changedThere();
     // Main's tempo while the tempo is global: the patch's own (an undo, A/B) is only saved; the engines, the FM-1 and the
     // FM-1 tab play the global tempo, which tempo.listen sends
-    if (isGlobalTempo(editor.patch.modules.find((m) => m.id === id)?.type, name)) return queueSave(editor.patch);
+    const mod = editor.patch.modules.find((m) => m.id === id);
+    if (isGlobalTempo(mod?.type, name)) return queueSave(editor.patch);
     host.send({ t: 'param', id, name, value });
     envs.changed();
     if (name === 'len') editor.refreshSteps(id);   // (a Steps module's grid follows its length)
     queueSave(editor.patch);
-    if (editor.patch.modules.find((m) => m.id === id)?.type === ALLOC) {
-      // a Voice allocator's setting changes the poly groups: the FM-1 takes the whole patch again
+    // Allocators change voice groups. A folded Scale changes cable values, or becomes a module again.
+    // Neither edit can be sent by parameter index to the previously loaded graph.
+    if (mod?.type === ALLOC || mod?.foldScale) {
       showBudget();
       if (live() && !fromDevice) queueUpload();   // (from the FM-1: it changed its group itself)
       queueEmu();
       return;
     }
-    // a parameter set when the patch loads (ParamDef.fixed: a Delay's length, the size of its line) changes the effect
     // a parameter set when the patch loads (ParamDef.fixed: a Delay's length, the size of its line), or a Stereo utility's
     // delay that needs another size of line (patchbin.ts stutilBytes, D-1269), changes the effect memory: the budget again,
     // and the FM-1 takes the whole patch again (it sizes the lines as it loads)
-    const mod = editor.patch.modules.find((m) => m.id === id);
     const pd = DEFS[mod?.type ?? '']?.params.find((q) => q.name === name);
     if (fromDevice && pd?.since !== undefined) uploadGate.raised(pd.since);   // (set there, it raised its copy, D-1041)
     let resized = false;

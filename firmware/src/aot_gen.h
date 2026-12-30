@@ -975,7 +975,9 @@ static __attribute__((noinline)) void aot0_member21(aot_cx_t *c)   /* select 21 
 {
     aot_prepf(c, 21, 0x0u);
     if ((c->k[21] = (int8_t)ag_select_k(c->it[21], aot0_s0_33(c))) < 0) {   /* it fades: m_select on its inputs */
-        aot_sel_fade(c, 21, 0x0u, 0);
+        asig_t s[MAX_IN];
+        s[0] = aot0_s0_33(c);
+        aot_sel_fade(c, 21, 0x1u, s);
     }
 }
 static __attribute__((noinline)) void aot0_member30(aot_cx_t *c)   /* logic 30 */
@@ -1039,7 +1041,9 @@ static __attribute__((noinline)) void aot0_member70(aot_cx_t *c)   /* select 70 
 {
     aot_prepf(c, 70, 0x0u);
     if ((c->k[70] = (int8_t)ag_select_k(c->it[70], aot0_s1_0(c))) < 0) {   /* it fades: m_select on its inputs */
-        aot_sel_fade(c, 70, 0x0u, 0);
+        asig_t s[MAX_IN];
+        s[0] = aot0_s1_0(c);
+        aot_sel_fade(c, 70, 0x1u, s);
     }
 }
 static __attribute__((noinline)) void aot0_member71(aot_cx_t *c)   /* quant 71 */
@@ -1253,7 +1257,7 @@ static void aot0_seg2(aot_x_t *x, uint32_t v, uint32_t n)   /* once: select */
 }
 static const uint8_t aot0_type[86] = {T_OSC, T_VCA, T_SCALE, T_NOISE, T_PART, T_SCALE, T_SCALE, T_MATH, T_SCALE, T_SELECT, T_SELECT, T_SELECT, T_XFADE, T_CONST, T_SCALE, T_SCALE, T_SCALE, T_SCALE, T_SCALE, T_SCALE, T_SELECT, T_SELECT, T_SELECT, T_CONST, T_SCALE, T_SCALE, T_CONST, T_SCALE, T_SCALE, T_SELECT, T_LOGIC, T_OSC, T_SELECT, T_MACRO, T_SCALE, T_SCALE, T_MATH, T_XFADE, T_GLIDE, T_OSC, T_OSC, T_SCALE, T_SCALE, T_ADSR, T_LADDER, T_ADSR, T_VCA, T_SCALE, T_MATH, T_SELECT, T_SELECT, T_SCALE, T_MATH, T_SELECT, T_SELECT, T_SELECT, T_MIXER, T_SCALE, T_SELECT, T_SELECT, T_SELECT, T_SELECT, T_SELECT, T_VCA, T_SCALE, T_VCA, T_SELECT, T_VCA, T_FILTER, T_XFADE, T_SELECT, T_QUANT, T_MATH, T_SCALE, T_MATH, T_XFADE, T_RANDOM, T_VCA, T_RANDOM, T_VCA, T_RANDOM, T_VCA, T_RANDOM, T_VCA, T_RANDOM, T_VCA};
 static const uint8_t aot0_grp[86] = {0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
-static const aot_cab_t aot0_cab[130] = {{4, 3, 73, 0, 1}, {73, 0, 70, 0, 1}, {70, 0, 71, 0, 1}, {71, 0, 72, 0, 1}, {4, 9, 72, 1, 1}, {72, 2, 38, 0, 1}, {35, 0, 38, 0, 1}, {34, 0, 38, 0, 1}, {74, 2, 75, 1, 1}, {36, 2, 37, 1, 1}, {4, 2, 75, 0, 1}, {4, 2, 74, 0, 1}, {4, 2, 74, 1, 1}, {37, 0, 18, 0, 1}, {37, 0, 19, 0, 1}, {76, 0, 77, 0, 1}, {33, 0, 77, 1, 1}, {77, 0, 40, 0, 1}, {78, 0, 79, 0, 1}, {33, 0, 79, 1, 1}, {79, 0, 39, 0, 1}, {80, 0, 81, 0, 1}, {33, 0, 81, 1, 1}, {81, 0, 44, 1, 1}, {81, 0, 68, 1, 1}, {82, 0, 83, 0, 1}, {33, 0, 83, 1, 1}, {83, 0, 43, 2, 1}, {83, 0, 45, 2, 1}, {84, 0, 85, 0, 1}, {33, 0, 85, 1, 1}, {85, 0, 46, 2, 1}, {4, 0, 38, 0, 1}, {23, 0, 24, 0, 1}, {22, 0, 24, 1, 1}, {24, 0, 38, 0, 1}, {4, 3, 67, 0, 1}, {4, 9, 67, 1, 1}, {67, 0, 38, 0, 1}, {38, 0, 40, 0, 1}, {38, 0, 66, 2, 1}, {66, 0, 39, 0, 1}, {20, 0, 39, 0, 1}, {4, 1, 43, 0, 1}, {4, 1, 45, 0, 1}, {5, 0, 47, 0, 1}, {40, 0, 48, 0, 1}, {47, 0, 48, 1, 1}, {40, 0, 49, 2, 1}, {48, 6, 50, 2, 1}, {6, 0, 51, 0, 1}, {39, 0, 52, 0, 1}, {51, 0, 52, 1, 1}, {39, 0, 53, 2, 1}, {52, 5, 54, 2, 1}, {52, 6, 55, 2, 1}, {49, 0, 56, 0, 1}, {50, 0, 56, 0, 1}, {53, 0, 56, 1, 1}, {54, 0, 56, 1, 1}, {55, 0, 56, 1, 1}, {3, 0, 56, 2, 1}, {56, 0, 44, 0, 1}, {56, 0, 68, 0, 1}, {39, 0, 42, 0, 1}, {42, 0, 40, 2, 1}, {75, 0, 61, 2, 1}, {75, 0, 62, 2, 1}, {43, 0, 63, 0, 1}, {61, 0, 63, 1, 1}, {63, 0, 64, 0, 1}, {64, 0, 44, 1, 1}, {64, 0, 68, 1, 1}, {68, 0, 69, 0, 1}, {44, 0, 69, 1, 1}, {69, 0, 46, 0, 1}, {45, 0, 65, 0, 1}, {62, 0, 65, 1, 1}, {65, 0, 46, 1, 1}, {43, 0, 41, 0, 1}, {53, 0, 57, 0, 1}, {54, 0, 57, 0, 1}, {55, 0, 57, 0, 1}, {41, 0, 58, 2, 1}, {57, 0, 58, 2, 1}, {41, 0, 59, 2, 1}, {57, 0, 59, 2, 1}, {41, 0, 60, 2, 1}, {57, 0, 60, 2, 1}, {58, 0, 40, 0, 1}, {59, 0, 47, 0, 1}, {60, 0, 44, 1, 1}, {60, 0, 68, 1, 1}, {0, 0, 7, 0, 1}, {0, 0, 9, 2, 1}, {7, 5, 10, 2, 1}, {7, 6, 8, 0, 1}, {8, 0, 11, 2, 1}, {9, 0, 12, 0, 1}, {10, 0, 12, 0, 1}, {11, 0, 12, 0, 1}, {3, 0, 12, 1, 1}, {12, 0, 1, 0, 1}, {13, 0, 1, 1, 1}, {19, 0, 1, 1, 1}, {18, 0, 25, 0, 1}, {25, 0, 44, 1, 1}, {25, 0, 68, 1, 1}, {26, 0, 27, 0, 1}, {27, 0, 0, 0, 1}, {1, 0, 28, 0, 1}, {28, 0, 2, 0, 1}, {28, 0, 14, 0, 1}, {1, 0, 15, 0, 1}, {1, 0, 16, 0, 1}, {1, 0, 17, 0, 1}, {2, 0, 40, 0, 1}, {14, 0, 39, 0, 1}, {15, 0, 47, 0, 1}, {16, 0, 51, 0, 1}, {17, 0, 25, 0, 1}, {21, 0, 43, 2, 1}, {21, 0, 45, 2, 1}, {29, 0, 21, 0, 1}, {29, 2, 30, 1, 1}, {30, 0, 43, 3, 1}, {30, 0, 45, 3, 1}, {46, 0, 32, 1, 1}, {46, 0, 32, 2, 1}, {31, 0, 32, 2, 1}};
+static const aot_cab_t aot0_cab[130] = {{4, 3, 73, 0, 1, 0}, {73, 0, 70, 0, 1, 0}, {70, 0, 71, 0, 1, 0}, {71, 0, 72, 0, 1, 0}, {4, 9, 72, 1, 1, 0}, {72, 2, 38, 0, 1, 0}, {35, 0, 38, 0, 1, 0}, {34, 0, 38, 0, 1, 0}, {74, 2, 75, 1, 1, 0}, {36, 2, 37, 1, 1, 0}, {4, 2, 75, 0, 1, 0}, {4, 2, 74, 0, 1, 0}, {4, 2, 74, 1, 1, 0}, {37, 0, 18, 0, 1, 0}, {37, 0, 19, 0, 1, 0}, {76, 0, 77, 0, 1, 0}, {33, 0, 77, 1, 1, 0}, {77, 0, 40, 0, 1, 0}, {78, 0, 79, 0, 1, 0}, {33, 0, 79, 1, 1, 0}, {79, 0, 39, 0, 1, 0}, {80, 0, 81, 0, 1, 0}, {33, 0, 81, 1, 1, 0}, {81, 0, 44, 1, 1, 0}, {81, 0, 68, 1, 1, 0}, {82, 0, 83, 0, 1, 0}, {33, 0, 83, 1, 1, 0}, {83, 0, 43, 2, 1, 0}, {83, 0, 45, 2, 1, 0}, {84, 0, 85, 0, 1, 0}, {33, 0, 85, 1, 1, 0}, {85, 0, 46, 2, 1, 0}, {4, 0, 38, 0, 1, 0}, {23, 0, 24, 0, 1, 0}, {22, 0, 24, 1, 1, 0}, {24, 0, 38, 0, 1, 0}, {4, 3, 67, 0, 1, 0}, {4, 9, 67, 1, 1, 0}, {67, 0, 38, 0, 1, 0}, {38, 0, 40, 0, 1, 0}, {38, 0, 66, 2, 1, 0}, {66, 0, 39, 0, 1, 0}, {20, 0, 39, 0, 1, 0}, {4, 1, 43, 0, 1, 0}, {4, 1, 45, 0, 1, 0}, {5, 0, 47, 0, 1, 0}, {40, 0, 48, 0, 1, 0}, {47, 0, 48, 1, 1, 0}, {40, 0, 49, 2, 1, 0}, {48, 6, 50, 2, 1, 0}, {6, 0, 51, 0, 1, 0}, {39, 0, 52, 0, 1, 0}, {51, 0, 52, 1, 1, 0}, {39, 0, 53, 2, 1, 0}, {52, 5, 54, 2, 1, 0}, {52, 6, 55, 2, 1, 0}, {49, 0, 56, 0, 1, 0}, {50, 0, 56, 0, 1, 0}, {53, 0, 56, 1, 1, 0}, {54, 0, 56, 1, 1, 0}, {55, 0, 56, 1, 1, 0}, {3, 0, 56, 2, 1, 0}, {56, 0, 44, 0, 1, 0}, {56, 0, 68, 0, 1, 0}, {39, 0, 42, 0, 1, 0}, {42, 0, 40, 2, 1, 0}, {75, 0, 61, 2, 1, 0}, {75, 0, 62, 2, 1, 0}, {43, 0, 63, 0, 1, 0}, {61, 0, 63, 1, 1, 0}, {63, 0, 64, 0, 1, 0}, {64, 0, 44, 1, 1, 0}, {64, 0, 68, 1, 1, 0}, {68, 0, 69, 0, 1, 0}, {44, 0, 69, 1, 1, 0}, {69, 0, 46, 0, 1, 0}, {45, 0, 65, 0, 1, 0}, {62, 0, 65, 1, 1, 0}, {65, 0, 46, 1, 1, 0}, {43, 0, 41, 0, 1, 0}, {53, 0, 57, 0, 1, 0}, {54, 0, 57, 0, 1, 0}, {55, 0, 57, 0, 1, 0}, {41, 0, 58, 2, 1, 0}, {57, 0, 58, 2, 1, 0}, {41, 0, 59, 2, 1, 0}, {57, 0, 59, 2, 1, 0}, {41, 0, 60, 2, 1, 0}, {57, 0, 60, 2, 1, 0}, {58, 0, 40, 0, 1, 0}, {59, 0, 47, 0, 1, 0}, {60, 0, 44, 1, 1, 0}, {60, 0, 68, 1, 1, 0}, {0, 0, 7, 0, 1, 0}, {0, 0, 9, 2, 1, 0}, {7, 5, 10, 2, 1, 0}, {7, 6, 8, 0, 1, 0}, {8, 0, 11, 2, 1, 0}, {9, 0, 12, 0, 1, 0}, {10, 0, 12, 0, 1, 0}, {11, 0, 12, 0, 1, 0}, {3, 0, 12, 1, 1, 0}, {12, 0, 1, 0, 1, 0}, {13, 0, 1, 1, 1, 0}, {19, 0, 1, 1, 1, 0}, {18, 0, 25, 0, 1, 0}, {25, 0, 44, 1, 1, 0}, {25, 0, 68, 1, 1, 0}, {26, 0, 27, 0, 1, 0}, {27, 0, 0, 0, 1, 0}, {1, 0, 28, 0, 1, 0}, {28, 0, 2, 0, 1, 0}, {28, 0, 14, 0, 1, 0}, {1, 0, 15, 0, 1, 0}, {1, 0, 16, 0, 1, 0}, {1, 0, 17, 0, 1, 0}, {2, 0, 40, 0, 1, 0}, {14, 0, 39, 0, 1, 0}, {15, 0, 47, 0, 1, 0}, {16, 0, 51, 0, 1, 0}, {17, 0, 25, 0, 1, 0}, {21, 0, 43, 2, 1, 0}, {21, 0, 45, 2, 1, 0}, {29, 0, 21, 0, 1, 0}, {29, 2, 30, 1, 1, 0}, {30, 0, 43, 3, 1, 0}, {30, 0, 45, 3, 1, 0}, {46, 0, 32, 1, 1, 0}, {46, 0, 32, 2, 1, 0}, {31, 0, 32, 2, 1, 0}};
 static const uint8_t aot0_xin[] = {4, -1, 1, 1, 37, 0, 36, 0, 36, 1, 34, 0, 35, 0, 29, 1, 30, 0, 255};
 static const uint8_t aot0_xout[] = {32, 0, 255};
 static const uint8_t aot0_seg_grp[3] = {0, 1, 0};
@@ -1261,5 +1265,1215 @@ static const uint8_t aot0_seg_lead[3] = {33, 84, 32};
 static const aot_seg_fn aot0_seg[3] = {aot0_seg0, aot0_seg1, aot0_seg2};
 static const aot_tpl_t aot0 = {0xc72849dau, 86, 130, 3, aot0_type, aot0_grp, aot0_cab, aot0_xin, aot0_xout, aot0_seg_grp, aot0_seg_lead, aot0_seg, "Oracle V"};
 
-#define AOT_NTPL 1u
-static const aot_tpl_t *const AOT_TPL[1] = {&aot0};
+/* Oracle V, its fixed Scales folded as in the factory patch: 81 members, 126 cables, 3 segments (once 33, per part 47, once 1); signals 31 + 34 + 1, 15 handed on, 4 members with parameter inputs */
+static asig_t aot1_s1_0(aot_cx_t *c);
+static asig_t aot1_s1_1(aot_cx_t *c);
+static asig_t aot1_s0_0(aot_cx_t *c);
+static asig_t aot1_s0_1(aot_cx_t *c);
+static asig_t aot1_s1_2(aot_cx_t *c);
+static asig_t aot1_s0_2(aot_cx_t *c);
+static asig_t aot1_s0_3(aot_cx_t *c);
+static asig_t aot1_s0_4(aot_cx_t *c);
+static asig_t aot1_s1_3(aot_cx_t *c);
+static asig_t aot1_s1_4(aot_cx_t *c);
+static asig_t aot1_s1_5(aot_cx_t *c);
+static asig_t aot1_s1_6(aot_cx_t *c);
+static asig_t aot1_s1_7(aot_cx_t *c);
+static asig_t aot1_s0_5(aot_cx_t *c);
+static asig_t aot1_s0_6(aot_cx_t *c);
+static asig_t aot1_s0_7(aot_cx_t *c);
+static asig_t aot1_s1_8(aot_cx_t *c);
+static asig_t aot1_s1_9(aot_cx_t *c);
+static asig_t aot1_s0_8(aot_cx_t *c);
+static asig_t aot1_s0_9(aot_cx_t *c);
+static asig_t aot1_s1_10(aot_cx_t *c);
+static asig_t aot1_s1_11(aot_cx_t *c);
+static asig_t aot1_s0_10(aot_cx_t *c);
+static asig_t aot1_s0_11(aot_cx_t *c);
+static asig_t aot1_s1_12(aot_cx_t *c);
+static asig_t aot1_s1_13(aot_cx_t *c);
+static asig_t aot1_s1_14(aot_cx_t *c);
+static asig_t aot1_s1_15(aot_cx_t *c);
+static asig_t aot1_s1_16(aot_cx_t *c);
+static asig_t aot1_s1_17(aot_cx_t *c);
+static asig_t aot1_s1_18(aot_cx_t *c);
+static asig_t aot1_s1_19(aot_cx_t *c);
+static asig_t aot1_s1_20(aot_cx_t *c);
+static asig_t aot1_s1_21(aot_cx_t *c);
+static asig_t aot1_s1_22(aot_cx_t *c);
+static asig_t aot1_s1_23(aot_cx_t *c);
+static asig_t aot1_s1_24(aot_cx_t *c);
+static asig_t aot1_s1_25(aot_cx_t *c);
+static asig_t aot1_s1_26(aot_cx_t *c);
+static asig_t aot1_s1_27(aot_cx_t *c);
+static asig_t aot1_s1_28(aot_cx_t *c);
+static asig_t aot1_s1_29(aot_cx_t *c);
+static asig_t aot1_s1_30(aot_cx_t *c);
+static asig_t aot1_s1_31(aot_cx_t *c);
+static asig_t aot1_s1_32(aot_cx_t *c);
+static asig_t aot1_s0_12(aot_cx_t *c);
+static asig_t aot1_s0_13(aot_cx_t *c);
+static asig_t aot1_s0_14(aot_cx_t *c);
+static asig_t aot1_s0_15(aot_cx_t *c);
+static asig_t aot1_s0_16(aot_cx_t *c);
+static asig_t aot1_s0_17(aot_cx_t *c);
+static asig_t aot1_s0_18(aot_cx_t *c);
+static asig_t aot1_s0_19(aot_cx_t *c);
+static asig_t aot1_s0_20(aot_cx_t *c);
+static asig_t aot1_s0_21(aot_cx_t *c);
+static asig_t aot1_s0_22(aot_cx_t *c);
+static asig_t aot1_s0_23(aot_cx_t *c);
+static asig_t aot1_s0_24(aot_cx_t *c);
+static asig_t aot1_s0_25(aot_cx_t *c);
+static asig_t aot1_s0_26(aot_cx_t *c);
+static asig_t aot1_s0_27(aot_cx_t *c);
+static asig_t aot1_s0_28(aot_cx_t *c);
+static asig_t aot1_s0_29(aot_cx_t *c);
+static asig_t aot1_s0_30(aot_cx_t *c);
+static asig_t aot1_s1_33(aot_cx_t *c);
+static asig_t aot1_s2_0(aot_cx_t *c);
+static asig_t aot1_s1_0(aot_cx_t *c)   /* select 66.out */
+{
+    if (!c->d[0]) {
+        int32_t k = c->k[66];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[66]->out[0]);
+        else switch (k) {
+        default: r = aot_sel_out(c->it[66], AU(0), k, c->n); break;
+        }
+        c->s[0] = r;
+        c->d[0] = 1;
+    }
+    return c->s[0];
+}
+static asig_t aot1_s1_1(aot_cx_t *c)   /* math 68.mul */
+{
+    if (!c->d[1]) {
+        if (!c->prep[68])
+            aot_prepf(c, 68, 0x0u);
+        c->s[1] = ag_math(c->it[68], AB(c->it[67]->out[0]), AB(c->it[4]->out[9]), 2, c->n);
+        c->d[1] = 1;
+    }
+    return c->s[1];
+}
+static asig_t aot1_s0_0(aot_cx_t *c)   /* scale 31.out */
+{
+    if (!c->d[0]) {
+        if (!c->prep[31])
+            aot_prepf(c, 31, 0x0u);
+        c->s[0] = ag_scale(c->it[31], (aot_gsum(c->it[31], 0, c->n)), c->n);
+        c->d[0] = 1;
+    }
+    return c->s[0];
+}
+static asig_t aot1_s0_1(aot_cx_t *c)   /* scale 30.out */
+{
+    if (!c->d[1]) {
+        if (!c->prep[30])
+            aot_prepf(c, 30, 0x0u);
+        c->s[1] = ag_scale(c->it[30], (aot_gsum(c->it[30], 0, c->n)), c->n);
+        c->d[1] = 1;
+    }
+    return c->s[1];
+}
+static asig_t aot1_s1_2(aot_cx_t *c)   /* math 69.mul */
+{
+    if (!c->d[2]) {
+        if (!c->prep[69])
+            aot_prepf(c, 69, 0x0u);
+        c->s[2] = ag_math(c->it[69], AB(c->it[4]->out[2]), AB(c->it[4]->out[2]), 2, c->n);
+        c->d[2] = 1;
+    }
+    return c->s[2];
+}
+static asig_t aot1_s0_2(aot_cx_t *c)   /* math 32.mul */
+{
+    if (!c->d[2]) {
+        if (!c->prep[32])
+            aot_prepf(c, 32, 0x0u);
+        c->s[2] = ag_math(c->it[32], (aot_gsum(c->it[32], 0, c->n)), (aot_gsum(c->it[32], 1, c->n)), 2, c->n);
+        c->d[2] = 1;
+    }
+    return c->s[2];
+}
+static asig_t aot1_s0_3(aot_cx_t *c)   /* xfade 33.out */
+{
+    if (!c->d[3]) {
+        if (!c->prep[33])
+            aot_prepf(c, 33, 0x0u);
+        c->s[3] = ag_xfade(c->it[33], (aot_gsum(c->it[33], 0, c->n)), aot1_s0_2(c), AU(0), c->n);
+        c->d[3] = 1;
+    }
+    return c->s[3];
+}
+static asig_t aot1_s0_4(aot_cx_t *c)   /* macro 29.out */
+{
+    if (!c->d[4]) {
+        if (!c->prep[29])
+            aot_prepf(c, 29, 0x0u);
+        c->s[4] = ag_const(c->it[29]);
+        c->d[4] = 1;
+    }
+    return c->s[4];
+}
+static asig_t aot1_s1_3(aot_cx_t *c)   /* vca 72.out */
+{
+    if (!c->d[3]) {
+        if (!c->prep[72])
+            aot_prepf(c, 72, 0x1u);
+        c->s[3] = ag_vca(c->it[72], AB(c->it[71]->out[0]), c->x->sh[2], c->n);
+        c->d[3] = 1;
+    }
+    return c->s[3];
+}
+static asig_t aot1_s1_4(aot_cx_t *c)   /* vca 74.out */
+{
+    if (!c->d[4]) {
+        if (!c->prep[74])
+            aot_prepf(c, 74, 0x1u);
+        c->s[4] = ag_vca(c->it[74], AB(c->it[73]->out[0]), c->x->sh[2], c->n);
+        c->d[4] = 1;
+    }
+    return c->s[4];
+}
+static asig_t aot1_s1_5(aot_cx_t *c)   /* vca 76.out */
+{
+    if (!c->d[5]) {
+        if (!c->prep[76])
+            aot_prepf(c, 76, 0x1u);
+        c->s[5] = ag_vca(c->it[76], AB(c->it[75]->out[0]), c->x->sh[2], c->n);
+        c->d[5] = 1;
+    }
+    return c->s[5];
+}
+static asig_t aot1_s1_6(aot_cx_t *c)   /* vca 78.out */
+{
+    if (!c->d[6]) {
+        if (!c->prep[78])
+            aot_prepf(c, 78, 0x1u);
+        c->s[6] = ag_vca(c->it[78], AB(c->it[77]->out[0]), c->x->sh[2], c->n);
+        c->d[6] = 1;
+    }
+    return c->s[6];
+}
+static asig_t aot1_s1_7(aot_cx_t *c)   /* vca 80.out */
+{
+    if (!c->d[7]) {
+        if (!c->prep[80])
+            aot_prepf(c, 80, 0x1u);
+        c->s[7] = ag_vca(c->it[80], AB(c->it[79]->out[0]), c->x->sh[2], c->n);
+        c->d[7] = 1;
+    }
+    return c->s[7];
+}
+static asig_t aot1_s0_5(aot_cx_t *c)   /* const 22.out */
+{
+    if (!c->d[5]) {
+        if (!c->prep[22])
+            aot_prepf(c, 22, 0x0u);
+        c->s[5] = ag_const(c->it[22]);
+        c->d[5] = 1;
+    }
+    return c->s[5];
+}
+static asig_t aot1_s0_6(aot_cx_t *c)   /* select 21.out */
+{
+    if (!c->d[6]) {
+        int32_t k = c->k[21];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[21]->out[0]);
+        else switch (k) {
+        default: r = aot_sel_out(c->it[21], AU(0), k, c->n); break;
+        }
+        c->s[6] = r;
+        c->d[6] = 1;
+    }
+    return c->s[6];
+}
+static asig_t aot1_s0_7(aot_cx_t *c)   /* scale 23.out */
+{
+    if (!c->d[7]) {
+        if (!c->prep[23])
+            {
+                asig_t s[MAX_IN];
+                s[1] = aot1_s0_6(c);
+                aot_prep_in(c, 23, 0x100u, 0x2u, s);
+            }
+        c->s[7] = ag_scale(c->it[23], aot1_s0_5(c), c->n);
+        c->d[7] = 1;
+    }
+    return c->s[7];
+}
+static asig_t aot1_s1_8(aot_cx_t *c)   /* vca 63.out */
+{
+    if (!c->d[8]) {
+        if (!c->prep[63])
+            aot_prepf(c, 63, 0x1u);
+        c->s[8] = ag_vca(c->it[63], AB(c->it[4]->out[3]), AB(c->it[4]->out[9]), c->n);
+        c->d[8] = 1;
+    }
+    return c->s[8];
+}
+static asig_t aot1_s1_9(aot_cx_t *c)   /* select 62.out */
+{
+    if (!c->d[9]) {
+        int32_t k = c->k[62];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[62]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[62], AB(c->it[34]->out[0]), k, c->n); break;
+        default: r = aot_sel_out(c->it[62], AU(0), k, c->n); break;
+        }
+        c->s[9] = r;
+        c->d[9] = 1;
+    }
+    return c->s[9];
+}
+static asig_t aot1_s0_8(aot_cx_t *c)   /* select 19.out */
+{
+    if (!c->d[8]) {
+        int32_t k = c->k[19];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[19]->out[0]);
+        else switch (k) {
+        default: r = aot_sel_out(c->it[19], AU(0), k, c->n); break;
+        }
+        c->s[8] = r;
+        c->d[8] = 1;
+    }
+    return c->s[8];
+}
+static asig_t aot1_s0_9(aot_cx_t *c)   /* scale 5.out */
+{
+    if (!c->d[9]) {
+        if (!c->prep[5])
+            aot_prepf(c, 5, 0x0u);
+        c->s[9] = ag_scale(c->it[5], AU(0), c->n);
+        c->d[9] = 1;
+    }
+    return c->s[9];
+}
+static asig_t aot1_s1_10(aot_cx_t *c)   /* scale 43.out */
+{
+    if (!c->d[10]) {
+        if (!c->prep[43])
+            aot_prepf(c, 43, 0x0u);
+        c->s[10] = ag_scale(c->it[43], aot_sum((const asig_t[]){c->x->sh[5], aot1_s1_31(c), c->x->sh[12]}, 3u, (esig_t *)c->it[43]->in[0], c->n), c->n);
+        c->d[10] = 1;
+    }
+    return c->s[10];
+}
+static asig_t aot1_s1_11(aot_cx_t *c)   /* math 44.cmp */
+{
+    if (!c->d[11]) {
+        if (!c->prep[44])
+            aot_prepf(c, 44, 0x0u);
+        c->s[11] = ag_math(c->it[44], AB(c->it[36]->out[0]), aot1_s1_10(c), 6, c->n);
+        c->d[11] = 1;
+    }
+    return c->s[11];
+}
+static asig_t aot1_s0_10(aot_cx_t *c)   /* scale 6.out */
+{
+    if (!c->d[10]) {
+        if (!c->prep[6])
+            aot_prepf(c, 6, 0x0u);
+        c->s[10] = ag_scale(c->it[6], AU(0), c->n);
+        c->d[10] = 1;
+    }
+    return c->s[10];
+}
+static asig_t aot1_s0_11(aot_cx_t *c)   /* scale 47.out */
+{
+    if (!c->d[11]) {
+        if (!c->prep[47])
+            aot_prepf(c, 47, 0x0u);
+        c->s[11] = ag_scale(c->it[47], aot_add(aot1_s0_10(c), aot1_s0_27(c), (esig_t *)c->it[47]->in[0], c->n), c->n);
+        c->d[11] = 1;
+    }
+    return c->s[11];
+}
+static asig_t aot1_s1_12(aot_cx_t *c)   /* math 48.abs */
+{
+    if (!c->d[12]) {
+        if (!c->prep[48])
+            aot_prepf(c, 48, 0x0u);
+        c->s[12] = ag_math(c->it[48], AB(c->it[35]->out[0]), c->x->sh[6], 5, c->n);
+        c->d[12] = 1;
+    }
+    return c->s[12];
+}
+static asig_t aot1_s1_13(aot_cx_t *c)   /* math 48.cmp */
+{
+    if (!c->d[13]) {
+        if (!c->prep[48])
+            aot_prepf(c, 48, 0x0u);
+        c->s[13] = ag_math(c->it[48], AB(c->it[35]->out[0]), c->x->sh[6], 6, c->n);
+        c->d[13] = 1;
+    }
+    return c->s[13];
+}
+static asig_t aot1_s1_14(aot_cx_t *c)   /* select 45.out */
+{
+    if (!c->d[14]) {
+        int32_t k = c->k[45];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[45]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[45], AB(c->it[36]->out[0]), k, c->n); break;
+        default: r = aot_sel_out(c->it[45], AU(0), k, c->n); break;
+        }
+        c->s[14] = r;
+        c->d[14] = 1;
+    }
+    return c->s[14];
+}
+static asig_t aot1_s1_15(aot_cx_t *c)   /* select 46.out */
+{
+    if (!c->d[15]) {
+        int32_t k = c->k[46];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[46]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[46], aot1_s1_11(c), k, c->n); break;
+        default: r = aot_sel_out(c->it[46], AU(0), k, c->n); break;
+        }
+        c->s[15] = r;
+        c->d[15] = 1;
+    }
+    return c->s[15];
+}
+static asig_t aot1_s1_16(aot_cx_t *c)   /* select 49.out */
+{
+    if (!c->d[16]) {
+        int32_t k = c->k[49];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[49]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[49], AB(c->it[35]->out[0]), k, c->n); break;
+        default: r = aot_sel_out(c->it[49], AU(0), k, c->n); break;
+        }
+        c->s[16] = r;
+        c->d[16] = 1;
+    }
+    return c->s[16];
+}
+static asig_t aot1_s1_17(aot_cx_t *c)   /* select 50.out */
+{
+    if (!c->d[17]) {
+        int32_t k = c->k[50];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[50]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[50], aot1_s1_12(c), k, c->n); break;
+        default: r = aot_sel_out(c->it[50], AU(0), k, c->n); break;
+        }
+        c->s[17] = r;
+        c->d[17] = 1;
+    }
+    return c->s[17];
+}
+static asig_t aot1_s1_18(aot_cx_t *c)   /* select 51.out */
+{
+    if (!c->d[18]) {
+        int32_t k = c->k[51];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[51]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[51], aot1_s1_13(c), k, c->n); break;
+        default: r = aot_sel_out(c->it[51], AU(0), k, c->n); break;
+        }
+        c->s[18] = r;
+        c->d[18] = 1;
+    }
+    return c->s[18];
+}
+static asig_t aot1_s1_19(aot_cx_t *c)   /* mixer 52.out */
+{
+    if (!c->d[19]) {
+        if (!c->prep[52])
+            aot_prepf(c, 52, 0x0u);
+        asig_t x[4];
+        x[0] = aot_add(aot1_s1_14(c), aot1_s1_15(c), (esig_t *)c->it[52]->in[0], c->n);
+        x[1] = aot_sum((const asig_t[]){aot1_s1_16(c), aot1_s1_17(c), aot1_s1_18(c)}, 3u, (esig_t *)c->it[52]->in[1], c->n);
+        x[2] = c->x->sh[7];
+        x[3] = AU(0);
+        c->s[19] = ag_mixer(c->it[52], x, c->n);
+        c->d[19] = 1;
+    }
+    return c->s[19];
+}
+static asig_t aot1_s1_20(aot_cx_t *c)   /* scale 38.out */
+{
+    if (!c->d[20]) {
+        if (!c->prep[38])
+            aot_prepf(c, 38, 0x0u);
+        c->s[20] = ag_scale(c->it[38], AB(c->it[35]->out[0]), c->n);
+        c->d[20] = 1;
+    }
+    return c->s[20];
+}
+static asig_t aot1_s1_21(aot_cx_t *c)   /* xfade 70.out */
+{
+    if (!c->d[21]) {
+        if (!c->prep[70])
+            aot_prepf(c, 70, 0x0u);
+        c->s[21] = ag_xfade(c->it[70], AB(c->it[4]->out[2]), aot1_s1_2(c), AU(0), c->n);
+        c->d[21] = 1;
+    }
+    return c->s[21];
+}
+static asig_t aot1_s1_22(aot_cx_t *c)   /* select 57.out */
+{
+    if (!c->d[22]) {
+        int32_t k = c->k[57];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[57]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[57], aot1_s1_21(c), k, c->n); break;
+        default: r = aot_sel_out(c->it[57], AU(0), k, c->n); break;
+        }
+        c->s[22] = r;
+        c->d[22] = 1;
+    }
+    return c->s[22];
+}
+static asig_t aot1_s1_23(aot_cx_t *c)   /* vca 59.out */
+{
+    if (!c->d[23]) {
+        if (!c->prep[59])
+            aot_prepf(c, 59, 0x1u);
+        c->s[23] = ag_vca(c->it[59], AB(c->it[39]->out[0]), aot1_s1_22(c), c->n);
+        c->d[23] = 1;
+    }
+    return c->s[23];
+}
+static asig_t aot1_s1_24(aot_cx_t *c)   /* scale 60.out */
+{
+    if (!c->d[24]) {
+        if (!c->prep[60])
+            aot_prepf(c, 60, 0x0u);
+        c->s[24] = ag_scale(c->it[60], aot1_s1_23(c), c->n);
+        c->d[24] = 1;
+    }
+    return c->s[24];
+}
+static asig_t aot1_s1_25(aot_cx_t *c)   /* xfade 65.out */
+{
+    if (!c->d[25]) {
+        if (!c->prep[65])
+            aot_prepf(c, 65, 0x0u);
+        c->s[25] = ag_xfade(c->it[65], AB(c->it[64]->out[0]), AB(c->it[40]->out[0]), AU(0), c->n);
+        c->d[25] = 1;
+    }
+    return c->s[25];
+}
+static asig_t aot1_s1_26(aot_cx_t *c)   /* select 58.out */
+{
+    if (!c->d[26]) {
+        int32_t k = c->k[58];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[58]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[58], aot1_s1_21(c), k, c->n); break;
+        default: r = aot_sel_out(c->it[58], AU(0), k, c->n); break;
+        }
+        c->s[26] = r;
+        c->d[26] = 1;
+    }
+    return c->s[26];
+}
+static asig_t aot1_s1_27(aot_cx_t *c)   /* vca 61.out */
+{
+    if (!c->d[27]) {
+        if (!c->prep[61])
+            aot_prepf(c, 61, 0x1u);
+        c->s[27] = ag_vca(c->it[61], AB(c->it[41]->out[0]), aot1_s1_26(c), c->n);
+        c->d[27] = 1;
+    }
+    return c->s[27];
+}
+static asig_t aot1_s1_28(aot_cx_t *c)   /* scale 37.out */
+{
+    if (!c->d[28]) {
+        if (!c->prep[37])
+            aot_prepf(c, 37, 0x0u);
+        c->s[28] = ag_scale(c->it[37], AB(c->it[39]->out[0]), c->n);
+        c->d[28] = 1;
+    }
+    return c->s[28];
+}
+static asig_t aot1_s1_29(aot_cx_t *c)   /* scale 53.out */
+{
+    if (!c->d[29]) {
+        if (!c->prep[53])
+            aot_prepf(c, 53, 0x0u);
+        c->s[29] = ag_scale(c->it[53], aot_sum((const asig_t[]){aot1_s1_16(c), aot1_s1_17(c), aot1_s1_18(c)}, 3u, (esig_t *)c->it[53]->in[0], c->n), c->n);
+        c->d[29] = 1;
+    }
+    return c->s[29];
+}
+static asig_t aot1_s1_30(aot_cx_t *c)   /* select 54.out */
+{
+    if (!c->d[30]) {
+        int32_t k = c->k[54];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[54]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[54], aot_add(aot1_s1_28(c), aot1_s1_29(c), (esig_t *)c->it[54]->in[2], c->n), k, c->n); break;
+        default: r = aot_sel_out(c->it[54], AU(0), k, c->n); break;
+        }
+        c->s[30] = r;
+        c->d[30] = 1;
+    }
+    return c->s[30];
+}
+static asig_t aot1_s1_31(aot_cx_t *c)   /* select 55.out */
+{
+    if (!c->d[31]) {
+        int32_t k = c->k[55];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[55]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[55], aot_add(aot1_s1_28(c), aot1_s1_29(c), (esig_t *)c->it[55]->in[2], c->n), k, c->n); break;
+        default: r = aot_sel_out(c->it[55], AU(0), k, c->n); break;
+        }
+        c->s[31] = r;
+        c->d[31] = 1;
+    }
+    return c->s[31];
+}
+static asig_t aot1_s1_32(aot_cx_t *c)   /* select 56.out */
+{
+    if (!c->d[32]) {
+        int32_t k = c->k[56];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[56]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[56], aot_add(aot1_s1_28(c), aot1_s1_29(c), (esig_t *)c->it[56]->in[2], c->n), k, c->n); break;
+        default: r = aot_sel_out(c->it[56], AU(0), k, c->n); break;
+        }
+        c->s[32] = r;
+        c->d[32] = 1;
+    }
+    return c->s[32];
+}
+static asig_t aot1_s0_12(aot_cx_t *c)   /* math 7.abs */
+{
+    if (!c->d[12]) {
+        if (!c->prep[7])
+            aot_prepf(c, 7, 0x0u);
+        c->s[12] = ag_math(c->it[7], AB(c->it[0]->out[0]), AU(0), 5, c->n);
+        c->d[12] = 1;
+    }
+    return c->s[12];
+}
+static asig_t aot1_s0_13(aot_cx_t *c)   /* math 7.cmp */
+{
+    if (!c->d[13]) {
+        if (!c->prep[7])
+            aot_prepf(c, 7, 0x0u);
+        c->s[13] = ag_math(c->it[7], AB(c->it[0]->out[0]), AU(0), 6, c->n);
+        c->d[13] = 1;
+    }
+    return c->s[13];
+}
+static asig_t aot1_s0_14(aot_cx_t *c)   /* select 8.out */
+{
+    if (!c->d[14]) {
+        int32_t k = c->k[8];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[8]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[8], AB(c->it[0]->out[0]), k, c->n); break;
+        default: r = aot_sel_out(c->it[8], AU(0), k, c->n); break;
+        }
+        c->s[14] = r;
+        c->d[14] = 1;
+    }
+    return c->s[14];
+}
+static asig_t aot1_s0_15(aot_cx_t *c)   /* select 9.out */
+{
+    if (!c->d[15]) {
+        int32_t k = c->k[9];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[9]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[9], aot1_s0_12(c), k, c->n); break;
+        default: r = aot_sel_out(c->it[9], AU(0), k, c->n); break;
+        }
+        c->s[15] = r;
+        c->d[15] = 1;
+    }
+    return c->s[15];
+}
+static asig_t aot1_s0_16(aot_cx_t *c)   /* select 10.out */
+{
+    if (!c->d[16]) {
+        int32_t k = c->k[10];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[10]->out[0]);
+        else switch (k) {
+        case 1: r = aot_sel_out(c->it[10], aot_scl(c, aot1_s0_13(c), 1, (esig_t *)c->it[10]->in[2]), k, c->n); break;
+        default: r = aot_sel_out(c->it[10], AU(0), k, c->n); break;
+        }
+        c->s[16] = r;
+        c->d[16] = 1;
+    }
+    return c->s[16];
+}
+static asig_t aot1_s0_17(aot_cx_t *c)   /* xfade 11.out */
+{
+    if (!c->d[17]) {
+        if (!c->prep[11])
+            aot_prepf(c, 11, 0x0u);
+        c->s[17] = ag_xfade(c->it[11], aot_sum((const asig_t[]){aot1_s0_14(c), aot1_s0_15(c), aot1_s0_16(c)}, 3u, (esig_t *)c->it[11]->in[0], c->n), AB(c->it[3]->out[0]), AU(0), c->n);
+        c->d[17] = 1;
+    }
+    return c->s[17];
+}
+static asig_t aot1_s0_18(aot_cx_t *c)   /* const 12.out */
+{
+    if (!c->d[18]) {
+        if (!c->prep[12])
+            aot_prepf(c, 12, 0x0u);
+        c->s[18] = ag_const(c->it[12]);
+        c->d[18] = 1;
+    }
+    return c->s[18];
+}
+static asig_t aot1_s0_19(aot_cx_t *c)   /* scale 18.out */
+{
+    if (!c->d[19]) {
+        if (!c->prep[18])
+            aot_prepf(c, 18, 0x0u);
+        c->s[19] = ag_scale(c->it[18], aot1_s0_3(c), c->n);
+        c->d[19] = 1;
+    }
+    return c->s[19];
+}
+static asig_t aot1_s0_20(aot_cx_t *c)   /* scale 17.out */
+{
+    if (!c->d[20]) {
+        if (!c->prep[17])
+            aot_prepf(c, 17, 0x0u);
+        c->s[20] = ag_scale(c->it[17], aot1_s0_3(c), c->n);
+        c->d[20] = 1;
+    }
+    return c->s[20];
+}
+static asig_t aot1_s0_21(aot_cx_t *c)   /* scale 16.out */
+{
+    if (!c->d[21]) {
+        if (!c->prep[16])
+            aot_prepf(c, 16, 0x0u);
+        c->s[21] = ag_scale(c->it[16], aot1_s0_23(c), c->n);
+        c->d[21] = 1;
+    }
+    return c->s[21];
+}
+static asig_t aot1_s0_22(aot_cx_t *c)   /* const 24.out */
+{
+    if (!c->d[22]) {
+        if (!c->prep[24])
+            aot_prepf(c, 24, 0x0u);
+        c->s[22] = ag_const(c->it[24]);
+        c->d[22] = 1;
+    }
+    return c->s[22];
+}
+static asig_t aot1_s0_23(aot_cx_t *c)   /* vca 1.out */
+{
+    if (!c->d[23]) {
+        if (!c->prep[1])
+            aot_prepf(c, 1, 0x0u);
+        c->s[23] = ag_vca(c->it[1], aot1_s0_17(c), (aot_put(aot1_s0_18(c), c->it[12]->out[0], c->n), aot_put(aot1_s0_19(c), c->it[18]->out[0], c->n), aot_gsum(c->it[1], 1, c->n)), c->n);
+        c->d[23] = 1;
+    }
+    return c->s[23];
+}
+static asig_t aot1_s0_24(aot_cx_t *c)   /* scale 2.out */
+{
+    if (!c->d[24]) {
+        if (!c->prep[2])
+            aot_prepf(c, 2, 0x0u);
+        c->s[24] = ag_scale(c->it[2], aot_scl(c, aot1_s0_23(c), 3, (esig_t *)c->it[2]->in[0]), c->n);
+        c->d[24] = 1;
+    }
+    return c->s[24];
+}
+static asig_t aot1_s0_25(aot_cx_t *c)   /* scale 13.out */
+{
+    if (!c->d[25]) {
+        if (!c->prep[13])
+            aot_prepf(c, 13, 0x0u);
+        c->s[25] = ag_scale(c->it[13], aot_scl(c, aot1_s0_23(c), 4, (esig_t *)c->it[13]->in[0]), c->n);
+        c->d[25] = 1;
+    }
+    return c->s[25];
+}
+static asig_t aot1_s0_26(aot_cx_t *c)   /* scale 14.out */
+{
+    if (!c->d[26]) {
+        if (!c->prep[14])
+            aot_prepf(c, 14, 0x0u);
+        c->s[26] = ag_scale(c->it[14], aot1_s0_23(c), c->n);
+        c->d[26] = 1;
+    }
+    return c->s[26];
+}
+static asig_t aot1_s0_27(aot_cx_t *c)   /* scale 15.out */
+{
+    if (!c->d[27]) {
+        if (!c->prep[15])
+            aot_prepf(c, 15, 0x0u);
+        c->s[27] = ag_scale(c->it[15], aot1_s0_23(c), c->n);
+        c->d[27] = 1;
+    }
+    return c->s[27];
+}
+static asig_t aot1_s0_28(aot_cx_t *c)   /* select 20.out */
+{
+    if (!c->d[28]) {
+        int32_t k = c->k[20];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[20]->out[0]);
+        else switch (k) {
+        default: r = aot_sel_out(c->it[20], AU(0), k, c->n); break;
+        }
+        c->s[28] = r;
+        c->d[28] = 1;
+    }
+    return c->s[28];
+}
+static asig_t aot1_s0_29(aot_cx_t *c)   /* select 25.out */
+{
+    if (!c->d[29]) {
+        int32_t k = c->k[25];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[25]->out[0]);
+        else switch (k) {
+        case 0: r = aot_sel_out(c->it[25], (aot_gsum(c->it[25], 1, c->n)), k, c->n); break;
+        default: r = aot_sel_out(c->it[25], AU(0), k, c->n); break;
+        }
+        c->s[29] = r;
+        c->d[29] = 1;
+    }
+    return c->s[29];
+}
+static asig_t aot1_s0_30(aot_cx_t *c)   /* select 25.g2 */
+{
+    if (!c->d[30]) {
+        c->s[30] = AU(c->it[25]->s.sel.k == 1 ? ENG_ONE : 0);
+        c->d[30] = 1;
+    }
+    return c->s[30];
+}
+static asig_t aot1_s1_33(aot_cx_t *c)   /* vca 42.out */
+{
+    if (!c->d[33]) {
+        if (!c->prep[42])
+            {
+                asig_t s[MAX_IN];
+                s[2] = aot1_s1_7(c);
+                aot_prep_in(c, 42, 0x401u, 0x4u, s);
+            }
+        c->s[33] = ag_vca(c->it[42], aot1_s1_25(c), aot1_s1_27(c), c->n);
+        c->d[33] = 1;
+    }
+    return c->s[33];
+}
+static asig_t aot1_s2_0(aot_cx_t *c)   /* select 28.out */
+{
+    if (!c->d[0]) {
+        int32_t k = c->k[28];
+        asig_t r;
+        if (k < 0)
+            r = AB(c->it[28]->out[0]);
+        else switch (k) {
+        case 0: r = aot_sel_out(c->it[28], (aot_gsum(c->it[28], 1, c->n)), k, c->n); break;
+        case 1: r = aot_sel_out(c->it[28], (aot_gsum(c->it[28], 2, c->n)), k, c->n); break;
+        default: r = aot_sel_out(c->it[28], AU(0), k, c->n); break;
+        }
+        c->s[0] = r;
+        c->d[0] = 1;
+    }
+    return c->s[0];
+}
+static const uint8_t aot1_bind0[33] = {0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 47};
+static __attribute__((noinline)) void aot1_member21(aot_cx_t *c)   /* select 21 */
+{
+    aot_prepf(c, 21, 0x0u);
+    if ((c->k[21] = (int8_t)ag_select_k(c->it[21], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        aot_sel_fade(c, 21, 0x0u, 0);
+    }
+}
+static __attribute__((noinline)) void aot1_member19(aot_cx_t *c)   /* select 19 */
+{
+    aot_prepf(c, 19, 0x0u);
+    if ((c->k[19] = (int8_t)ag_select_k(c->it[19], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        aot_sel_fade(c, 19, 0x0u, 0);
+    }
+}
+static __attribute__((noinline)) void aot1_member0(aot_cx_t *c)   /* osc 0 */
+{
+    asig_t s[MAX_IN];
+    s[0] = aot_scl(c, aot1_s0_22(c), 2, (esig_t *)c->it[0]->in[0]);
+    aot_blk(c, 0, 0x0u, 0x1u, s);
+}
+static __attribute__((noinline)) void aot1_member8(aot_cx_t *c)   /* select 8 */
+{
+    aot_prepf(c, 8, 0x0u);
+    if ((c->k[8] = (int8_t)ag_select_k(c->it[8], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = AB(c->it[0]->out[0]);
+        aot_sel_fade(c, 8, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member9(aot_cx_t *c)   /* select 9 */
+{
+    aot_prepf(c, 9, 0x0u);
+    if ((c->k[9] = (int8_t)ag_select_k(c->it[9], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot1_s0_12(c);
+        aot_sel_fade(c, 9, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member10(aot_cx_t *c)   /* select 10 */
+{
+    aot_prepf(c, 10, 0x0u);
+    if ((c->k[10] = (int8_t)ag_select_k(c->it[10], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot_scl(c, aot1_s0_13(c), 1, (esig_t *)c->it[10]->in[2]);
+        aot_sel_fade(c, 10, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member3(aot_cx_t *c)   /* noise 3 */
+{
+    aot_blk(c, 3, 0x0u, 0x0u, 0);
+}
+static __attribute__((noinline)) void aot1_member25(aot_cx_t *c)   /* select 25 */
+{
+    aot_prepf(c, 25, 0x0u);
+    if ((c->k[25] = (int8_t)ag_select_k(c->it[25], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        (void)(aot_gsum(c->it[25], 1, c->n));
+        aot_sel_fade(c, 25, 0x0u, 0);
+    }
+}
+static __attribute__((noinline)) void aot1_member20(aot_cx_t *c)   /* select 20 */
+{
+    aot_prepf(c, 20, 0x0u);
+    if ((c->k[20] = (int8_t)ag_select_k(c->it[20], aot1_s0_29(c))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[0] = aot1_s0_29(c);
+        aot_sel_fade(c, 20, 0x1u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member26(aot_cx_t *c)   /* logic 26 */
+{
+    asig_t s[MAX_IN];
+    (void)(aot_gsum(c->it[26], 0, c->n));
+    s[1] = aot1_s0_30(c);
+    aot_blk(c, 26, 0x0u, 0x2u, s);
+}
+static __attribute__((noinline)) void aot1_member27(aot_cx_t *c)   /* osc 27 */
+{
+    aot_blk(c, 27, 0x0u, 0x0u, 0);
+}
+static void aot1_seg0(aot_x_t *x, uint32_t v, uint32_t n)   /* once: macro scale scale const select scale select const osc select math select select noise xfade const math xfade scale vca scale select select logic scale scale scale scale scale scale scale scale osc */
+{
+    aot_cx_t *c = aot_begin(x, v, n, aot1_bind0, 33u, 31u);
+    aot1_member21(c);
+    aot1_member19(c);
+    aot1_member0(c);
+    aot1_member8(c);
+    aot1_member9(c);
+    aot1_member10(c);
+    aot1_member3(c);
+    aot1_member25(c);
+    aot1_member20(c);
+    aot1_member26(c);
+    aot1_member27(c);
+    x->sh[0] = aot_fin(aot1_s0_0(c), c->it[31]->out[0], 2u, n);   /* scale 31.out */
+    x->sh[1] = aot_fin(aot1_s0_1(c), c->it[30]->out[0], 2u, n);   /* scale 30.out */
+    x->sh[2] = aot1_s0_4(c);   /* macro 29.out */
+    x->sh[3] = aot_fin(aot1_s0_7(c), c->it[23]->out[0], 2u, n);   /* scale 23.out */
+    x->sh[4] = aot_fin(aot1_s0_8(c), c->it[19]->out[0], 2u, n);   /* select 19.out */
+    x->sh[5] = aot1_s0_9(c);   /* scale 5.out */
+    x->sh[6] = aot1_s0_11(c);   /* scale 47.out */
+    x->sh[7] = AB(c->it[3]->out[0]);   /* noise 3.out */
+    x->sh[8] = aot_fin(aot1_s0_20(c), c->it[17]->out[0], 2u, n);   /* scale 17.out */
+    x->sh[9] = aot_fin(aot1_s0_21(c), c->it[16]->out[0], 2u, n);   /* scale 16.out */
+    x->sh[10] = aot_fin(aot1_s0_24(c), c->it[2]->out[0], 2u, n);   /* scale 2.out */
+    x->sh[11] = aot_fin(aot1_s0_25(c), c->it[13]->out[0], 2u, n);   /* scale 13.out */
+    x->sh[12] = aot1_s0_26(c);   /* scale 14.out */
+    x->sh[13] = aot_fin(aot1_s0_28(c), c->it[20]->out[0], 2u, n);   /* select 20.out */
+    x->sh[14] = AB(c->it[26]->out[0]);   /* logic 26.and */
+}
+static const uint8_t aot1_bind1[47] = {4, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80};
+static __attribute__((noinline)) void aot1_member79(aot_cx_t *c)   /* random 79 */
+{
+    aot_blk(c, 79, 0x0u, 0x0u, 0);
+}
+static __attribute__((noinline)) void aot1_member75(aot_cx_t *c)   /* random 75 */
+{
+    aot_blk(c, 75, 0x0u, 0x0u, 0);
+}
+static __attribute__((noinline)) void aot1_member71(aot_cx_t *c)   /* random 71 */
+{
+    aot_blk(c, 71, 0x0u, 0x0u, 0);
+}
+static __attribute__((noinline)) void aot1_member4(aot_cx_t *c)   /* part 4 */
+{
+    aot_blk(c, 4, 0x0u, 0x0u, 0);
+}
+static __attribute__((noinline)) void aot1_member66(aot_cx_t *c)   /* select 66 */
+{
+    aot_prepf(c, 66, 0x0u);
+    if ((c->k[66] = (int8_t)ag_select_k(c->it[66], aot_scl(c, AB(c->it[4]->out[3]), 0, (esig_t *)c->it[66]->in[0]))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[0] = aot_scl(c, AB(c->it[4]->out[3]), 0, (esig_t *)c->it[66]->in[0]);
+        aot_sel_fade(c, 66, 0x1u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member67(aot_cx_t *c)   /* quant 67 */
+{
+    asig_t s[MAX_IN];
+    s[0] = aot1_s1_0(c);
+    aot_blk(c, 67, 0x0u, 0x1u, s);
+}
+static __attribute__((noinline)) void aot1_member34(aot_cx_t *c)   /* glide 34 */
+{
+    asig_t s[MAX_IN];
+    s[0] = aot_sum((const asig_t[]){aot1_s1_1(c), c->x->sh[0], c->x->sh[1], AB(c->it[4]->out[0]), c->x->sh[3], aot1_s1_8(c)}, 6u, (esig_t *)c->it[34]->in[0], c->n);
+    aot_blk(c, 34, 0x0u, 0x1u, s);
+}
+static __attribute__((noinline)) void aot1_member73(aot_cx_t *c)   /* random 73 */
+{
+    aot_blk(c, 73, 0x0u, 0x0u, 0);
+}
+static __attribute__((noinline)) void aot1_member62(aot_cx_t *c)   /* select 62 */
+{
+    aot_prepf(c, 62, 0x0u);
+    if ((c->k[62] = (int8_t)ag_select_k(c->it[62], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = AB(c->it[34]->out[0]);
+        aot_sel_fade(c, 62, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member35(aot_cx_t *c)   /* osc 35 */
+{
+    asig_t s[MAX_IN];
+    s[0] = aot_sum((const asig_t[]){aot1_s1_4(c), aot1_s1_9(c), c->x->sh[4], c->x->sh[11]}, 4u, (esig_t *)c->it[35]->in[0], c->n);
+    aot_blk(c, 35, 0x0u, 0x1u, s);
+}
+static __attribute__((noinline)) void aot1_member77(aot_cx_t *c)   /* random 77 */
+{
+    aot_blk(c, 77, 0x0u, 0x0u, 0);
+}
+static __attribute__((noinline)) void aot1_member39(aot_cx_t *c)   /* adsr 39 */
+{
+    asig_t s[MAX_IN];
+    s[0] = AB(c->it[4]->out[1]);
+    s[2] = aot_add(aot1_s1_6(c), c->x->sh[13], (esig_t *)c->it[39]->in[2], c->n);
+    s[3] = c->x->sh[14];
+    aot_blk(c, 39, 0x201u, 0xdu, s);
+}
+static __attribute__((noinline)) void aot1_member49(aot_cx_t *c)   /* select 49 */
+{
+    aot_prepf(c, 49, 0x0u);
+    if ((c->k[49] = (int8_t)ag_select_k(c->it[49], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = AB(c->it[35]->out[0]);
+        aot_sel_fade(c, 49, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member50(aot_cx_t *c)   /* select 50 */
+{
+    aot_prepf(c, 50, 0x0u);
+    if ((c->k[50] = (int8_t)ag_select_k(c->it[50], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot1_s1_12(c);
+        aot_sel_fade(c, 50, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member51(aot_cx_t *c)   /* select 51 */
+{
+    aot_prepf(c, 51, 0x0u);
+    if ((c->k[51] = (int8_t)ag_select_k(c->it[51], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot1_s1_13(c);
+        aot_sel_fade(c, 51, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member54(aot_cx_t *c)   /* select 54 */
+{
+    aot_prepf(c, 54, 0x0u);
+    if ((c->k[54] = (int8_t)ag_select_k(c->it[54], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot_add(aot1_s1_28(c), aot1_s1_29(c), (esig_t *)c->it[54]->in[2], c->n);
+        aot_sel_fade(c, 54, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member36(aot_cx_t *c)   /* osc 36 */
+{
+    asig_t s[MAX_IN];
+    s[0] = aot_sum((const asig_t[]){aot1_s1_3(c), AB(c->it[34]->out[0]), aot1_s1_30(c), c->x->sh[10]}, 4u, (esig_t *)c->it[36]->in[0], c->n);
+    s[2] = aot1_s1_20(c);
+    aot_blk(c, 36, 0x0u, 0x5u, s);
+}
+static __attribute__((noinline)) void aot1_member45(aot_cx_t *c)   /* select 45 */
+{
+    aot_prepf(c, 45, 0x0u);
+    if ((c->k[45] = (int8_t)ag_select_k(c->it[45], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = AB(c->it[36]->out[0]);
+        aot_sel_fade(c, 45, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member55(aot_cx_t *c)   /* select 55 */
+{
+    aot_prepf(c, 55, 0x0u);
+    if ((c->k[55] = (int8_t)ag_select_k(c->it[55], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot_add(aot1_s1_28(c), aot1_s1_29(c), (esig_t *)c->it[55]->in[2], c->n);
+        aot_sel_fade(c, 55, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member46(aot_cx_t *c)   /* select 46 */
+{
+    aot_prepf(c, 46, 0x0u);
+    if ((c->k[46] = (int8_t)ag_select_k(c->it[46], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot1_s1_11(c);
+        aot_sel_fade(c, 46, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member57(aot_cx_t *c)   /* select 57 */
+{
+    aot_prepf(c, 57, 0x0u);
+    if ((c->k[57] = (int8_t)ag_select_k(c->it[57], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot1_s1_21(c);
+        aot_sel_fade(c, 57, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member56(aot_cx_t *c)   /* select 56 */
+{
+    aot_prepf(c, 56, 0x0u);
+    if ((c->k[56] = (int8_t)ag_select_k(c->it[56], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot_add(aot1_s1_28(c), aot1_s1_29(c), (esig_t *)c->it[56]->in[2], c->n);
+        aot_sel_fade(c, 56, 0x4u, s);
+    }
+}
+static __attribute__((noinline)) void aot1_member64(aot_cx_t *c)   /* filter 64 */
+{
+    asig_t s[MAX_IN];
+    s[0] = aot1_s1_19(c);
+    s[1] = aot_sum((const asig_t[]){aot1_s1_5(c), aot1_s1_24(c), aot1_s1_32(c), c->x->sh[8], c->x->sh[9]}, 5u, (esig_t *)c->it[64]->in[1], c->n);
+    aot_blk(c, 64, 0x1u, 0x3u, s);
+}
+static __attribute__((noinline)) void aot1_member40(aot_cx_t *c)   /* ladder 40 */
+{
+    asig_t s[MAX_IN];
+    s[0] = aot1_s1_19(c);
+    s[1] = aot_sum((const asig_t[]){aot1_s1_5(c), aot1_s1_24(c), aot1_s1_32(c), c->x->sh[8], c->x->sh[9]}, 5u, (esig_t *)c->it[40]->in[1], c->n);
+    aot_blk(c, 40, 0x1u, 0x3u, s);
+}
+static __attribute__((noinline)) void aot1_member41(aot_cx_t *c)   /* adsr 41 */
+{
+    asig_t s[MAX_IN];
+    s[0] = AB(c->it[4]->out[1]);
+    s[2] = aot_add(aot1_s1_6(c), c->x->sh[13], (esig_t *)c->it[41]->in[2], c->n);
+    s[3] = c->x->sh[14];
+    aot_blk(c, 41, 0x301u, 0xdu, s);
+}
+static __attribute__((noinline)) void aot1_member58(aot_cx_t *c)   /* select 58 */
+{
+    aot_prepf(c, 58, 0x0u);
+    if ((c->k[58] = (int8_t)ag_select_k(c->it[58], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        asig_t s[MAX_IN];
+        s[2] = aot1_s1_21(c);
+        aot_sel_fade(c, 58, 0x4u, s);
+    }
+}
+static void aot1_seg1(aot_x_t *x, uint32_t v, uint32_t n)   /* per part: random vca random vca random vca part select quant math vca glide random vca select osc scale random vca adsr scale select math select select scale select osc select select scale math select mixer math xfade select vca scale select filter ladder xfade adsr select vca vca */
+{
+    aot_cx_t *c = aot_begin(x, v, n, aot1_bind1, 47u, 34u);
+    aot1_member79(c);
+    aot1_member75(c);
+    aot1_member71(c);
+    aot1_member4(c);
+    aot1_member66(c);
+    aot1_member67(c);
+    aot1_member34(c);
+    aot1_member73(c);
+    aot1_member62(c);
+    aot1_member35(c);
+    aot1_member77(c);
+    aot1_member39(c);
+    aot1_member49(c);
+    aot1_member50(c);
+    aot1_member51(c);
+    aot1_member54(c);
+    aot1_member36(c);
+    aot1_member45(c);
+    aot1_member55(c);
+    aot1_member46(c);
+    aot1_member57(c);
+    aot1_member56(c);
+    aot1_member64(c);
+    aot1_member40(c);
+    aot1_member41(c);
+    aot1_member58(c);
+    (void)aot_fin(aot1_s1_33(c), c->it[42]->out[0], 1u, n);   /* vca 42.out */
+}
+static const uint8_t aot1_bind2[3] = {27, 28, 42};
+static __attribute__((noinline)) void aot1_member28(aot_cx_t *c)   /* select 28 */
+{
+    aot_prepf(c, 28, 0x0u);
+    if ((c->k[28] = (int8_t)ag_select_k(c->it[28], AU(0))) < 0) {   /* it fades: m_select on its inputs */
+        (void)(aot_gsum(c->it[28], 1, c->n));
+        (void)(aot_gsum(c->it[28], 2, c->n));
+        aot_sel_fade(c, 28, 0x0u, 0);
+    }
+}
+static void aot1_seg2(aot_x_t *x, uint32_t v, uint32_t n)   /* once: select */
+{
+    aot_cx_t *c = aot_begin(x, v, n, aot1_bind2, 3u, 1u);
+    aot1_member28(c);
+    (void)aot_fin(aot1_s2_0(c), c->it[28]->out[0], 1u, n);   /* select 28.out */
+}
+static const uint8_t aot1_type[81] = {T_OSC, T_VCA, T_SCALE, T_NOISE, T_PART, T_SCALE, T_SCALE, T_MATH, T_SELECT, T_SELECT, T_SELECT, T_XFADE, T_CONST, T_SCALE, T_SCALE, T_SCALE, T_SCALE, T_SCALE, T_SCALE, T_SELECT, T_SELECT, T_SELECT, T_CONST, T_SCALE, T_CONST, T_SELECT, T_LOGIC, T_OSC, T_SELECT, T_MACRO, T_SCALE, T_SCALE, T_MATH, T_XFADE, T_GLIDE, T_OSC, T_OSC, T_SCALE, T_SCALE, T_ADSR, T_LADDER, T_ADSR, T_VCA, T_SCALE, T_MATH, T_SELECT, T_SELECT, T_SCALE, T_MATH, T_SELECT, T_SELECT, T_SELECT, T_MIXER, T_SCALE, T_SELECT, T_SELECT, T_SELECT, T_SELECT, T_SELECT, T_VCA, T_SCALE, T_VCA, T_SELECT, T_VCA, T_FILTER, T_XFADE, T_SELECT, T_QUANT, T_MATH, T_MATH, T_XFADE, T_RANDOM, T_VCA, T_RANDOM, T_VCA, T_RANDOM, T_VCA, T_RANDOM, T_VCA, T_RANDOM, T_VCA};
+static const uint8_t aot1_grp[81] = {0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+static const aot_cab_t aot1_cab[126] = {{4, 3, 66, 0, 1, 1}, {66, 0, 67, 0, 1, 0}, {67, 0, 68, 0, 1, 0}, {4, 9, 68, 1, 1, 0}, {68, 2, 34, 0, 1, 0}, {31, 0, 34, 0, 1, 0}, {30, 0, 34, 0, 1, 0}, {69, 2, 70, 1, 1, 0}, {32, 2, 33, 1, 1, 0}, {4, 2, 70, 0, 1, 0}, {4, 2, 69, 0, 1, 0}, {4, 2, 69, 1, 1, 0}, {33, 0, 17, 0, 1, 0}, {33, 0, 18, 0, 1, 0}, {71, 0, 72, 0, 1, 0}, {29, 0, 72, 1, 1, 0}, {72, 0, 36, 0, 1, 0}, {73, 0, 74, 0, 1, 0}, {29, 0, 74, 1, 1, 0}, {74, 0, 35, 0, 1, 0}, {75, 0, 76, 0, 1, 0}, {29, 0, 76, 1, 1, 0}, {76, 0, 40, 1, 1, 0}, {76, 0, 64, 1, 1, 0}, {77, 0, 78, 0, 1, 0}, {29, 0, 78, 1, 1, 0}, {78, 0, 39, 2, 1, 0}, {78, 0, 41, 2, 1, 0}, {79, 0, 80, 0, 1, 0}, {29, 0, 80, 1, 1, 0}, {80, 0, 42, 2, 1, 0}, {4, 0, 34, 0, 1, 0}, {22, 0, 23, 0, 1, 0}, {21, 0, 23, 1, 1, 0}, {23, 0, 34, 0, 1, 0}, {4, 3, 63, 0, 1, 0}, {4, 9, 63, 1, 1, 0}, {63, 0, 34, 0, 1, 0}, {34, 0, 36, 0, 1, 0}, {34, 0, 62, 2, 1, 0}, {62, 0, 35, 0, 1, 0}, {19, 0, 35, 0, 1, 0}, {4, 1, 39, 0, 1, 0}, {4, 1, 41, 0, 1, 0}, {5, 0, 43, 0, 1, 0}, {36, 0, 44, 0, 1, 0}, {43, 0, 44, 1, 1, 0}, {36, 0, 45, 2, 1, 0}, {44, 6, 46, 2, 1, 0}, {6, 0, 47, 0, 1, 0}, {35, 0, 48, 0, 1, 0}, {47, 0, 48, 1, 1, 0}, {35, 0, 49, 2, 1, 0}, {48, 5, 50, 2, 1, 0}, {48, 6, 51, 2, 1, 0}, {45, 0, 52, 0, 1, 0}, {46, 0, 52, 0, 1, 0}, {49, 0, 52, 1, 1, 0}, {50, 0, 52, 1, 1, 0}, {51, 0, 52, 1, 1, 0}, {3, 0, 52, 2, 1, 0}, {52, 0, 40, 0, 1, 0}, {52, 0, 64, 0, 1, 0}, {35, 0, 38, 0, 1, 0}, {38, 0, 36, 2, 1, 0}, {70, 0, 57, 2, 1, 0}, {70, 0, 58, 2, 1, 0}, {39, 0, 59, 0, 1, 0}, {57, 0, 59, 1, 1, 0}, {59, 0, 60, 0, 1, 0}, {60, 0, 40, 1, 1, 0}, {60, 0, 64, 1, 1, 0}, {64, 0, 65, 0, 1, 0}, {40, 0, 65, 1, 1, 0}, {65, 0, 42, 0, 1, 0}, {41, 0, 61, 0, 1, 0}, {58, 0, 61, 1, 1, 0}, {61, 0, 42, 1, 1, 0}, {39, 0, 37, 0, 1, 0}, {49, 0, 53, 0, 1, 0}, {50, 0, 53, 0, 1, 0}, {51, 0, 53, 0, 1, 0}, {37, 0, 54, 2, 1, 0}, {53, 0, 54, 2, 1, 0}, {37, 0, 55, 2, 1, 0}, {53, 0, 55, 2, 1, 0}, {37, 0, 56, 2, 1, 0}, {53, 0, 56, 2, 1, 0}, {54, 0, 36, 0, 1, 0}, {55, 0, 43, 0, 1, 0}, {56, 0, 40, 1, 1, 0}, {56, 0, 64, 1, 1, 0}, {0, 0, 7, 0, 1, 0}, {0, 0, 8, 2, 1, 0}, {7, 5, 9, 2, 1, 0}, {7, 6, 10, 2, 1, 2}, {8, 0, 11, 0, 1, 0}, {9, 0, 11, 0, 1, 0}, {10, 0, 11, 0, 1, 0}, {3, 0, 11, 1, 1, 0}, {11, 0, 1, 0, 1, 0}, {12, 0, 1, 1, 1, 0}, {18, 0, 1, 1, 1, 0}, {17, 0, 40, 1, 1, 0}, {16, 0, 40, 1, 1, 0}, {17, 0, 64, 1, 1, 0}, {16, 0, 64, 1, 1, 0}, {24, 0, 0, 0, 1, 3}, {1, 0, 2, 0, 1, 4}, {1, 0, 13, 0, 1, 5}, {1, 0, 14, 0, 1, 0}, {1, 0, 15, 0, 1, 0}, {1, 0, 16, 0, 1, 0}, {2, 0, 36, 0, 1, 0}, {13, 0, 35, 0, 1, 0}, {14, 0, 43, 0, 1, 0}, {15, 0, 47, 0, 1, 0}, {20, 0, 39, 2, 1, 0}, {20, 0, 41, 2, 1, 0}, {25, 0, 20, 0, 1, 0}, {25, 2, 26, 1, 1, 0}, {26, 0, 39, 3, 1, 0}, {26, 0, 41, 3, 1, 0}, {42, 0, 28, 1, 1, 0}, {42, 0, 28, 2, 1, 0}, {27, 0, 28, 2, 1, 0}};
+static const uint8_t aot1_xin[] = {4, -1, 1, 1, 33, 0, 32, 0, 32, 1, 30, 0, 31, 0, 25, 1, 26, 0, 255};
+static const uint8_t aot1_xout[] = {28, 0, 255};
+static const uint8_t aot1_seg_grp[3] = {0, 1, 0};
+static const uint8_t aot1_seg_lead[3] = {29, 79, 28};
+static const aot_seg_fn aot1_seg[3] = {aot1_seg0, aot1_seg1, aot1_seg2};
+static const aot_tpl_t aot1 = {0xc72849dau, 81, 126, 3, aot1_type, aot1_grp, aot1_cab, aot1_xin, aot1_xout, aot1_seg_grp, aot1_seg_lead, aot1_seg, "Oracle V"};
+
+#define AOT_NTPL 2u
+static const aot_tpl_t *const AOT_TPL[2] = {&aot0, &aot1};
