@@ -2,13 +2,60 @@
 import { describe, expect, it } from 'vitest';
 import { addChild, fixAssemblies, makeAssembly, memberProblem, toDef, insertAssembly, validateAssemblyDef } from './assembly';
 import { DEFS } from './modules';
-import { addModule, connect, emptyPatch, validatePatch, type Patch } from './patch';
+import { addModule, connect, emptyPatch, newPatch, validatePatch, type Patch } from './patch';
 import { allocatorOf, deviceView, makeRoom, MAX_POLY, polyGroups, POLY_TOP, setPoly, trackDrumMap } from './poly';
 import { FM1_PRESETS } from './presets';
 import { drumRowName } from './modules';
-import { addAlloc } from './test-poly';
+import { addAlloc, addPolyGroups } from './test-poly';
 import { Engine } from './engine';
-import { deviceBudget } from './patchbin';
+import { deviceBudget, encodePatch, lineBudget, PACKED, SLIM, withPatchCapacity } from './patchbin';
+import { parseBinary } from './bin-parse';
+
+describe('the FM-1 voice pool', () => {
+  it('renders and encodes all 32 voices, including eight in group eleven', () => {
+    const p = newPatch(DEFS), counts = [2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 8];
+    addPolyGroups(p, counts);
+    const b = deviceBudget(p, 1);
+    expect(b.over).toEqual([]);
+    expect(b.lines.groupBytes).toBe(12 * 600);
+    expect(b.playbackLines.groupBytes).toBe(12 * 600);
+    const oscillators = p.modules.filter(m => m.type === 'osc');
+    expect(oscillators.map(o => b.cpu.modules.find(m => m.id === o.id)?.copies)).toEqual(counts);
+    for (const format of [SLIM, PACKED]) {
+      const parsed = parseBinary(encodePatch(p, false, format, 1))!;
+      expect(parsed.groups.map(g => g.parts)).toEqual(counts);
+      expect(parsed.modules.filter(m => m.type === 'osc').map(m => m.group)).toEqual(counts.map((_, i) => i + 1));
+    }
+    const e = new Engine(48000);
+    e.load(p);
+    for (let i = 0; i < 8; i++) e.noteOn(60 + i);
+    e.render(new Float32Array(128), new Float32Array(128));
+    const last = oscillators.at(-1)!;
+    const voices = e.probeVoices(last.id, 'out')!;
+    expect(voices).toHaveLength(8);
+    expect(voices.every(samples => samples.some(v => v !== 0))).toBe(true);
+  });
+
+  it('counts allocated voices separately from the largest group, Main and its sounding voice limit', () => {
+    const p = newPatch(DEFS);
+    p.modules[0].params.limit = 4;
+    addPolyGroups(p, [8, 8, 8, 8]);
+    const fixed = withPatchCapacity(true, () => lineBudget(p), true, false, true, false);
+    expect(fixed.groupBytes).toBe(0);
+    expect(lineBudget(p).arenaLeft - fixed.arenaLeft).toBe(3520 - 5 * 600);
+    addPolyGroups(p, [1]);
+    expect(deviceBudget(p).over).toContainEqual(expect.objectContaining({ key: 'voices', used: 33, max: 32 }));
+    expect(() => encodePatch(p)).toThrow(/33 of 32/);
+    expect(parseBinary(encodePatch(p, true, PACKED))).toBeNull();
+    const wide = newPatch(DEFS);
+    addPolyGroups(wide, [9]);
+    expect(deviceBudget(wide).over).toContainEqual(expect.objectContaining({ key: 'parts', used: 9, max: 8 }));
+    const many = newPatch(DEFS);
+    addPolyGroups(many, Array(12).fill(1));
+    expect(() => encodePatch(many)).toThrow(/12 of 11/);
+    expect(parseBinary(encodePatch(many, true, SLIM))).toBeNull();
+  });
+});
 
 /** Main pitch / gate -> osc / adsr -> vca -> output, the voice grouped as an assembly */
 function rig(): { p: Patch; ids: Record<string, number> } {

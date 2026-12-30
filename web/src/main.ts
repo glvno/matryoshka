@@ -136,7 +136,7 @@ import { WT_BUILTIN, WT_TABLE_BYTES } from './wt-custom';
 import { SCALE_ADAPT, SCALES_1_36 } from './scales';
 import { UploadGate } from './upload-gate';
 import { drawerPickPlan, presetLivePlan } from './preset-live';
-import { ALLOC, deviceView } from './poly';
+import { ALLOC, deviceView, LEGACY_POLY } from './poly';
 import { AboutCard } from './about';
 import { whatsNew } from './whats-new';
 import { demoPatch } from './demo';
@@ -2069,6 +2069,7 @@ function showBudget(): void {
       lb.fits ? 'The FM-1\'s memory for a patch: its modules, their copies (one per voice in a poly assembly), signal buffers, parameter values, and the lines of the Delays, reverbs, choruses, strings, combs and the Granular. A Delay takes its length; ping-pong: half per side' : linesAdvice(editor.patch, undefined, device.bufferAllocation));
     const parts: { name: string; bytes: number; hint: string; id?: number }[] = [
       { name: `Modules ×${lb.nodes}`, bytes: lb.nodesBytes, hint: 'Each module\'s settings and connections' },
+      { name: 'Voice groups', bytes: lb.groupBytes, hint: 'Main and each poly group keep their own notes and voice settings' },
       { name: `Module copies ×${lb.pool.instances}`, bytes: lb.copiesBytes, hint: 'One per module, one per voice in a poly assembly' },
       { name: `Signal buffers ×${lb.pool.physicalBuffers ?? lb.pool.buffers}`, bytes: lb.buffersBytes, hint: lb.pool.physicalBuffers !== undefined ? 'Storage is reused after the last reader. Feedback and values read outside rendering keep their own storage.' : 'One per connected output (per voice), one per input that sums cables' },
       { name: `Parameter values ×${lb.pool.params}`, bytes: lb.paramsBytes, hint: 'Each module\'s values (twice with a morph B side), and each copy\'s' },
@@ -2090,7 +2091,7 @@ function showBudget(): void {
     })];
   };
   const twoSlots = b.items.some(i => i.key === 'bytes' && i.used > PATCH_HALF);
-  const expanded = twoSlots || b.items.some(i => i.key === 'cables' && i.used > LEGACY_CABLES);
+  const expanded = twoSlots || b.items.some(i => (i.key === 'cables' && i.used > LEGACY_CABLES) || (i.key === 'poly' && i.used > LEGACY_POLY));
   list.replaceChildren(
     head('Memory'),
     ...(expanded && b.fits ? [head(twoSlots ? 'Needs new firmware · two bank slots' : 'Needs new firmware · one bank slot')] : []),

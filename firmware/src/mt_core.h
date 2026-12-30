@@ -11,7 +11,7 @@ static const mt_input_t *mt_graph_input(const mt_plan_t *q, unsigned i)
  * surviving allocator cannot use a note source from the removed instrument. */
 static int mt_groups(mt_out_t *o, const mt_plan_t *q)
 {
-    unsigned ng = 0;
+    unsigned ng = 0, voices = 0;
     memset(drw_map, 0, q->nmod);
     for (unsigned i = 0; i <= !!q->add.len; i++) {
         const mt_input_t *a = mt_graph_input(q, i);
@@ -28,8 +28,10 @@ static int mt_groups(mt_out_t *o, const mt_plan_t *q)
             }
             if (!keep) continue;
             if (drop) return -1;
-            if (++ng > ENG_MAX_GROUPS) return -2;
+            if (++ng > ENG_MAX_GROUPS) return -MT_GROUPS;
             const uint8_t *r = p + eng_group_at(p, a->len, g);
+            voices += r[0] & 15u;
+            if (voices > POLY_MAX_VOICES) return -MT_VOICES;
             const uint8_t *f = r + 4u, *s = r + ENG_GROUP_REC - 4u;
             unsigned n = ENG_MAX_PARTS;
             if (eng_packed(p)) {
@@ -113,7 +115,7 @@ static int mt_cables(mt_out_t *o, const mt_plan_t *q, unsigned main_mod)
                 }
                 unsigned m = c[2];
                 if (!pass) {
-                    if (++n > ENG_MAX_CABLES) return -2;
+                    if (++n > ENG_MAX_CABLES) return -MT_CABLES;
                     t->index[m]++;
                     t->pos[m] += 2u + (c[1] >= 15u) + (c[3] >= 15u);
                     continue;

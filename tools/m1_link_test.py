@@ -253,7 +253,7 @@ class BusyAfterCommit(unittest.TestCase):
                 self.reply(m1_link.R_FACT_SUM, [d[0], 1, s & 0xFF, s >> 8])
             elif cmd == m1_link.C_FACT_INFO:
                 self.asks += 1
-                if self.asks > self.busy:
+                if self.asks == 1 or self.asks > self.busy + 1:
                     self.reply(m1_link.R_FACT_INFO, [1, 7, 7, 73] + [0] * 28)
             else:
                 raise AssertionError(f"unexpected command {cmd:#04x}")
@@ -268,7 +268,16 @@ class BusyAfterCommit(unittest.TestCase):
         link = m1_link.Link.__new__(m1_link.Link)
         link.inp = link.out = ports
         info = m1_link.factory_install(link, img)
-        self.assertEqual((info["state"], info["layout"], ports.asks), (1, 7, 5))
+        self.assertEqual((info["state"], info["layout"], ports.asks), (1, 7, 6))
+
+    def test_mismatched_track_instruments_stop_before_erase(self):
+        for tier, version in [(36, 37), (37, 36)]:
+            payload = bytearray(32)
+            payload[22] = tier
+            link = types.SimpleNamespace(ask=lambda *args: payload)
+            img = b"MFC1" + bytes([7, 83, version]) + bytes(m1_link.FACTORY_HDR - 7)
+            with self.assertRaisesRegex(SystemExit, "nothing written"):
+                m1_link.factory_install(link, img)
 
 
 class ByPort(unittest.TestCase):

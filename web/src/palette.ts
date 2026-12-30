@@ -39,6 +39,7 @@ import { drawerScope } from './fx-preset';
 import { alignDrawers } from './drawer-align';
 import { withDcRows } from './fx-drawer';
 import { withSlotScOut } from './factory-bank';
+import { compactFactory } from './factory-instrument';
 import { archivedBase, relocatedPatches } from './community-factory';
 import { soundOf, type PaletteSound, type SoundScene } from './saved-palettes';
 import { stepRow, type ConsolidateStep, type UpdateRow } from './update-palette-view';
@@ -762,8 +763,12 @@ export class Palette {
     }
     const want = mineBin && binStructure(mineBin), core = mineBin && binCore(mineBin), lineBin = from ?? mineBin;
     const cards = cardsKey(sound), binned = mineBin && binCards(mineBin);
+    // Updated factory slots may hold the same sound with fixed Scales encoded
+    // as cables. Compare the actual bytes of both versions, not just the name.
+    const projected = FACTORY_SLOTS.has(own[0]) && used.some(s => named(s, own[0])) ? compactFactory(sound) : sound;
     const known = [
       sound,
+      ...(projected === sound ? [] : [projected]),
       ...this.ports.versions(),
       ...this.copies.map((x) => x.patch),
       ...this.ports.candidates().filter((c) => used.some((s) => named(s, deviceName(c.name)))).map((c) => c.patch()),
@@ -783,7 +788,7 @@ export class Palette {
       const key = bin.join();
       if (seen.has(key)) continue;
       // (a drawer preset loads rebuilt back to `held`'s chain is `held`'s, its effects renumbered as there, D-1699)
-      const aligned = alignDrawers(sound, held);
+      const aligned = held === projected && held !== sound ? projected : alignDrawers(sound, held);
       if (patchStructure(held) === patchStructure(aligned)) pairs.push({ held, bin, sound: aligned });
       else {
         const related = (core && binCore(bin) === core) || (lineBin && binLineage(lineBin, bin)) || (cards && cardsKey(held) === cards);

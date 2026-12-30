@@ -14,10 +14,13 @@ static void fades(unsigned sources, unsigned dual, unsigned alias, unsigned n, u
     E.node = nodes;
     memset(&dummy_room, 0, sizeof dummy_room);
     memset(eng_arena, 0, sizeof eng_arena);
+    grp_t groups[3] = {0};
+    E.grp = groups;
     E.ngrp = 2;
     E.grp[1].parts = E.grp[2].parts = 1;
-    E.grp[2].pv0 = 1;
-    E.pv[1].gate = E.pv[1].on = 1;
+    E.grp[1].pv0 = 1;
+    E.grp[2].pv0 = 2;
+    E.pv[2].gate = E.pv[2].on = 1;
     cap_cut = cap_nroot = 0;
     cap_poly = 3;
     cap_n = 7;
@@ -51,7 +54,7 @@ static void fades(unsigned sources, unsigned dual, unsigned alias, unsigned n, u
     }
     ix->exit_end[1] = ix->exit_end[2] = E.ncab;
     voice_cap(n, emergency ? 0 : 1);
-    assert(E.pv[0].idle && E.pv[1].on && cap_cut == 1);
+    assert(E.pv[1].idle && E.pv[2].on && cap_cut == 1);
     assert(!inst_pool[sources + 1].s.adsr.stage && !inst_pool[sources + 1].s.adsr.v);
     for (unsigned m = 0; m < sources; m++)
         for (unsigned side = 0; side < 2; side++)

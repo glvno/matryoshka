@@ -8,7 +8,8 @@
 // voicesAfterCable) and offers it when a patch opens with a Voicing feeding plain modules (main.ts loadNamed).
 import { addMember, assemblyOf, deviceModules, makeAssembly, parentOf, type AssemblyInst } from './assembly';
 import { effectKind } from './fx-drawer';
-import { ALLOC, MAX_POLY, polyGroups, setPoly } from './poly';
+import { ALLOC, polyGroups, setPoly } from './poly';
+import { DEVICE } from './patchbin';
 import { connect, EDITOR_ONLY, polyCfg, SHARED_TYPES, type ModuleDef, type ModuleInst, type Patch } from './patch';
 
 /** the name a made group takes (its frame reads "voices ×N": the name and the voice count badge) */
@@ -81,7 +82,7 @@ export type VoicesResult =
  * Make a Voicing's chain (voiceChain, `from`) per voice. It joins the open voices frame that Voicing drives, else becomes
  * a new poly assembly (named VOICES_NAME, open, its modules where they are). Main's pitch / gate / vel cables into the
  * frame come from the Voicing instead, and Main's keys go into a Voicing nothing plays yet. Null: nothing to make per
- * voice (a Voicing with one voice plays one: it makes nothing). A new group past the FM-1's MAX_POLY changes nothing
+ * voice (a Voicing with one voice plays one: it makes nothing). A new group past the FM-1's limit changes nothing
  * ('limit').
  */
 export function makeVoices(p: Patch, defs: Record<string, ModuleDef>, voicing: ModuleInst, from?: readonly number[]): VoicesResult | null {
@@ -93,7 +94,7 @@ export function makeVoices(p: Patch, defs: Record<string, ModuleDef>, voicing: M
   const kind = asm ? 'joined' : 'made';
   if (asm) for (const id of chain.modules) addMember(p, asm, id);
   else {
-    if (polyGroups(p).length >= MAX_POLY) return { kind: 'limit', modules: chain.modules };
+    if (polyGroups(p).length >= DEVICE.poly) return { kind: 'limit', modules: chain.modules };
     asm = makeAssembly(p, chain.modules, VOICES_NAME);
     asm.open = true;
   }

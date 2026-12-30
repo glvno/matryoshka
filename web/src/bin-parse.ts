@@ -14,6 +14,7 @@ import {
   typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS, FORMAT_MOTION,
   FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PACKED, PACKED_BIT, toQ16,
 } from './patchbin';
+import { MAX_POLY, MAX_POLY_VOICES } from './poly';
 import { COUNT_ESC, lockMotion, type SongEntry } from './track';
 import { type WaveTable } from './wt-custom';
 import { readTables, type Scale } from './scales';
@@ -156,10 +157,13 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   const nmod = r.u8(), gb = r.u8(), ng = gb & ~PACKED_BIT, packed = gb !== ng, ncab = r.u16(), flags = r.u16();
   const wideCables = v >= FORMAT_CABLE16;
   if (bin.length > MAX_PATCH_BYTES || ncab > (wideCables ? MAX_CABLES : LEGACY_CABLES)) return null;
-  if (packed && v < PACKED) return null;
+  if ((packed && v < PACKED) || ng > MAX_POLY) return null;
   const groups: BinGroup[] = [];
+  let voices = 0;
   for (let g = 0; g < ng; g++) {
     const parts = r.u8(), assign = r.u8(), legato = r.u8(), priority = r.u8();
+    voices += parts & 15;
+    if (!(parts & 15) || (parts & 15) > MAX_PARTS || voices > MAX_POLY_VOICES) return null;
     const flaws: BinGroup['flaws'] = [];
     const s8 = (x: number): number => (x << 24) >> 24;
     const flawed = (n: number): void => { for (let k = 0; k < n; k++) flaws.push({ detune: s8(r.u8()), drift: r.u8(), bright: s8(r.u8()), env: s8(r.u8()), level: r.u8() }); };
@@ -175,6 +179,7 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   }
   const halves = packed && ng ? Array.from({ length: Math.ceil(nmod / 2) }, () => r.u8()) : [];
   const groupOf: number[] = !ng ? new Array(nmod).fill(0) : packed ? Array.from({ length: nmod }, (_, i) => halves[i >> 1] >> 4 * (i & 1) & 15) : Array.from({ length: nmod }, () => r.u8());
+  if (groupOf.some(g => g > ng)) return null;
   const panel = { switches: r.u16(), on: r.u16(), labels: [] as string[] };
   if (v >= SLIM) {
     const held = r.u8();

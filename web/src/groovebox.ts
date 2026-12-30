@@ -3,7 +3,7 @@
 import type { Patch } from './patch';
 import { cpuSettings } from './cpu';
 import { MAX_PATCH_BYTES, PATCH_HALF } from './patch-limits';
-import { hasCompactPorts, hasNotePools, widePatches } from './protocol';
+import { hasCompactPorts, hasNotePools, hasVoicePool, widePatches } from './protocol';
 import type { DeviceLink } from './device';
 import { GrooveFm1s, labelOf, linkFm1s, play as playOn, refusal } from './groove-fm1s';
 import { askReplace, sendOverUnsaved } from './send-ask';
@@ -197,7 +197,7 @@ export function openGroovebox(host: GrooveHost): void {
   function render() {
     const token = ++listening;
     const wasm = new URL(`${import.meta.env.BASE_URL}fm1-engine.wasm`, document.baseURI).href;
-    ask({ patches: hearing === 'all' ? patches : [patches[hearing!]], wasm, wide, compact, pooled }, () => token === listening, r => {
+    ask({ patches: hearing === 'all' ? patches : [patches[hearing!]], wasm, wide, compact, pooled, voicePool }, () => token === listening, r => {
       if (!('audio' in r) || !ctx) return;
       const buffer = ctx.createBuffer(2, r.audio[0].length, r.rate);
       r.audio.forEach((channel, i) => buffer.getChannelData(i).set(channel));
@@ -229,19 +229,20 @@ export function openGroovebox(host: GrooveHost): void {
   const fm1s = new GrooveFm1s(host.device);
   // A split can put either group on either machine. Use the smaller capacity for both.
   function capacityFor(on: number) {
-    let wide = true, compact = true, pooled = true;
+    let wide = true, compact = true, pooled = true, voicePool = true;
     for (let i = 0; i < on; i++) {
       const link = fm1s.targets[i] ?? host.device;
       wide &&= !link.connected || widePatches(link.info);
       compact &&= link.connected && hasCompactPorts(link.info);
       pooled &&= !link.connected || hasNotePools(link.info);
+      voicePool &&= !link.connected || hasVoicePool(link.info);
     }
-    return { wide, compact, pooled };
+    return { wide, compact, pooled, voicePool };
   }
-  let { wide, compact, pooled } = capacityFor(units);
+  let { wide, compact, pooled, voicePool } = capacityFor(units);
   function capacityChanged() {
     const next = capacityFor(units);
-    return wide !== next.wide || compact !== next.compact || pooled !== next.pooled;
+    return wide !== next.wide || compact !== next.compact || pooled !== next.pooled || voicePool !== next.voicePool;
   }
   let sending = false, linking = 0;
   /** each machine's row: its FM-1's name, or the list to choose from */
@@ -626,7 +627,7 @@ export function openGroovebox(host: GrooveHost): void {
   let revision = 0;
   function solve() {
     const id = ++revision;
-    ({ wide, compact, pooled } = capacityFor(units));
+    ({ wide, compact, pooled, voicePool } = capacityFor(units));
     machine.forEach((b, i) => b.setAttribute('aria-pressed', String(units === i + 1)));
     undo.hidden = true;
     status.classList.remove('gb-warn');

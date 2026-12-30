@@ -12,6 +12,7 @@ import { chipOf } from './sandbox';
 import { factoryWithPatterns, FM1_PRESETS } from './presets';
 import { CMD, STATUS_SWITCH_WAITS, STATUS_TEXT, SWITCH_WAITS, FEATURE5_FORMAT_67, FEATURE_ARMS, FEATURE_WIDE_ARMS, frame, liveFrame, PADS_CMD, parse } from './protocol';
 import { subtractiveSaw } from './test-patches';
+import { addPolyGroups } from './test-poly';
 import { withFxBus } from './factory-bank';
 import { convertLegacyBus } from './fx-drawer';
 
@@ -287,6 +288,44 @@ describe('DeviceLink.connect', () => {
       g.window = savedWin;
     }
   };
+  it('requires the voice pool even on format 83, before sending any pattern or slot bytes', async () => {
+    const inp = port('i', 'FM-1'), out = port('o', 'FM-1');
+    const link = new DeviceLink(), patch = newPatch(DEFS);
+    addPolyGroups(patch, [1, 1, 6, 1]);
+    const four = encodePatch(patch);
+    addPolyGroups(patch, [1]);
+    const five = [encodePatch(patch), encodePatch(patch, false, 82)];
+    const over = newPatch(DEFS);
+    addPolyGroups(over, [8, 8, 8, 8, 1]);
+    const info = (features: number) => frame(CMD.info, [1, 254, 255, 3, 1, 0, 0, 31, 83,
+      ...Array(5).fill(0), 2, ...Array(10).fill(0), FEATURE5_FORMAT_67 | 2, 0, features, 0, 0, 30, 0, 2]);
+    out.send = data => {
+      out.sent.push(data);
+      const { cmd, payload } = parse(data)!;
+      inp.onmidimessage?.({ data: cmd === CMD.hello ? info(63) : frame(CMD.ack, [cmd, payload[0] ?? 0, 0, 0]) });
+    };
+    await withMidi([inp], [out], async () => {
+      await link.connect();
+      await link.uploadSlotBin(0, 'FOUR', four);
+      expect(chipOf(patch).fits).toBe(false);
+      expect(() => link.encodeFor(patch)).toThrow(/5 of 4/);
+      const before = out.sent.length;
+      for (const bin of five) await expect(link.uploadSlotBin(0, 'FIVE', bin)).rejects.toThrow(/Update the FM-1/);
+      await expect(link.upload(patch)).rejects.toBeInstanceOf(PatchRefused);
+      await expect(link.uploadSlot(0, 'FIVE', patch)).rejects.toBeInstanceOf(PatchRefused);
+      inp.onmidimessage?.({ data: info(127) });
+      expect(chipOf(patch).fits).toBe(true);
+      await expect(link.uploadSlot(0, 'OVER', over)).rejects.toThrow(/32 voices/);
+      for (const format of [0, 82]) await expect(link.uploadSlotBin(0, 'OVER', encodePatch(over, true, format))).rejects.toThrow(/32 voices/);
+      expect(out.sent).toHaveLength(before);
+      for (const bin of five) await link.uploadSlotBin(0, 'FIVE', bin);
+      expect(parse(out.sent.at(-1)!)?.cmd).toBe(CMD.slot);
+      inp.onmidimessage?.({ data: info(63) });
+      expect(chipOf(patch).fits).toBe(false);
+      link.release();
+      expect(chipOf(patch).fits).toBe(true);
+    });
+  });
   it('checks note pools independently of mixer support before sending any slot or pattern bytes', async () => {
     const inp = port('i', 'FM-1'), out = port('o', 'FM-1');
     const link = new DeviceLink(), patch = newPatch(DEFS);

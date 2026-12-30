@@ -217,8 +217,8 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #endif
 #define M1_FEATURES6 (127u | M1_FEATURES6_SAMPLES)           /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 (1.35) = loading a v2 drawer preset rebuilds the drawer (drawer.c, D-1685); bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 (1.35) = EFFECTS / EFFECT, the built-in effects and the effect store (D-1687); bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694); bit 47 = stored samples (D-1614: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET; smp_link.c, the Sampler, format 75) */
 /* INFO byte 27: PRESET_LOAD (48), palette scenes (49), controls layout (50), per-type port storage (51), note pools (52),
- * multitrack metadata and mixer PARAM (53). */
-#define M1_FEATURES7 63u
+ * multitrack metadata and mixer PARAM (53), eleven groups sharing 32 voices (54). */
+#define M1_FEATURES7 127u
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: GLO > MIDI > NOTES > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > LINK > CONNECTIONS > EDITOR is at IGNORE, the
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
@@ -727,8 +727,12 @@ static int m1_valid(const uint8_t *p, uint32_t len)
         return 0;
     if (p[2] > ENG_MAX_MODULES || ((uint32_t)p[4] | (uint32_t)p[5] << 8) > ENG_MAX_CABLES)
         return 0;
-    for (uint32_t g = 0; g < eng_ngrp(p); g++)
-        if (!eng_group_valid(p + eng_group_at(p, len, g), p[1])) return 0;
+    uint32_t voices = 0;
+    for (uint32_t g = 0; g < eng_ngrp(p); g++) {
+        const uint8_t *q = p + eng_group_at(p, len, g);
+        voices += q[0] & 15u;
+        if (!eng_group_valid(q, p[1]) || voices > POLY_MAX_VOICES) return 0;
+    }
     if (!(at = eng_maps_at(p, len)))                           /* the sections up to the master FX bus, past it the macro ranges */
         return 0;
     if (at < len && (!p[at] || p[at] > ENG_MAPS_MAX))          /* then the MIDI mappings (#1067), last */

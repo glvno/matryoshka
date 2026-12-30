@@ -27,7 +27,7 @@ static int mt_devices(mt_input_t *s)
         return -1;
     unsigned nd = p[at++];
     if (nd > DRW_DEVS)
-        return -2;
+        return -MT_DEVICES;
     uint8_t track[DRW_DEVS];
     _Static_assert(ENG_FX_EFFECTS <= DRW_DEVS, "rack indices fit the device scratch");
     for (unsigned d = 0; d < nd; d++) {
@@ -99,7 +99,7 @@ static int mt_map_part(mt_plan_t *q, mt_input_t *s, unsigned *main, unsigned *ou
             *id = m;
         } else if (type == T_STEPS) {
             if (nt == ENG_MAX_TRACKS)
-                return -2;
+                return -MT_TRACKS;
             steps[nt++] = (uint8_t)m;
         } else if (type == T_DRUMMAP && p[at - 1u] >= 2u) {
             mt_join(mm, m, p[at - 1u] - 2u);
@@ -113,7 +113,7 @@ static int mt_map_part(mt_plan_t *q, mt_input_t *s, unsigned *main, unsigned *ou
     if (panel == 255 || out == 255 || (add ? nt != 1 : q->target > nt || (q->remove && q->target == nt)))
         return -1;
     if (!add && q->target == nt && nt == ENG_MAX_TRACKS)
-        return -2;
+        return -MT_TRACKS;
     cab_t it;
     cab_open(&it, p, at);
     for (unsigned i = drw_ncab(p); i; i--) {
@@ -215,5 +215,6 @@ static int mt_plan_build(mt_plan_t *q)
             q->out_steps = q->nmod++;
         q->ndev++;
     }
-    return q->nmod > ENG_MAX_MODULES || q->ndev > DRW_DEVS ? -2 : 0;
+    if (q->nmod > ENG_MAX_MODULES) return -(int)q->nmod;
+    return q->ndev > DRW_DEVS ? -MT_DEVICES : 0;
 }

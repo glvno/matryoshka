@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { deviceBudget, encodePatch } from './patchbin';
 import { cpuEstimate, CPU_VOICE_TOP } from './cpu';
 import { factoryPresets } from './factory-presets';
+import { compactFactory } from './factory-instrument';
 import { PRESET_MIGRATIONS, migrateValues } from './preset-migrate';
 import { rowOrder, structureOf } from './structure';
 import { readLineage } from '../scripts/lineage-lib';
@@ -86,7 +87,7 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
   });
 
   it('ships in presets.h as the patch encodes', () => {
-    const bin = encodePatch(kit());
+    const bin = encodePatch(compactFactory(kit()));
     const h = readFileSync(new URL('../../firmware/src/presets.h', import.meta.url), 'utf8');
     const shipped = presetsHPatches(h).map((x) => x.bytes);
     expect(shipped.some((b) => b.length === bin.length && b.every((x, i) => x === bin[i]))).toBe(true);

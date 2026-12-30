@@ -1394,7 +1394,7 @@ int main(int argc, char **argv)
         CHECK(m1_handle(q, sizeof q) == 1 && replies[0][4] == R_INFO);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
         CHECK(n == 33u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
-              && (p[27] & 1u) && (p[27] & 4u) && (p[27] & 8u) && (p[27] & 32u));  /* PRESET_LOAD, layout, compact ports, multitrack */
+              && (p[27] & 1u) && (p[27] & 4u) && (p[27] & 8u) && (p[27] & 32u) && (p[27] & 64u));  /* PRESET_LOAD, layout, compact ports, multitrack, voice pool */
         CHECK(p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4 && p[15] == 64u);
         CHECK(p[2] == 255u && (p[29] | p[30] << 8) == M1_PATCH_MAX && (p[31] | p[32] << 8) == ENG_MAX_CABLES);
         printf("allocation rule %u advertised with unchanged format range %u..%u\n", p[13], p[7], p[8]);

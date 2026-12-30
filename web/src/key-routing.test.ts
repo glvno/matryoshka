@@ -32,7 +32,7 @@ describe('cable-order harmony', () => {
       const b = lineBudget(p);
       expect(b.keyBytes).toBe(5992 + 272 + (chain[0] === 'steps' ? 1024 : 0) + (chain.includes('arp') ? 100 : 0));
       expect(withPatchCapacity(true, () => lineBudget(p).keyBytes, true, true, false)).toBe(KEY_ROUTING_BYTES);
-      expect(b.used).toBe(b.copiesBytes + b.buffersBytes + b.paramsBytes + b.nodesBytes + b.tablesBytes + b.keyBytes + b.lines);
+      expect(b.used).toBe(b.copiesBytes + b.buffersBytes + b.paramsBytes + b.nodesBytes + b.tablesBytes + b.keyBytes + b.groupBytes + b.lines);
     }
   });
   it.each([['harm','arp'], ['harm','steps'], ['steps','harm'], ['harm','steps','arp'], ['steps','harm','arp']])('plays %j in both compiler modes', (...chain) => {

@@ -11,7 +11,7 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 
 import { CLICK_ACCENT_HZ, CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_HZ, CLICK_MS, CLICK_OFF, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsLead, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
 import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, lockAllowed, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, rangeShare, safeValue, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
-import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
+import { ALLOC, deviceView, keysInto, LEGACY_POLY, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
 import { kindOf, switches, toggleTargets } from './buttons';
 import { fixNotes, PATTERNS_MAX, SONGS_MAX, type SongEntry, type StepLock, type StepNote } from './track';
@@ -235,8 +235,8 @@ interface HarmRun {
 }
 
 /** idle parts (Engine.partQuiet): an output within this counts as silent (6 in Q16, engine.c IDLE_Q16); every IDLE_CHECK-th
- * block an idle part runs and is checked again, part v of group g in the blocks where (idleBlk + g MAX_PARTS + v) % IDLE_CHECK
- * is 0 (staggered, #434: parts that went idle together do not all run in one block) */
+ * block an idle part runs and is checked again. Keep the original eight slots per group for patches of up to four
+ * groups. With more, number parts consecutively so no two of the FM-1's 32 parts check in the same block (#434). */
 const IDLE = 6 / 65536;
 const IDLE_CHECK = 32;
 /** groupOff's channel for a Steps track's note: the note on whichever channel (engine.c MPE_ANY) */
@@ -2871,12 +2871,17 @@ export class Engine {
       for (const node of this.tracks) (node.inst[0].state as StepsState).onceAt = onceAt;
       this.voiceCap(n);
       // idle parts (partQuiet): woken by a note, else run every IDLE_CHECK-th block, each part in its own (staggered, #434)
-      this.groups.forEach((g, gi) =>
-        g.parts.forEach((x, v) => {
+      const dense = this.groups.length > LEGACY_POLY;
+      let phase = this.idleBlk;
+      for (let gi = 0; gi < this.groups.length; gi++) {
+        const parts = this.groups[gi].parts;
+        for (let v = 0; v < parts.length; v++) {
+          const x = parts[v];
           if (x.idle && (x.gate > 0 || x.retrig)) x.idle = false;
-          x.skip = !!x.idle && (this.capBusy || (this.idleBlk + gi * MAX_PARTS + v) % IDLE_CHECK !== 0 || !!x.cut);
-        }),
-      );
+          x.skip = !!x.idle && (this.capBusy || (phase + v) % IDLE_CHECK !== 0 || !!x.cut);
+        }
+        phase += dense ? parts.length : MAX_PARTS;
+      }
       this.idleBlk = (this.idleBlk + 1) % IDLE_CHECK;
       const kb = this.kb.parts[0];
       const va = this.velMode === 1 ? this.velLevel : 0; // (the velocity to level's amount for this block's parts, D-1460)

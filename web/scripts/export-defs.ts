@@ -18,12 +18,12 @@ import { encodePatch, TYPE_ORDER, toQ16, VERSION, deviceBudget, DEVICE, FORMAT_1
 import { FLAW_RANGE, MAX_PARTS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, thruInput, TRACK_NAME_MAX, trackName, type ParamDef } from '../src/patch';
 import { ACCENT_VEL, FLAM_CODE, FLAM_MS, MICRO_MAX, MICRO_STEPS, RATCHET_MAX, TRACK_NOTES_MAX } from '../src/track';
 import { CODED_CHOICES, DRUM_MAP_DEFAULT, DRUM_ROWS, RATIOS, SIDE_MSGS, STEPS_HITS } from '../src/modules';
-import { MAX_POLY } from '../src/poly';
+import { MAX_POLY, MAX_POLY_VOICES } from '../src/poly';
 import { FM1_PRESETS } from '../src/presets';
 import { FALLBACK_NAME, fallbackPatch } from '../src/fallback';
 import { factoryPresets, factoryRackPresets } from '../src/factory-presets';
 import { drawerPresetInfo } from '../src/fx-preset-format';
-import { factoryEffectMask } from '../src/factory-instrument';
+import { compactFactory, factoryEffectMask } from '../src/factory-instrument';
 import { assemblyById, rackOf } from '../src/assembly';
 import { structureAndRows } from '../src/structure';
 import { readmeWithControls } from './controls-h';
@@ -237,6 +237,7 @@ w(`#define STEP_VEL ${STEP_VEL}`);
 w(`#define ACCENT_VEL ${ACCENT_VEL}`);
 w();
 w(`#define POLY_MAX_GROUPS ${MAX_POLY}`);
+w(`#define POLY_MAX_VOICES ${MAX_POLY_VOICES}`);
 w(`#define POLY_MAX_PARTS ${MAX_PARTS}`);
 w(`#define POLY_FLAW_DETUNE ${FLAW_RANGE.detune[1]}  /* a part's flaws (patch.ts PartFlaw): detune -n..n cents, bright -n..n semitones, env -n..n % */`);
 w(`#define POLY_FLAW_BRIGHT ${FLAW_RANGE.bright[1]}`);
@@ -535,7 +536,7 @@ const presetNames = Object.keys(FM1_PRESETS);
 // Keep factory reset slot numbers, leaving holes for patches that aren't a single part.
 const partNames: string[] = [];
 const binaries = presetNames.map((name, slot) => {
-  const patch = FM1_PRESETS[name]();
+  const patch = compactFactory(FM1_PRESETS[name]());
   const single = patch.modules.filter(m => m.type === 'steps').length === 1;
   partNames.push(single ? name : '');
   // The device can reuse the stored factory graph and unplug its optional drawer.

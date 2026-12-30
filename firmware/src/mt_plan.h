@@ -1,5 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
+/* The writer returns a positive patch length or a negative reason. A module
+ * overflow returns the negated projected count (always beyond these codes). */
+enum {
+    MT_SEPARATE = 1, MT_BYTES, MT_FACTORY, MT_DEVICES, MT_TRACKS, MT_GROUPS,
+    MT_CABLES, MT_PAGES, MT_BUTTONS, MT_FX, MT_MAPS, MT_RANGES, MT_VOICES
+};
+
 /* Read-only views over the current patch and one verified factory instrument.
  * mm and dm map source modules and devices to the result. 255 means absent. */
 typedef struct {

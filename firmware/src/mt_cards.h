@@ -201,7 +201,7 @@ static int mt_card_devices(mt_out_t *o, const mt_plan_t *q)
             next++;
         }
         if (next != q->ndev) return -1;
-        if (!pass && w->pages > PG_PAGES) return -2;
+        if (!pass && w->pages > PG_PAGES) return -MT_PAGES;
     }
     return 0;
 }
@@ -235,7 +235,7 @@ static int mt_buttons(mt_out_t *o, const mt_plan_t *q)
                 unsigned mapped = page ? in->dm[id] : in->mm[id];
                 if (mapped == 255) continue;
                 if (out[b] != k) return -1;
-                if (*n == 255 || (!page && ++used > ENG_BTN_TARGETS)) return -2;
+                if (*n == 255 || (!page && ++used > ENG_BTN_TARGETS)) return -MT_BUTTONS;
                 uint8_t *t = mt_put(o, list[i], 1 + page);
                 if (!t) return -2;
                 *t = mapped;
@@ -267,7 +267,7 @@ static int mt_rack(mt_out_t *o, const mt_plan_t *q)
                 unsigned dev = in->dm[p[at]], n = p[at + 1];
                 pos[e + 1] = first += dev != 255;
                 if (pass || dev == 255) continue;
-                if (++effects > ENG_FX_EFFECTS || (runs += n) > ENG_FX_RUNS) return -2;
+                if (++effects > ENG_FX_EFFECTS || (runs += n) > ENG_FX_RUNS) return -MT_FX;
                 uint8_t *t = mt_put(o, p + at, 2 + n);
                 if (!t) return -2;
                 *t = dev;
@@ -292,7 +292,7 @@ static int mt_rack(mt_out_t *o, const mt_plan_t *q)
                     }
                 }
                 if (pos[a + n] != pos[a] + n) return -1;
-                if (++drawers > ENG_FX_DRAWERS) return -2;
+                if (++drawers > ENG_FX_DRAWERS) return -MT_FX;
                 uint8_t entry[] = { owner, pos[a], n };
                 if (!mt_put(o, entry, 3)) return -2;
             }
@@ -335,13 +335,13 @@ static int mt_card_list(mt_out_t *o, const mt_plan_t *q, unsigned kind)
             if (m != 255) {
                 if (!count && !(count = mt_put(o, 0, 1 + wide))) return -2;
                 if (offset) {
-                    if (n >= ENG_MAPS_MAX) return -2;
+                    if (n >= ENG_MAPS_MAX) return -MT_MAPS;
                     for (unsigned j = 0; j < n; j++) {
                         const uint8_t *e = count + 1 + 5 * j;
                         if (*e == p[at] || (e[1] == m && e[2] == p[at + 2])) return -1;
                     }
                 }
-                if (kind == DRW_L_RANGES && n >= ENG_MAX_RANGES) return -2;
+                if (kind == DRW_L_RANGES && n >= ENG_MAX_RANGES) return -MT_RANGES;
                 uint8_t *t = mt_put(o, p + at, size);
                 if (!t) return -2;
                 t[offset] = m;

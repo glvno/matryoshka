@@ -4,11 +4,15 @@ import { allModules, assemblyById, drawers, effectsOf, parentOf, rackOf } from '
 import { applyPreset } from './device-presets';
 import { Engine } from './engine';
 import { buildSelectedFactoryBank, factoryFile } from './factory-bank';
-import { factoryEffectMask, factoryInstrument } from './factory-instrument';
+import { compactFactory, factoryEffectMask, factoryInstrument } from './factory-instrument';
+import { browserLibrary } from './assembly-match';
+import { parseBinary } from './bin-parse';
+import { readFromFm1 } from './patch-reader';
+import { deviceView } from './poly';
 import { factoryRackPresets } from './factory-presets';
 import { drawerScope } from './fx-preset';
 import { drawerPresetInfo } from './fx-preset-format';
-import { encodePatch } from './patchbin';
+import { encodePatch, FORMAT_CABLE16 } from './patchbin';
 import type { Patch } from './patch';
 
 const shipped = import.meta.glob<Patch>('../presets/[0-9]*.json', { eager: true, import: 'default' });
@@ -26,6 +30,53 @@ function render(p: Patch): Float32Array {
 }
 
 describe('factory instrument parts', () => {
+  const projected = bank.flatMap(({ name, patch }) => {
+    const compact = compactFactory(patch);
+    return compact === patch ? [] : [[name, patch, compact] as const];
+  });
+  it.each(projected)('%s keeps every page and preset row and rebuilds the editable card from both factory encodings', (name, patch, compact) => {
+    const library = browserLibrary();
+    const controls = (p: Patch) => {
+      const ids = deviceView(p, true).patch.modules.map(m => m.id);
+      // Compare the same representation of repeated page names (format 77).
+      const b = parseBinary(encodePatch(p, true, FORMAT_CABLE16))!;
+      const target = ([i, par]: [number, number]) => [ids[i], par];
+      return {
+        pages: b.devices.map(d => d.pages.map(pg => ({ ...pg, display: ids[pg.display], rows: pg.rows.map(r => ({
+          ...r, module: ids[r.module], also: r.also.map(target),
+        })) }))),
+        cards: b.extras.map(x => [x.structure, x.rows.map(target)]),
+      };
+    };
+    expect(controls(compact)).toEqual(controls(patch));
+    for (const p of [patch, compact]) {
+      const bin = encodePatch(p, true);
+      const read = readFromFm1(bin, { name, library })!;
+      expect(read.exact).toBe(true);
+      expect(read.recognised).toBe(read.devices);
+      expect(read.patch.modules.filter(m => m.foldScale)).toHaveLength(p.modules.filter(m => m.foldScale).length);
+      expect(encodePatch(read.patch, true)).toEqual(bin);
+    }
+  });
+
+  it('keeps a folded Scale as a real module as soon as a lock, MIDI binding or cable needs it', () => {
+    const p = compactFactory(structuredClone(bank.find(c => c.name === 'Hera 6')!.patch));
+    const m = p.modules.find(x => x.foldScale)!;
+    const runs = () => deviceView(p, true).patch.modules.some(x => x.id === m.id);
+    expect(runs()).toBe(false);
+    const track = p.modules.find(x => x.type === 'steps')!;
+    track.locks = [{ at: 0, module: m.id, param: 'gain', value: 0.5 }];
+    expect(runs()).toBe(true);
+    delete track.locks;
+    p.midiLearn = [{ src: 2, module: m.id, param: 'gain' }];
+    expect(runs()).toBe(true);
+    delete p.midiLearn;
+    const input = p.cables.find(c => c.to.module === m.id)!;
+    input.gain = 0.75;
+    expect(runs()).toBe(true);
+    delete input.gain;
+    expect(runs()).toBe(false);
+  });
   it.each(bank.map(({ name }, i) => [name, i] as const))('%s plays standalone and as a part', (name, i) => {
     const { patch } = bank[i];
     const slot = shipped[`../presets/${factoryFile(i, name)}`];

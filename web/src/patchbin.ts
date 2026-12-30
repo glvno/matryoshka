@@ -162,7 +162,7 @@ import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, isFl
 import { countBytes, hasTiming, lockAtByte, lockIndexByte, noteWords, patternWords, rtByte, swingLevel, TRACK_NOTES_1_26, wordCount, type Pattern } from './track';
 import { payloadIs } from './pattern-store';
 import { lockPlan, PATCH_LOCKS_MAX } from './locks';
-import { deviceView, keysInto, MAX_POLY, type DeviceGroup, VOICING_CABLE_INPUTS } from './poly';
+import { deviceView, keysInto, LEGACY_POLY, MAX_POLY, MAX_POLY_VOICES, type DeviceGroup, VOICING_CABLE_INPUTS } from './poly';
 import { devicesOf, isVoiceRow, NAME_MAX, type Device, type Page, type PageRow } from './pages';
 import { allModules, assembliesOf, assemblyById, chainHelpers, deviceModules, effectsOf, ROW_NAMES_MAX } from './assembly';
 import { structureAndRows } from './structure';
@@ -1780,7 +1780,8 @@ const LEGACY_ARENA = delayBytes(DELAY_LENGTH_DEFAULT) + 8 * LINES.string + LINES
   + TABLE_BYTES_128;
 const WIDE_ARENA = LEGACY_ARENA + 1916; // engine.c WIDE_GAIN
 const NOTE_ARENA = WIDE_ARENA + 1104; // engine.c: the former fixed pairs, less the slot indexes
-export let ARENA = NOTE_ARENA;
+const VOICE_ARENA = NOTE_ARENA + 3520; // formerly fixed groups; Main and each active group now take 600 bytes
+export let ARENA = VOICE_ARENA;
 const LEGACY_LOW = lineBytes(2 * 8074) + LINES.chorus + 8192;
 export let LINE_LOW = 0;
 /** the FM-1's limits (firmware/src/engine.c: ENG_MAX_MODULES, ENG_MAX_CABLES, POLY_MAX_GROUPS, POLY_MAX_PARTS, ENG_MAX_ARPS, ENG_MAX_HARMS,
@@ -1789,16 +1790,17 @@ export let LINE_LOW = 0;
  * (ENG_MAX_INST, ENG_NBUF): the memory is the real limit.
  */
 export const DEVICE = {
-  modules: MAX_MODULES, cables: MAX_CABLES, poly: MAX_POLY, parts: MAX_PARTS, instances: 383, buffers: 1023,
+  modules: MAX_MODULES, cables: MAX_CABLES, poly: MAX_POLY, parts: MAX_PARTS, voices: MAX_POLY_VOICES, instances: 383, buffers: 1023,
   sums: 512, sources: 640, // engine.c MAX_SUM, MAX_SRC
   memory: ARENA + LINE_LOW, arps: 16, harms: 16, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: MAX_PATCH_BYTES,
 };
 /** Budget for the connected FM-1. Without an explicit capability, charge the full fixed port arrays. */
-export function setPatchCapacity(wide: boolean, packed = true, compact = false, pooled = wide): void {
+export function setPatchCapacity(wide: boolean, packed = true, compact = false, pooled = wide, voicePool = pooled): void {
   compactPorts = wide && compact;
   DEVICE.instances = packed ? 383 : COPIES_1_45;
   DEVICE.arps = DEVICE.harms = wide && pooled ? DEVICE.tracks : 2;
-  ARENA = !wide ? LEGACY_ARENA : pooled ? NOTE_ARENA : WIDE_ARENA;
+  DEVICE.poly = wide && voicePool ? MAX_POLY : LEGACY_POLY;
+  ARENA = !wide ? LEGACY_ARENA : voicePool ? VOICE_ARENA : pooled ? NOTE_ARENA : WIDE_ARENA;
   LINE_LOW = wide ? 0 : LEGACY_LOW;
   DEVICE.memory = ARENA + LINE_LOW;
   DEVICE.cables = wide ? MAX_CABLES : LEGACY_CABLES;
@@ -1807,12 +1809,12 @@ export function setPatchCapacity(wide: boolean, packed = true, compact = false, 
   DEVICE.bytes = wide ? MAX_PATCH_BYTES : PATCH_HALF;
 }
 /** Count or encode for another FM-1 or the offline bank. Never hold that budget across a MIDI wait. */
-export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true, compact = false, pooled = wide): T {
+export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true, compact = false, pooled = wide, voicePool = pooled): T {
   const wasWide = DEVICE.bytes === MAX_PATCH_BYTES, wasPacked = DEVICE.instances > COPIES_1_45, wasCompact = compactPorts;
-  const wasPooled = DEVICE.arps > 2;
-  if (wide === wasWide && packed === wasPacked && (wide && compact) === wasCompact && pooled === wasPooled) return read();
-  setPatchCapacity(wide, packed, compact, pooled);
-  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked, wasCompact, wasPooled); }
+  const wasPooled = DEVICE.arps > 2, wasVoicePool = DEVICE.poly === MAX_POLY;
+  if (wide === wasWide && packed === wasPacked && (wide && compact) === wasCompact && pooled === wasPooled && voicePool === wasVoicePool) return read();
+  setPatchCapacity(wide, packed, compact, pooled, voicePool);
+  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked, wasCompact, wasPooled, wasVoicePool); }
 }
 
 export type BudgetKey = keyof typeof DEVICE;
@@ -1870,7 +1872,7 @@ export interface PoolUse { instances: number; buffers: number; params: number; p
  * what the others leave (`fits`, linePlace) */
 export interface LineBudget { modules: LineUse[]; pool: PoolUse; used: number; max: number; fits: boolean; lines: number; copiesBytes: number; buffersBytes: number; paramsBytes: number;
   /** the modules (#721): how many, their bytes (NODE_BYTES each) */
-  nodes: number; nodesBytes: number; keyBytes: number;
+  nodes: number; nodesBytes: number; keyBytes: number; groupBytes: number;
   /** the order and Output tables (engine.c eng_load, E.order and E.outputs): a byte per module and per Output module,
    * rounded up to a multiple of 4 */
   tablesBytes: number;
@@ -1934,13 +1936,13 @@ export function poolUse(p: Patch, groups: DeviceGroup[], allocation: BufferAlloc
 /** the memory of a patch's device form (what eng_load takes, a copy per part as it counts them) */
 export function lineBudget(source: Patch, allocation: BufferAllocation = 0): LineBudget {
   const { patch: p, groups } = deviceView(source, true);
-  return linesOf(p, copiesOf(p, groups), poolUse(p, groups, allocation));
+  return linesOf(p, groups.length, copiesOf(p, groups), poolUse(p, groups, allocation));
 }
 /** the memory a two-core schedule takes (#802, engine.c eng_load): its buffers (the lanes' own) and the lines, beside the
  * copies and values of allocation rule 1. The last retry must leave room for the full wave tables; earlier plans build
  * them in what remains. Input: deviceView(source, true) */
 function scheduledLines(p: Patch, groups: DeviceGroup[], s: Schedule): LineBudget {
-  const lines = linesOf(p, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical });
+  const lines = linesOf(p, groups.length, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical });
   if (s.depth && lines.wtSine) lines.fits = false;
   return lines;
 }
@@ -1972,7 +1974,7 @@ function noteBytes(p: Patch): number {
   }
   return bytes + 5992 + 1024 * branches;
 }
-function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBudget {
+function linesOf(p: Patch, groups: number, ninst: (id: number) => number, pool: PoolUse): LineBudget {
   const modules: LineUse[] = [];
   const sizes: number[] = [];
   let copiesBytes = (pool.instances + 1) * (compactPorts ? COMPACT_INST_BYTES : INST_BYTES);
@@ -1995,10 +1997,11 @@ function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBu
   const nodes = p.modules.length, nodesBytes = nodes * NODE_BYTES;
   const tablesBytes = (nodes + p.modules.filter((m) => m.type === 'output').length + 3) & ~3;
   const keyBytes = noteBytes(p);
+  const groupBytes = DEVICE.poly === MAX_POLY ? 600 * (1 + groups) : 0;
   const wavesBytes = p.wavetables?.length ? (wavetableBytes(p.wavetables).length + 3) & ~3 : 0;
   const scalesBytes = scaleArenaBytes(p.scales);
   const scaledBytes = pool.scaled;   // (#1475: engine.c E.scab and E.sclw)
-  const taken = copiesBytes + buffersBytes + paramsBytes + nodesBytes + tablesBytes + keyBytes + wavesBytes + scalesBytes + scaledBytes;
+  const taken = copiesBytes + buffersBytes + paramsBytes + nodesBytes + tablesBytes + keyBytes + groupBytes + wavesBytes + scalesBytes + scaledBytes;
   let arenaLeft = ARENA - taken - lines;
   if (LINE_LOW && taken <= ARENA) {
     const placed = linePlace(sizes, ARENA - taken);
@@ -2008,7 +2011,7 @@ function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBu
   if (!fits) arenaLeft = 0;
   const wavetable = fits && p.modules.some((m) => m.type === 'wavetable');
   const wtTablesBytes = wavetable && arenaLeft >= WT_TABLE_BYTES ? WT_TABLE_BYTES : 0;
-  return { modules, pool, used: taken + lines + wtTablesBytes, max: DEVICE.memory, fits, lines, copiesBytes, buffersBytes, paramsBytes, nodes, nodesBytes, keyBytes, tablesBytes, wavesBytes, scalesBytes, scaledBytes,
+  return { modules, pool, used: taken + lines + wtTablesBytes, max: DEVICE.memory, fits, lines, copiesBytes, buffersBytes, paramsBytes, nodes, nodesBytes, keyBytes, groupBytes, tablesBytes, wavesBytes, scalesBytes, scaledBytes,
     wtTablesBytes, wtSine: wavetable && !wtTablesBytes, arenaLeft };
 }
 /** the most lines a patch can have (engine.c ENG_MAX_LINES) */
@@ -2081,7 +2084,7 @@ export function browserOnly(p: Patch): string[] {
 /** the limits that are sanity caps (#649): the memory is the real limit, so they show only when exceeded */
 export const SANITY_CAPS: ReadonlySet<string> = new Set<BudgetKey>(['instances', 'buffers', 'sums', 'sources']);
 const LABELS: Record<BudgetKey, string> = {
-  modules: 'modules', cables: 'cables', poly: 'poly assemblies', parts: 'parts', instances: 'module copies', buffers: 'signal buffers',
+  modules: 'modules', cables: 'cables', poly: 'poly groups', parts: 'voices per group', voices: 'voices across groups', instances: 'module copies', buffers: 'signal buffers',
   sums: 'summed inputs', sources: 'sum sources',
   memory: 'memory', arps: 'arpeggiators', harms: 'harmonizers', tracks: 'step tracks', notes: 'step notes', locks: 'P-locks', bytes: 'patch bytes',
 };
@@ -2134,9 +2137,14 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
   const pool = poolUse(p, groups, allocation);
   const { instances, buffers, params } = pool;
   const count = (...types: string[]): number => p.modules.filter((m) => types.includes(m.type)).reduce((n, m) => n + ninst(m.id), 0);
-  const lines = linesOf(p, ninst, pool);
+  const lines = linesOf(p, groups.length, ninst, pool);
+  let parts = 1, voices = 0;
+  for (const g of groups) {
+    parts = Math.max(parts, g.cfg.parts);
+    voices += g.cfg.parts;
+  }
   const used: Record<BudgetKey, number> = {
-    modules: p.modules.length, cables: p.cables.length, poly: groups.length, parts: Math.max(1, ...groups.map((g) => g.cfg.parts)),
+    modules: p.modules.length, cables: p.cables.length, poly: groups.length, parts, voices,
     sums: pool.sums, sources: pool.sources,
     instances, buffers, memory: lines.used, arps: count('arp'), harms: count('harm'), tracks: count('steps'), notes: p.modules.reduce((n, m) => n + (m.type === 'steps' ? wordCount(m.notes) + (m.patterns ?? []).reduce((k, x) => k + wordCount(x?.notes), 0) : 0), 0),
     locks: p.modules.reduce((n, m) => n + (m.type === 'steps' ? (m.locks?.length ?? 0) + (m.patterns ?? []).reduce((k, x) => k + (x?.locks?.length ?? 0), 0) : 0), 0), bytes: bytesOf(source, view, store),

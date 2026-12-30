@@ -5,20 +5,7 @@ import { assembliesOf } from './assembly';
 import { cableScaled, cableValue, validatePatch, type Patch } from './patch';
 import { DEFS } from './modules';
 import { deviceView } from './poly';
-
-/** Can module `from` be reached again through the cables out of it (a feedback loop: a block's delay sits on one of its
- * cables, and taking a module out could move it to another)? */
-function loops(p: Patch, from: number): boolean {
-  const seen = new Set<number>(), next = [from];
-  while (next.length) {
-    const at = next.pop()!;
-    for (const c of p.cables) if (c.from.module === at) {
-      if (c.to.module === from) return true;
-      if (!seen.has(c.to.module)) { seen.add(c.to.module); next.push(c.to.module); }
-    }
-  }
-  return false;
-}
+import { loops } from './scale-projection';
 
 /** The modules something besides a cable names: a card's row or jack, a button, a lock, a learned control. */
 function named(p: Patch): Set<number> {

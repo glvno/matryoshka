@@ -17,11 +17,13 @@ import { savedPatches } from './saved';
 import oracle146 from './oracle-v-1.46.json';
 import { CORE_KITS, factorySource, lightKit } from './groove-kits';
 import { foldScales } from './groove-lean';
+import { compactFactory } from './factory-instrument';
+import { projectScales } from './scale-projection';
 import { EXAMPLE_PRESETS, FM1_PRESETS } from './presets';
 import { catalogEffectDef, EFFECT_CATALOG } from './fx-drawer';
 import { SEND_MIXER_INPUTS, SEND_OUTPUT, SENDS_HEAD, sendSources } from './fx-sends';
 import { DEFS } from './modules';
-import { addModule, cableOwn, emptyPatch, rowDef, type Cable, type ModuleInst, type Patch } from './patch';
+import { addModule, cableOwn, cableValue, emptyPatch, rowDef, type Cable, type ModuleInst, type Patch } from './patch';
 import { defStructure, withoutDrawers } from './structure';
 import { POLY_ROW, POLY_ROW_PARAMS, deviceText } from './patchbin';
 import type { BinPatch } from './bin-parse';
@@ -47,7 +49,7 @@ export function browserLibrary(more: Patch[] = []): AssemblyDef[] {
     shipped.push(lightKit());
     for (const name of [...Object.keys(FM1_PRESETS), ...Object.keys(CORE_KITS)]) {
       const { patch, card } = factorySource(name);
-      shipped.push(...patchDefs(patch));
+      shipped.push(...patchDefs(CORE_KITS[name] ? patch : compactFactory(patch)));
       // Folding unnamed Scales into cables changes an instrument's fingerprint
       // and canonical preset row order, even though it keeps every card control.
       if (patch.modules.some(m => m.type === 'scale') && foldScales(patch)) shipped.push(toDef(patch, card));
@@ -267,6 +269,41 @@ export function instantiate(p: Patch, def: AssemblyDef, fit: Map<number, number>
   return top;
 }
 
+/** Match a factory card in its smaller device form, then put the original
+ * Scales back at the same places in each sum. Keep an edited cable literal:
+ * never substitute the Library's settings for the ones in the sound. */
+function fitProjected(p: Patch, members: number[], rows: { module: number; param: string }[], def: AssemblyDef): Map<number, number> | null {
+  const base = withoutDrawers(def);
+  const gone = new Set(base.modules.filter(m => m.type === 'scale' && m.foldScale).map(m => m.id));
+  if (!gone.size) return null;
+  const fit = fitDefinition(p, members, rows, projectScales(base, gone));
+  if (!fit) return null;
+  for (const m of base.modules) {
+    if (!gone.has(m.id)) continue;
+    const ins = base.cables.filter(c => c.to.module === m.id), outs = base.cables.filter(c => c.from.module === m.id);
+    if (!ins.length || !outs.length) return null;
+    const scale = addModule(p, DEFS.scale, 0, 0);
+    scale.foldScale = true;
+    scale.params = { ...m.params };
+    if (m.map) scale.map = structuredClone(m.map);
+    if (m.att) scale.att = [...m.att];
+    fit.set(m.id, scale.id);
+    for (const { to } of outs) {
+      const at = p.cables.findIndex(c => c.to.module === fit.get(to.module) && c.to.port === to.port
+        && c.from.module === fit.get(ins[0].from.module) && c.from.port === ins[0].from.port);
+      if (at < 0 || ins.some(({ from }, i) => {
+        const c = p.cables[at + i];
+        return !c || c.to.module !== fit.get(to.module) || c.to.port !== to.port
+          || c.from.module !== fit.get(from.module) || c.from.port !== from.port || c.side
+          || (c.gain ?? 1) !== cableValue(m.params.gain) || (c.offset ?? 0) !== cableValue(m.params.offset);
+      })) return null;
+      p.cables.splice(at, ins.length, { from: { module: scale.id, port: 'out' }, to: p.cables[at].to });
+    }
+    for (const { from } of ins) p.cables.push({ from: { module: fit.get(from.module)!, port: from.port }, to: { module: scale.id, port: 'in' } });
+  }
+  return fit;
+}
+
 /** the patch with its cards rebuilt from `library` where a definition fits and `keeps` holds (see the top of this file);
  *  `keys`: the editor's device key of each of the binary's devices (patch-reader.ts plainPatch) */
 export function matchAssemblies(plain: Patch, keys: string[], b: BinPatch, library: AssemblyDef[], keeps: (p: Patch) => boolean): { patch: Patch; recognised: number } {
@@ -294,6 +331,10 @@ export function matchAssemblies(plain: Patch, keys: string[], b: BinPatch, libra
       if (!fit) {
         bus = busCandidates(p, members);
         fit = bus.length ? fitDefinition(p, members.filter((id) => !bus.includes(id)), rows.filter((r) => !bus.includes(r.module)), def) : null;
+      }
+      if (!fit) {
+        bus = [];
+        fit = fitProjected(p, members, rows, def);
       }
       if (!fit) continue;
       const top = replaceCard(p, card, def, fit, d, b, k);

@@ -14,7 +14,7 @@ import { buildRegion, contentVersion, copyFingerprint, EFFECT_CAP, KIND_REGION, 
 import { crc32 } from './released-factory';
 import { presetsHPatches } from '../scripts/factory-lz';
 import { mcCheckInPlace, mcUnpack } from '../scripts/factory-coder';
-import { PACKED, toQ16 } from './patchbin';
+import { FORMAT_CABLE16, PACKED, toQ16 } from './patchbin';
 import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from './factory-tiers';
 import { FM1_PRESETS } from './presets';
 import { factoryPresets, factoryRackPresets } from './factory-presets';
@@ -84,15 +84,19 @@ describe('the factory region image and the firmware tier', () => {
     const sets = (JSON.parse(readFileSync(new URL('../public/firmware/factory-sets.json', import.meta.url), 'utf8')) as { sets: FactorySet[] }).sets;
     const offered = (reads: number, plays = 73): FactorySet | null => pickSet(sets, { state: 1, reads, plays, layout: 0, format: 0, version: 0, set: 0, len: 0, patches: 0,
       writing: false, tierOnly: false, size: 0, tierVersion: 0, tierPatches: 0, merged: 0 });
-    expect(readHeader(image)!.format).toBe(PACKED);
-    expect(offered(7, PACKED)?.file).toBe('matryoshka-factory.bin');
-    // Same region layout, older patch format: keep both controls layouts of v1.46.0 byte for byte.
+    expect(readHeader(image)!.format).toBe(FORMAT_CABLE16);
+    expect(offered(7, FORMAT_CABLE16)?.file).toBe('matryoshka-factory.bin');
+    expect(offered(7, PACKED)?.version).toBe(36);
+    // Keep the released factory graphs and controls sheets byte for byte.
     for (const [file, sha] of [
+      ['matryoshka-factory-v36-7af091.bin', 'cd7faec6f60c6d96451fdccba87e103f62243762d1cd91c9c67787c15e913ca5'],
+      ['matryoshka-factory-v36-legacy-7af091.bin', '078df4ba57c9942fa78e203be03ebb59c925dbdbd064c065d4ae7b7051a25ebc'],
+      ['matryoshka-factory-v36-modern146-7af091.bin', 'f80cef03f7aab519d18e40731cf12c76f7c888f54972c5409764893b0a39e720'],
       ['matryoshka-factory-v35-5fb9dc.bin', 'd0630cc2bf62188f9d87ac2d3166c398a74a311f66628b8d080f657ab353a6df'],
       ['matryoshka-factory-v35-legacy-5fb9dc.bin', '69fd61da0af8ee61c730567e27e96d8d10c0dde79330344d632b4a39c6b62617'],
     ]) {
-      const v35 = readFileSync(new URL(`../public/firmware/factory/${file}`, import.meta.url));
-      expect(createHash('sha256').update(v35).digest('hex'), file).toBe(sha);
+      const released = readFileSync(new URL(`../public/firmware/factory/${file}`, import.meta.url));
+      expect(createHash('sha256').update(released).digest('hex'), file).toBe(sha);
     }
     expect(offered(7, 72)).toBeNull();
     // today's presets and built-in effects are coded for layout 7 (D-1705): 1.36.x and 1.37.x (layout 6) keep v31 4a1ac0,

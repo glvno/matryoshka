@@ -209,6 +209,48 @@ static void mt_capacity_shared(void)
           && eng_steps_note(eng_steps_module(0), 3, 51) == note && eng_song_get(0, 0) == 1);
 }
 
+static void mt_capacity_turn_to(const char *name)
+{
+    ct_down(BTN_ENV);
+    for (int i = 0; i < MT_SOURCES; i++) {
+        enc(6, 1);
+        if (!strcmp(msg_text, name)) break;
+    }
+    ct_up(BTN_ENV);
+}
+
+/* Try a second large kit, not the smallest instrument we hope to fit next.
+ * The first kit's measured cost excludes the already present Steps module. */
+static void mt_capacity_overflow(const char *name, int cost)
+{
+    ct_pick_track(4);
+    if (eng_steps_count() != 5 || mt_focus_key() != 4 || mt_tone_device() >= 0) {
+        check("Black 5 adds a silent track beside the four instruments", 0);
+        return;
+    }
+    int over = eng_nmodules() + cost - (int)ENG_MAX_MODULES;
+    char expected[40];
+    snprintf(expected, sizeof expected, "NEED %d MORE MODULES", over);
+    uint32_t generation = eng_generation(), len = pv_len;
+    uint8_t before[sizeof pv_bin];
+    memcpy(before, pv_bin, len);
+    mt_capacity_turn_to(name);
+    check("An oversized fifth instrument shows how many modules to free on the panel",
+          over > 1 && msg_until && !strcmp(msg_text, expected) && on_screen("NEED") && on_screen("MODULES"));
+    check("The refusal leaves the loaded graph, selected silent track and save image intact",
+          eng_generation() == generation && mt_focus_key() == 4 && mt_tone_device() < 0
+          && pv_len == len && !memcmp(before, pv_bin, len));
+    tap(BTN_PLAY);
+    int32_t l[128], r[128];
+    int audio = 0;
+    for (int b = 0; b < 32 && !audio; b++) {
+        eng_render(l, r, 128);
+        for (int i = 0; i < 128; i++) audio |= l[i] | r[i];
+    }
+    check("PLAY still sounds the original phrases", eng_transport_running() && audio);
+    tap(BTN_PLAY);
+}
+
 /* Use the same turns as the panel, not a prebuilt multitrack graph. */
 static void mt_capacity_four(void)
 {
@@ -217,17 +259,14 @@ static void mt_capacity_four(void)
                                          "1002", "1020", "1200", "2001", "2010", "2100" };
     for (unsigned k = 0; k < sizeof orders / sizeof *orders; k++) {
         const char *order = orders[k];
-        int ok = !ct_load_factory(names[order[0] - '0']);
+        int ok = !ct_load_factory(names[order[0] - '0']), cost = 0;
         for (int t = 0; ok && t < 4; t++) {
             const char *name = names[order[t] - '0'];
             ct_pick_track(t);
             if (t) {
-                ct_down(BTN_ENV);
-                for (int i = 0; i < MT_SOURCES; i++) {
-                    enc(6, 1);
-                    if (!strcmp(msg_text, name)) break;
-                }
-                ct_up(BTN_ENV);
+                int before = eng_nmodules();
+                mt_capacity_turn_to(name);
+                cost = eng_nmodules() - before;
             }
             uint32_t note = mt_capacity_note(t);
             /* The initial patch displays its own card name (VERONA DRUM1),
@@ -241,7 +280,49 @@ static void mt_capacity_four(void)
         char what[104];
         snprintf(what, sizeof what, "Two Monoliths, Hera and Verona via ENV, order %s, reload with four phrases", order);
         check(what, ok);
+        if (ok && !k) mt_capacity_overflow(names[order[3] - '0'], cost);
     }
+}
+
+static void mt_capacity_five(void)
+{
+    static const char *const names[] = { "MONOLITH D", "MONOLITH D", "HERA 6", "VERONA DRUM 1", "SILVER BOX" };
+    int ok = !ct_load_factory(names[0]);
+    for (int t = 0; ok && t < 5; t++) {
+        ct_pick_track(t);
+        if (t) {
+            ct_down(BTN_ENV);
+            for (int i = 0; i < MT_SOURCES; i++) {
+                enc(6, 1);
+                if (!strcmp(msg_text, names[t])) break;
+            }
+            ct_up(BTN_ENV);
+        }
+        ok = mt_focus_key() == t && mt_tone_device() >= 0 && (!t || (mt_label(t) && !strcmp(mt_label(t), names[t])));
+        uint32_t note = mt_capacity_note(t);
+        if (ok) eng_steps_set_notes(seq_module(), &note, 1);
+    }
+    ok = ok && host_steps_sync() && !eng_load(pv_bin, pv_len) && eng_steps_count() == 5 && !eng_wt_short();
+    for (int t = 0; ok && t < 5; t++)
+        ok = eng_steps_note(eng_steps_module(t), t, 48 + t) == mt_capacity_note(t);
+    check("Two Monoliths, Hera, Verona and Silver Box via ENV reload with five phrases", ok);
+    if (!ok) return;
+    int six = 0;
+    for (int g = 0; g < POLY_MAX_GROUPS; g++)
+        six |= eng_poly_get(g, ENG_POLY_PARTS) == 6;
+    check("Hera still has six voices", six);
+    for (int t = 0; t < 5; t++) mix_set(t, t == 4 ? 100 : 0);
+    eng_transport(1);
+    int32_t l[128], r[128];
+    int heard = 0;
+    for (int b = 0; b < 300; b++) {
+        eng_render(l, r, 128);
+        if (b > 32)
+            for (int i = 0; i < 128; i++) heard |= l[i] || r[i];
+    }
+    eng_transport(0);
+    for (int t = 0; t < 5; t++) mix_set(t, 100);
+    check("The fifth track plays by itself after reload", heard);
 }
 
 static void mt_capacity_swap(void)
@@ -357,6 +438,7 @@ static void mt_capacity_suite(void)
     mt_capacity_instruments();
     mt_capacity_shared();
     mt_capacity_four();
+    mt_capacity_five();
     mt_capacity_seeds();
     mt_capacity_swap();
     mt_capacity_rack();

@@ -10,7 +10,7 @@
 // plays loads in place (PALETTE_NOW with no SLOT_NOW), or answers S_LOAD with `nothingFits`. It answers on a fake Web
 // MIDI input, a millisecond later.
 import { bytesToWords, CMD, crc16, decodePaletteEntry, encodePaletteEntry, FEATURE25_SLOT_GET, FEATURE26_PALETTE_TEMPO, FEATURE26_PRESET_V2, FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_LONG_PRESETS, frame, NAME_BYTES, PALETTE, PALETTE_SIZE, parse, PRESET2_CHUNK, PRESET_DATA2, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_GET2, PRESET_NAME_BYTES, PRESET_PUT2, type PaletteEntry, type SlotInfo } from './protocol';
-import { FORMAT_1_33, FORMAT_CABLE16 } from './patchbin';
+import { FORMAT_1_33, FORMAT_CABLE16, MAX_CABLES, MAX_PATCH_BYTES } from './patchbin';
 import { decodePresetV2 } from './preset-v2';
 
 /** a user preset as the stand-in keeps it: its structure (8 hex digits), its name as sent, its values in Q16; `words` the
@@ -106,7 +106,8 @@ export class PaletteFm1 {
     // use 1.46's reader instead.
     const [major, minor, patch] = o.firmware ?? [1, 33, 0];
     const maxFormat = minor >= 46 ? FORMAT_CABLE16 : FORMAT_1_33;
-    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, maxFormat, major, minor, patch, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26, o.features27 ?? 0]);
+    const limits = minor >= 47 ? [0, MAX_PATCH_BYTES & 255, MAX_PATCH_BYTES >> 8, MAX_CABLES & 255, MAX_CABLES >> 8] : [];
+    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, maxFormat, major, minor, patch, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26, o.features27 ?? 0, ...limits]);
     this.o.send = (d) => {
       const bytes = Uint8Array.from(d);
       this.o.sent.push(bytes);

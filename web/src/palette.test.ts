@@ -23,7 +23,7 @@ import { browserLibrary } from './assembly-match';
 import { chipLabel, chipMeta, sceneLine } from './palette-view';
 import { FM1_PRESETS } from './presets';
 import { invalidatePresetPatterns } from './preset-patterns';
-import { CMD, FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, FEATURE27_SCENES, FEATURE5_FX_DRAWERS, PALETTE, type PaletteEntry } from './protocol';
+import { CMD, FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, FEATURE27_MULTITRACK, FEATURE27_SCENES, FEATURE5_FX_DRAWERS, PALETTE, type PaletteEntry } from './protocol';
 import { rowOrder, structureOf } from './structure';
 import { PaletteFm1 } from './test-palette-fm1';
 
@@ -99,7 +99,7 @@ describe('re-pointing after Send bank (#1196)', () => {
 
 /** the editor's link to a stand-in FM-1, and a palette on it with recorded ports */
 async function linked(o: { features?: number; features25?: number; features26?: number; features27?: number; presetRoom?: number; live?: boolean; candidates?: Candidate[]; current?: () => Patch; onSlot?: () => void; inBank?: (name: string) => boolean } = {}) {
-  const fm1 = new PaletteFm1({ firmware: [1, 46, 0], features: o.features, features25: o.features25, features26: o.features26, features27: o.features27, presetRoom: o.presetRoom });
+  const fm1 = new PaletteFm1({ firmware: (o.features27 ?? 0) & FEATURE27_MULTITRACK ? [1, 48, 0] : [1, 46, 0], features: o.features, features25: o.features25, features26: o.features26, features27: o.features27, presetRoom: o.presetRoom });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
@@ -434,7 +434,7 @@ describe('adding to the palette saves what the FM-1 needs to play the sound (own
     const bins = presetsHPatches(readFileSync(new URL('../../firmware/src/presets.h', import.meta.url), 'utf8'));
     const names = Object.keys(FM1_PRESETS);
     expect(bins.map((b) => b.name)).toEqual(names.map((n) => n.toUpperCase()));
-    const { fm1, palette } = await linked();
+    const { fm1, palette } = await linked({ features27: FEATURE27_MULTITRACK });
     names.forEach((name, slot) => {
       fm1.slots[slot] = { slot, used: true, length: bins[slot].bytes.length, name };
       fm1.bins[slot] = bins[slot].bytes;

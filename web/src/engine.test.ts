@@ -1907,6 +1907,30 @@ describe('level/rate envelope, string, wavetable, chorus', () => {
     expect(parts()[0].idle).toBe(true);
   });
 
+  it('staggering keeps the original four-group cadence and gives every part its own block beyond four groups', () => {
+    for (const counts of [[1, 2, 3, 4], [1, 2, 3, 4, 5, 6, 7, 4]]) {
+      const p = emptyPatch(), out = addModule(p, DEFS.output, 0, 0);
+      for (const parts of counts) {
+        const al = addAlloc(p, { parts }), env = addModule(p, DEFS.adsr, 0, 0);
+        wire(p, al.id, 'gate', env.id, 'gate');
+        wire(p, env.id, 'env', out.id, 'l');
+        makeAssembly(p, [al.id, env.id], `v${al.id}`).poly = {};
+      }
+      const en = new Engine(SR);
+      en.load(p);
+      render(en, BLOCK);
+      const parts = en['groups'].flatMap(g => g.parts);
+      expect(parts.every(x => x.idle)).toBe(true);
+      const checks: number[][] = parts.map(() => []);
+      for (let block = 1; block <= 32; block++) {
+        render(en, BLOCK);
+        parts.forEach((x, i) => { if (!x.skip) checks[i].push(block); });
+      }
+      const slots = counts.length === 4 ? [0, 8, 9, 16, 17, 18, 24, 25, 26, 27] : Array.from({ length: 32 }, (_, i) => i);
+      expect(checks).toEqual(slots.map(i => [32 - i]));
+    }
+  });
+
   it('idle parts run their checks in different blocks (#434): never two of one group in a block, each every IDLE_CHECK blocks', () => {
     const p = emptyPatch();
     const kb = addModule(p, DEFS.fm1, 0, 0).id;

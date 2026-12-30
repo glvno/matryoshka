@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { BANK_BACKUP_KEY, KEPT_PATTERNS_KEY, keepBackup, keptJson, readKeptJson, readSlotsJson, restoreBankBackup, savedSlots, slotsJson, type RestoreLink, type SlotBackup } from './bank-backup';
 import { linksOf } from './bin-links';
 import { DEFS } from './modules';
-import { addModule } from './patch';
+import { addModule, newPatch } from './patch';
+import { addPolyGroups } from './test-poly';
 import { planImport } from './migrate';
 import { encodePatch } from './patchbin';
 import { encodePayload, fnv, FNV0 } from './pattern-store';
@@ -24,7 +25,7 @@ const stored = encodePatch(kit, true, 0, 0, 'assume');
 const links = linksOf(stored);
 const payloads = links.map(([q]) => encodePayload(kit, q));
 const onlyNew: SlotBackup = { slot: 4, name: '808 KIT', binary: stored, patterns: links.map(([, id], k) => ({ id, name: `808 KIT P${k + 2}`, payload: payloads[k] })), saved: 2 };
-const inline: SlotBackup = { slot: 0, name: 'LEAD', binary: Uint8Array.from([0xa1, 65, 1, 2, 3]), saved: 1 };
+const inline: SlotBackup = { slot: 0, name: 'LEAD', binary: encodePatch(newPatch(DEFS)), saved: 1 };
 
 describe('the bank backup in this browser and in a file', () => {
   it('keeps the slots and kept copies as JSON, merged without twins', () => {
@@ -103,6 +104,20 @@ describe('Restore FM-1 bank backup', () => {
     expect(linksOf(written.get(4)!)[0][1]).toBe(100);
   });
 
+  it('checks the group limit before restoring even the first linked pattern', async () => {
+    const s = memory(), patch = structuredClone(kit);
+    addPolyGroups(patch, [1, 1, 6, 1, 1]);
+    const binary = encodePatch(patch, true, 82, 0, 'assume');
+    s.setItem(BANK_BACKUP_KEY, slotsJson([{ ...onlyNew, binary }]));
+    const { link, written, puts } = fm1(48);
+    Object.assign(link.info!, { patchFormats: { min: 31, max: 83 }, maxPatchBytes: 7680, maxCables: 512, features27: 63 });
+    expect(await restoreBankBackup(link, () => true, s)).toContain('Update the FM-1');
+    expect(puts).toEqual([]);
+    expect(written.size).toBe(0);
+    link.info!.features27 |= 64;
+    await restoreBankBackup(link, () => true, s);
+    expect(linksOf(written.get(onlyNew.slot)!)[0][1]).toBe(30);
+  });
   it('checks note pools before restoring linked patterns even without mixer metadata', async () => {
     const s = memory(), patch = structuredClone(kit);
     for (let i = 0; i < 3; i++) addModule(patch, DEFS.arp, 0, i * 100);

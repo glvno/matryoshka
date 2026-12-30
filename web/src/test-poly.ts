@@ -2,9 +2,9 @@
 // Test helper: a patch made polyphonic the way an old patch with `voices` is converted (poly.ts migrateVoicing, then
 // migrateParts): the modules that hear the Main module's pitch / gate / vel go into a poly assembly, fed by a Voice
 // allocator (Main's keys in).
-import { fixAssemblies } from './assembly';
+import { fixAssemblies, makeAssembly } from './assembly';
 import { DEFS } from './modules';
-import { addModule, validatePatch, type ModuleInst, type Patch, type PolyCfg } from './patch';
+import { addModule, connect, validatePatch, type ModuleInst, type Patch, type PolyCfg } from './patch';
 import { allocatorOf } from './poly';
 
 export function withParts(p: Patch, parts: number, cfg: Partial<PolyCfg> = {}): Patch {
@@ -41,4 +41,16 @@ export function addAlloc(p: Patch, cfg: Partial<PolyCfg> = {}): ModuleInst {
   if (cfg.steal === false) a.params.steal = 0;
   p.cables.push({ from: { module: main.id, port: 'keys' }, to: { module: a.id, port: 'keys' } });
   return a;
+}
+
+/** Independent Voicings driving audible oscillators, so compilation keeps every group. */
+export function addPolyGroups(p: Patch, counts: number[]): void {
+  const out = p.modules.find(m => m.type === 'output')!;
+  for (const parts of counts) {
+    const alloc = addAlloc(p, { parts });
+    const osc = addModule(p, DEFS.osc, 300, alloc.id * 300);
+    connect(p, DEFS, { module: alloc.id, port: 'pitch' }, { module: osc.id, port: 'pitch' });
+    connect(p, DEFS, { module: osc.id, port: 'out' }, { module: out.id, port: 'l' });
+    makeAssembly(p, [alloc.id, osc.id], `v${alloc.id}`).poly = {};
+  }
 }

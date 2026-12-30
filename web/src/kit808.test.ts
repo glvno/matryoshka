@@ -10,6 +10,7 @@ import { deviceBudget, encodePatch, rangeList } from './patchbin';
 import { cpuEstimate, CPU_VOICE_TOP } from './cpu';
 import { levelRows } from './levels';
 import { factoryPresets } from './factory-presets';
+import { compactFactory } from './factory-instrument';
 import { PRESET_MIGRATIONS, migrateValues } from './preset-migrate';
 import { structureOf } from './structure';
 import { readLineage } from '../scripts/lineage-lib';
@@ -76,7 +77,7 @@ describe('808 Kit (the FM-1 version: the whole TR-808, D-1053)', () => {
   it('its macro ranges reach the FM-1: in the patch and in presets.h (#367)', () => {
     const p = kit();
     expect(rangeList(p).length).toBeGreaterThan(0);
-    const bin = encodePatch(p);
+    const bin = encodePatch(compactFactory(p));
     expect(bin[6] & 2).toBe(2);   // (the macro ranges section's flag)
     const h = readFileSync(new URL('../../firmware/src/presets.h', import.meta.url), 'utf8');
     const shipped = presetsHPatches(h).map((p) => p.bytes);
