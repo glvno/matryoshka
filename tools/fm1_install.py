@@ -11,7 +11,7 @@ the FM-1 restarts and the installed identity is checked.
 
   fm1_install.py [PACKAGE.fwsc] [--controls legacy|new|modern146] [--port NAME] [--yes] [--force] [--no-factory]
                                       (a Matryoshka package: then its screen font, NAME-font.bin or matryoshka-font.bin
-                                      beside it or web/public/firmware/matryoshka-font.bin, into the FM-1's font area,
+                                      beside it or a matching font in web/public/firmware or firmware/src, into the FM-1's font area,
                                       #602: always, and refused before anything is written when the package's NAME.json
                                       names another font; then the factory content of its image, the factory region
                                       image its NAME.json names (beside it, else in web/public/firmware), into the FM-1's
@@ -1204,10 +1204,8 @@ def install_factory(a, out):
     print(m1_link.factory_info_text(info), file=out)
 
 
-FONT_BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "public", "firmware",
-                        "matryoshka-font.bin")         # this checkout's screen font (tools/gen_font.py, #602)
-
-
+FONT_BIN = os.path.join(BUNDLE, "matryoshka-font.bin")
+CLASSIC_FONT_BIN = os.path.join(BUNDLE, "matryoshka-font-1.46.1.bin")  # ten sectors, before the larger firmware
 EXTENDED_FONT_BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "src", "font_area.bin")
 FONT_RUNS = bytes.fromhex("d000 d100 d200 fc00 fd00 fe00")
 FONT_MAPS = {6: FONT_RUNS, 10: bytes.fromhex("9300 9400 9500 9600") + FONT_RUNS}
@@ -1231,7 +1229,7 @@ def package_font(path, meta, sectors):
     says after the install whether it is the one it needs"""
     stem = os.path.splitext(path)[0]
     want = meta.get("font")
-    fallback = EXTENDED_FONT_BIN if sectors == 6 else FONT_BIN
+    fallback = (FONT_BIN, EXTENDED_FONT_BIN) if sectors == 6 else (CLASSIC_FONT_BIN,)
     # the release sidecar names the id as hex ("528f1926"), the web bundle's matryoshka.json as a number
     if want is None:
         want_id = None
@@ -1245,7 +1243,7 @@ def package_font(path, meta, sectors):
     folder, name = os.path.split(stem)
     shared = re.sub(r"^matryoshka-(legacy|modern146)(?=-|$)", "matryoshka", name)
     for p in dict.fromkeys((stem + "-font.bin", os.path.join(folder, shared + "-font.bin"),
-                            os.path.join(folder, "matryoshka-font.bin"), fallback)):
+                            os.path.join(folder, "matryoshka-font.bin"), *fallback)):
         try:
             with open(p, "rb") as f:
                 img = f.read()

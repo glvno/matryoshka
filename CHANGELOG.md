@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.47.0 — 2026-12-30
+
 ### Tracks on the FM-1
 
 - **Choose your controls when installing.** Leave both boxes unticked for the MODERN shortcuts below. **MODERN with 1.46.1 shortcuts** puts the new track controls on GLO and keeps ENV for patches and the palette, SEL for solos on TRACKS and drum grids, and PLAY for choosing songs and cueing entries. **Use legacy controls layout** keeps LEGACY. See [installation and shortcuts](README.md#install-on-the-fm-1).

@@ -128,15 +128,9 @@ class Packages(unittest.TestCase):
         self.assertEqual(target, "open")
 
 
-class ExtendedPackages(unittest.TestCase):
-    def setUp(self):
-        self.d = tempfile.TemporaryDirectory()
-        self.addCleanup(self.d.cleanup)
-        self.stem = os.path.join(self.d.name, "matryoshka")
-        self.pkg = self.stem + ".fwsc"
-        self.product = "FM-1_7000000"
-        with open(fi.EXTENDED_FONT_BIN, "rb") as f:
-            self.font = f.read()
+class PackageFixture:
+    def __init__(self, path, product, font):
+        self.pkg, self.product, self.font = path, product, font
 
     def make(self, size=0x97000, marker=b"FELUCCA-LOADER-1:97000", record=False):
         # Construct the directory independently: the production packer won't emit unsafe combinations.
@@ -166,6 +160,23 @@ class ExtendedPackages(unittest.TestCase):
         return dict(product=self.product, font=fi.font_image_id(self.font), patchBytes=7680,
                     sha256=hashlib.sha256(raw).hexdigest(), size=len(raw))
 
+
+def classic_package(path, product="FM-1_7014601"):
+    with open(fi.CLASSIC_FONT_BIN, "rb") as f:
+        return PackageFixture(path, product, f.read()).make(0x93000, fi.LOADER_MARK)
+
+
+class ExtendedPackages(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.stem = os.path.join(self.d.name, "matryoshka")
+        self.pkg = self.stem + ".fwsc"
+        self.product = "FM-1_7000000"
+        with open(fi.EXTENDED_FONT_BIN, "rb") as f:
+            self.font = f.read()
+        self.make = PackageFixture(self.pkg, self.product, self.font).make
+
     def sidecar(self, meta):
         with open(self.stem + ".json", "w") as f:
             json.dump(meta, f)
@@ -175,13 +186,30 @@ class ExtendedPackages(unittest.TestCase):
         product, image, target, wide, extended, font = fi.load_package(self.pkg, False)
         self.assertEqual((product, target, wide, extended, font[1][5]), (self.product, None, True, True, 6))
         self.assertEqual(font[1], self.font)
-        self.assertEqual(fi.load_package(OURS, False)[5][1][5], 10)
+        self.assertEqual(fi.load_package(OURS, False)[5][1][5], 6)
+        meta = classic_package(self.pkg)
+        for side in (meta, {}):
+            self.sidecar(side)
+            if not side:
+                shutil.copy(fi.FONT_BIN, self.stem + "-font.bin")   # adjacent, but the wrong layout
+            _, _, _, _, extended, font = fi.load_package(self.pkg, False)
+            self.assertEqual((extended, font[0], font[1][5]), (False, fi.CLASSIC_FONT_BIN, 10))
+            self.assertEqual(fi.font_image_id(font[1]), 0xba34eb8c)
+
+    def test_nearest_matching_font_wins(self):
+        pkg = self.stem + "-modern146-1.46.1.fwsc"
+        meta = classic_package(pkg)
+        for near in (self.stem + "-font.bin", self.stem + "-1.46.1-font.bin", pkg[:-5] + "-font.bin"):
+            shutil.copy(fi.CLASSIC_FONT_BIN, near)
+            self.assertEqual(fi.package_font(pkg, meta, 10)[0], near)
+        shutil.copy(fi.FONT_BIN, near)
+        self.assertEqual(fi.package_font(pkg, meta, 10)[0], self.stem + "-1.46.1-font.bin")
 
     def test_larger_requires_matching_sidecar_and_font_even_with_force(self):
         meta = self.make()
         with self.assertRaises(fi.InstallError):
             fi.load_package(self.pkg, True)
-        with open(fi.FONT_BIN, "rb") as f:
+        with open(fi.CLASSIC_FONT_BIN, "rb") as f:
             old = f.read()
         with open(self.stem + "-font.bin", "wb") as f:
             f.write(old)
@@ -593,9 +621,7 @@ class Bank(unittest.TestCase):
     def test_stale_sidecar_does_not_permit_a_downgrade(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, 'dev.fwsc')
-            shutil.copy(OURS, path)
-            with open(path, "rb") as f:
-                digest = hashlib.sha256(f.read()).hexdigest()
+            digest = classic_package(path)["sha256"]
             for checksum, wide in ((digest, True), (hashlib.sha256(b"other").hexdigest(), False)):
                 with open(os.path.join(folder, 'dev.json'), 'w') as f:
                     json.dump(dict(patchBytes=7680, sha256=checksum), f)
@@ -738,7 +764,7 @@ class Usb:
         elif bytes(pkt) == fi.editor_frame(fi.C_HELLO) and not d.get("silent"):
             version = fi.matryoshka_version(d["identity"])
             if version == "dev":
-                out.append(fi.editor_frame(fi.R_INFO, bank_info(81, 48)))
+                out.append(fi.editor_frame(fi.R_INFO, bank_info(83, 48)))
             elif version is not None:
                 out.append(fi.editor_frame(fi.R_INFO, bank_info(80, 48, version)))
         elif bytes(pkt[:5]) == b"\xF0" + fm1_usb.PREFIX + bytes([fm1_usb.C_PRESET_GET]) and not d["identity"].startswith("ota-"):
@@ -800,13 +826,7 @@ class RigFakes:
         fi.Updater.install = lambda up, dev, image, product, *a, **k: self.installed.append((up.backend.location, dev.id.text))
         self.old_read = fm1_usb.read_mark
         fm1_usb.read_mark = lambda link: self.old_read(link, tries=1, wait=0.05)
-        # the bundled package with a sidecar naming this checkout's screen font: the bundled release's own sidecar names
-        # the font it shipped with, which this checkout's differs from after a font change until the next release (D-195)
-        self.pkg = os.path.join(os.path.dirname(self.rig_file), "matryoshka.fwsc")
-        shutil.copy(OURS, self.pkg)
-        with open(fi.FONT_BIN, "rb") as f:
-            with open(os.path.join(os.path.dirname(self.rig_file), "matryoshka.json"), "w") as g:
-                json.dump({"font": f"{fi.font_image_id(f.read()):08x}"}, g)
+        self.pkg = OURS
 
     def tearDown(self):
         fi.DELAY.update(self.old)
@@ -848,6 +868,11 @@ class RigPin(RigFakes, unittest.TestCase):
         self.assertIn(fm1_usb.location_text(RIG), out)
 
     def test_no_install_without_info_even_with_force(self):
+        # A narrow package requires checking for large patches even with --force.
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.pkg = os.path.join(folder.name, "matryoshka.fwsc")
+        classic_package(self.pkg, "FM-1_7014400")
         for identity in ("FM-1_7000000", "FM-1_7014400"):
             with self.subTest(identity=identity):
                 usb = self.usb((RIG, identity, MARK))
@@ -903,7 +928,7 @@ class RigPin(RigFakes, unittest.TestCase):
         with open(os.path.join(d, "matryoshka-font.bin"), "wb") as f:
             f.write(font)
         with open(os.path.join(d, "matryoshka.json"), "w") as f:
-            json.dump({"font": fid}, f)
+            json.dump({**fi.package_meta(OURS), "font": fid}, f)
         steps = []
         usb = self.usb((OWNER, "FM-1_7011000", None), (RIG, "FM-1_7000000", MARK))
         buf = io.StringIO()
@@ -913,7 +938,7 @@ class RigPin(RigFakes, unittest.TestCase):
         self.assertEqual(code, 0, buf.getvalue())
         self.assertEqual(steps, [(f"{RIG:#010x}", os.path.join(d, "matryoshka-font.bin"), int(fid, 16))])
         with open(os.path.join(d, "matryoshka.json"), "w") as f:
-            json.dump({"font": "0badf00d"}, f)
+            json.dump({**fi.package_meta(OURS), "font": "0badf00d"}, f)
         usb = self.usb((OWNER, "FM-1_7011000", None), (RIG, "FM-1_7000000", MARK))
         buf = io.StringIO()
         code = fi.main([pkg, "--rig", "--yes"], backend=self.backend(usb), out=buf,
@@ -926,13 +951,12 @@ class RigPin(RigFakes, unittest.TestCase):
         # the release sidecar names the font as hex, the web bundle's matryoshka.json (sync-firmware.mjs) as a number
         import shutil
         import tempfile
-        with open(fi.FONT_BIN, "rb") as f:
+        with open(fi.CLASSIC_FONT_BIN, "rb") as f:
             font = f.read()
         fid = fi.font_image_id(font)
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d)
         pkg = os.path.join(d, "matryoshka.fwsc")
-        shutil.copy(OURS, pkg)
         beside = os.path.join(d, "matryoshka-font.bin")
         with open(beside, "wb") as f:
             f.write(font)
@@ -1263,6 +1287,9 @@ class ControlsImages(RigFakes, unittest.TestCase):
         with open(os.path.splitext(pkg)[0] + ".json", "w") as f:
             json.dump(side, f)
         code, out, got = self.install("FM-1_015")
+        self.assertEqual((code, got), (fi.EXIT["otherloader"], []), out)
+        self.assertIn(os.path.join(self.d, "matryoshka.fwsc"), out)
+        code, out, got = self.install("FM-1_7014601", "--controls", "new")
         self.assertEqual((code, got), (0, ["modern"]), out)
         code, out, got = self.install("FM-1_7014601", "--controls", "modern146")
         self.assertEqual((code, got), (0, ["modern146"]), out)
@@ -1290,6 +1317,7 @@ class ControlsImages(RigFakes, unittest.TestCase):
 
     def test_a_release_from_before_the_two_images_is_the_legacy_one(self):
         os.remove(os.path.join(self.d, "matryoshka-legacy.fwsc"))
+        classic_package(os.path.join(self.d, "matryoshka.fwsc"), "FM-1_7014400")
         with open(os.path.join(self.d, "matryoshka.json"), "w") as f:
             json.dump({"version": "v1.44.0"}, f)                    # (1.44.0's sidecar: no layout)
         code, out, got = self.install("FM-1_7014400")
