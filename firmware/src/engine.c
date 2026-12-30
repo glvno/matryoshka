@@ -866,6 +866,7 @@ typedef struct {
     uint8_t morph : 1;               /* this module has a B side; legacy binaries morph every module */
     uint8_t cvp : 2;                 /* parameter inputs with a cable and a matrix destination */
     uint8_t locked : 1;              /* a P-lock can set one of its parameters */
+    uint8_t special : 1;             /* all copies need the FX, disabled-input or oscillator dispatch checks */
     uint8_t bypass;                  /* 1: process() is skipped, the outputs copy the through input (DEFS[].thru) or are silent */
     uint16_t inst0 : 9, ninst : 4;   /* its instances in inst_pool[]: one per part of its poly group, else one */
     uint16_t rest : 1;               /* it rests while its VCA (ksrc) is closed (rest_build, unheard) */
@@ -1447,9 +1448,8 @@ typedef struct {
 #define SCH_CHECK 0x4000u             /* VCA rest or early Reverb */
 #define SCH_SUM 0x2000u               /* one or more inputs need mixing */
 #define SCH_FLAW 0x1000u              /* a non-neutral adjustment on this copy */
-#define SCH_SPECIAL 0x0800u           /* not an ordinary process/bypass route */
-#define SCH_MODULE(x) (((x) >> 3) & 0xFFu)
-typedef char sch_part_bits_check[ENG_MAX_PARTS <= 8 && ENG_MAX_MODULES <= 255u ? 1 : -1];   /* (it[]'s fields) */
+#define SCH_MODULE(x) (((x) >> 3) & 0x1FFu)
+typedef char sch_part_bits_check[ENG_MAX_PARTS <= 8 && ENG_MAX_MODULES <= 512u ? 1 : -1];   /* (it[]'s fields) */
 typedef char inst0_bits_check[ENG_MAX_INST <= 511u ? 1 : -1];                               /* (node_t) */
 static sched_t sch ENG_POOL;    /* the shorter sum table leaves room here instead of beside .fast_text */
 /* a granular line: the recording (Q13 like the delay) and the grains reading it (start, read phase from it Q16, rate Q16,
@@ -5164,6 +5164,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     uint32_t sw = 0;
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
+        nd->special = nd->fxrun || (nd->disabled_inputs & nd->side) || nd->type == T_OSC;
         for (k = 0; k < nd->ninst; k++) {
             inst_t *it = &inst_pool[nd->inst0 + k];
             it->sum0 = E.nsum;
@@ -18812,8 +18813,6 @@ static uint32_t render_route(uint32_t m, uint32_t v)
                     ((t == T_ADSR || t == T_ENV || t == T_ENV8) && g->env[v]) ||
                     (t == T_VCA && g->level[v] != 100u)))
         x |= SCH_FLAW;
-    if (nd->fxrun || (nd->disabled_inputs & nd->side) || t == T_OSC)
-        x |= SCH_SPECIAL;
     return x;
 }
 static __attribute__((noinline)) void apply_flaws(const node_t *nd, inst_t *it, uint32_t v)   /* (v: the part, IT_V(nd, it)) */
@@ -20370,7 +20369,7 @@ static __attribute__((noinline)) void render_item(const node_t *nd, inst_t *it, 
     ENG_PROF(2, SCH_MODULE(route), v);
     if (!ENG_WORST && !ENG_AOT && nd->reuse)
         sig_forget(nd, it);
-    if (!(route & SCH_SPECIAL) && !nd->bypass)
+    if (!nd->special && !nd->bypass)
         process(nd, it, n);
     else if (nd->fxrun) {
         m_fx(nd, it, n, nd->fxrun);
@@ -20947,7 +20946,7 @@ static void sch_lane(uint32_t l, uint32_t n)
                 inst_t *it = &inst_pool[nd->inst0 + v];
                 /* An unmodulated copy already has its effective values, including
                  * part flaws. Keep timed copies on the full instrumentation path. */
-                if (!(x & (SCH_SUM | SCH_SPECIAL)) && it->effok && !nd->bypass && !nd->locked &&
+                if (!(x & SCH_SUM) && it->effok && !nd->bypass && !nd->locked && !nd->special &&
                     !ramping(nd) && !(nd->morph && E.morph > 0) && !ENG_ITEM_TIMED()) {
                     c.nd = nd;
                     c.it = it;
