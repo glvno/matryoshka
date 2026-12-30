@@ -170,9 +170,11 @@ export function checkScenarios(h) {
     }, ms);
   }
 
-  /** GLO (LEGACY: HOME) held + PRESET: `clicks` patches on (with Live on the editor's patch stays) */
+  // Read the connected layout: a rig check need not include an install.
+  const bankButton = async modern => !modern ? 'HOME' : (await T()).layout.earlierShortcuts ? 'ENV' : 'GLO';
+  /** Bank modifier held + PRESET: `clicks` patches on (with Live on the editor's patch stays) */
   async function presetPatch(modern, clicks) {
-    const modifier = modern ? B.glo : B.home;
+    const modifier = B[(await bankButton(modern)).toLowerCase()];
     await emu.key(modifier, true);
     await emu.elapse(150);
     await emu.turn(ENC.preset, clicks);
@@ -705,7 +707,7 @@ export function checkScenarios(h) {
     // ---- 6. the store dialog and format 50 (D-959, D-297, D-461), steps 6.1..6.4
     async checkStore() {
       const modern = (await T()).layout.fm1 === 'modern';
-      const bank = modern ? 'GLO' : 'HOME';
+      const bank = await bankButton(modern);
       const p = await fixture(FIXTURES.droneStored);
       await check('6.1 store: T110 DRONE STORED (C3 a drone; format 50) opens, synced', !!p && (await notesOf()).some((n) => n.note === NOTE.C3 && n.wrap && n.len === 64));
       const heldDrone = async (tag) => {
@@ -823,7 +825,7 @@ export function checkScenarios(h) {
         await check(`6.5 old pattern: Silver Box as 1.9.1 stored it (format ${old.format}) in slot ${slot + 1}`, s?.used && s.name === old.name, JSON.stringify(s));
         await check('6.5 old pattern: Live off', await live(false));
         await emu.elapse(1000);
-        await check(`6.5 old pattern: ${modern ? 'GLO' : 'HOME'} held + PRESET to it`, await presetTo(modern, old.name, slot), (await emu.texts()).slice(0, 3).join(' | '));
+        await check(`6.5 old pattern: ${await bankButton(modern)} held + PRESET to it`, await presetTo(modern, old.name, slot), (await emu.texts()).slice(0, 3).join(' | '));
         const then = await pass('1.9.1\'s Silver Box from the bank');
         await loudCheck('6.5 old pattern: SEQ, its pattern 2, PLAY: it plays as today\'s Silver Box does (running, its loudest within 20 %, as many loud windows within a third)', then.top,
           now.p2 && then.p2 && then.run && then.top > LOUD && Math.abs(then.top - now.top) <= 0.2 * now.top && Math.abs(then.loud - now.loud) <= Math.max(3, now.loud / 3),
@@ -860,7 +862,9 @@ export function checkScenarios(h) {
         // PRESET a click at a time: the message shows once <7PH has loaded
         const at = await presetTo(modern, '<7PH', slot);
         if (modern) {
-          await check('7.1 teach: GLO held + PRESET to <7PH: no LEGACY layering hint', at && !(await emu.text('2 SOUNDS: ENV THEN SEL')));
+          const bank = await bankButton(modern);
+          const track = bank === 'ENV' ? B.glo : B.env;
+          await check(`7.1 teach: ${bank} held + PRESET to <7PH: no LEGACY layering hint`, at && !(await emu.text('2 SOUNDS: ENV THEN SEL')));
           await emu.elapse(2200);
           await emu.key(B.rec, true);
           await emu.elapse(800);
@@ -869,10 +873,10 @@ export function checkScenarios(h) {
           await emu.elapse(300);
           await emu.tap(B.seq, 120);
           // STEPS remembers its track. Put DRUMS in view, then use REC's black keys to add PATTERN.
-          await emu.key(B.env, true);
+          await emu.key(track, true);
           await emu.elapse(150);
           await emu.tap(BLACK[0]);
-          await emu.key(B.env, false);
+          await emu.key(track, false);
           await check('7.2 teach: STEPS marks DRUMS armed', await emu.waitFor(async () =>
             (await emu.texts()).some((s) => s.startsWith('DRUMS ARMED')), 2000));
           await emu.key(B.rec, true);
@@ -918,7 +922,7 @@ export function checkScenarios(h) {
           return k1 && texts.find((t) => t.y > k1.y && t.x < 60 && /^\d+$/.test(t.s))?.s;
         };
         if (modern) {
-          // GLO alone shows the palette. ALGO left opens its TEMPO bar without changing a setting.
+          // ALGO left opens GLO's TEMPO bar without changing a setting.
           await emu.turn(ENC.algo, -1);
           await emu.elapse(300);
         }

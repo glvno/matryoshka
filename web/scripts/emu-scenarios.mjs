@@ -152,8 +152,8 @@ const PORT_NAME = `FM-1 (emu ${process.pid})`;
  *  on every device page, a kit's too */
 const FOOT_HELP = 'HELP:';
 const B = { octDown: 0, octUp: 1, fx: 2, scl: 3, env: 4, lfo: 5, edit: 6, glo: 7, home: 8, save: 9, arp: 10, seq: 11, play: 12, rec: 13 };
-const modern146 = opt('--controls') === 'modern146' || basename(given ?? '').startsWith('matryoshka-modern146');
-const trackButton = modern146 ? B.glo : B.env;
+let modern146 = opt('--controls') === 'modern146' || basename(given ?? '').startsWith('matryoshka-modern146');
+const patchButtonName = button => button === B.glo ? 'GLO' : button === B.env ? 'ENV' : 'HOME';
 const C4 = 14 + 7;
 const BLACK = [15, 17, 19, 22, 24, 27, 29, 31];   // F#3 .. A#4's black keys: a drum grid's rows 1..8
 const WHITE = [14, 16, 18, 20, 21, 23, 25, 26, 28, 30, 32, 33, 35, 37, 38, 40];   // F3 .. G5's white keys: steps 1..16 on the grid
@@ -735,6 +735,7 @@ async function main() {
       if (installedGate && (pair.info?.layout !== (opt('--controls') === 'legacy' ? 'classic' : 'modern')
           || !!pair.info?.modern146 !== modern146))
         throw new Error(`installed image mismatch: INFO reports ${pair.info?.layout ?? 'no layout'}`);
+      modern146 = !!pair.info?.modern146;
       console.log(`rig: ${fm1Label(pair)};${s.pairs.length - 1} other FM-1${s.pairs.length === 2 ? '' : 's'} left alone`);
       masterMatters = !((pair.info?.features ?? 0) & 1024);   // (protocol.ts FEATURE_PEAK_PRE)
       await context.addInitScript(FILTER_MIDI, { ids: [pair.inId, pair.outId], except: '/__rig' });
@@ -853,6 +854,7 @@ async function main() {
       await emu.tap(await deviceKey(focusName));
     });
   }
+  const trackButton = modern146 ? B.glo : B.env;
   const patchButton = async () => (await T()).layout.fm1 === 'modern' ? (modern146 ? B.env : B.glo) : B.home;
   async function paletteKey(key, ms = 80) {
     await seqWith(await patchButton(), () => emu.tap(key, ms));
@@ -931,7 +933,7 @@ async function main() {
     const { layout, syncAsk } = asked;
     const expected = layout.fm1 ?? 'classic';
     await check('connect: Controls and help follow the identified FM-1',
-      layout.chosen === expected && layout.help === expected && (REAL || layout.earlierShortcuts === modern146), JSON.stringify(layout));
+      layout.chosen === expected && layout.help === expected && layout.earlierShortcuts === modern146, JSON.stringify(layout));
     if (sync && syncAsk) {
       await page.click('#sync-ask button[value="sync"]');
       await until(async () => (await T()).live, 4000);
@@ -4063,7 +4065,7 @@ async function main() {
         await check('inv keys: Live off', await live(false));
         await emu.elapse(1000);
         let at = await presetTo(slot);
-        await check(`inv keys: ${patches === B.glo ? 'GLO' : 'HOME'} + PRESET to it`, at.ok, `slots ${at.seen.join(' ')}`);
+        await check(`inv keys: ${patchButtonName(patches)} + PRESET to it`, at.ok, `slots ${at.seen.join(' ')}`);
         let harm = await emu.text('HARMONIZER');
         for (let i = 0; i < 12 && !harm; i++) {
           await emu.turn(ENC.select, 1);
@@ -5786,7 +5788,7 @@ async function main() {
       try {
         await check('fm1 save: Live off', await live(false));
         let at = await presetTo(slot);
-        await check(`fm1 save: ${patches === B.glo ? 'GLO' : 'HOME'} + PRESET to 8 LIRE`, at.ok, `slots ${at.seen.join(' ')}`);
+        await check(`fm1 save: ${patchButtonName(patches)} + PRESET to 8 LIRE`, at.ok, `slots ${at.seen.join(' ')}`);
         await emu.elapse(1500);
         const was = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
         // (the screen's texts, TEST_SCREEN: a lone '*' matched in the LCD's pixels finds one in other drawings)
@@ -5829,22 +5831,30 @@ async function main() {
     // again (the factory drawer), PRESET left loads it: the FM-1 rebuilds the drawer and says DRAWER_NOW, and the editor's
     // card rebuilds its drawer the same way. The FM-1 keeps answering, and a load with the transport running still plays
     async drawerRebuild() {
-      const NAME = 'ZZ DRAWER';   // (sorts after any user preset: PRESET left from Init loads it)
+      // MODERN cannot project the factory rack onto a shorter drawer under Live. Use adjacent user
+      // presets with explicit DRAWER sections so both running switches can be mirrored by DRAWER_NOW.
+      const NAME = 'ZZ DRAWER', OTHER = 'ZZ TWO';
       const drawerNow = () => page.evaluate(() => window.__m1test.drawerNow('Hera 6'));
+      const running = async () => { const x = await T(); return x.playing || x.deviceRunning; };
+      const switched = async (preset) => emu.waitFor(async () => (await drawerNow())?.structure === preset.structure, 4000);
+      const variant = (name, keep, drop = false) => page.evaluate(([n, k, d]) => window.__m1test.drawerPresetOnFm1('Hera 6', '', n, k, d), [name, keep, drop]);
       await check('drawer rebuild: Hera 6 opens, synced', await openSynced('Hera 6'));
       await emu.elapse(300);
       const factory = await drawerNow();
       await check('drawer rebuild: Hera 6\'s card has an FX drawer of two effects or more', (factory?.effects.length ?? 0) >= 2, JSON.stringify(factory));
       try {
         await page.evaluate(() => window.__sent.splice(0));
-        const r = await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1), NAME);
+        const r = await variant(NAME, 1);
         const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
         await check('drawer rebuild: the variant (its first effect only) goes as PRESET_PUT2 and reads back whole with a DRAWER of 1',
           !!r && r.values > 0 && r.drawer === 1 && sent.includes(0x04), `${JSON.stringify(r)}; sent ${sent.map((c) => c.toString(16)).join(' ')}`);
         if (!r) return;
+        const other = await variant(OTHER, 2);
+        await check('drawer rebuild: the second preset reads back with two effects', !!other && other.values > 0 && other.drawer === 2, JSON.stringify(other));
+        if (!other) return;
         await check('drawer rebuild: Hera 6 opens again, on its factory drawer', await openSynced('Hera 6')
           && (await drawerNow())?.structure !== r.structure, JSON.stringify(await drawerNow()));
-        await emu.turn(ENC.preset, -1);
+        await emu.turn(ENC.preset, -2);   // Init wraps left past ZZ TWO to ZZ DRAWER
         await check('drawer rebuild: PRESET left loads it on the FM-1', await emu.waitText(`PRESET ${NAME}`, 2000));
         const now = await until(async () => { const x = await drawerNow(); return x?.structure === r.structure ? x : null; }, 5000);
         await check('drawer rebuild: DRAWER_NOW: the editor\'s Hera 6 drawer holds the variant\'s effects',
@@ -5856,11 +5866,14 @@ async function main() {
         await loudCheck('drawer rebuild: the rebuilt Hera 6 plays from a key', p0, p0 > 0, `peak ${p0}`);
         // (with the transport running: another preset, then the variant again; it fades back in and plays)
         await emu.tap(B.play);
-        await check('drawer rebuild: PLAY starts the transport', !!(await until(async () => { const x = await T(); return x.playing || x.deviceRunning ? x : null; }, 3000)));
+        await check('drawer rebuild: PLAY starts the transport', !!(await until(running, 3000)));
+        // The toast names the queued preset immediately. Wait for the bar-line commit before turning back.
         await emu.turn(ENC.preset, 1);
-        await emu.elapse(600);
+        await check('drawer rebuild: PRESET right selects the second preset', await emu.waitText(`PRESET ${OTHER}`, 2000));
+        await check('drawer rebuild: DRAWER_NOW confirms two effects while the transport runs', await switched(other) && await running(), JSON.stringify(await drawerNow()));
         await emu.turn(ENC.preset, -1);
         await check('drawer rebuild: PRESET left loads it again while the transport runs', await emu.waitText(`PRESET ${NAME}`, 2000));
+        await check('drawer rebuild: DRAWER_NOW confirms the original variant while the transport runs', await switched(r) && await running(), JSON.stringify(await drawerNow()));
         await emu.elapse(400);
         const p1 = await emu.notePeak();
         await loudCheck('drawer rebuild: it plays after the switch (faded back in)', p1, p1 > 0, `peak ${p1}`);
@@ -5868,7 +5881,8 @@ async function main() {
         await emu.tap(B.play);
         await until(async () => { const x = await T(); return !x.playing && !x.deviceRunning ? x : null; }, 3000);
       } finally {
-        await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, true), NAME).catch(() => {});
+        await variant(OTHER, 2, true).catch(() => {});
+        await variant(NAME, 1, true).catch(() => {});
         await openSynced('Hera 6');
       }
     },
