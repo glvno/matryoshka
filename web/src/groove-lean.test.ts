@@ -64,16 +64,16 @@ describe('a groovebox leaner than its instruments', () => {
     wire(p, { id: scale }, 'out', add(p, 'osc'), 'pitch');
     expect(foldScales(p)).toBe(0);
   });
-  it('keeps every factory patch it folds valid and sounding the same, and no Scale moves into the voices', () => {
+  it('folds more than five Scales across the factory patches', () => {
     let folded = 0;
-    for (const [name, make] of Object.entries(FM1_PRESETS)) {
-      const p = make(), before = play(p, [45, 57, 64]);
-      const n = foldScales(p);
-      folded += n;
-      if (!n) continue;
-      expect(() => validatePatch(structuredClone(p), DEFS)).not.toThrow();
-      expect(apart(play(p, [45, 57, 64]), before), name).toBeLessThan(1e-4);
-    }
+    for (const make of Object.values(FM1_PRESETS)) folded += foldScales(make());
     expect(folded).toBeGreaterThan(5);
-  }, 60_000);
+  });
+  it.each(Object.entries(FM1_PRESETS))('keeps %s valid and sounding the same after folding', (_name, make) => {
+    const original = make(), folded = structuredClone(original);
+    if (!foldScales(folded)) return;
+    expect(() => validatePatch(structuredClone(folded), DEFS)).not.toThrow();
+    const notes = [45, 57, 64];
+    expect(apart(play(folded, notes), play(original, notes))).toBeLessThan(1e-4);
+  });
 });
