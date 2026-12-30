@@ -275,7 +275,7 @@ static int ps_find(uint32_t structure, const char *name)
  * newest of each (structure, name) lives, older copies are killed */
 static void ps_scan(void)
 {
-    static uint32_t tseq[PS_SLOTS] ENG_POOL;        /* a candidate further slot's sequence number */
+    static uint8_t tseq[PS_SLOTS] ENG_POOL;         /* quick reject only: ps_tail_of checks all 32 bits on flash */
     uint32_t wipe = 0;                              /* a FACTORY RESET cut short: its marker's number */
     uint8_t claimed[PS_SLOTS];
     ps_hdr_t h, o;
@@ -298,7 +298,7 @@ static void ps_scan(void)
             ps_state[i] = PS_LIVE;                  /* (a candidate: checked below, once further slots are known) */
         else if (h.magic == PS_TAILM || h.magic == PS_TAIL2) {
             ps_state[i] = PS_TAIL;
-            tseq[i] = h.seq;
+            tseq[i] = (uint8_t)h.seq;
             if (h.seq >= ps_seq)                    /* (an orphan's number is never taken again) */
                 ps_seq = h.seq + 1u;
         } else
@@ -319,7 +319,7 @@ static void ps_scan(void)
         if (!st_read(ps_addr(i), &h, sizeof h) && ps_head_ok(&h))
             for (ns = ps_slots_for(h.nvals), k = 1; k < ns; k++) {
                 for (j = 0; j < PS_SLOTS; j++)
-                    if (ps_state[j] == PS_TAIL && !claimed[j] && tseq[j] == h.seq && ps_tail_of(j, &h, k))
+                    if (ps_state[j] == PS_TAIL && !claimed[j] && tseq[j] == (uint8_t)h.seq && ps_tail_of(j, &h, k))
                         break;
                 if (j == PS_SLOTS)
                     break;

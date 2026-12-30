@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { bufferAllocation, type BufferAllocation } from './signal-buffers';
-import { MAX_CABLES, MAX_PATCH_BYTES, PATCH_HALF } from './patch-limits';
+import { COPIES_1_45, MAX_CABLES, MAX_PATCH_BYTES, NMOD9_ARM_WORDS, PATCH_HALF } from './patch-limits';
 import { FEATURE_PATTERN_ORIGINS, PatternOrigins, type OriginUpdate } from './pattern-origin';
 // The FM-1 as a Web MIDI SysEx peer: patch upload, store, live parameters (wire format: protocol.ts).
 import { DEFS } from './modules';
-import { safeValue, type Patch, type Range } from './patch';
+import { ARM_WORDS, MAX_MODULES, safeValue, type Patch, type Range } from './patch';
 import { patternName, READ_ONLY_ID, type SongEntry, type StepNote } from './track';
-import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_CABLE16, LEGACY_CABLES, PACKED, setPatchCapacity, withPatchCapacity, FORMAT_MOTION, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, usesMotion, usesMultitrack, VERSION, type BudgetStore, type LinkStore } from './patchbin';
+import { DEVICE, deviceBudget, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_CABLE16, LEGACY_CABLES, PACKED, setPatchCapacity, withPatchCapacity, FORMAT_MOTION, FORMAT_RACK, layout, mapRecord, overText, patternOneSpills, stereoIn, toQ16, usesMotion, usesMultitrack, VERSION, type BudgetStore, type LinkStore } from './patchbin';
 import { FNV0, fnv, PAYLOAD_MAX, PAYLOAD_MOTION, storePlan, withLinks } from './pattern-store';
-import { deviceView } from './poly';
+import { deviceView, type DeviceGroup } from './poly';
 import type { HostMsg } from './worklet';
 import { isEmulatorPort } from './input';
 import { hasMultitrack, hasVoicePool, paramNowValue, TRACK_LEVEL_PARAM, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS } from './protocol';
-import { missingSlotFeature, needsNotePools, voiceError } from './bin-links';
+import { copyError, missingSlotFeature, needsNotePools, voiceError } from './bin-links';
 import { bluetoothOnly, isBluetoothPort } from './flasher/fm1ota.js';
 
 /** a module's index on the FM-1: its place in the patch's device form (poly.ts deviceView: editor-only modules such as
@@ -35,7 +35,7 @@ import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFr
 import { FEATURE26_PRESET_SMOOTH, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
 import type { DrawerPickPlan } from './preset-live';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
-import { STATUS_BANK_FULL, STATUS_SWITCH_WAITS, SWITCH_WAITS, hasCompactPorts, hasNotePools, widePatches } from './protocol';
+import { STATUS_BANK_FULL, STATUS_SWITCH_WAITS, SWITCH_WAITS, hasCompactPorts, hasNotePools, moduleCapacity, widePatches } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
 import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_MAC_OLD, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
@@ -115,8 +115,8 @@ export const transportOf = (data: ArrayLike<number> | null | undefined): boolean
 /** Last legacy format capability bit: firmware with bit 15 reads formats 31..39. New firmware reports the range
  *  directly in INFO, so later format changes need no additional feature bits. Keep this bit for older editors. */
 export const FEATURE_SYNC = 32768;
-/** The smaller budget excludes every patch that needs the new cable indices, so its writer still tops out at 82. */
-const syncFormat = (info: Info): number => widePatches(info) ? VERSION : PACKED;
+/** Match the highest format the negotiated budget can produce, not the latest writer unconditionally. */
+const syncFormat = (info: Info): number => moduleCapacity(info) > MAX_MODULES ? VERSION : widePatches(info) ? FORMAT_CABLE16 : PACKED;
 /** the FM-1 can play the editor's patches (an FM-1 not heard from yet is not held back) */
 export const syncsWith = (info: Info | null): boolean => {
   if (!info) return true;
@@ -153,6 +153,17 @@ export class MultitrackRefused extends PatchRefused {
 /** Check before writing even the first linked pattern. With no peer the editor can still encode its own patch. */
 function checkMultitrack(info: Info | null, patch: Patch): void {
   if (info && !hasMultitrack(info) && usesMultitrack(patch)) throw new MultitrackRefused();
+}
+/** Count the compiled form before a pattern store write or a STORE, including copies in byte-sized patches. */
+function checkModules(info: Info | null, patch: Patch, groups: readonly DeviceGroup[]): void {
+  const modules = patch.modules.length, limit = moduleCapacity(info);
+  if (modules > limit) throw new PatchRefused(`This patch has ${modules} modules. This FM-1 takes up to ${limit}.`);
+  let copies = modules;
+  for (const g of groups) copies += (g.cfg.parts - 1) * g.modules.size;
+  if (copies + modules <= COPIES_1_45) return;
+  for (const m of patch.modules) if (stereoIn(m, groups)) copies++;
+  const error = copyError(info, copies);
+  if (error) throw new PatchRefused(error);
 }
 /** The remedy for an incompatible peer: a writer below the readable range needs a newer editor. */
 export const syncUpdateNotice = (info: Info | null): { message: string; label: string; target: 'editor' | 'firmware' } =>
@@ -280,7 +291,7 @@ export type DeviceEvent =
    *  firmware with FEATURE25_ROW_MUTE */
   | { kind: 'mute'; module: number; on: boolean; rows?: number[] }
   /** the armed set after it changed on the FM-1 (ARMS_NOW, #191): a mask over the module indices of the patch it plays,
-   *  ARM_WORDS words (#721) */
+   *  eight words or ten for format 84 */
   | { kind: 'arms'; words: number[] }
   | { kind: 'param'; module: number; param: number; value: number }
   | { kind: 'focus'; device: number; page: number }
@@ -435,7 +446,10 @@ export class DeviceLink {
   private selected = false;
   private get packed(): boolean { return !this.info || (this.info.patchFormats?.max ?? 0) >= PACKED; }
   withCapacity<T>(read: () => T): T {
-    return withPatchCapacity(widePatches(this.info), read, this.packed, hasCompactPorts(this.info), hasNotePools(this.info), !this.info || hasVoicePool(this.info));
+    return withPatchCapacity(widePatches(this.info), read, this.packed, hasCompactPorts(this.info), hasNotePools(this.info), !this.info || hasVoicePool(this.info), moduleCapacity(this.info));
+  }
+  private applyCapacity(): void {
+    setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info), hasVoicePool(this.info), moduleCapacity(this.info));
   }
   /** asks the user which FM-1 to link when several answered and none is remembered (main.ts's chooser): the index chosen,
    *  or null for none. Without it Connect links none of them. `first`: the one to offer first */
@@ -529,7 +543,7 @@ export class DeviceLink {
     }
     this.identity = ids[pick] ?? await this.identify(0, 1);
     this.selected = true;
-    setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info), hasVoicePool(this.info));
+    this.applyCapacity();
     if (this.hasPads) this.post(padsReadFrame());   // (the FM-1 does not send its map after HELLO: read it; a 'pads' event)
     return info;
   }
@@ -614,6 +628,9 @@ export class DeviceLink {
         const name = String.fromCharCode(...p.payload.slice(1, 21).filter((c) => c)).trim();
         return this.onEvent({ kind: 'slot', slot: p.payload[0], name });
       }
+      // Format 84 does not extend any of the byte-addressed edit reports.
+      if (p && p.payload[0] >= MAX_MODULES && (p.cmd === CMD.paramNow || p.cmd === CMD.muteNow ||
+          p.cmd === CMD.trackNow || p.cmd === CMD.locksNow || p.cmd === VOICE.now)) return;
       const t = p?.cmd === CMD.trackNow ? parseTrack(p.payload) : null;
       if (t) {   // (a pattern past TRACK_FRAME_WORDS comes in frames: each after the first adds to the one before, #1292)
         const was = this.trackPart, notes = t.more && was?.module === t.module && was.pat === t.pat ? [...was.notes, ...t.notes] : t.notes;
@@ -623,7 +640,7 @@ export class DeviceLink {
       const vn = p?.cmd === VOICE.now ? parseVoiceNow(p.payload) : null;
       if (vn) return this.onEvent({ kind: 'voice', ...vn });
       const lk = p?.cmd === CMD.locksNow ? parseLocksNow(p.payload) : null;
-      if (lk) return this.onEvent({ kind: 'locks', ...lk });
+      if (lk && !lk.locks.some(l => l.module >= MAX_MODULES)) return this.onEvent({ kind: 'locks', ...lk });
       const pn = p?.cmd === CMD.patternNow ? parsePatternNow(p.payload) : null;
       if (pn) return this.onEvent({ kind: 'pattern', ...pn });
       const sn = p?.cmd === CMD.songNow ? parseSongNow(p.payload) : null;
@@ -643,7 +660,7 @@ export class DeviceLink {
         return this.onEvent({ kind: 'param', module, param, value: paramNowValue(param, a | b << 8 | c << 16 | d << 24) });
       }
       const mn = p?.cmd === MAP_CMD.mapNow ? parseMapNow(p.payload) : null;
-      if (mn) return this.onEvent({ kind: 'maps', ...mn });
+      if (mn && !mn.maps.some(m => m.module >= MAX_MODULES)) return this.onEvent({ kind: 'maps', ...mn });
       const pd = p?.cmd === PADS_CMD.padsNow ? parsePadsNow(p.payload) : null;
       if (pd) return this.onEvent({ kind: 'pads', ...pd });
       if (p?.cmd === PALETTE.now) {
@@ -684,7 +701,7 @@ export class DeviceLink {
       if (entry && this.collecting) return this.collecting(entry);
       if (p?.cmd === CMD.info) {
         this.info = parseInfo(p);
-        if (this.selected && this.info) setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info), hasVoicePool(this.info));
+        if (this.selected && this.info) this.applyCapacity();
       }
       if (p && this.waiter?.match(p)) {
         if (p.cmd === CMD.ack && p.payload[0] === CMD.commit && p.payload[2] === 0) this.origins.resume();
@@ -854,9 +871,15 @@ export class DeviceLink {
     if ((this.info?.patchFormats?.max ?? 0) < FORMAT_MOTION && usesMotion(patch)) throw new Error(UPDATE_TO_SYNC);
     const projected = this.withCapacity(() => layout(patch, undefined, 0, this.budgetStore));
     this.checkCapacity(projected.need, projected.p.cables.length, projected.v);
+    checkModules(this.info, projected.p, projected.groups);
     const error = voiceError(this.info, projected.groups.length, i => projected.groups[i].cfg.parts);
     if (error) throw new PatchRefused(error);
     if (!hasNotePools(this.info) && needsNotePools(projected.p.modules, m => m.type)) throw new PatchRefused(UPDATE_FOR_NOTE_POOLS);
+    if (projected.p.modules.length > MAX_MODULES) {
+      // Layout sizes the slot, but only the full budget checks high metadata references.
+      const { over } = this.withCapacity(() => deviceBudget(patch, this.bufferAllocation, this.budgetStore));
+      if (over.length) throw new PatchRefused(`Over the FM-1 budget: ${over.map(overText).join(', ')}`);
+    }
     const plan = storePlan(patch, await this.readPatterns(), name, projected.one);
     const links = { ...plan.links };
     const inline: number[] = [];
@@ -903,8 +926,9 @@ export class DeviceLink {
    *  the first four (modules 0..127, #1286) */
   arms(words: readonly number[]): void {
     if (!this.connected || !this.takesArms) return;
-    const n = (this.info!.features25 ?? 0) & FEATURE5_FORMAT_67 ? words.length : this.info!.features & FEATURE_WIDE_ARMS ? 4 : 2;
-    this.post(armsFrame(words.slice(0, n)));
+    const n = moduleCapacity(this.info) > MAX_MODULES ? NMOD9_ARM_WORDS :
+      this.info!.features25 & FEATURE5_FORMAT_67 ? ARM_WORDS : this.info!.features & FEATURE_WIDE_ARMS ? 4 : 2;
+    this.post(armsFrame(words.length > n ? words.slice(0, n) : words));
   }
 
   /** GLO > TIME > TEMPO > TEMPO, the global tempo (bpm 0: leave it) and the time signature (#1011; older firmware ignores it), to
@@ -1235,6 +1259,8 @@ export class DeviceLink {
     return this.serial(async () => {
       // A fader can move while the preceding upload is in flight. Never store the old, louder mix in its place.
       checkMultitrack(this.info, patch);
+      const view = deviceView(patch, true);
+      checkModules(this.info, view.patch, view.groups);
       await this.ackFor(storeFrame(), CMD.store, undefined, FLASH_TIMEOUT);
     });
   }
@@ -1290,19 +1316,21 @@ export class DeviceLink {
     }
   }
 
-  /** A live parameter change; the latest value per parameter is sent every 25 ms (after a multi-chunk transfer, at its end). */
-  param(patch: Patch, moduleId: number, name: string, value: number): void {
-    if (!this.connected) return;
+  /** Live edits return false when the whole patch must be sent: indices 254 and up cannot go in
+   *  a byte command. Modules compiled out of the patch need no edit. PARAM coalesces for 25 ms. */
+  param(patch: Patch, moduleId: number, name: string, value: number): boolean {
+    if (!this.connected) return false;
     const mi = deviceIndex(patch, moduleId);
-    if (mi < 0) return;
+    if (mi >= MAX_MODULES) return false;
+    if (mi < 0) return true;
     const pds = DEFS[patch.modules.find((m) => m.id === moduleId)!.type].params, pi = pds.findIndex((p) => p.name === name);
-    if (pi < 0) return;
-    this.queueParam(mi, pi, toQ16(safeValue(pds[pi], value)));
+    if (pi >= 0) this.queueParam(mi, pi, toQ16(safeValue(pds[pi], value)));
+    return true;
   }
 
   /** The FM-1 tab reports the Steps index in the device form already. */
   trackLevel(index: number, percent: number): void {
-    if (this.connected && hasMultitrack(this.info))
+    if (this.connected && hasMultitrack(this.info) && index >= 0 && index < MAX_MODULES)
       this.queueParam(index, TRACK_LEVEL_PARAM, percent);
   }
 
@@ -1316,19 +1344,23 @@ export class DeviceLink {
   }
 
   /** a live attenuverter change (input 0 = p1, 1 = p2) */
-  att(patch: Patch, moduleId: number, index: number, value: number): void {
-    if (!this.connected) return;
+  att(patch: Patch, moduleId: number, index: number, value: number): boolean {
+    if (!this.connected) return false;
     const mi = deviceIndex(patch, moduleId);
+    if (mi >= MAX_MODULES) return false;
     if (mi >= 0) this.post(attFrame(mi, index, toQ16(value)));
+    return true;
   }
 
   /** a macro range of p1 / p2 (index 0 / 1) on a parameter, or its removal */
-  range(patch: Patch, moduleId: number, index: number, name: string, range: Range | null): void {
-    if (!this.connected) return;
+  range(patch: Patch, moduleId: number, index: number, name: string, range: Range | null): boolean {
+    if (!this.connected) return false;
     const mi = deviceIndex(patch, moduleId);
-    if (mi < 0) return;
+    if (mi >= MAX_MODULES) return false;
+    if (mi < 0) return true;
     const pi = DEFS[patch.modules.find((m) => m.id === moduleId)!.type].params.findIndex((q) => q.name === name);
     if (pi >= 0) this.post(rangeFrame(mi, index, pi, range));
+    return true;
   }
 
   /** the firmware has MIDI learn (#1067, INFO feature bit 27: MAP, MAP_NOW) */
@@ -1337,10 +1369,12 @@ export class DeviceLink {
   }
 
   /** the patch's MIDI learn mappings, all of them, into the FM-1's copy (MAP; the section patchbin.ts mapRecord writes) */
-  maps(patch: Patch): void {
-    if (!this.connected || !this.hasMaps) return;
+  maps(patch: Patch): boolean {
+    if (!this.connected || !this.hasMaps) return false;
     const dev = deviceView(patch, true).patch;
+    if (dev.modules.length > MAX_MODULES && patch.midiLearn?.some(b => dev.modules.findIndex(m => m.id === b.module) >= MAX_MODULES)) return false;
     this.post(mapFrame(mapRecord(patch, dev, deviceSection(patch, dev))));
+    return true;
   }
 
   /** the firmware keeps the global pad map (INFO feature bit 29: PADS, PADS_NOW) */
@@ -1669,6 +1703,7 @@ export class DeviceLink {
   track(patch: Patch, moduleId: number, notes: readonly StepNote[] | undefined, pat = 0): void {
     if (!this.connected || !this.hasTracks) return;
     const mi = deviceIndex(patch, moduleId);
+    if (mi >= MAX_MODULES) return;
     if (mi >= 0 && this.hasPatterns) for (const f of trackFrames(mi, notes, pat)) this.post(f);
     else if (mi >= 0 && !pat) this.post(trackFrames(mi, notes)[0]);
   }
@@ -1692,14 +1727,14 @@ export class DeviceLink {
   voice(patch: Patch, moduleId: number, voice: Uint8Array): void {
     if (!this.connected || !this.hasVoice) return;
     const mi = deviceIndex(patch, moduleId);
-    if (mi >= 0) this.post(voiceFrame(mi, voice));
+    if (mi >= 0 && mi < MAX_MODULES) this.post(voiceFrame(mi, voice));
   }
 
   /** a Steps module muted / unmuted (not part of the patch) */
   mute(patch: Patch, moduleId: number, on: boolean): void {
     if (!this.connected || !this.hasSteps) return;
     const mi = deviceIndex(patch, moduleId);
-    if (mi >= 0) this.post(muteFrame(mi, on));
+    if (mi >= 0 && mi < MAX_MODULES) this.post(muteFrame(mi, on));
   }
 
   /** the firmware takes a track's row mutes in MUTE (INFO byte 25 bit 7, #1510) */
@@ -1712,7 +1747,7 @@ export class DeviceLink {
   rowMutes(patch: Patch, moduleId: number, muted: boolean, rows: readonly number[]): void {
     if (!this.connected || !this.hasSteps || !this.hasRowMute) return;
     const mi = deviceIndex(patch, moduleId);
-    if (mi >= 0) this.post(muteFrame(mi, muted, rows));
+    if (mi >= 0 && mi < MAX_MODULES) this.post(muteFrame(mi, muted, rows));
   }
 
   /** the firmware takes FOCUS and reports its knobs and pages (INFO feature bit 4) */
@@ -1814,12 +1849,12 @@ export class DeviceLink {
     for (const [id, row, v] of rows) {
       const mi = deviceIndex(patch, id), m = patch.modules.find((x) => x.id === id);
       const pi = m ? DEFS[m.type].params.findIndex((p) => p.name === row) : -1;
-      if (mi < 0 || pi < 0) return false;
+      if (mi < 0 || mi >= MAX_MODULES || pi < 0) return false;
       frames.push(paramFrame(mi, pi, toQ16(safeValue(DEFS[m!.type].params[pi], v))));
     }
     for (const [id, on] of switches) {
       const mi = deviceIndex(patch, id);
-      if (mi < 0) return false;
+      if (mi < 0 || mi >= MAX_MODULES) return false;
       frames.push(bypassFrame(mi, on));
     }
     this.post(presetLiveFrame(true, dev));
@@ -1829,10 +1864,12 @@ export class DeviceLink {
   }
 
   /** a module's bypass switch */
-  bypass(patch: Patch, moduleId: number, on: boolean): void {
-    if (!this.connected) return;
+  bypass(patch: Patch, moduleId: number, on: boolean): boolean {
+    if (!this.connected) return false;
     const mi = deviceIndex(patch, moduleId);
+    if (mi >= MAX_MODULES) return false;
     if (mi >= 0) this.post(bypassFrame(mi, on));
+    return true;
   }
 
   /** a played message sent on to the FM-1 under Live (main.ts sink.play), on the MIDI channel it came on (#1155: a Voice

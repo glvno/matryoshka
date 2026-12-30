@@ -12,7 +12,9 @@ def tokens(text, raw):
     """Least estimated cost at each halfword, working backwards. A match uses either a 19-bit halfword index in
     .text or a distance back in raw, shortest distance first. Only index prefixes that can start a match in raw."""
     starts = {raw[i:i + 4]: [] for i in range(0, len(raw) - 2, 2)}
-    for pos in range(0, len(text) - 2, 2):
+    # hits is searched backwards. Prefer the lowest flash index on ties: the range coder sees more
+    # leading zeros in the 19 address bits. RAM matches still come first, nearest first.
+    for pos in range(len(text) - 4, -1, -2):
         hits = starts.get(text[pos:pos + 4])
         if hits is not None:
             hits.append(pos)
@@ -38,11 +40,23 @@ def tokens(text, raw):
                     break
         choices.append(options)
         hits.append(~at)
+    # Estimate literal prices from the same five byte distributions as pack(): one for the high byte,
+    # four for the low byte selected by the high two bits. Round log2(total / frequency) up to whole bits.
     count = len(raw) // 2
+    high = [0] * 256
+    low = [[0] * 256 for _ in range(4)]
+    for at in range(0, len(raw), 2):
+        hi = raw[at + 1]
+        high[hi] += 1
+        low[hi >> 6][raw[at]] += 1
+    totals = [sum(row) for row in low]
     costs = [0] * (count + 1)
     plan = [(0, 1)] * count
     for i in reversed(range(count)):
-        costs[i] = 15 + costs[i + 1]                   # a literal pair, after coding
+        hi = raw[2 * i + 1]
+        tree = hi >> 6
+        costs[i] = (1 + ((count - 1) // high[hi]).bit_length()
+                    + ((totals[tree] - 1) // low[tree][raw[2 * i]]).bit_length() + costs[i + 1])
         for pos, longest in choices[i] if i < len(choices) else ():
             address = 19 if pos >= 0 else 3 + (-pos // 2).bit_length()
             for size in range(2, longest + 1):

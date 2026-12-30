@@ -8,7 +8,7 @@ static inline void mt_index_slot(unsigned slot, const uint8_t *p, unsigned len)
 {
     unsigned at = eng_records_at(p, len), tracks = 0;
     if (at) {
-        for (unsigned i = 0; i < p[2] && eng_rec_ok(p, len, at); i++) {
+        for (unsigned i = 0; i < eng_nmod(p) && eng_rec_ok(p, len, at); i++) {
             if ((p[at] & 127u) == T_STEPS && ++tracks == 2) break;
             at += eng_rec_size(p, at);
         }

@@ -32,7 +32,7 @@ import { encodePatch, FORMAT_CABLE16, mapSource, POLY_ROW, POLY_ROW_PARAMS, Q, t
 import { parseBinary, type BinGroup, type BinPatch } from './bin-parse';
 import { rtSwing, SWING_LEVELS, wordShort, wordsNotes, type Pattern, type StepLock } from './track';
 import { applyPayload, fnv, FNV0 } from './pattern-store';
-import { SHARED_TYPES } from './patch';
+import { moduleTarget, SHARED_TYPES } from './patch';
 import { ALLOC } from './poly';
 import { matchAssemblies, rebuildRack } from './assembly-match';
 import { restoreLegacyBus } from './fx-drawer';
@@ -290,9 +290,9 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
       (panel.kinds ??= {})[bt] = kind;
       if (kind === 'bypass') {
         const ids = (b.buttons!.toggles.get(bt) ?? []).map(at);
-        const asm = ids.length > 1 ? asms.find((a) => !a.poly && a.params.length && a.modules.length === ids.length && ids.every((x) => a.modules.includes(x))) : undefined;
-        if (asm) (panel.targets ??= {})[bt] = { asm: asm.id };
-        else if (ids.length) (panel.targets ??= {})[bt] = { module: ids[0] };
+        // A firmware-built track stack can switch several independent modules. Only replace
+        // this list with a card when the rebuilt card switches exactly those modules below.
+        if (ids.length) (panel.targets ??= {})[bt] = moduleTarget(ids);
       }
       if (kind === 'page') (panel.pages ??= {})[bt] = (b.buttons!.pages.get(bt) ?? []).flatMap(([d, pg]) => (devKeys[d] ? [{ device: devKeys[d], page: pg }] : []));
     });
@@ -497,11 +497,12 @@ function retargetToggles(p: Patch, b: BinPatch): void {
   if (!panel) return;
   for (const [bt, list] of b.buttons!.toggles) {
     const want = list.map((i) => i + 1).join(',');
-    if (list.length < 2) continue;
+    const original = panel.targets?.[bt];
+    if (list.length < 2 || !original) continue;
     for (const a of assembliesOf(p)) {
-      (panel.targets ??= {})[bt] = { asm: a.id };
+      panel.targets![bt] = { asm: a.id };
       if (toggleTargets(p, bt).join(',') === want) break;
-      delete panel.targets[bt];
+      panel.targets![bt] = original;
     }
   }
 }

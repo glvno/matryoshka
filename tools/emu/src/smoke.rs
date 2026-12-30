@@ -199,7 +199,9 @@ fn names_section(p: &[u8], mut at: usize) -> Option<(usize, Vec<Vec<Option<Strin
     let (mut maps, mut last) = (Vec::new(), None);
     for _ in 0..n {
         let module = *p.get(at)?;
-        if module >= p[2] || last.is_some_and(|l| module <= l) {
+        // Format 84 stores the count minus 255. Drum maps stay in the byte-addressable bank.
+        let limit = if p[1] >= 84 { 254 } else { p[2] };
+        if module >= limit || last.is_some_and(|l| module <= l) {
             return None;
         }
         last = Some(module);
@@ -2735,6 +2737,10 @@ mod tests {
             old.extend(name);
         }
         assert_eq!(drum_row_names(&old).unwrap()[7], "ROW7");
+        let mut wide = [0xA1, 84, 0, 128, 0, 0, 128, 0, 1, 253, 1, 2, b'B', b'D'];
+        assert_eq!(drum_row_names(&wide).unwrap()[0], "BD");
+        wide[9] = 254;
+        assert!(names_section(&wide, 8).is_none());
         // format 64 with macro ranges: the map names rows 2 and 8 (bits 1, 7), then one 5-byte macro range
         let slim = [0xA1, 64, 2, 0, 0, 0, 0x82, 0, 0x55, 1, 1, 0x82, 2, b'S', b'D', 2, b'C', b'B', 1, 0, 0, 0, 0, 0];
         let names = drum_row_names(&slim).unwrap();

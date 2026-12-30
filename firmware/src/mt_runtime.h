@@ -177,14 +177,11 @@ static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot
     int rc = mt_plan_build(&q);
     if (!rc) rc = mt_core(&out, &q);
     if (!rc) {
-        /* Locks follow the surviving processors, never a different synth. */
-        for (unsigned k = 0; k < 2; k++) if (q.processor[k] && q.incoming[k])
-            q.old.mm[q.processor[k] - 1] = q.add.mm[q.incoming[k] - 1];
         rc = mt_music(&out, &q);
-        for (unsigned k = 0; k < 2; k++) if (q.processor[k]) q.old.mm[q.processor[k] - 1] = 255;
+        for (unsigned k = 0; k < 2; k++) if (q.processor[k]) q.old.mm[q.processor[k] - 1] = MT_NONE;
     }
     if (!rc) rc = mt_cards(&out, &q);
-    if (!rc && q.silent && q.steps == 255) {
+    if (!rc && q.silent && q.steps == MT_NONE) {
         unsigned at = eng_rec_at(out.p, out.len, q.out_steps);
         if (!at) return -1;
         char name[TRACK_NAME_MAX + 1] = {0};

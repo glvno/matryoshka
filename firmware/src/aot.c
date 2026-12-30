@@ -617,17 +617,17 @@ static int aot_fits(const aot_tpl_t *t, const uint8_t *mem, uint8_t *loc, uint8_
                 if (g[q] == E.node[i].grp)
                     return AOT_WHY(6);
     for (c = 0; c < E.ncab; c++) {
-        uint32_t f = loc[E.from_m[c]], to = loc[E.to_m[c]], k, scaled;
+        uint32_t f = loc[CAB_FM(c)], to = loc[CAB_TM(c)], k, scaled;
         if (f == 0xFFu && to == 0xFFu)
             continue;
-        if ((f == 0xFFu && ST_NODE(&E.node[E.from_m[c]])) || (to == 0xFFu && ST_NODE(&E.node[E.to_m[c]])))
+        if ((f == 0xFFu && ST_NODE(&E.node[CAB_FM(c)])) || (to == 0xFFu && ST_NODE(&E.node[CAB_TM(c)])))
             return AOT_WHY(12);                              /* (a stereo module outside: its sides, #1141) */
         scaled = aot_scab(c);
         if (f != 0xFFu && to != 0xFFu) {                     /* one of the template's, in the template's direction */
             for (k = 0; k < t->ncab; k++)
-                if (t->cab[k].from == f && t->cab[k].fp == E.from_p[c] && t->cab[k].to == to && t->cab[k].tp == E.to_p[c] && !(seen[k >> 3] >> (k & 7u) & 1u))
+                if (t->cab[k].from == f && t->cab[k].fp == CAB_FP(c) && t->cab[k].to == to && t->cab[k].tp == CAB_INPUT(c) && !(seen[k >> 3] >> (k & 7u) & 1u))
                     break;
-            if (k == t->ncab || (pos[E.from_m[c]] < pos[E.to_m[c]]) != t->cab[k].fwd)
+            if (k == t->ncab || (pos[CAB_FM(c)] < pos[CAB_TM(c)]) != t->cab[k].fwd)
                 return AOT_WHY(7);
             if (t->cab[k].sc)
                 sc[t->cab[k].sc - 1u] = (uint16_t)scaled;
@@ -640,7 +640,7 @@ static int aot_fits(const aot_tpl_t *t, const uint8_t *mem, uint8_t *loc, uint8_
             return AOT_WHY(13);
         {                                                    /* across the edge: only at a port the template exposes */
             const uint8_t *x = f != 0xFFu ? t->xout : t->xin;
-            uint32_t m = f != 0xFFu ? f : to, pt = f != 0xFFu ? E.from_p[c] : E.to_p[c];
+            uint32_t m = f != 0xFFu ? f : to, pt = f != 0xFFu ? CAB_FP(c) : CAB_INPUT(c);
             for (; *x != 0xFFu && !(x[0] == m && x[1] == pt); x += 2)
                 ;
             if (*x == 0xFFu)
@@ -657,7 +657,7 @@ static int aot_fits(const aot_tpl_t *t, const uint8_t *mem, uint8_t *loc, uint8_
         if (E.node[m].type == T_STEPS)
             return AOT_WHY(10);
         for (c = 0; c < E.ncab; c++)
-            if ((E.from_m[c] == m && loc[E.to_m[c]] != 0xFFu) || (E.to_m[c] == m && loc[E.from_m[c]] != 0xFFu))
+            if ((CAB_FM(c) == m && loc[CAB_TM(c)] != 0xFFu) || (CAB_TM(c) == m && loc[CAB_FM(c)] != 0xFFu))
                 return AOT_WHY(11);
     }
     return 1;
@@ -669,7 +669,7 @@ static void aot_bind(const uint8_t *p, uint32_t len, uint32_t lines)
     uint32_t at, cnt, d, i, k, off = (ar_lo + lines + 7u) & ~7u;
     uint8_t loc[ENG_MAX_MODULES], pos[ENG_MAX_MODULES], mem[AOT_MAXM];
     aot_nx = 0;
-    if (!AOT_NTPL || !(p[7] & ENG_FLAG_EXTRAS) || !(at = aot_pages_at(p, len)) || !(at = eng_devices_end(p, len, at)) || !eng_extras_end(p, len, at))
+    if (!AOT_NTPL || p[1] >= ENG_NMOD9 || !(p[7] & ENG_FLAG_EXTRAS) || !(at = aot_pages_at(p, len)) || !(at = eng_devices_end(p, len, at)) || !eng_extras_end(p, len, at))
         return;
     if (off - ar_lo + (uint32_t)sizeof(aot_mem_t) > arena_free())
         return;

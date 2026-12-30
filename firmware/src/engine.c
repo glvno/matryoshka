@@ -82,10 +82,10 @@ static inline __attribute__((always_inline)) void wt_terms(int64_t *s, const int
     for (k = *j; k < lim; k++) {
         int32_t ck = c[k];
         uint32_t ak = a[k], x = ak * i + o[k];
-        s0 += (int64_t)ck * SIN_T[x & 1023u];
-        s1 += (int64_t)ck * SIN_T[(x + ak) & 1023u];
-        s2 += (int64_t)ck * SIN_T[(x + 2u * ak) & 1023u];
-        s3 += (int64_t)ck * SIN_T[(x + 3u * ak) & 1023u];
+        s0 += (int64_t)ck * sin_q30(x);
+        s1 += (int64_t)ck * sin_q30(x + ak);
+        s2 += (int64_t)ck * sin_q30(x + 2u * ak);
+        s3 += (int64_t)ck * sin_q30(x + 3u * ak);
     }
     *j = k;
     s[0] = s0;
@@ -157,11 +157,11 @@ static void wt_build(int16_t *t)
  * (#649, eng_arena: the module copies, the parameter values, the signal buffers and the lines). A patch that does not
  * fit does not load (-4 lines, -6 buffers, -7 instances, -8 parameter values): NO ROOM on the panel. The counts below are
  * sanity caps. Keep DEVICE and ARENA in web/src/patchbin.ts and the HELLO reply (proto.c) in step. */
-/* ENG_MAX_MODULES (engine.h): the module list, `order`, `outputs` are uint8 indices; the binary header byte 2 */
+#define NO_MODULE 0xFFFFu             /* an absent runtime index, distinct from module 255 */
 #define ENG_MAX_RANGES 48           /* macro ranges (patch.ts ModuleInst.range) */
 #define MAX_SUM 512                 /* summed inputs (an input of an instance with two or more sources) */
 #define MAX_SRC 640                 /* their sources: a shared input reading a per-note output has one per note */
-#define ENG_MAX_INST 383u           /* module instances (copies): a shared module has one, a per-note module one per note
+#define ENG_MAX_INST 431u           /* module instances (copies): a shared module has one, a per-note module one per note
                                      * (copy 0 of the arena is the spare: inst_pool). The memory is the real limit (152 B
                                      * plus 4 B per port); past it node_t inst0 (9 bits), and the schedule's tables in NOINIT */
 #define ENG_NBUF 1023u              /* signal buffers of ENG_BLOCK samples (a connected output, a summed input) */
@@ -451,12 +451,13 @@ static __attribute__((noinline)) uint32_t inc_span(inc_ramp_t *r, const esig_t *
     for (i = 0, inc_start(&(r), pitch, (off)); i < n;)                                  \
         for (uint32_t e_ = INC_END(i), dt_ = inc_span(&(r), pitch, (off), INC_TO(e_)); i < e_; i++, dt_ += (uint32_t)(r).d)
 
-/* sin(2 pi phase), phase u32 turns -> Q16 */
-static int32_t sin_turn(uint32_t ph)
+/* sin(2 pi phase), phase u32 turns -> Q16. Share the RAM routine rather than
+ * duplicating the cached and folded lookup paths at each oscillator. */
+static __attribute__((noinline)) int32_t sin_turn(uint32_t ph)
 {
     uint32_t i = ph >> 22, fr = (ph >> 6) & 0xFFFFu;
-    int32_t s0 = SIN_T[i], s1 = SIN_T[i + 1u];
-    return (s0 + (int32_t)(((int64_t)(s1 - s0) * fr) >> 16)) >> 14;
+    int32_t delta, s0 = sin_pair(i, &delta);
+    return (s0 + (int32_t)(((int64_t)delta * fr) >> 16)) >> 14;
 }
 
 static inline int32_t round_q16(int32_t v) { return (v + 32768) >> 16; }   /* Math.round for the integer params */
@@ -680,7 +681,9 @@ static int32_t log2_q16(uint32_t x)
     m = (x << (31u - n)) & 0x7FFFFFFFu;                  /* the mantissa's fraction, 31 bits */
     i = m >> 23;
     r = (m >> 7) & 0xFFFFu;
-    return (int32_t)(n << 16) + (int32_t)(LOG2_T[i] + (uint32_t)(((uint64_t)(LOG2_T[i + 1u] - LOG2_T[i]) * r) >> 16));
+    /* Last endpoint 65536 wraps to zero. Every positive delta fits in 16 bits. */
+    uint32_t delta = (uint16_t)(LOG2_T[i + 1u] - LOG2_T[i]);
+    return (int32_t)((n << 16) + LOG2_T[i] + ((delta * r) >> 16));
 }
 
 /* 2^(e / 65536) as an integer (a Q16 value), saturating */
@@ -758,7 +761,8 @@ ENG_RARE void speak_init(speak_t *s, const uint8_t *data);
  * These fit in the module's own copy. Only a running processor takes a clock or sounding chords from the arena. */
 typedef struct { uint32_t note : 7, down : 1, q : 17, ch : 5; } arp_key_t;
 typedef struct {
-    uint8_t node, n, running, clk_hi;
+    uint16_t node;
+    uint8_t n, running, clk_hi;
     int16_t cur;
     arp_key_t held[ARP_HELD];
     uint32_t pos, since, interval, next, seed, rate_phase;
@@ -769,7 +773,8 @@ typedef struct {
     uint8_t ncyc, pend, fit, fit_run;
 } arp_clock_t;
 typedef struct {
-    uint8_t node, toggle;
+    uint16_t node;
+    uint8_t toggle;
     uint16_t down, gesture, locked;
     uint32_t stamp[HARM_ALL], clock;
     uint8_t button_key[64];          /* two MIDI notes per byte: press-time button + 1, zero for a root */
@@ -786,8 +791,8 @@ _Static_assert(sizeof(arp_clock_t) == 100 && sizeof(harm_voice_t) == 272, "patch
 typedef struct {
     uint16_t sum0 : 10, nsum : 5, effok : 1;   /* summed inputs in E.sum[]; effok: current base values with this part's
                                       * fixed flaws, until a parameter changes (par_moved) */
-    uint8_t sp;                      /* sparse output (sparse_build); oscillator or Glide: input of `rd` */
-    uint8_t rd;                      /* OSC/Glide: sole reader; Selector: unused gates; Part: basic outs; Logic: fused B; Steps: keys only; Compressor: next */
+    uint16_t sp : 7;                 /* sparse output (sparse_build); oscillator or Glide: input of `rd` */
+    uint16_t rd : 9;                 /* OSC/Glide: sole reader; Selector: unused gates; Part: basic outs; Logic: fused B; Steps: keys only; Compressor/envelope: next */
     int32_t *eff;                    /* its type's npar effective values, in par_pool (par_spare until it loads) */
     const esig_t **in;               /* arena_ports: only the slots this type uses */
     esig_t **out;
@@ -796,7 +801,7 @@ typedef struct {
         struct { uint32_t seed; walk_t w; uint32_t held_seed; int32_t held, clock; } rnd;   /* seed: engine.ts instSeed */
         struct { uint32_t phase, seed; int32_t held; uint32_t since; int32_t interval; uint16_t ticks; uint8_t clk_hi, rst_hi, wraps, wok; int32_t from, last, wl; } lfo;   /* interval: clock edge distance in samples, Q8; wraps: cycles ended since the last snap; from, last: the random wave's start and its last value; wl: the output at the last stretch's end (#806), set (wok) at the first block from the wave where it starts */
         struct { int32_t y; } gld;         /* Q24 */
-        struct { uint32_t seed; int32_t y; uint8_t rd[2], in[2]; } noise;   /* y: the colour one-pole, Q24; rd, in: as ch's */
+        struct { uint32_t seed; int32_t y; uint16_t rd[2]; uint8_t in[2]; } noise;   /* y: the colour one-pole, Q24; rd, in: as ch's */
         struct { float ic1[3], ic2[3]; } vow;         /* three band passes (float in steps of Q16, D-1112) */
         struct { uint32_t phase; int32_t ap[4], fbv; } phs;   /* the sweep LFO, the four allpasses' states and the feedback sample (Q20) */
         struct { int32_t held, cnt, xb, ap[16]; } crush;   /* xb, ap: the 2x oversampling (os_up / os_down) */
@@ -827,7 +832,7 @@ typedef struct {
         struct { uint32_t ph[2]; int32_t s1; const uint8_t *tab; } wt;   /* ph: the phases of the table's even and odd frames (equal unless a custom table's pair is shifted apart, m_wavetable); tab: the patch's wavetables (wt_load, 0 none) */
         struct { const int32_t *tab; int32_t lo, hi, q, k; int16_t sh; uint16_t f; int8_t si, root, rb; uint8_t ok; int16_t adq[12]; } qn;   /* Quantizer (m_quant): the patch's custom scales (sc_load, 0 none); the note it plays (k, its output q) holds while 12 x in stays in (lo, hi]; si, root, rb, sh, f: the scale and the grid that window is for, f (Q16) of the way from root's to rb's, their degrees paired by sh (GLIDE, format 78; STEP: f 0, rb root); ok: a block has run, so q is the last output; adq: an adapt scale's table (#1834), octaves Q16 per pitch class, gliding to the chord's */
         struct { uint32_t phase, r; int32_t s1; uint8_t odd; } pd;   /* r: the resonance sine's phase, restarted every cycle; odd: the second waveform's cycle */
-        struct { int16_t *buf; uint32_t w, phase; uint8_t rd[2], in[2]; uint16_t still; } ch;   /* still: how many samples in a row its input was 0, up to CH_LEN (the whole line is 0 then); rd, in: the modules its outs go to and their inputs (NO_READER: two_readers) */
+        struct { int16_t *buf; uint32_t w, phase; uint16_t rd[2]; uint8_t in[2]; uint16_t still; } ch;   /* still: how many samples in a row its input was 0, up to CH_LEN (the whole line is 0 then); rd, in: the modules its outs go to and their inputs (NO_READER: two_readers) */
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
         /* Steps (modules.ts StepsState): half ticks since the step (-1: the step came half a tick after a tick), the step
          * (-1: the next is the first), times round the pattern, visit: ordinal within the traversal, half: samples to a step half a tick after a tick (1/64),
@@ -866,6 +871,7 @@ typedef struct {
     uint8_t morph : 1;               /* this module has a B side; legacy binaries morph every module */
     uint8_t cvp : 2;                 /* parameter inputs with a cable and a matrix destination */
     uint8_t locked : 1;              /* a P-lock can set one of its parameters */
+    uint8_t special : 1;             /* all copies need the FX, disabled-input or oscillator dispatch checks */
     uint8_t bypass;                  /* 1: process() is skipped, the outputs copy the through input (DEFS[].thru) or are silent */
     uint16_t inst0 : 9, ninst : 4;   /* its instances in inst_pool[]: one per part of its poly group, else one */
     uint16_t rest : 1;               /* it rests while its VCA (ksrc) is closed (rest_build, unheard) */
@@ -881,17 +887,17 @@ typedef struct {
                                       * positions (0..65535 of the range, octaves for a log parameter); par_spare until it loads */
     uint32_t over;                   /* bit j: parameter j's B side is past its max (a stretch, DEF_TOP): PARB(nd)[j] is B - its min in 1/2048 */
     uint32_t ranged[2];              /* bit j: input p1 / p2 has a macro range on parameter j (the entry is in E.ranges) */
-    uint8_t trk;                     /* a Steps module: its track (E.trk_first / trk_n / trk_snd); a VCA others rest with: what
+    uint32_t trk : 9;                /* a Steps module: its track (E.trk_first / trk_n / trk_snd); a VCA others rest with: what
                                       * shuts it (rest_root); ARP / HARM: one plus the active slot, zero when bypassed */
-    uint8_t grp;                     /* 0 = it runs once and plays the shared keyboard */
-    uint8_t ksrc;                    /* a Drum map: where its keys come from (0 none, 1 the keys, 2 + a Steps module's or an
+    uint32_t grp : 4;                /* 0 = it runs once and plays the shared keyboard */
+    uint32_t ksrc : 9;               /* a Drum map: where its keys come from (0 none, 1 the keys, 2 + a Steps module's or an
                                       * Arpeggiator's index); a Steps module: 1 = a cable from Main's keys into its keys in
                                       * (engine.ts fed); an Arpeggiator: 0 Main's keys, 2 + the Steps module cabled into its
                                       * keys in (engine.ts ArpRun.feed: it plays that track's notes); a module that rests: its VCA */
-    uint8_t fxrun;                   /* an effect's target (fx_effect): 1 + its run (fx.run), 0 an ordinary module (in what
-                                      * was the node's last padding byte, so a node is no larger) */
+    uint32_t fxrun : 6;              /* an effect's target (fx_effect): 1 + its run (fx.run), 0 an ordinary module */
 } node_t;
 _Static_assert(MAX_IN <= 11 && ENG_MAX_TRACKS < 31, "node routing fields");
+_Static_assert(ENG_MAX_MODULES + 1u < 512u && ENG_FX_RUNS < 64u, "node and reader fields");
 /* Only the rack's effects (format 66) or a validated master bus (55..65) opt into spillover. No node/instance arena
  * layout change: static, the bus's 4 x 8 runs.
  * gain: 1024 samples from dry to effect; fade: Q30, bounded by two seconds for a
@@ -919,7 +925,7 @@ static struct {
 /* a macro range: input `pin` (0 p1, 1 p2) of module `mod` moves parameter `par` between lo and hi (0..255 of the range,
  * octaves for a log parameter, morph_unit space) instead of adding to its base; `bi` (format 49, #526: bit 7 of the pin
  * byte, patchbin.ts RANGE_BIPOLAR): the input's -1..1 spans the ends, not 0..1 */
-typedef struct { uint8_t mod, pin, par, lo, hi, bi; } range_t;
+typedef struct { uint16_t mod : 9, pin : 1, par : 5, bi : 1; uint8_t lo, hi; } range_t;
 #define RANGE_BIPOLAR 0x80u
 
 typedef struct {
@@ -970,8 +976,8 @@ typedef struct {
     uint8_t assign0, unison0, priority0; /* assign, unison and priority as the record sets them; assign, unison and priority
                                       * are as they play: a cable into the Part's assign / unison / priority input moves
                                       * them (#681, group_cables; priority: format 61) */
-    uint8_t mode;                    /* that Part's node, 0xFF: no such cable */
-    int8_t pshift;                   /* the priority cable's whole choices (vsetting's rounding, held to +-2; in padding) */
+    int8_t pshift;                   /* the priority cable's whole choices (vsetting's rounding, held to +-2) */
+    uint16_t mode;                   /* that Part's node, NO_MODULE: no such cable */
     int32_t cv[2];                   /* what the assign and unison cables carried at the end of the last block (Q16) */
     int8_t detune[ENG_MAX_PARTS];    /* each part's flaws (patch.ts PartFlaw): cents, */
     uint8_t drift[ENG_MAX_PARTS];    /* % of +-20 cents of wander, */
@@ -1105,21 +1111,26 @@ static uint8_t steps_nhits[ENG_MAX_TRACKS] ENG_NOINIT;   /* each track's slots i
 
 
 typedef struct {
-    uint8_t loaded, nmod, norder, nout, ngrp, format;   /* ngrp: the poly groups, E.grp[1..ngrp] */
+    uint8_t loaded, ngrp, format;    /* ngrp: the poly groups, E.grp[1..ngrp] */
+    uint16_t nmod, norder, nout;
     uint16_t ninst;                  /* the module copies in use, without the spare */
     uint16_t nsrc, nsum;
-    uint8_t from_m[ENG_MAX_CABLES], from_p[ENG_MAX_CABLES], to_m[ENG_MAX_CABLES], to_p[ENG_MAX_CABLES];
+    struct { uint16_t from, to; } cab[ENG_MAX_CABLES];
     uint16_t ncab, nbuf, nphys;      /* nbuf: logical values (sanity cap), nphys: allocated buffers (#824) */
     uint16_t nscab;                  /* the scaled cables (#1475, ENG_SCALED): nscab triples in scab */
     int32_t *scab;                   /* per scaled cable, in the binary's cable order: the cable, its gain, its offset (Q16.16;
                                       * eng_load, from the side section, in the arena's top) */
     int32_t *sclw;                   /* per scaled sum (SUM_SCL) from E.sum_w[first]: its offset (the scaled cables' offsets,
                                       * added), then per source its gain (Q16.16: its cable's gain x its weight; in the arena's top) */
-    uint8_t *order, *outputs;        /* the modules in the order they run, the Output modules in that order: norder and nout
-                                      * bytes in the arena's top (eng_load, ENG_TABLE_BYTES_128); par_spare's until a load */
+    uint16_t *order, *outputs;       /* the modules in the order they run, then the Output modules in that order */
     node_t *node;                    /* the modules, nmod of them in the arena's top (#721, arena_nodes); node_none until a load */
     sum_t sum[MAX_SUM];
-    const esig_t *sum_src[MAX_SRC];
+    union {
+        const esig_t *sum_src[MAX_SRC];
+        struct {                             /* outgoing cable index through the last bufs_place, before wiring inputs */
+            uint16_t out[ENG_MAX_CABLES], out0[ENG_MAX_MODULES + 1u];
+        } outgoing;
+    };
     uint16_t sum_w[MAX_SRC];                 /* 0: the source adds as it is, else its Q16 weight (para_w) */
     grp_t *grp;                     /* arena top: Main and the groups in this patch */
     uint16_t mode_first[ENG_MAX_GROUPS + 1u], mode_end[ENG_MAX_GROUPS + 1u];   /* Part cables (idle_index) */
@@ -1162,7 +1173,7 @@ typedef struct {
     uint8_t trk_last[ENG_MAX_TRACKS];    /* the last note a track started (a hit from the panel plays it) */
     uint16_t nkev;                    /* keys out of the Steps tracks this block: node index, key (bit 7: on), velocity */
     uint8_t kev_legacy[64][3], (*kev)[3];
-    uint8_t arm;                     /* the armed Steps module + 1 (#139; engine.ts arm), 0 none: the first armed track (REC's) */
+    uint16_t arm;                    /* the armed Steps module + 1 (#139; engine.ts arm), 0 none: the first armed track (REC's) */
     eng_mset_t armm;                 /* the armed modules (#191, eng_arm_mask): while any is (armany) only they hear Main's keys */
     uint8_t armany;
     uint32_t armg;                   /* bit g: poly group g hears Main's keys while a module is armed */
@@ -1197,7 +1208,7 @@ typedef struct {
     uint8_t btn_first[ENG_PANEL_BUTTONS], btn_n[ENG_PANEL_BUTTONS];   /* a Toggle's modules: btn_list[first .. first + n) */
     uint8_t btn_list[ENG_BTN_TARGETS];
     uint16_t btn_sw;                 /* the buttons that switch (the panel's mask) */
-    uint8_t main;                    /* the Main module, NO_MAIN without one */
+    uint16_t main;                   /* the Main module, NO_MODULE without one */
     int32_t morph;                   /* the morph position of this block, Q16 0..1: the Main's MORPH parameter plus the mean of its morph input */
     uint8_t idle_blk;                /* blocks mod IDLE_CHECK (never reset): which idle parts run their check (part_quiet) */
     uint32_t frames;                 /* the samples since the patch loaded (engine.ts frames): the DX7's shared LFO phase */
@@ -1213,7 +1224,7 @@ typedef struct {
                                          * each track judged gave (PRE; NEI on the track after it); bit 1 a latched fill
                                          * (#1903, eng_fill 2) still plays on the track, until its pass ends. Only the
                                          * track's own render writes its byte, so the second core needs no lock */
-    uint8_t trk_node[ENG_MAX_TRACKS];     /* Steps modules, numbered in module order at load */
+    uint16_t trk_node[ENG_MAX_TRACKS];    /* Steps modules, numbered in module order at load */
     eng_mset_t key_candidates;            /* Drum maps and Steps with a module feeding their keys */
 } eng_t;
 
@@ -1227,7 +1238,7 @@ typedef struct {
 /* the engine. The clock ticks (24 ppqn) come from the arpeggiator or MIDI in (eng_clock_tick). */
 static eng_t eng_one ENG_POOL;
 #define E eng_one
-#define NO_MAIN 0xFFu                    /* E.main without a Main module */
+#define NO_MAIN NO_MODULE                /* E.main without a Main module */
 /* the patterns eng_patterns_record, eng_notes_record (bit 0, #1292) and eng_locks_record leave out (bit p;
  * eng_patterns_omit): the clean linked ones, whose content is the pattern store's (#901). A load clears it. Not in E: the
  * pool has no room */
@@ -1256,8 +1267,7 @@ static inline uint32_t pat_end(uint32_t t, uint32_t p)
  * left, the offset still to go, its step. ramp_any: some ramp is pending. The main loop sets it after a ramp's fields
  * (ramp_start); each block's ramp_tick sets it again from every slot's blocks left. The audio interrupt preempts the main
  * loop, never the other way round, so a start is never lost between them */
-typedef struct { int32_t off, step; uint8_t mod, par, left; } ramp_t;   /* (12 bytes: a module index byte, a parameter byte,
-                                                                          * ENG_RAMP_BLOCKS blocks at most) */
+typedef struct { int32_t off, step; uint16_t mod; uint8_t par, left; } ramp_t;
 static ramp_t ramp[ENG_RAMPS];
 static volatile uint8_t ramp_any;
 /* Rebuilt by the audio interrupt before either lane renders. A preset change
@@ -1333,12 +1343,13 @@ static uint8_t once_early ENG_POOL;    /* (the pool: .bss keeps its 4 KB spare, 
 /* the switch (#1899): a pattern chosen while the transport runs, a song's next entry and an entry the SONG page cued start
  * on every Steps track the clock steps together, where the longest of them ends its pass (steps_sw_at, before the tracks
  * run): sw_at, that sample of this block (-1 none), sw_cnt, that track's half ticks counted once it is done (every track
- * takes them there: steps_turn_at); sw_lead, that track's node (0xFF none); song_rep, the passes its song
+ * takes them there: steps_turn_at); sw_lead, that track's node (NO_MODULE none); song_rep, the passes its song
  * entry has left after this one, counted on that track (D-1566); sw_k, the entry cued (-1 none: the next one; the main
  * loop's, eng_song_cue); sw_ask, a pattern chosen (eng_pattern_set, eng_song_set) that some track still waits for */
 static int16_t sw_at = -1;
 static int8_t sw_cnt;
-static uint8_t sw_lead = 0xFFu, song_rep;
+static uint16_t sw_lead = NO_MODULE;
+static uint8_t song_rep;
 static volatile int8_t sw_k = -1;
 static volatile uint8_t sw_ask;
 /* MODERN's SONG page records a take (D-1995): sw_rec, on while it does (the main loop's, eng_song_rec); sw_pass, written
@@ -1382,11 +1393,12 @@ static struct { uint8_t n, run; int8_t edge; uint16_t off[CKO_MAX]; } cko;
  * change still knows what to turn off. nto_load: eng_load counts it up, so the next render turns every held note off
  * without reading the modules (they may be half built) */
 #define NTO_HELD 8u
-#define NTO_LOST 0xFFu
+#define NTO_LOST NO_MODULE
 static struct {
     uint8_t n;
     uint16_t blk;                       /* the block's first sample in the render (m_nout's samples are the block's) */
-    uint8_t node[NTO_HELD], ch[NTO_HELD], note[NTO_HELD];
+    uint16_t node[NTO_HELD];
+    uint8_t ch[NTO_HELD], note[NTO_HELD];
     uint16_t off[ENG_NOUT_EV];
     uint32_t pkt[ENG_NOUT_EV];
 } nto;
@@ -1439,18 +1451,21 @@ typedef struct {
     uint8_t on;                         /* the patch renders on two lanes (else render_split) */
     uint8_t moved;                      /* E.order goes by the longest chain (sch_order) */
     uint16_t n[2];                      /* each lane's items: lane 0's first in it[], then lane 1's */
-    uint16_t it[ENG_MAX_INST + 1u];     /* an item: its module (an index of E.node) << 3 | its part; SCH_PUB: an item of the
-                                         * other lane waits for it (its lane publishes its progress after it) */
-    uint8_t need[ENG_MAX_INST + 1u];    /* before it: how many of the other lane's first items must be done */
+    union {
+        uint32_t fin[SCH_KIX + SCH_KMAX];   /* the planner's finish times, dead before it emits either lane */
+        struct {
+            uint16_t it[ENG_MAX_INST + 1u];     /* module << 3 | part; SCH_PUB: publish progress after it */
+            uint16_t need[ENG_MAX_INST + 1u];   /* how many of the other lane's first items must be done */
+        };
+    };
 } sched_t;
 #define SCH_PUB 0x8000u
 #define SCH_CHECK 0x4000u             /* VCA rest or early Reverb */
 #define SCH_SUM 0x2000u               /* one or more inputs need mixing */
 #define SCH_FLAW 0x1000u              /* a non-neutral adjustment on this copy */
-#define SCH_SPECIAL 0x0800u           /* not an ordinary process/bypass route */
-#define SCH_MODULE(x) (((x) >> 3) & 0xFFu)
-typedef char sch_part_bits_check[ENG_MAX_PARTS <= 8 && ENG_MAX_MODULES <= 255u ? 1 : -1];   /* (it[]'s fields) */
-typedef char inst0_bits_check[ENG_MAX_INST <= 511u ? 1 : -1];                               /* (node_t) */
+#define SCH_MODULE(x) (((x) >> 3) & 0x1FFu)
+typedef char sch_part_bits_check[ENG_MAX_PARTS <= 8 && ENG_MAX_MODULES <= 512u ? 1 : -1];   /* (it[]'s fields) */
+_Static_assert(ENG_MAX_INST < 512u && sizeof inst_lane * 8u > ENG_MAX_INST, "nine-bit copy index and lane bit including spare");
 static sched_t sch ENG_POOL;    /* the shorter sum table leaves room here instead of beside .fast_text */
 /* a granular line: the recording (Q13 like the delay) and the grains reading it (start, read phase from it Q16, rate Q16,
  * window phase and increment (u32 turns, half a turn over the grain), samples left) */
@@ -1479,9 +1494,9 @@ typedef char eng_inst_bytes_check[sizeof(inst_t) == ENG_INST_BYTES ? 1 : -1];   
 #if defined(M1_FW_MAJOR) && !defined(__wasm__)
 typedef char eng_node_bytes_check[sizeof(node_t) == ENG_NODE_BYTES ? 1 : -1];   /* (patchbin.ts NODE_BYTES follows it) */
 #endif
-/* the order the modules run in and the Output modules (E.order, E.outputs: a byte per module, ceil4(nmod + nout) in all)
- * come from the arena's top too: it is bigger by the bytes the two fixed tables of 128 held (2 x 128, as D-390's), so a
- * patch with nmod + nout <= 256 has at least the room it had (patchbin.ts TABLE_BYTES_128 follows it) */
+/* The order and Output lists come from the arena's top. Preserve the one-byte charge of all
+ * pre-wide patches, even one with 254 Outputs, by backing the second byte separately. */
+#define ORDER_EXTRA (2u * 254u)
 #define ENG_TABLE_BYTES_128 256u
 #ifndef ENG_ARENA_EXTRA
 #define ENG_ARENA_EXTRA 0u                      /* (tools/buffer_budget.py's separate-buffer reference: -DENG_ARENA_EXTRA=65536u) */
@@ -1499,7 +1514,7 @@ _Static_assert(MAX_IN < 32u && MAX_SUM < 1024u, "sum counts and indices fit inst
                    + ENG_TABLE_BYTES_128 + WIDE_GAIN + 1104u)
 /* Wider pointers and at most one alignment gap per module's port table on a 64-bit host. */
 #define PORT_HOST_EXTRA ((ENG_MAX_INST * (MAX_IN + MAX_OUT) + ENG_MAX_MODULES) * (sizeof(esig_t *) - 4u))
-#define ENG_ARENA_HOST (ENG_ARENA + PORT_HOST_EXTRA + (ENG_MAX_INST + 1u) * (sizeof(inst_t) > ENG_INST_BYTES ? (uint32_t)sizeof(inst_t) - ENG_INST_BYTES : 0u) \
+#define ENG_ARENA_HOST (ENG_ARENA + ORDER_EXTRA + PORT_HOST_EXTRA + (ENG_MAX_INST + 1u) * (sizeof(inst_t) > ENG_INST_BYTES ? (uint32_t)sizeof(inst_t) - ENG_INST_BYTES : 0u) \
                         + (sizeof(node_t) > ENG_NODE_BYTES ? ENG_MAX_MODULES * ((uint32_t)sizeof(node_t) - ENG_NODE_BYTES) + 8u : 0u))
 static uint32_t eng_arena[ENG_ARENA_HOST / 4u] ENG_POOL __attribute__((aligned(8)));
 #define inst_pool ((inst_t *)eng_arena)           /* (the copies start the arena: a fixed address, as the old array's) */
@@ -1669,18 +1684,18 @@ static const esig_t zero_buf[ENG_BLOCK];
  * The load's walks over the cables go through these instead of every cable for every module, copy and port (on the FM-1
  * that took most of a load). Only eng_load's walks read them (sched_build and bufs_place included) */
 typedef struct {
-    uint16_t in[ENG_MAX_CABLES], out[ENG_MAX_CABLES], in0[ENG_MAX_MODULES + 1u], out0[ENG_MAX_MODULES + 1u];
+    uint16_t in[ENG_MAX_CABLES], in0[ENG_MAX_MODULES + 1u];
 } cab_ix_t;
 /* every unconnected output (lane 1's, dummy_out1: #271), a block's scratch nobody reads past the block it was written in
- * (osc_pm, fx_lr). A load renders no block (the audio interrupt renders silence: eng_run 0, E.loaded 0), so the cable
+ * (osc_pm, fx_lr). A load renders no block (the audio interrupt renders silence: eng_run 0, E.loaded 0), so the incoming
  * index takes their room while it runs, off the main loop's stack (#1745) */
 /* After the last load-time walk, the idle checks keep just the envelopes and cables leaving each group.
- * Group k occupies [end[k-1], end[k]). Neither list depends on which keys or parts are active. */
+ * Group k's cables occupy [exit_end[k-1], exit_end[k]). Envelopes link through copy zero's rd,
+ * like the Compressor list: module index + 1, zero ends it. */
 typedef struct {
     esig_t out[2][ENG_BLOCK];
     uint16_t exit_end[ENG_MAX_GROUPS + 1u], exit_cab[ENG_MAX_CABLES];
-    uint8_t env_end[ENG_MAX_GROUPS + 1u], env[ENG_MAX_MODULES];
-    uint8_t first_dyn;               /* Compressor chain in render order, module index + 1, zero ends it */
+    uint16_t first_env[ENG_MAX_GROUPS + 1u], first_dyn;
     uintptr_t base;
     uint32_t tracked;
     union {
@@ -1688,32 +1703,43 @@ typedef struct {
         uint32_t held_words[704 / sizeof(uint32_t)];
     };
 } render_ix_t;
-_Static_assert(sizeof(render_ix_t) <= sizeof(cab_ix_t), "render index must fit the load scratch");
+_Static_assert(sizeof(cab_ix_t) <= sizeof(render_ix_t), "incoming cable index must fit the render scratch");
+_Static_assert(sizeof E.outgoing <= sizeof E.sum_src, "outgoing cable index must fit the sum sources");
 static union { render_ix_t render; cab_ix_t ix; } dummy_room ENG_LOWRAM;
 #define dummy_out (dummy_room.render.out[0])
 #define dummy_out1 (dummy_room.render.out[1])
 #define IS_DUMMY(p) ((p) == dummy_out || (p) == dummy_out1)
 #define cab_in (dummy_room.ix.in)
-#define cab_out (dummy_room.ix.out)
+#define cab_out (E.outgoing.out)
 #define cab_in0 (dummy_room.ix.in0)
-#define cab_out0 (dummy_room.ix.out0)
-_Static_assert(ENG_MAX_CABLES <= 65535u && ENG_MAX_MODULES <= 255u, "cable and module widths");
+#define cab_out0 (E.outgoing.out0)
+_Static_assert(ENG_MAX_CABLES <= 65535u && ENG_MAX_MODULES <= ENG_MAX_INST, "cable indices and schedule scratch");
+/* Each endpoint: module in the high nine bits, port in the low seven. On inputs the top two port bits
+ * select the stereo side; CAB_INPUT includes it, CAB_TP is the jack alone. */
+_Static_assert(ENG_MAX_MODULES <= 512u && MAX_OUT <= 128u && MAX_IN <= 32u, "cable endpoint fields");
+#define CAB_END(m, p) ((uint16_t)(((uint32_t)(m) << 7) | (p)))
+#define CAB_FM(c) ((uint32_t)E.cab[c].from >> 7)
+#define CAB_TM(c) ((uint32_t)E.cab[c].to >> 7)
+#define CAB_FP(c) ((uint8_t)(E.cab[c].from & 127u))
+#define CAB_INPUT(c) (E.cab[c].to & 127u)
+#define CAB_TP(c) (E.cab[c].to & 31u)
+#define CAB_SIDE(c) ((E.cab[c].to >> 5) & 3u)
 static void cab_index(void)
 {
     uint32_t c, m;
     for (m = 0; m <= E.nmod; m++)
         cab_in0[m] = cab_out0[m] = 0;
     for (c = 0; c < E.ncab; c++) {               /* each module's count, after it */
-        cab_in0[E.to_m[c] + 1u]++;
-        cab_out0[E.from_m[c] + 1u]++;
+        cab_in0[CAB_TM(c) + 1u]++;
+        cab_out0[CAB_FM(c) + 1u]++;
     }
     for (m = 0; m < E.nmod; m++) {               /* each module's first */
         cab_in0[m + 1u] += cab_in0[m];
         cab_out0[m + 1u] += cab_out0[m];
     }
     for (c = 0; c < E.ncab; c++) {               /* each in place (then each module's entry is the next one's first) */
-        cab_in[cab_in0[E.to_m[c]]++] = (uint16_t)c;
-        cab_out[cab_out0[E.from_m[c]]++] = (uint16_t)c;
+        cab_in[cab_in0[CAB_TM(c)]++] = (uint16_t)c;
+        cab_out[cab_out0[CAB_FM(c)]++] = (uint16_t)c;
     }
     for (m = E.nmod; m > 0; m--) {
         cab_in0[m] = cab_in0[m - 1u];
@@ -1726,35 +1752,35 @@ static void cab_index(void)
  * orders nothing, so a switch the voice's own gates drive puts no block of delay into the voice (patch.ts processingOrder).
  * A walk from module id, depth first, in a loop rather than recursion (a chain of every module would take 36 bytes of the
  * main stack per module, #1452): node[d] is the module at depth d, next[d] where its search goes on in its cables in
- * cab_in (16-bit cable positions, byte module indices) */
+ * cab_in (16-bit cable positions and module indices) */
 static uint32_t rest_cv(uint32_t v);
-static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint16_t *next)
+static void visit(uint32_t id, uint16_t *st, uint16_t *node, uint16_t *next)
 {
     uint32_t k, d = 0;
-    node[0] = (uint8_t)id;
+    node[0] = (uint16_t)id;
     next[0] = cab_in0[id];
     st[id] = 1;
     for (;;) {
         uint32_t m = node[d], end = E.node[m].type == T_PART ? 0u : cab_in0[m + 1u];
         for (k = next[d]; k < end; k++)
-            if (st[E.from_m[cab_in[k]]] == 0)
+            if (st[CAB_FM(cab_in[k])] == 0)
                 break;
         if (k < end) {                           /* a source not visited yet: it first */
             next[d++] = (uint16_t)(k + 1u);
-            node[d] = E.from_m[cab_in[k]];
+            node[d] = CAB_FM(cab_in[k]);
             next[d] = cab_in0[node[d]];
             st[node[d]] = 1;
             continue;
         }
         if (E.node[m].rest && st[k = rest_cv(E.node[m].ksrc)] == 0) {   /* (it rests: what opens its VCA first, rest.ts) */
             next[d++] = (uint16_t)end;
-            node[d] = (uint8_t)k;
+            node[d] = (uint16_t)k;
             next[d] = cab_in0[k];
             st[k] = 1;
             continue;
         }
         st[m] = 2;
-        E.order[E.norder++] = (uint8_t)m;
+        E.order[E.norder++] = (uint16_t)m;
         if (!d--)
             return;
     }
@@ -1787,33 +1813,30 @@ static int buf_split(const node_t *nd) { return nd->grp && nd->ninst >= 2u && nd
  * Part's assign, unison and priority after it (group_cables) */
 static int buf_late(const node_t *nd) { return nd->type == T_OUTPUT || nd->type == T_FM1 || nd->type == T_ARP || nd->type == T_PART; }
 /* Stereo mode and the jack pairs (#1141; feeds.ts, the same rules): a stereo module runs two copies in group 0, copy 0 L
- * and copy 1 R. A cable's side (patch.ts Cable.side: 1 L, 2 R, 0 none) is in bits 6..7 of E.to_p (eng_load, from the side
- * section), its input in bits 0..5 */
+ * and copy 1 R. A cable's side (patch.ts Cable.side: 1 L, 2 R, 0 none) comes from the side section (eng_load). */
 #define ST_NODE(nd) (!(nd)->grp && (nd)->ninst == 2u)
-#define CAB_TP(c) (E.to_p[c] & 0x3Fu)
-#define CAB_SIDE(c) ((uint32_t)E.to_p[c] >> 6)
 #define FEED_ANY 0xFFu
 static uint16_t para_w(uint32_t m, uint32_t p);
 /* cable c leaves the left output of an output pair as a stereo cable (feeds.ts stereoOutlet): a Stereo utility's `out` into
  * anything, any pair's left output into a Stereo utility's `in` (#1324) */
 static int cab_outlet(uint32_t c)
 {
-    uint32_t f = E.node[E.from_m[c]].type;
-    return !E.from_p[c] && !CAB_SIDE(c) && DEF_ROUT(f) >= 0 && (f == T_STUTIL || E.node[E.to_m[c]].type == T_STUTIL);
+    uint32_t f = E.node[CAB_FM(c)].type;
+    return !CAB_FP(c) && !CAB_SIDE(c) && DEF_ROUT(f) >= 0 && (f == T_STUTIL || E.node[CAB_TM(c)].type == T_STUTIL);
 }
 /* cable c is a stereo cable (from a stereo module, or cab_outlet) into the left jack of an input pair whose right jack has no
  * cable: L into the left jack, R into the right one (feeds.ts pairSplit). A Stereo utility's `in` splits even with a cable in
  * its `r`, which then adds to the right side */
 static int cab_split(uint32_t c)
 {
-    uint32_t t = E.to_m[c], d;
+    uint32_t t = CAB_TM(c), d;
     int32_t r = DEF_RIN(E.node[t].type);
-    if (r < 0 || E.to_p[c] || !(ST_NODE(&E.node[E.from_m[c]]) || cab_outlet(c)))   /* (to_p 0: input 0, no side) */
+    if (r < 0 || CAB_INPUT(c) || !(ST_NODE(&E.node[CAB_FM(c)]) || cab_outlet(c)))   /* input 0, no side */
         return 0;
     if (E.node[t].type == T_STUTIL)
         return 1;
     for (d = 0; d < E.ncab; d++)
-        if (E.to_m[d] == t && CAB_TP(d) == (uint32_t)r)
+        if (CAB_TM(d) == t && CAB_TP(d) == (uint32_t)r)
             return 0;
     return 1;
 }
@@ -1821,17 +1844,17 @@ static int cab_split(uint32_t c)
  * another group's at its paraphonic weight, else its own part or its one copy (feeds.ts mono) */
 static uint32_t cab_mono(uint32_t c, uint32_t v, uint32_t p)
 {
-    const node_t *f = &E.node[E.from_m[c]];
-    if (f->grp && f->grp != E.node[E.to_m[c]].grp)
-        return ((1u << f->ninst) - 1u) | p << 8 | (uint32_t)para_w(E.from_m[c], E.from_p[c]) << 16;
+    const node_t *f = &E.node[CAB_FM(c)];
+    if (f->grp && f->grp != E.node[CAB_TM(c)].grp)
+        return ((1u << f->ninst) - 1u) | p << 8 | (uint32_t)para_w(CAB_FM(c), CAB_FP(c)) << 16;
     return 1u << (f->grp ? v : 0u) | p << 8;
 }
 /* what cable c adds into input j of copy v of its module (feeds.ts cableFeeds): bits 0..7 the source's copies, 8..12 their
  * output, 16..31 their Q16 weight (0: as they are: para_w, or 32768 for a stereo source into a mono jack, (L + R) / 2) */
 static uint32_t cab_feed(uint32_t c, uint32_t j, uint32_t v)
 {
-    const node_t *f = &E.node[E.from_m[c]], *t = &E.node[E.to_m[c]];
-    uint32_t side = CAB_SIDE(c), fp = E.from_p[c], st = ST_NODE(t), port = fp;
+    const node_t *f = &E.node[CAB_FM(c)], *t = &E.node[CAB_TM(c)];
+    uint32_t side = CAB_SIDE(c), fp = CAB_FP(c), st = ST_NODE(t), port = fp;
     int32_t ro = DEF_ROUT(f->type);
     if (CAB_TP(c) != j) {
         if ((int32_t)j != DEF_RIN(t->type))
@@ -1857,7 +1880,7 @@ static uint32_t cab_feed(uint32_t c, uint32_t j, uint32_t v)
  * (feeds.ts cableReaders) */
 static uint32_t cab_reads(uint32_t c, uint32_t p, uint32_t s)
 {
-    const node_t *t = &E.node[E.to_m[c]];
+    const node_t *t = &E.node[CAB_TM(c)];
     int32_t rin = DEF_RIN(t->type);
     uint32_t w, k, x, r = 0;
     for (w = 0; w < t->ninst; w++)
@@ -1876,8 +1899,8 @@ static int out_read(uint32_t m, uint32_t p)
 {
     uint32_t k, c;
     for (k = cab_out0[m]; k < cab_out0[m + 1u]; k++)   /* (the cables out of m: cab_index) */
-        if (E.from_p[c = cab_out[k]] == p ||
-            ((int32_t)p == DEF_ROUT(E.node[m].type) && !E.from_p[c] && (ST_NODE(&E.node[E.to_m[c]]) || cab_split(c))))
+        if (CAB_FP(c = cab_out[k]) == p ||
+            ((int32_t)p == DEF_ROUT(E.node[m].type) && !CAB_FP(c) && (ST_NODE(&E.node[CAB_TM(c)]) || cab_split(c))))
             return 1;
     return 0;
 }
@@ -1885,8 +1908,8 @@ static int out_read(uint32_t m, uint32_t p)
  * it), -1 none */
 static int32_t cab_rport(uint32_t c)
 {
-    const node_t *f = &E.node[E.from_m[c]];
-    return (ST_NODE(&E.node[E.to_m[c]]) && !E.from_p[c] && CAB_SIDE(c) != 1u) || (!ST_NODE(f) && cab_split(c)) ? DEF_ROUT(f->type) : -1;
+    const node_t *f = &E.node[CAB_FM(c)];
+    return (ST_NODE(&E.node[CAB_TM(c)]) && !CAB_FP(c) && CAB_SIDE(c) != 1u) || (!ST_NODE(f) && cab_split(c)) ? DEF_ROUT(f->type) : -1;
 }
 /* cable c's gain and offset (#1475, E.scab; Q16.16 in *g and *o): 1 when it is scaled, else 0 (it adds its source as it is) */
 static int cab_scale(uint32_t c, int32_t *g, int32_t *o)
@@ -1935,13 +1958,13 @@ static uint32_t buf_nsrc(uint32_t m, uint32_t j)
     return n[0] > n[1] ? n[0] : n[1];
 }
 /* the last place output p of copy s of module m (written at place d, by lane `lane`) is read at; BUF_FOREVER (above) */
-static int32_t buf_end(uint32_t m, uint32_t p, uint32_t s, int32_t d, uint32_t lane, const uint8_t *pos, const uint8_t *seg_end)
+static int32_t buf_end(uint32_t m, uint32_t p, uint32_t s, int32_t d, uint32_t lane, const uint16_t *pos, const uint16_t *seg_end)
 {
     const node_t *f = &E.node[m];
     int32_t end = d;
     uint32_t k, w, rd;
     for (k = cab_out0[m]; k < cab_out0[m + 1u]; k++) {   /* (the cables out of m: cab_index) */
-        uint32_t c = cab_out[k], t = E.to_m[c], tp = CAB_TP(c);
+        uint32_t c = cab_out[k], t = CAB_TM(c), tp = CAB_TP(c);
         const node_t *r = &E.node[t];
         if (((r->disabled_inputs & (1u << tp)) && !r->input_map[tp]) || !(rd = cab_reads(c, p, s)))
             continue;                                /* (a disabled input reads zeros) */
@@ -2091,8 +2114,8 @@ static uint16_t para_w(uint32_t m, uint32_t p)
     if (f->ninst < 2 || !(DEF_AOUT[f->type] & (1u << p)))
         return 0;
     for (c = 0; c < E.ncab; c++) {
-        const node_t *a = &E.node[E.from_m[c]];
-        if (a->type == T_PART && a->grp == f->grp && E.node[E.to_m[c]].grp == f->grp && (E.from_p[c] == PART_O_GATE || E.from_p[c] == PART_O_LEGATO))
+        const node_t *a = &E.node[CAB_FM(c)];
+        if (a->type == T_PART && a->grp == f->grp && E.node[CAB_TM(c)].grp == f->grp && (CAB_FP(c) == PART_O_GATE || CAB_FP(c) == PART_O_LEGATO))
             return 0;
     }
     return (uint16_t)((65536u + f->ninst / 2u) / f->ninst);
@@ -2113,9 +2136,9 @@ static uint16_t para_w(uint32_t m, uint32_t p)
 static volatile int32_t vl_set;          /* the amount as set (eng_vel_level), Q16 0..ENG_ONE */
 static int32_t vl_pa;                    /* this block's amount for vl_part (render_voice): 0 unless a poly patch */
 static int32_t vl_g = ENG_ONE;           /* mono-only: the Output's gain at the end of the last block */
-static uint8_t vl_mode, vl_n;            /* 0 nothing, 1 poly (vl_n outputs: module vl_m, output vl_p), 2 mono-only */
-static uint8_t vl_m[VL_MAX], vl_p[VL_MAX];
-static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: the modules among vl_m, so item_after calls vl_part for those only */
+static uint8_t vl_mode, vl_n;            /* 0 nothing, 1 poly (vl_n outputs), 2 mono-only */
+static struct { uint16_t m : 9, p : 7; } vl_out[VL_MAX] ENG_LOWRAM; /* built before vl_n is published */
+static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: vl_part only runs for modules in vl_out */
 #define VL_POLY 1u
 #define VL_MONO 2u
 void eng_vel_level(int32_t q16) { vl_set = clampi(q16, 0, ENG_ONE); }
@@ -2138,22 +2161,22 @@ static void vl_build(void)
         return;
     vl_mode = 0;
     for (c = 0; c < E.ncab; c++) {
-        const uint32_t m = E.from_m[c];
+        const uint32_t m = CAB_FM(c);
         const node_t *f = &E.node[m];
-        int32_t p = E.from_p[c], r = cab_rport(c);
-        if (!f->grp || E.node[E.to_m[c]].grp == f->grp)
+        int32_t p = CAB_FP(c), r = cab_rport(c);
+        if (!f->grp || E.node[CAB_TM(c)].grp == f->grp)
             continue;
         for (;; p = r, r = -1) {
             if (DEF_AOUT[f->type] & (1u << p)) {
-                for (k = 0; k < vl_n && (vl_m[k] != m || vl_p[k] != (uint32_t)p); k++)
+                for (k = 0; k < vl_n && (vl_out[k].m != m || vl_out[k].p != (uint32_t)p); k++)
                     ;
                 if (k == vl_n) {
                     if (vl_n == VL_MAX) {        /* (too many: the setting leaves this patch as it is) */
                         vl_n = 0;
                         return;
                     }
-                    vl_m[vl_n] = (uint8_t)m;
-                    vl_p[vl_n++] = (uint8_t)p;
+                    vl_out[vl_n].m = m;
+                    vl_out[vl_n++].p = p;
                 }
             }
             if (r < 0)
@@ -2161,11 +2184,11 @@ static void vl_build(void)
         }
     }
     for (k = 0; k < vl_n; k++)
-        vl_mod[vl_m[k] >> 3] |= (uint8_t)(1u << (vl_m[k] & 7u));
+        vl_mod[vl_out[k].m >> 3] |= (uint8_t)(1u << (vl_out[k].m & 7u));
     if (vl_n)
         vl_mode = VL_POLY;
 }
-/* part v of module m (a group's, one of vl_m) just rendered n frames: its outputs that leave the group, by its part's gain.
+/* Part v of module m just rendered n frames: scale its outputs leaving the group by its part's gain.
  * Not cold: with the setting on it runs for each such module and part every block (NOINIT has no room for it, FAST_TEXT) */
 static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n)
 {
@@ -2175,8 +2198,8 @@ static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n
     if (g >= ENG_ONE)
         return;
     for (k = 0; k < vl_n; k++)
-        if (vl_m[k] == m) {
-            esig_t *o = inst_pool[nd->inst0 + v].out[vl_p[k]];
+        if (vl_out[k].m == m) {
+            esig_t *o = inst_pool[nd->inst0 + v].out[vl_out[k].p];
             for (i = 0; i < n; i++)
                 o[i] = mul16(o[i], g);
         }
@@ -2210,15 +2233,17 @@ static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n
 #define GL_LOCK_BLOCKS 70u               /* a load not ended within 70 blocks (203 ms, the editor's PRESET_LIVE end lost) ends */
 #define GL_GAIN(p) (ENG_ONE / GL_DIP_BLOCKS * (GL_DIP_BLOCKS - (int32_t)(p)))
 #define GL_BIT(b, m) ((b)[(m) >> 3] >> ((m) & 7u) & 1u)
-typedef struct { int32_t old; uint8_t mod, par; } gl_hold_t;
+typedef struct { uint16_t mod : 9, par : 7; } gl_hold_t;
 typedef struct {
     ramp_t r[GL_SLOTS];                  /* the continuous rows' glides (gl.n in use) */
-    gl_hold_t h[GL_HOLDS];               /* the stepped rows' old values until the dip's bottom (gl.nh in use) */
+    gl_hold_t h[GL_HOLDS];
+    int32_t old[GL_HOLDS];               /* the stepped rows' old values until the dip's bottom (gl.nh in use) */
     uint8_t mem[(ENG_MAX_MODULES + 7u) / 8u];    /* the instrument's modules (eng_preset_member) */
     uint8_t xmod[(ENG_MAX_MODULES + 7u) / 8u];   /* the modules among xm, so item_after calls gl_dip for those only */
-    uint8_t xm[GL_EXITS], xp[GL_EXITS];  /* the dip's outputs: module, output (gl.nx of them) */
+    uint16_t xm[GL_EXITS];
+    uint8_t xp[GL_EXITS];                /* the dip's outputs: module, output (gl.nx of them) */
 } gl_area_t;
-_Static_assert(sizeof(gl_area_t) == ENG_GLIDE_BYTES, "engine.h's ENG_GLIDE_BYTES is the glide area's size");
+_Static_assert(sizeof(gl_area_t) <= ENG_GLIDE_BYTES, "the glide area fits the caller's buffer");
 typedef struct {
     gl_area_t *a;                        /* the lent area (eng_preset_begin), 0 none */
     int32_t g0, g1;                      /* this block's dip: the gain at its start and at its end (Q16) */
@@ -2250,8 +2275,8 @@ static void gl_exits(int merge)
             a->xmod[k] = 0;
     }
     for (c = 0; c < E.ncab; c++) {
-        const uint32_t m = E.from_m[c], t = E.to_m[c];
-        int32_t p = E.from_p[c], r = cab_rport(c);
+        const uint32_t m = CAB_FM(c), t = CAB_TM(c);
+        int32_t p = CAB_FP(c), r = cab_rport(c);
         if (any ? !GL_BIT(a->mem, m) || GL_BIT(a->mem, t) : E.node[t].type != T_OUTPUT)
             continue;
         for (;; p = r, r = -1) {
@@ -2259,7 +2284,7 @@ static void gl_exits(int merge)
                 for (k = 0; k < gl.nx && (a->xm[k] != m || a->xp[k] != (uint32_t)p); k++)
                     ;
                 if (k == gl.nx && k < GL_EXITS) {
-                    a->xm[k] = (uint8_t)m;
+                    a->xm[k] = (uint16_t)m;
                     a->xp[k] = (uint8_t)p;
                     gl.nx = (uint8_t)(k + 1u);
                     a->xmod[m >> 3] |= (uint8_t)(1u << (m & 7u));
@@ -2351,7 +2376,7 @@ uint32_t eng_group_at(const uint8_t *p, uint32_t len, uint32_t g)
     if (!eng_packed(p))
         return at + ENG_GROUP_REC * g;
     for (; g--; at += 9u + 5u * p[at + 8u])
-        if (at + 9u > len || p[at + 8u] > ENG_MAX_PARTS)
+        if (at + 9u > len || p[at + 8u] > ENG_MAX_PARTS || p[at + 4u] > ENG_NMOD8_MAX)
             return len + 1u;
     return at;
 }
@@ -2366,9 +2391,9 @@ static uint32_t eng_member(const uint8_t *p, uint32_t len, uint32_t i)
 static uint32_t eng_val_bytes(uint32_t code, const uint8_t *q) { return code == 1u && *q == 255u ? 5u : code; }
 static int32_t eng_val_get(uint32_t code, const uint8_t *q, int32_t def)
 {
-    uint32_t v = q[0];
     if (!code)
         return def;
+    uint32_t v = q[0];
     if (code == 1u)
         return v == 255u ? rd32(q + 1) : v < 159u ? ((int32_t)v - 48) * ENG_ONE : PACK_FRAC[v - 159u];
     v |= (uint32_t)q[1] << 8;
@@ -2471,6 +2496,23 @@ static inline int eng_rec_ok(const uint8_t *p, uint32_t len, uint32_t at)
     return p[1] >= ENG_CABLE16 && eng_seeded(type)
         && !(extra & ~(ENG_PRES_SEED | (type == T_STEPS ? ENG_PRES_KEY : 0u)));
 }
+/* The panel, track records and live voice edits still address these types by byte.
+ * A moved random source must retain its original seed. Check both upload and load. */
+static int eng_index_ok(const uint8_t *p, uint32_t len, uint32_t at, uint32_t i)
+{
+    if (!eng_rec_ok(p, len, at)) return 0;
+    if (i < ENG_NMOD8_MAX) return 1;
+    if (p[1] < ENG_NMOD9) return 0;
+    unsigned type = p[at] & 127u;
+    if (type == T_STEPS || type == T_DRUMMAP || type == T_ARP || type == T_HARM || type == T_NOUT || type == T_DX7)
+        return 0;
+    if (!eng_seeded(type)) return 1;
+    if (p[at + 1u] & ENG_REC_TEMPLATE) return 0;
+    unsigned b = eng_rec_block(p, at);
+    if (!(p[b] & ENG_PRES_SEED)) return 0;
+    b += eng_pres_bytes(&DEFS[type], p[1], p[b]);
+    return b < len && p[b] < ENG_NMOD8_MAX;
+}
 /* the size of the record at p[at] (eng_rec_ok), its type byte included */
 static inline uint32_t eng_rec_size(const uint8_t *p, uint32_t at)
 {
@@ -2492,7 +2534,7 @@ static inline uint32_t eng_cable_bytes(const uint8_t *p) { return (p[7] & ENG_FL
 typedef struct { const uint8_t *p; uint32_t cnt, more, at, g, left; } cab_t;
 static void cab_open(cab_t *c, const uint8_t *p, uint32_t at)
 {
-    uint32_t i, nb = (p[2] + 1u) / 2u;
+    uint32_t i, nm = eng_nmod(p), nb = (nm + 1u) / 2u;
     c->p = p;
     c->cnt = c->at = at;
     c->g = c->left = 0;
@@ -2500,12 +2542,12 @@ static void cab_open(cab_t *c, const uint8_t *p, uint32_t at)
         return;
     c->more = c->at += nb;
     if (eng_packed(p))                           /* (past the counts written as 15: one or two bytes each, #1450) */
-        for (i = 0; i < p[2]; i++)
+        for (i = 0; i < nm; i++)
             if ((p[c->cnt + (i >> 1)] >> (4u * (i & 1u)) & 15u) == 15u)
                 c->at += eng_side_width(p);
 }
 /* the next cable: from module, from output, to module, to input. Checked by eng_cables_to: only as many as there are */
-static void cab_next(cab_t *c, uint8_t *o)
+static void cab_next(cab_t *c, uint16_t o[4])
 {
     const uint8_t *p = c->p, *q = p + c->at;
     o[0] = q[0];
@@ -2526,17 +2568,22 @@ static void cab_next(cab_t *c, uint8_t *o)
         }
     }
     c->left--;
-    o[2] = (uint8_t)(c->g - 1u);
+    o[2] = (uint16_t)(c->g - 1u);
     o[1] = q[1] >> 4;
     o[3] = q[1] & 15u;
     c->at += 2u;
     if (eng_packed(p) && o[1] == 15u)
         o[1] = p[c->at++];
-    if (eng_packed(p) && o[3] == 15u)
+    /* Format 84: inputs 11..14 signal a high source. Its top byte bit selects inputs 4..7 instead of 0..3.
+     * Input 15 also signals a high source, with the actual input (8..10) after any output extension. */
+    if (p[1] >= ENG_NMOD9 && o[3] >= 11u) {
+        o[0] = 256u + (q[0] & 127u);
+        o[3] = o[3] == 15u ? p[c->at++] : o[3] - 11u + ((q[0] >> 7) << 2);
+    } else if (eng_packed(p) && o[3] == 15u)
         o[3] = p[c->at++];
 }
 /* cable i of binary p, whose cables start at p[at] */
-static void eng_cable_get(const uint8_t *p, uint32_t at, uint32_t i, uint8_t *o)
+static void eng_cable_get(const uint8_t *p, uint32_t at, uint32_t i, uint16_t o[4])
 {
     cab_t c;
     cab_open(&c, p, at);
@@ -2547,19 +2594,24 @@ static void eng_cable_get(const uint8_t *p, uint32_t at, uint32_t i, uint8_t *o)
 /* the end of the cables that start at `at`, their sides not among them; 0 malformed or past len */
 static uint32_t eng_cables_only(const uint8_t *p, uint32_t len, uint32_t at)
 {
-    uint32_t ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8, nb = (p[2] + 1u) / 2u, i, k, n = 0, from = at;
+    uint32_t ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8, nm = eng_nmod(p), nb = (nm + 1u) / 2u, i, k, n = 0, from = at;
+    int wide = p[1] >= ENG_NMOD9;
+    if (wide && (!eng_packed(p) || !eng_cables_grouped(p) || nm > ENG_MAX_MODULES))
+        return 0;
     if (!eng_cables_grouped(p))
         at += eng_cable_bytes(p) * ncab;
     else {
-        if (at + nb > len || ((p[2] & 1u) && p[at + nb - 1u] >> 4))
+        if (at + nb > len || ((nm & 1u) && p[at + nb - 1u] >> 4))
             return 0;
-        for (at += nb, i = 0; i < p[2]; i++) {
+        for (at += nb, i = 0; i < nm; i++) {
             k = p[from + (i >> 1)] >> (4u * (i & 1u)) & 15u;
             if (k == 15u && eng_packed(p)) {
                 if (at + eng_side_width(p) > len)
                     return 0;
                 k = eng_side_word(p, at, eng_side_width(p));
                 at += eng_side_width(p);
+                if (wide && k < 15u)
+                    return 0;
             }
             n += k;
         }
@@ -2568,8 +2620,20 @@ static uint32_t eng_cables_only(const uint8_t *p, uint32_t len, uint32_t at)
         for (i = 0; i < ncab; i++) {
             if (at + 2u > len)
                 return 0;
-            k = p[at + 1u];
-            at += 2u + (eng_packed(p) ? (k >> 4 == 15u) + ((k & 15u) == 15u) : 0u);
+            uint32_t src = p[at], ports = p[at + 1u], input = ports & 15u;
+            at += 2u;
+            if (eng_packed(p) && ports >> 4 == 15u) {
+                if (at >= len || (wide && (p[at] < 15u || p[at] >= MAX_OUT)))
+                    return 0;
+                at++;
+            }
+            if (wide && (input < 11u ? src : 256u + (src & 127u)) >= nm)
+                return 0;
+            if (eng_packed(p) && input == 15u) {
+                if (at >= len || (wide && (src >= 127u || p[at] < 8u || p[at] > 10u)))
+                    return 0;
+                at++;
+            }
         }
     }
     return at <= len ? at : 0;
@@ -2628,7 +2692,7 @@ static inline int eng_bits_past(const uint8_t *b, uint32_t n) { return (n & 7u) 
 static int eng_type_at(const uint8_t *p, uint32_t len, uint32_t mod)
 {
     uint32_t at = eng_records_at(p, len), i;
-    if (!at || mod >= p[2])
+    if (!at || mod >= eng_nmod(p))
         return -1;
     for (i = 0; i <= mod; i++) {
         if (!eng_rec_ok(p, len, at))
@@ -2649,7 +2713,7 @@ static uint32_t eng_routes_end(const uint8_t *p, uint32_t len, uint32_t at)
     n = p[at++];
     for (i = 0; i < n; i++) {
         int t;
-        if (at + 2u > len || (t = eng_type_at(p, len, p[at])) < 0)
+        if (at + 2u > len || p[at] >= ENG_NMOD8_MAX || (t = eng_type_at(p, len, p[at])) < 0)
             return 0;
         at += 2u + eng_mask_bytes(&DEFS[t], p[1]);
     }
@@ -2661,8 +2725,8 @@ static uint32_t eng_records_end(const uint8_t *p, uint32_t len, uint32_t *npar)
     uint32_t at = eng_records_at(p, len), i, n = 0;
     if (!at)
         return 0;
-    for (i = 0; i < p[2]; i++) {
-        if (!eng_rec_ok(p, len, at))
+    for (i = 0; i < eng_nmod(p); i++) {
+        if (!eng_index_ok(p, len, at, i))
             return 0;
         n += eng_rec_npar(p, at);
         at += eng_rec_size(p, at);
@@ -2674,14 +2738,14 @@ static uint32_t eng_records_end(const uint8_t *p, uint32_t len, uint32_t *npar)
 /* Format 51's morph B set (flag bit 0, D-1004) from `at` (right after the cables): the module mask (ceil(modules / 8)
  * bytes, bit i: module i has a B side), then per module with one, in module order, a bitmap of the parameters its record
  * holds (ceil(n / 8) bytes, bit j: parameter j's B value follows; the others' B is their A) and those B values. With
- * `mod` < p[2]: the offset of that module's bitmap (0 when it has no B side); else the end of the set. 0 if malformed. */
+ * `mod` < eng_nmod(p): that module's bitmap (0 when it has no B side); else the end of the set. 0 if malformed. */
 static uint32_t eng_bset_walk(const uint8_t *p, uint32_t len, uint32_t at, uint32_t mod)
 {
     uint32_t r = eng_records_at(p, len), mk = at, i, n, c;
-    at += (p[2] + 7u) / 8u;
+    at += (eng_nmod(p) + 7u) / 8u;
     if (!r || at > len)
         return 0;
-    for (i = 0; i < p[2]; i++) {
+    for (i = 0; i < eng_nmod(p); i++) {
         if (!eng_rec_ok(p, len, r))
             return 0;
         n = eng_rec_npar(p, r);
@@ -2709,10 +2773,10 @@ static uint32_t eng_cables_end(const uint8_t *p, uint32_t len)
     if (!at || !(at = eng_cables_to(p, len, at)))
         return 0;
     if ((p[6] & 1u) && p[1] >= ENG_COUNTED)
-        return eng_bset_walk(p, len, at, 0xFFu);
+        return eng_bset_walk(p, len, at, ENG_MAX_MODULES);
     at += (p[6] & 1u) ? 4u * npar : 0u;
     if (p[7] & ENG_FLAG_MORPH_MODULES)
-        at += (p[2] + 7u) / 8u;
+        at += (eng_nmod(p) + 7u) / 8u;
     return at <= len ? at : 0;
 }
 
@@ -2761,16 +2825,16 @@ static void eng_gap(uint8_t *p, uint32_t *len, uint32_t at, uint32_t n)
 __attribute__((noinline)) int eng_upgrade(uint8_t *p, uint32_t *len, uint32_t cap)
 {
     uint32_t ver, at, b, e, i, j, n0, morph, ncab, grow, nmod, mb, mbytes;
-    uint8_t keep[ENG_MAX_MODULES], pres[ENG_MAX_MODULES], mask[(ENG_MAX_MODULES + 7u) / 8u];
-    uint16_t rec[ENG_MAX_MODULES], bat[ENG_MAX_MODULES];   /* each record and its B values, in the older layout */
+    uint8_t keep[ENG_NMOD8_MAX], pres[ENG_NMOD8_MAX], mask[(ENG_NMOD8_MAX + 7u) / 8u];
+    uint16_t rec[ENG_NMOD8_MAX], bat[ENG_NMOD8_MAX];   /* each record and its B values, in the older layout */
     if (*len < 8u || p[0] != 0xA1u || p[1] >= ENG_COUNTED)
         return *len >= 8u && p[0] == 0xA1u ? 0 : -1;
     ver = p[1];
-    nmod = p[2];
+    nmod = eng_nmod(p);
     morph = p[6] & 1u;
     ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8;
     mbytes = (nmod + 7u) / 8u;
-    if (nmod > ENG_MAX_MODULES || ncab > 255u || !(b = eng_records_end(p, *len, 0)) || b + 4u * ncab > *len)
+    if (nmod > ENG_NMOD8_MAX || ncab > 255u || !(b = eng_records_end(p, *len, 0)) || b + 4u * ncab > *len)
         return -1;
     b += 4u * ncab;                              /* the morph B set (in the old layout) */
     at = eng_records_at(p, *len);
@@ -2937,20 +3001,20 @@ static void eng_copy(uint8_t *d, const uint8_t *s, uint32_t n)
  * 0 done, -1 malformed or too big for cap (left as it was) */
 static int eng_slim(uint8_t *p, uint32_t *len, uint32_t cap)
 {
-    uint8_t buf[5u + ENG_PANEL_LABELS * (1u + ENG_PANEL_LABEL)], cnt[ENG_MAX_MODULES];
+    uint8_t buf[5u + ENG_PANEL_LABELS * (1u + ENG_PANEL_LABEL)], cnt[ENG_NMOD8_MAX];
     uint32_t pan = eng_panel_at(p, *len), cab = eng_records_end(p, *len, 0), ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8;
-    uint32_t nb = (p[2] + 1u) / 2u, three = p[7] & ENG_FLAG_CABLES3, group = three && nb < 2u * ncab, nam = 0, nm = 0;
+    uint32_t nmod = eng_nmod(p), nb = (nmod + 1u) / 2u, three = p[7] & ENG_FLAG_CABLES3, group = three && nb < 2u * ncab, nam = 0, nm = 0;
     uint32_t np = 5u, nn = 0, grow = 0, i, r, k, w;
-    if (*len < 8u || p[1] < ENG_COUNTED || p[1] >= ENG_SLIM || p[2] > ENG_MAX_MODULES || !pan || !eng_cables_to(p, *len, cab))
+    if (*len < 8u || p[1] < ENG_COUNTED || p[1] >= ENG_SLIM || nmod > ENG_NMOD8_MAX || !pan || !eng_cables_to(p, *len, cab))
         return -1;
     for (i = 0; i < ENG_PANEL_LABELS; i++)       /* (the sizes first: the labels, the cables, the names) */
         if ((w = eng_padded_len(p + pan + 4u + i * ENG_PANEL_LABEL, ENG_PANEL_LABEL)))
             np += 1u + w;
-    for (i = 0; i < p[2]; i++)
+    for (i = 0; i < nmod; i++)
         cnt[i] = 0;
     for (i = 0; three && i < ncab; i++) {
         uint32_t dst = p[cab + 3u * i + 1u];
-        if (dst >= p[2])
+        if (dst >= nmod)
             return -1;
         if (++cnt[dst] > 15u)
             group = 0;
@@ -3008,7 +3072,7 @@ static int eng_slim(uint8_t *p, uint32_t *len, uint32_t cap)
         eng_gap(p, len, cab, nb);
         for (i = 0; i < nb; i++)
             p[cab + i] = 0;
-        for (i = 0; i < p[2]; i++)
+        for (i = 0; i < nmod; i++)
             p[cab + (i >> 1)] |= (uint8_t)(cnt[i] << (4u * (i & 1u)));
     } else if (three) {                          /* 4 bytes a cable: from module, its output, to module, its input */
         eng_gap(p, len, cab + 3u * ncab, ncab);
@@ -3050,7 +3114,9 @@ static int eng_slim(uint8_t *p, uint32_t *len, uint32_t cap)
  * ENG_SCALES, malformed or too big for cap (left as it was) */
 int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
 {
-    if (*len < 8u || v > ENG_PATCH_VERSION || !eng_can_raise(p) || ((p[6] & 4u) && p[1] < (v >= ENG_SCALES ? ENG_SCALES : ENG_WTABS) && v >= ENG_WTABS))
+    /* Format 84 changes the meaning of byte 2; raising a format cannot add modules. */
+    if (*len < 8u || v > ENG_PATCH_VERSION || (v >= ENG_NMOD9 && p[1] < ENG_NMOD9) || !eng_can_raise(p)
+        || ((p[6] & 4u) && p[1] < (v >= ENG_SCALES ? ENG_SCALES : ENG_WTABS) && v >= ENG_WTABS))
         return -1;
     uint32_t wide = v >= ENG_CABLE16 && p[1] < ENG_CABLE16;
     if ((p[1] < ENG_WIDE && *len + 1u + wide > cap)
@@ -3062,7 +3128,7 @@ int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
             return -1;
         uint32_t counts = eng_records_end(p, *len, 0), escapes = 0;
         if (eng_packed(p) && eng_cables_grouped(p))
-            for (uint32_t i = 0; i < p[2]; i++)
+            for (uint32_t i = 0; i < eng_nmod(p); i++)
                 escapes += (p[counts + (i >> 1)] >> (4u * (i & 1u)) & 15u) == 15u;
         uint32_t at = side.at, n = p[at++], src = at + n + 1u;
         if (*len + n + 1u + escapes > cap)
@@ -3078,7 +3144,7 @@ int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
             src += bytes;
         }
         if (escapes) {
-            at = counts + (p[2] + 1u) / 2u;
+            at = counts + (eng_nmod(p) + 1u) / 2u;
             eng_gap(p, len, at + escapes, escapes);
             while (escapes--) {
                 p[at + 2u * escapes] = p[at + escapes];
@@ -3091,11 +3157,10 @@ int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
     return 0;
 }
 
-/* the offset of module `mod`'s record in a counted binary, 0 if malformed */
-static uint32_t eng_rec_at(const uint8_t *p, uint32_t len, uint32_t mod)
+uint32_t eng_rec_at(const uint8_t *p, uint32_t len, uint32_t mod)
 {
     uint32_t at = eng_records_at(p, len), i;
-    if (!at || mod >= p[2])
+    if (!at || mod >= eng_nmod(p))
         return 0;
     for (i = 0; i < mod; i++) {
         if (!eng_rec_ok(p, len, at))
@@ -3124,8 +3189,9 @@ static int eng_keep_identity(uint8_t *p, unsigned *len, unsigned cap, unsigned r
 {
     unsigned type = p[rec] & 127u, b = eng_rec_block(p, rec), pres = eng_presence(p, rec);
     unsigned at = b + !(p[rec + 1] & ENG_REC_TEMPLATE) + eng_pres_bytes(&DEFS[type], p[1], pres & ENG_PRES_ALL);
-    unsigned add = (old < ENG_MAX_MODULES && !(pres & ENG_PRES_SEED) ? ENG_PRES_SEED : 0u)
+    unsigned add = (old != ENG_MAX_MODULES && !(pres & ENG_PRES_SEED) ? ENG_PRES_SEED : 0u)
                  | (key < 11 && !(pres & ENG_PRES_KEY) ? ENG_PRES_KEY : 0u);
+    if ((add & ENG_PRES_SEED) && old >= ENG_NMOD8_MAX) return -1;
     if (key < 11 && (pres & ENG_PRES_KEY)) p[at + !!(pres & ENG_PRES_SEED)] = (uint8_t)key;
     if (!add) return 0;
     unsigned header = !!(p[rec + 1] & ENG_REC_TEMPLATE);
@@ -3157,8 +3223,9 @@ static inline int mix_stored(const uint8_t *p, unsigned len)
 {
     if (p[1] < ENG_CABLE16)
         return 0;
+    if (p[1] >= ENG_NMOD9) return 1;            /* wide addressing also requires the wide side table */
     unsigned at = eng_records_at(p, len);
-    for (unsigned m = 0; m < p[2]; m++) {
+    for (unsigned m = 0; m < eng_nmod(p); m++) {
         unsigned type = p[at] & 127u;
         if (eng_seeded(type) && (eng_presence(p, at) & (ENG_PRES_SEED | ENG_PRES_KEY))) return 1;
         at += eng_rec_size(p, at);
@@ -3192,7 +3259,7 @@ static uint32_t eng_b_at(const uint8_t *p, uint32_t len, uint32_t mod, int *bad)
     *bad = 0;
     if (!(p[6] & 1u))
         return 0;
-    if (!(at = eng_records_end(p, len, 0)) || !(at = eng_cables_to(p, len, at)) || at + (p[2] + 7u) / 8u > len) {
+    if (!(at = eng_records_end(p, len, 0)) || !(at = eng_cables_to(p, len, at)) || at + (eng_nmod(p) + 7u) / 8u > len) {
         *bad = 1;
         return 0;
     }
@@ -3208,7 +3275,7 @@ int eng_rec_grow(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t
     uint32_t at, bm, j, n, k, gb, q;
     int bad;
     const def_t *d;
-    if (*len < 8u || p[0] != 0xA1u || p[1] < ENG_COUNTED || mod >= p[2] || !eng_records_end(p, *len, 0) || !(at = eng_rec_at(p, *len, mod)))
+    if (*len < 8u || p[0] != 0xA1u || p[1] < ENG_COUNTED || mod >= eng_nmod(p) || !eng_records_end(p, *len, 0) || !(at = eng_rec_at(p, *len, mod)))
         return -1;
     d = &DEFS[p[at] & 0x7Fu];
     n = p[at + 1u] & ENG_REC_COUNT;
@@ -3314,7 +3381,7 @@ int eng_b_keep(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t p
     int bad;
     if (*len < 8u || p[0] != 0xA1u || p[1] < ENG_COUNTED || !(p[6] & 1u))
         return *len >= 8u && p[0] == 0xA1u ? 0 : -1;
-    if (mod >= p[2] || !(at = eng_rec_at(p, *len, mod)))
+    if (mod >= eng_nmod(p) || !(at = eng_rec_at(p, *len, mod)))
         return -1;
     n = p[at + 1u] & ENG_REC_COUNT;
     bm = eng_b_at(p, *len, mod, &bad);
@@ -3335,7 +3402,7 @@ uint32_t eng_rec_matrix(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod)
 {
     uint32_t at, blk, pres, need, q, k, mb;
     const def_t *d;
-    if (*len < 8u || p[0] != 0xA1u || p[1] < ENG_COUNTED || mod >= p[2] || !eng_records_end(p, *len, 0) || !(at = eng_rec_at(p, *len, mod)))
+    if (*len < 8u || p[0] != 0xA1u || p[1] < ENG_COUNTED || mod >= eng_nmod(p) || !eng_records_end(p, *len, 0) || !(at = eng_rec_at(p, *len, mod)))
         return 0;
     d = &DEFS[p[at] & 0x7Fu];
     if (d->cvbase < 0)
@@ -3434,16 +3501,15 @@ enum { LM_START, LM_RECORDS, LM_SECTIONS, LM_COPIES, LM_ORDER, LM_SCHED, LM_PLAC
 typedef union {
     struct {                                     /* reading the records: each module's poly group, the parameters its
                                                   * record holds; then the order's marks (visit) */
-        uint8_t member[ENG_MAX_MODULES], st[ENG_MAX_MODULES];
+        uint16_t member[ENG_MAX_MODULES], st[ENG_MAX_MODULES];
         union { uint8_t held[ENG_MAX_MODULES]; uint16_t next[ENG_MAX_MODULES]; };
     } rd;
     struct {                                     /* the two-core schedule (sched_build, sch_build_t) */
-        uint32_t fin[SCH_KIX + SCH_KMAX];
-        uint8_t at[SCH_KIX + SCH_KMAX], pos[ENG_MAX_MODULES];
-        uint8_t keep[(ENG_MAX_INST + 8u) / 8u + SCH_KMAX];   /* the table's plan while the rig's is made (#1073): its
+        uint16_t at[SCH_KIX + SCH_KMAX], pos[ENG_MAX_MODULES];
+        uint8_t keep[sizeof inst_lane + SCH_KMAX];   /* the table's plan while the rig's is made (#1073): its
                                                               * lanes and its kernels' */
     } sch;
-    struct { uint8_t pos[ENG_MAX_MODULES], seg_end[ENG_MAX_MODULES]; } ln; /* bufs_place */
+    struct { uint16_t pos[ENG_MAX_MODULES], seg_end[ENG_MAX_MODULES]; } ln; /* bufs_place */
 } load_scratch_t;
 enum sched_order { SCH_FAST, SCH_PLAIN, SCH_DEPTH };
 static void sched_build(load_scratch_t *s, enum sched_order mode);
@@ -3457,7 +3523,7 @@ uint32_t eng_origins_end(const uint8_t *p, uint32_t len, uint32_t at)
     if (n > 16u * 64u || n > (len - at) / 6u) return 0;
     for (i = 0; i < n; i++, at += 6u) {
         uint32_t key = (uint32_t)p[at] * 64u + p[at + 1u];
-        if (p[at] >= p[2] || p[at + 1u] >= 64u || (i && key <= previous)
+        if (p[at] >= eng_nmod(p) || p[at + 1u] >= 64u || (i && key <= previous)
             || eng_type_at(p, len, p[at]) != T_STEPS) return 0;
         previous = key;
     }
@@ -3529,7 +3595,7 @@ uint32_t eng_section_at(const uint8_t *p, uint32_t len, uint32_t sec)
 {
     uint32_t at, k;
     if (len < 8u || !(at = eng_cables_end(p, len))) return 0;
-    if ((p[6] & 4u) && !(at = p[1] >= ENG_WTABS ? eng_wtab_end(p, len, at) : at + p[2])) return 0;   /* (the disabled-input masks; format 73: the wavetables) */
+    if ((p[6] & 4u) && !(at = p[1] >= ENG_WTABS ? eng_wtab_end(p, len, at) : at + eng_nmod(p))) return 0;   /* (the disabled-input masks; format 73: the wavetables) */
     if ((p[6] & 8u) && !(at = eng_routes_end(p, len, at))) return 0;
     for (k = 0; k < sec; k++)
         if ((p[SECTIONS[k].byte] & SECTIONS[k].bit) && !(at = SECTIONS[k].end(p, len, at))) return 0;
@@ -3573,7 +3639,7 @@ const uint8_t *eng_skip_fx(const uint8_t *p, const uint8_t *end, uint16_t flags)
         if (!n || n > ENG_FX_TARGETS_MAX || (uint32_t)(end - p) < n) return 0;
         for (k = 0; k < n; k++) {
             uint32_t m = p[k];
-            if (m >= ENG_MAX_MODULES || mset_has(seen, m)) return 0;
+            if (m >= ENG_NMOD8_MAX || mset_has(seen, m)) return 0;
             mset_put(&seen, m);
         }
         p += n;
@@ -3604,7 +3670,7 @@ uint32_t eng_rack_end(const uint8_t *p, uint32_t len, uint32_t at)
         if (n > ENG_FX_TARGETS_MAX || (runs += n) > ENG_FX_RUNS || (uint32_t)(end - q) < n) return 0;
         for (k = 0; k < n; k++) {
             uint32_t m = q[k];
-            if (m >= ENG_MAX_MODULES || mset_has(seen, m)) return 0;
+            if (m >= ENG_NMOD8_MAX || mset_has(seen, m)) return 0;
             mset_put(&seen, m);
         }
         q += n;
@@ -3615,6 +3681,19 @@ uint32_t eng_rack_end(const uint8_t *p, uint32_t len, uint32_t at)
     return (uint32_t)(q - p);
 }
 
+/* Macro ranges and MIDI maps both store a byte address every five bytes. */
+static int eng_controls_ok(const uint8_t *e, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
+        if (e[i * ENG_MAP_BYTES] >= ENG_NMOD8_MAX) return 0;
+    return 1;
+}
+static int eng_maps_ok(const uint8_t *p, uint32_t len, uint32_t at)
+{
+    return at == len || (at < len && p[at] && p[at] <= ENG_MAPS_MAX && at + 1u + ENG_MAP_BYTES * p[at] == len
+                         && eng_controls_ok(p + at + 2u, p[at]));
+}
+
 uint32_t eng_maps_at(const uint8_t *p, uint32_t len)
 {
     uint32_t at = len >= 8u ? eng_section_at(p, len, ENG_SEC_FX) : 0u;
@@ -3623,9 +3702,11 @@ uint32_t eng_maps_at(const uint8_t *p, uint32_t len)
     if (p[6] & 2u) {                             /* (the macro ranges: u8 count, five bytes each) */
         if (at >= len)
             return 0;
-        at += 1u + 5u * p[at];
+        uint32_t n = p[at++];
+        if (at + 5u * n > len || (p[1] >= ENG_NMOD9 && !eng_controls_ok(p + at, n))) return 0;
+        at += 5u * n;
     }
-    return at <= len ? at : 0;
+    return p[1] >= ENG_NMOD9 && !eng_maps_ok(p, len, at) ? 0 : at;
 }
 
 uint32_t eng_maps(const uint8_t *p, uint32_t len, const uint8_t **e)
@@ -3640,7 +3721,7 @@ uint32_t eng_maps(const uint8_t *p, uint32_t len, const uint8_t **e)
 int eng_maps_set(uint8_t *p, uint32_t *len, uint32_t cap, const uint8_t *e, uint32_t n)
 {
     uint32_t at = eng_maps_at(p, *len), k;
-    if (!at || n > ENG_MAPS_MAX || (n && at + 1u + ENG_MAP_BYTES * n > cap))
+    if (!at || n > ENG_MAPS_MAX || (n && (at + 1u + ENG_MAP_BYTES * n > cap || !eng_controls_ok(e + 1u, n))))
         return 0;
     if (!n) {
         *len = at;
@@ -3677,7 +3758,7 @@ int eng_map_edit(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t src, uint32_t
         if (!dropped)
             return 0;
     } else {
-        if (m >= ENG_MAPS_MAX)
+        if (m >= ENG_MAPS_MAX || mod >= ENG_NMOD8_MAX)
             return 0;
         keep[ENG_MAP_BYTES * m] = (uint8_t)src;
         keep[ENG_MAP_BYTES * m + 1u] = (uint8_t)mod;
@@ -3824,7 +3905,7 @@ static int fx_load(const uint8_t *p, uint32_t len, uint32_t at, uint32_t devices
 /* the dummy for the unconnected output ports, and a buffer for each value, the connected outputs and the summed inputs of
  * every copy, in the order they are written: a buffer whose value has ended takes the next (buf_take, #800). Each copy's
  * in its lane (inst_lane). pos and seg_end: scratch of ENG_MAX_MODULES. 0, or -6: they do not fit */
-static int bufs_place(const uint8_t *p, uint32_t len, uint8_t *pos, uint8_t *seg_end)
+static int bufs_place(const uint8_t *p, uint32_t len, uint16_t *pos, uint16_t *seg_end)
 {
     uint32_t i, j, k, v;
     bufs_t bs;
@@ -3839,11 +3920,11 @@ static int bufs_place(const uint8_t *p, uint32_t len, uint8_t *pos, uint8_t *seg
     poi_n = 0;
 #endif
     for (k = 0; k < E.norder; k++)
-        pos[E.order[k]] = (uint8_t)k;
+        pos[E.order[k]] = (uint16_t)k;
     for (k = E.norder; k-- > 0;) {                   /* the last place of the run of split-able modules of one group that
                                                       * place k is in (a poly segment), k itself outside one */
         const node_t *nd = &E.node[E.order[k]], *nx = k + 1u < E.norder ? &E.node[E.order[k + 1u]] : 0;
-        seg_end[k] = (uint8_t)(nx && buf_split(nd) && buf_split(nx) && nx->grp == nd->grp ? seg_end[k + 1u] : k);
+        seg_end[k] = (uint16_t)(nx && buf_split(nd) && buf_split(nx) && nx->grp == nd->grp ? seg_end[k + 1u] : k);
     }
     for (k = 0; k < E.norder; k++) {
         uint32_t m = E.order[k];
@@ -3990,7 +4071,7 @@ static int rest_type(uint32_t t)
     default: return 0;
     }
 }
-#define NO_REST 0xFFu
+#define NO_REST NO_MODULE
 /* the module that input j of v hears, when one plain cable brings it: one of v's own group, or one that runs once */
 static uint32_t rest_from(uint32_t v, uint32_t j)
 {
@@ -4006,8 +4087,8 @@ static uint32_t rest_from(uint32_t v, uint32_t j)
         }
     if (n != 1u || CAB_SIDE(c) || (E.nscab && cab_scale(c, &g, &o)))
         return NO_REST;
-    f = &E.node[E.from_m[c]];
-    return (f->grp ? f->grp == nd->grp : f->ninst == 1u) ? E.from_m[c] : NO_REST;
+    f = &E.node[CAB_FM(c)];
+    return (f->grp ? f->grp == nd->grp : f->ninst == 1u) ? CAB_FM(c) : NO_REST;
 }
 /* the envelope or gate source that shuts VCA v: behind its cv, itself or through VCAs and Scales (an envelope times a
  * velocity). An envelope counts while it is finished: both engines finish it on the same sample */
@@ -4031,7 +4112,7 @@ static uint32_t rest_cv(uint32_t v)
 }
 /* E.order is each module after its sources. Finds what rests, then orders again with what opens its VCA before it. When a
  * cable would then read another block than it did, nothing rests in this patch. st, node, next: scratch (visit's) */
-static void order_walk(uint8_t *st, uint8_t *node, uint16_t *next)
+static void order_walk(uint16_t *st, uint16_t *node, uint16_t *next)
 {
     uint32_t i;
     for (i = 0; i < E.nmod; i++)
@@ -4044,14 +4125,14 @@ static void order_walk(uint8_t *st, uint8_t *node, uint16_t *next)
 static void cap_build(void);
 static void idle_index(void);
 static uint32_t render_route(uint32_t m, uint32_t v);
-static void rest_build(uint8_t *st, uint8_t *node, uint16_t *next)
+static void rest_build(uint16_t *st, uint16_t *node, uint16_t *next)
 {
 #if !ENG_AOT
     uint32_t fwd[(ENG_MAX_CABLES + 31u) / 32u] = {0}, k, q, c, any = 0;
     for (k = 0; k < E.norder; k++)
-        st[E.order[k]] = (uint8_t)k;             /* each module's place */
+        st[E.order[k]] = (uint16_t)k;            /* each module's place */
     for (c = 0; c < E.ncab; c++)
-        fwd[c >> 5] |= (uint32_t)(st[E.from_m[c]] < st[E.to_m[c]]) << (c & 31u);
+        fwd[c >> 5] |= (uint32_t)(st[CAB_FM(c)] < st[CAB_TM(c)]) << (c & 31u);
     for (k = E.norder; k-- > 0;) {               /* from the last module back: every reader is settled before its source */
         const uint32_t m = E.order[k];
         node_t *nd = &E.node[m];
@@ -4059,7 +4140,7 @@ static void rest_build(uint8_t *st, uint8_t *node, uint16_t *next)
         if (!rest_type(nd->type) || cab_out0[m] == cab_out0[m + 1u])
             continue;
         for (q = cab_out0[m]; q < cab_out0[m + 1u]; q++) {
-            const uint32_t t = E.to_m[c = cab_out[q]];
+            const uint32_t t = CAB_TM(c = cab_out[q]);
             const node_t *r = &E.node[t];
             uint32_t v = st[t] <= k || r->grp != nd->grp || r->type == T_OSC ? NO_REST   /* (it turns on, osc_coast) */
                        : r->type == T_VCA && CAB_TP(c) == VCA_I_IN && rest_cv(t) != NO_REST ? t : r->rest ? r->ksrc : NO_REST;
@@ -4069,16 +4150,16 @@ static void rest_build(uint8_t *st, uint8_t *node, uint16_t *next)
         }
         if (q == cab_out0[m + 1u]) {
             nd->rest = 1;
-            nd->ksrc = (uint8_t)by;
-            E.node[by].trk = (uint8_t)rest_root(by);
+            nd->ksrc = by;
+            E.node[by].trk = rest_root(by);
             any = 1;
         }
     }
     while (any) {
         order_walk(st, node, next);
         for (k = 0; k < E.norder; k++)
-            st[E.order[k]] = (uint8_t)k;
-        for (c = 0; c < E.ncab && (st[E.from_m[c]] < st[E.to_m[c]]) == (fwd[c >> 5] >> (c & 31u) & 1u); c++)
+            st[E.order[k]] = (uint16_t)k;
+        for (c = 0; c < E.ncab && (st[CAB_FM(c)] < st[CAB_TM(c)]) == (fwd[c >> 5] >> (c & 31u) & 1u); c++)
             ;
         any = 0;                                 /* (marked first: rest_cv and the walk read rest and ksrc of the others) */
         for (k = 0; k < E.nmod; k++)
@@ -4231,14 +4312,14 @@ static int sparse_in(uint32_t m, uint32_t j)
  * runs once: those modules (rd) and inputs (in), for input_unused; else rd[0] is NO_READER. Every reader must run later in
  * the block (pos: each module's place in E.order): one that comes first (a feedback cable) reads this block's signal in the
  * next block, when its values may have changed. */
-static void two_readers(uint32_t m, uint8_t rd[2], uint8_t in[2], const uint8_t *pos)
+static void two_readers(uint32_t m, uint16_t rd[2], uint8_t in[2], const uint16_t *pos)
 {
     const node_t *nd = &E.node[m];
     uint32_t c, n = 0;
     rd[0] = rd[1] = NO_READER;
     for (c = 0; c < E.ncab; c++) {
-        const uint32_t t = E.to_m[c], j = CAB_TP(c), ty = E.node[t].type;
-        if (E.from_m[c] != m)
+        const uint32_t t = CAB_TM(c), j = CAB_TP(c), ty = E.node[t].type;
+        if (CAB_FM(c) != m)
             continue;
         if (n == 2u || pos[t] <= pos[m] || nd->fxrun || nd->ninst != 1u || E.node[t].ninst != 1u || E.node[t].fxrun || (E.node[t].side >> j & 1u) || cab_rport(c) >= 0 ||
             !(ty == T_SELECT ? j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u : ty == T_MIXER ? j >= MIXER_I_IN1 && j < MIXER_I_IN1 + 4u
@@ -4246,12 +4327,12 @@ static void two_readers(uint32_t m, uint8_t rd[2], uint8_t in[2], const uint8_t 
             rd[0] = NO_READER;
             return;
         }
-        rd[n] = (uint8_t)(t + 1u);
+        rd[n] = (uint16_t)(t + 1u);
         in[n++] = (uint8_t)j;
     }
 }
 /* An oscillator or Glide with one cable to a Selector or Mixer in its group: that reader (as two_readers). */
-static void reader_build(const uint8_t *pos)
+static void reader_build(const uint16_t *pos)
 {
     uint32_t m, c, v;
     for (m = 0; m < E.nmod; m++) {
@@ -4266,8 +4347,8 @@ static void reader_build(const uint8_t *pos)
         if (nd->type != T_OSC && nd->type != T_GLIDE)
             continue;
         for (c = 0; c < E.ncab; c++)
-            if (E.from_m[c] == m) {
-                rd = E.to_m[c];
+            if (CAB_FM(c) == m) {
+                rd = CAB_TM(c);
                 j = CAB_TP(c);
                 n++;
             }
@@ -4276,20 +4357,20 @@ static void reader_build(const uint8_t *pos)
               (E.node[rd].type == T_SELECT ? j >= SELECT_I_IN1 && j < SELECT_I_IN1 + SELECT_NOUT - 1u
                                            : E.node[rd].type == T_MIXER && j >= MIXER_I_IN1 && j < MIXER_I_IN1 + 4u);
         for (v = 0; v < nd->ninst; v++) {
-            inst_pool[nd->inst0 + v].rd = one ? (uint8_t)(rd + 1u) : NO_READER;
+            inst_pool[nd->inst0 + v].rd = one ? rd + 1u : NO_READER;
             inst_pool[nd->inst0 + v].sp = (uint8_t)j;
         }
     }
 }
 /* pos: scratch, each module's place in E.order. From the last module back, so every reader is settled before its source */
-static void sparse_build(uint8_t *pos)
+static void sparse_build(uint16_t *pos)
 {
     uint8_t full[(ENG_MAX_MODULES + 7u) / 8u] = {0}, some[(ENG_MAX_MODULES + 7u) / 8u] = {0};
     uint32_t k, v, c;
     for (k = 0; k < E.norder; k++)
-        pos[E.order[k]] = (uint8_t)k;
+        pos[E.order[k]] = (uint16_t)k;
     for (c = 0; c < E.ncab; c++) {
-        const uint32_t f = E.from_m[c], t = E.to_m[c];
+        const uint32_t f = CAB_FM(c), t = CAB_TM(c);
         if (pos[f] >= pos[t] || (E.node[f].grp && E.node[f].grp != E.node[t].grp) || cab_rport(c) >= 0)
             full[f >> 3] |= (uint8_t)(1u << (f & 7u));
     }
@@ -4302,8 +4383,8 @@ static void sparse_build(uint8_t *pos)
             inst_pool[nd->inst0 + v].sp = (uint8_t)sp;
         for (v = cab_in0[m]; v < cab_in0[m + 1u]; v++) {
             c = cab_in[v];
-            const uint32_t f = E.from_m[c];
-            if (E.node[f].type == T_SELECT && E.from_p[c] != SELECT_O_OUT)
+            const uint32_t f = CAB_FM(c);
+            if (E.node[f].type == T_SELECT && CAB_FP(c) != SELECT_O_OUT)
                 continue;                        /* (a Selector's gates are always filled whole) */
             if (sparse_in(m, CAB_TP(c)))
                 some[f >> 3] |= (uint8_t)(1u << (f & 7u));
@@ -4318,12 +4399,14 @@ int eng_load(const uint8_t *p, uint32_t len)
     uint32_t i, j, c, k, v, at, ncab, n0, nl, devices = 0;
     uint8_t levels[ENG_MAX_TRACKS];
     load_scratch_t s;                            /* (on the main loop's stack: not the RAM region's, which the interrupts need) */
-    uint8_t *const member = s.rd.member, *const held = s.rd.held, *const st = s.rd.st;   /* held: the parameters each record
+    uint16_t *const member = s.rd.member, *const st = s.rd.st;
+    uint8_t *const held = s.rd.held;             /* held: the parameters each record
                                                   * holds (member and held until the morph set, st until the order) */
     uint32_t line_total = 0;
     ENG_LMARK(LM_START);
     E.loaded = 0;
     eng_wt = 0;                                  /* (the arena is the new patch's from here) */
+    sin_full = 0;
     eng_wt_miss = 0;
     E.frames = 0;
     fx.count = fx.nrack = fx.legacy = 0;
@@ -4368,7 +4451,6 @@ int eng_load(const uint8_t *p, uint32_t len)
     thru_tail = thru_head;                       /* (keys still waiting were for the last patch) */
     took_tail = took_head;
     thru_reserved = 0;
-    if (key_memory) for (uint32_t tr = 0; tr < ENG_MAX_TRACKS; tr++) for (uint32_t w = 0; w < 4u; w++) thru_down[tr][w] = 0;
     E.ngrp = 0;
     ar_lo = ar_ninst = ar_nnode = ar_npad = note_room = 0;
     uint32_t ng = len >= 8u ? eng_ngrp(p) : 0u;
@@ -4377,7 +4459,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     zero_words(E.grp, sizeof(grp_t));            /* the other groups are set from the records and groups_reset */
     E.grp[0].parts = 1;                          /* the shared keyboard: one part, legato auto, last note */
     E.grp[0].hi = 127u;
-    E.grp[0].mode = 0xFFu;
+    E.grp[0].mode = NO_MODULE;
     groups_reset();
     par_used = 0;
     int spare = arena_inst(1u);                  /* the spare (inst_pool[0]): every node's until it has its own */
@@ -4387,7 +4469,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     node_none.ninst = 1;
     E.node = &node_none;
     E.norder = E.nout = 0;                       /* (no order or Output modules until this patch's are taken, below) */
-    E.order = E.outputs = (uint8_t *)par_spare;
+    E.order = E.outputs = (uint16_t *)par_spare;
     if (len < 8u || p[0] != 0xA1 || (p[1] > ENG_PATCH_VERSION || p[1] < ENG_PATCH_COMPAT_VERSION))
         return -1;
     if (!eng_flags_ok(p) || ng > ENG_MAX_GROUPS)
@@ -4397,19 +4479,20 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < ENG_PANEL_BUTTONS; i++)      /* (before eng_buttons below: no Toggle of the last patch acts on this one) */
         E.btn_kind[i] = (uint8_t)ENG_BTN_GATE, E.btn_n[i] = 0;
     ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8;
-    if (p[2] > ENG_MAX_MODULES || ncab > (p[1] >= ENG_CABLE16 ? ENG_MAX_CABLES : 255u))
+    uint32_t nmod = eng_nmod(p), controls = nmod < ENG_NMOD8_MAX ? nmod : ENG_NMOD8_MAX;
+    if (nmod > ENG_MAX_MODULES || (p[1] >= ENG_NMOD9 && len > ENG_PATCH_BYTES) || ncab > (p[1] >= ENG_CABLE16 ? ENG_MAX_CABLES : 255u))
         return -2;
-    if (p[2]) {                                  /* the modules, from the arena's top (#721): each the spare's until it loads */
-        node_t *nd = arena_nodes(p[2]);
+    if (nmod) {                                  /* the modules, from the arena's top (#721): each the spare's until it loads */
+        node_t *nd = arena_nodes(nmod);
         if (!nd)
             return -7;
         E.node = nd;
-        for (i = 0; i < p[2]; i++) {
+        for (i = 0; i < nmod; i++) {
             nd[i].par = par_spare;
             nd[i].ninst = 1;
         }
     }
-    E.nmod = p[2];
+    E.nmod = nmod;
     chained_keys = 0;
     at = eng_records_at(p, len);                 /* the poly groups: their settings, then each module's group */
     if (!at)
@@ -4441,7 +4524,7 @@ int eng_load(const uint8_t *p, uint32_t len)
         g->unison = q[2] & 0x80u ? (q[2] & 0x40u ? 2u : 1u) : 0u;
         g->assign0 = g->assign;
         g->unison0 = g->unison;
-        g->mode = 0xFFu;
+        g->mode = NO_MODULE;
         g->cv[0] = g->cv[1] = 0;
         g->pshift = 0;
         g->priority = g->priority0 = q[3] & 0x7Fu;
@@ -4486,7 +4569,7 @@ int eng_load(const uint8_t *p, uint32_t len)
         uint32_t cnt;
         zero_words(nd, (uint32_t)sizeof *nd);
         nd->par = par_spare;
-        if (!eng_rec_ok(p, len, at))
+        if (!eng_index_ok(p, len, at, i))
             return -3;
         nd->type = p[at] & 0x7Fu;
         nd->bypass = (uint8_t)(p[at] >> 7 && nd->type != T_FM1 && nd->type != T_OUTPUT);   /* bit 7: bypassed (never the panel or the output) */
@@ -4526,7 +4609,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 nd->map[0] = eng_rdmask(p + at, mb), at += mb;
             if (pres & ENG_PRES_P2)
                 nd->map[1] = eng_rdmask(p + at, mb), at += mb;
-            if ((pres & ENG_PRES_SEED) && (seed = p[at++]) >= ENG_MAX_MODULES) return -3;
+            if ((pres & ENG_PRES_SEED) && (seed = p[at++]) >= ENG_NMOD8_MAX) return -3;
             if ((pres & ENG_PRES_KEY) && p[at++] >= 11u) return -3;
             if (p[1] < ENG_COUNTED)
                 at += 4u * mb;                   /* (the knob masks k1..k4 of the older formats: nothing reads them) */
@@ -4535,7 +4618,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             if (E.ntrk >= ENG_MAX_TRACKS)
                 return -2;
             nd->trk = E.ntrk++;
-            E.trk_node[nd->trk] = (uint8_t)i;
+            E.trk_node[nd->trk] = (uint16_t)i;
             levels[nd->trk] = p[1] >= ENG_CABLE16 ? mix_saved(p + at) : 100;
             for (j = 0; j < ENG_PATTERNS; j++) {
                 E.pat_first[nd->trk][j] = 0;             /* (each slice's count until pat_layout) */
@@ -4584,19 +4667,19 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.ninst = (uint16_t)(E.ninst + nd->ninst);
         }
         if (nd->type == T_FM1 && E.main == NO_MAIN)
-            E.main = (uint8_t)i;
+            E.main = (uint16_t)i;
         if (nd->type == T_ARP) {
             if (E.narp >= ENG_MAX_ARPS) return -2;
             E.arp_inst[E.narp++] = nd->inst0;
             arp_t *a = &inst_pool[nd->inst0].s.arp;
-            a->node = (uint8_t)i;
+            a->node = (uint16_t)i;
             a->cur = -1;
             a->seed = 0x2545F491u;
         }
         if (nd->type == T_HARM) {
             if (E.nharm >= ENG_MAX_HARMS) return -2;
             E.harm_inst[E.nharm++] = nd->inst0;
-            inst_pool[nd->inst0].s.harm.node = (uint8_t)i;
+            inst_pool[nd->inst0].s.harm.node = (uint16_t)i;
         }
     }
     ENG_LMARK(LM_RECORDS);
@@ -4614,17 +4697,16 @@ int eng_load(const uint8_t *p, uint32_t len)
     cab_open(&cab, p, at);
     at = side.at;
     for (c = 0; c < ncab; c++) {
-        uint8_t o[4], fm, fp, tm, tp;
+        uint16_t o[4], fm, tm;
+        uint8_t fp, tp;
         cab_next(&cab, o);
-        fm = o[0], fp = o[1], tm = o[2], tp = o[3];
+        fm = o[0], fp = (uint8_t)o[1], tm = o[2], tp = (uint8_t)o[3];
         if (fm >= E.nmod || tm >= E.nmod || fm == tm)
             return -5;
         if (fp >= DEFS[E.node[fm].type].nout || tp >= DEFS[E.node[tm].type].nin)
             return -5;
-        E.from_m[c] = fm;
-        E.from_p[c] = fp;
-        E.to_m[c] = tm;
-        E.to_p[c] = tp;
+        E.cab[c].from = CAB_END(fm, fp);
+        E.cab[c].to = CAB_END(tm, tp);
         E.node[tm].conn |= (uint16_t)(1u << tp);
         if ((E.node[fm].type == T_HARM && fp == HARM_O_KEYS &&
              ((E.node[tm].type == T_STEPS && tp == STEPS_I_KEYS) || (E.node[tm].type == T_ARP && tp == ARP_I_KEYS))) ||
@@ -4644,7 +4726,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 if (E.node[tm].ksrc) return -5; /* one source per keys input */
                 if ((E.node[fm].type == T_HARM && E.node[tm].type == T_HARM) ||
                     (E.node[fm].type == T_STEPS && E.node[tm].type == T_STEPS)) return -5;
-                E.node[tm].ksrc = E.node[fm].type == T_FM1 ? 1u : (uint8_t)(2u + fm);
+                E.node[tm].ksrc = E.node[fm].type == T_FM1 ? 1u : (uint16_t)(2u + fm);
                 if (E.node[tm].type == T_STEPS && E.node[tm].ksrc >= 2u)
                     mset_put(&E.key_candidates, tm);
             }
@@ -4658,7 +4740,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     E.nscab = 0;
     E.scab = E.sclw = 0;
     if (p[1] >= ENG_SIDES) {                     /* the side section (#1141; eng_cables_to checked it): each cable's side in
-                                                  * bits 6..7 of its input (CAB_SIDE); ENG_SCALED (#1475): each scaled
+                                                  * bits 5..6 of its input (CAB_SIDE); ENG_SCALED (#1475): each scaled
                                                   * cable's gain and offset into E.scab, from the arena's top */
         uint32_t width = eng_side_width(p);
         n0 = eng_side_word(p, at, width);
@@ -4671,7 +4753,7 @@ int eng_load(const uint8_t *p, uint32_t len)
         for (i = 0; i < n0; i++) {
             uint32_t b = p[at + width];
             c = eng_side_word(p, at, width);
-            E.to_p[c] |= (uint8_t)((b & 3u) << 6);
+            E.cab[c].to |= (uint16_t)((b & 3u) << 5);
             if (b & (ENG_SIDE_GAIN | ENG_SIDE_OFFSET)) {
                 const uint8_t *data = p + at + width + 1u;
                 int32_t *t = &E.scab[3u * E.nscab++];
@@ -4682,6 +4764,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             at += eng_side_size(width, b);
         }
     }
+    key_memory_t *routing = 0;                   /* publish the entry scratch only when the whole patch fits */
     if (chained_keys && E.ntrk) {
         /* A queued note already identifies its track. Only parallel Harmonizers on that same track need
          * distinct snapshots; index them in cable-independent module order, even when bypassed. */
@@ -4697,9 +4780,8 @@ int eng_load(const uint8_t *p, uint32_t len)
         uint32_t bytes = sizeof(key_memory_t) + 1024u * branches;
         if (bytes > arena_free()) return -8;
         ar_hi += bytes;
-        key_memory = (key_memory_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
-        for (i = 0; i < bytes; i++) ((uint8_t *)key_memory)[i] = 0;
-        E.kev = key_memory->events; E.blk_thru = key_memory->block; E.rin = key_memory->rin;
+        routing = (key_memory_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
+        zero_words(routing, bytes);
     }
     /* A bounded path has one of each processor; reject cycles before any note can recurse. */
     for (i = 0; i < E.nmod; i++) {
@@ -4736,11 +4818,11 @@ int eng_load(const uint8_t *p, uint32_t len)
                 nd->morph = 1;
             nd->over = 0;
             for (j = 0; j < d->npar; j++) {
-                int32_t b = j < n0 ? rd32(p + at) : def_pdef(d, j);
-                if (p[1] >= ENG_COUNTED && !(bits && j < n0 && (bits[j >> 3] >> (j & 7u) & 1u)))
-                    b = nd->par[j];              /* (its A value) */
-                else if (j < n0)
+                int32_t b = nd->par[j];          /* (its A value unless the B set holds one) */
+                if (j < n0 && (p[1] < ENG_COUNTED || (bits && (bits[j >> 3] >> (j & 7u) & 1u)))) {
+                    b = rd32(p + at);
                     at += 4;
+                }
                 if (d->stretch && b > def_pmax(d, j)) {   /* past the range (a stretch, under 32 wide: export-defs): B - its min in 1/2048 */
                     nd->over |= 1u << j;
                     pb[j] = (clampi(b, def_pmin(d, j), DEF_TOP(d, j)) - def_pmin(d, j)) >> 5;
@@ -4785,7 +4867,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             if (at + 2u > len) return -3;
             mod = p[at];
             input = p[at + 1];
-            if (mod >= E.nmod) return -3;
+            if (mod >= controls) return -3;
             d = &DEFS[E.node[mod].type];
             mb = eng_mask_bytes(d, p[1]);
             if (at + 2u + mb > len) return -3;
@@ -4927,7 +5009,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 x->v = 0;
                 for (k = 0; k < x->n; k++) {
                     uint32_t m = p[at + 1u + 2u * k], j = p[at + 2u + 2u * k];
-                    if (m >= E.nmod || j >= DEFS[E.node[m].type].npar || E.node[m].type == T_PART) return -3;
+                    if (m >= controls || j >= DEFS[E.node[m].type].npar || E.node[m].type == T_PART) return -3;
                     x->mod[k] = (uint8_t)m;
                     x->par[k] = (uint8_t)j;
                     E.node[m].locked = 1;
@@ -5009,7 +5091,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.btn_first[b] = (uint8_t)used;
             E.btn_n[b] = (uint8_t)n;
             for (k = 0; k < n; k++, at++) {
-                if (p[at] >= E.nmod)
+                if (p[at] >= controls)
                     return -3;
                 E.btn_list[used++] = p[at];
             }
@@ -5039,6 +5121,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             return -3;
         for (i = 0; i < nr; i++, at += 5) {
             uint32_t mod = p[at], pin = p[at + 1] & ~RANGE_BIPOLAR, par = p[at + 2];
+            if (p[1] >= ENG_NMOD9 && mod >= controls) return -3;
             if (mod >= E.nmod || pin > 1u || par >= DEFS[E.node[mod].type].npar || !(E.node[mod].map[pin] >> par & 1u))
                 continue;                        /* not a destination of that pin: ignored */
             if (E.nranges >= ENG_MAX_RANGES)
@@ -5053,6 +5136,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.node[mod].ranged[pin] |= 1u << par;
         }
     }
+    if (p[1] >= ENG_NMOD9 && !eng_maps_ok(p, len, at)) return -3;
     ENG_LMARK(LM_SECTIONS);
     /* the instances (initialized with their records): effective values and which of the node's
      * inputs apply_cv reads (cvp, side: the cables, the matrix and the side routes are all known by now) */
@@ -5082,10 +5166,13 @@ int eng_load(const uint8_t *p, uint32_t len)
         uint32_t nout = 0, bytes;
         for (i = 0; i < E.nmod; i++)
             nout += E.node[i].type == T_OUTPUT;
-        bytes = (E.nmod + nout + 3u) & ~3u;
-        if (bytes > arena_free()) return -8;
+        uint32_t count = E.nmod + nout;
+        bytes = (2u * count + 3u) & ~3u;
+        uint32_t charge = E.nmod > 254u ? bytes : (count + 3u) & ~3u;
+        if (charge > arena_free()) return -8;
+        ar_npad += bytes - charge;
         ar_hi += bytes;
-        E.order = (uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi;
+        E.order = (uint16_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
         E.outputs = E.order + E.nmod;
     }
     /* the order the modules run in: each after its sources (a feedback cable reads the block before) */
@@ -5154,7 +5241,8 @@ int eng_load(const uint8_t *p, uint32_t len)
         }
     }
     ENG_LMARK(LM_PLACE);
-    /* inputs of every instance: none -> zeros, one source -> that buffer itself, several -> a summing buffer. What each
+    /* E.sum_src now takes over the outgoing index. The incoming index stays live through this walk.
+     * Inputs of every instance: none -> zeros, one source -> that buffer itself, several -> a summing buffer. What each
      * copy reads: cab_feed (feeds.ts; engine.ts wire): its own part of an output of its group, the one buffer of a module
      * that runs once, every part (summed) of another group's output, a stereo source's side or both halves (#1141). An
      * input a scaled cable feeds is a scaled sum even of one source (#1475, SUM_SCL): its words in E.sclw from sw, the
@@ -5164,6 +5252,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     uint32_t sw = 0;
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
+        nd->special = nd->fxrun || (nd->disabled_inputs & nd->side) || nd->type == T_OSC;
         for (k = 0; k < nd->ninst; k++) {
             inst_t *it = &inst_pool[nd->inst0 + k];
             it->sum0 = E.nsum;
@@ -5191,7 +5280,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                             if (E.nsrc >= MAX_SRC)
                                 return -6;
                             E.sum_w[E.nsrc] = (uint16_t)wt;
-                            one = E.sum_src[E.nsrc++] = inst_pool[E.node[E.from_m[c]].inst0 + q].out[x >> 8 & 31u];
+                            one = E.sum_src[E.nsrc++] = inst_pool[E.node[CAB_FM(c)].inst0 + q].out[x >> 8 & 31u];
                             if (w)
                                 E.sclw[sw + 1u + n] = sc ? (wt ? mul16(g, wt) : g) : (wt ? wt : ENG_ONE);
                             n++;
@@ -5314,6 +5403,18 @@ int eng_load(const uint8_t *p, uint32_t len)
             c += WT_BYTES;
         } else
             eng_wt_miss = 1;
+    }
+    /* Cache a full turn only in space left after effects, wavetables and all
+     * possible note processors. The folded lookup is bit-identical. */
+    if (arena_free() >= c + 1025u * sizeof(int32_t)) {
+        int32_t *t = (int32_t *)(void *)((uint8_t *)eng_arena + ar_lo + c);
+        for (i = 0; i <= 1024u; i++) t[i] = sin_q30(i);
+        sin_full = t;
+        c += 1025u * sizeof(int32_t);
+    }
+    if (routing) {
+        key_memory = routing;
+        E.kev = routing->events; E.blk_thru = routing->block; E.rin = routing->rin;
     }
     E.clock_pool = (arp_clock_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi - note_room);
     E.voice_pool = (harm_voice_t *)(E.clock_pool + E.narp);
@@ -5506,6 +5607,7 @@ static void set_bypass(uint32_t m, uint8_t on)
 }
 void eng_set_bypass(uint32_t module, int on)
 {
+    if (!E.loaded) return;
     if (module < E.nmod && E.node[module].fxrun) {
         eng_fx_set(fx.run_eff[E.node[module].fxrun - 1u], !on);
         return;
@@ -5530,9 +5632,9 @@ void eng_cable(uint32_t i, uint32_t *from, uint32_t *from_port, uint32_t *to, ui
 {
     if (i >= E.ncab)
         return;
-    *from = E.from_m[i];
-    *from_port = E.from_p[i];
-    *to = E.to_m[i];
+    *from = CAB_FM(i);
+    *from_port = CAB_FP(i);
+    *to = CAB_TM(i);
     *to_port = CAB_TP(i);
 }
 
@@ -5606,7 +5708,7 @@ static void ramp_start(uint32_t k, int32_t m, int32_t j, int32_t from, int32_t t
     if (r->left && r->mod == m && r->par == j)
         from += r->off;
     r->left = 0;
-    r->mod = (uint8_t)m;
+    r->mod = (uint16_t)m;
     r->par = (uint8_t)j;
     r->off = from - to;
     r->step = r->off / ENG_RAMP_BLOCKS;
@@ -5821,7 +5923,7 @@ HOT const int32_t *ramp_base(const node_t *nd, const int32_t *par, uint32_t npar
         const gl_hold_t *h = &gl.a->h[k];
         if (h->mod == m && (uint32_t)h->par < npar) {
             RAMP_COPY();
-            ramp_buf[lane][h->par] = h->old;
+            ramp_buf[lane][h->par] = gl.a->old[k];
         }
     }
 #undef RAMP_COPY
@@ -5888,7 +5990,7 @@ void eng_preset_param(uint32_t module, uint32_t param, int32_t q16)
             ramp_t *r = &gl.a->r[k];
             int32_t from = was + (k < gl.n && r->left ? r->off : 0);
             r->left = 0;
-            r->mod = (uint8_t)module;
+            r->mod = (uint16_t)module;
             r->par = (uint8_t)param;
             r->off = from - q16;
             r->step = r->off / GL_BLOCKS;
@@ -5907,8 +6009,8 @@ void eng_preset_param(uint32_t module, uint32_t param, int32_t q16)
     }
     if (k == gl.nh) {                               /* (held already: it keeps the value it had before) */
         gl_hold_t *h = &gl.a->h[k];
-        h->old = was;
-        h->mod = (uint8_t)module;
+        gl.a->old[k] = was;
+        h->mod = (uint16_t)module;
         h->par = (uint8_t)param;
         gl.nh = (uint8_t)(k + 1u);
     }
@@ -5968,8 +6070,8 @@ int eng_set_by(uint32_t module, uint32_t param)
     for (s = 0; s < 2u; s++)
         if ((nd->cvp >> s & 1u) && (nd->map[s] >> param & 1u) && (nd->ranged[s] >> param & 1u) && range_find(module, s, param))
             for (c = 0; c < E.ncab; c++)
-                if (E.to_m[c] == module && CAB_TP(c) == (uint32_t)DEFS[nd->type].cvbase + s)
-                    return E.from_m[c];
+                if (CAB_TM(c) == module && CAB_TP(c) == (uint32_t)DEFS[nd->type].cvbase + s)
+                    return CAB_FM(c);
     return -1;
 }
 
@@ -5977,7 +6079,7 @@ int eng_set_range(uint32_t module, uint32_t input, uint32_t param, int on, uint3
 {
     int bi = (on & 2) != 0;                       /* (bit 1: bipolar, #526) */
     range_t *r;
-    if (module >= E.nmod || input > 1u || param >= DEFS[E.node[module].type].npar)
+    if (module >= ENG_NMOD8_MAX || module >= E.nmod || input > 1u || param >= DEFS[E.node[module].type].npar)
         return 0;
     r = range_find(module, input, param);
     if (!on) {
@@ -5991,7 +6093,7 @@ int eng_set_range(uint32_t module, uint32_t input, uint32_t param, int on, uint3
         if (E.nranges >= ENG_MAX_RANGES)
             return 0;
         r = &E.ranges[E.nranges++];
-        r->mod = (uint8_t)module;
+        r->mod = (uint16_t)module;
         r->pin = (uint8_t)input;
         r->par = (uint8_t)param;
     }
@@ -6523,10 +6625,10 @@ static void __attribute__((noinline)) unison_switch(grp_t *g, uint32_t u)
 static __attribute__((noinline)) void group_sum(uint32_t k, int32_t *cv)
 {
     for (uint32_t c = E.mode_first[k]; c < E.mode_end[k]; c++) {
-        uint32_t fm = E.from_m[c], fp = E.from_p[c], tp = E.to_p[c];
+        uint32_t fm = CAB_FM(c), fp = CAB_FP(c), tp = CAB_INPUT(c);
         const node_t *f = &E.node[fm];
         int32_t a = 0, gn, of;
-        if (E.to_m[c] != E.grp[k].mode || tp > PART_I_PRIORITY)
+        if (CAB_TM(c) != E.grp[k].mode || tp > PART_I_PRIORITY)
             continue;
         if (f->grp && f->grp != k) {
             int32_t w = para_w(fm, fp);
@@ -6546,7 +6648,7 @@ static void __attribute__((noinline)) group_cables(void)
     for (uint32_t k = 1; k <= E.ngrp; k++) {
         grp_t *g = &E.grp[k];
         int32_t cv[3] = {0, 0, 0}, u;
-        if (g->mode == 0xFFu)
+        if (g->mode == NO_MODULE)
             continue;
         if (!E.mode_end[k]) {
             const inst_t *it = &inst_pool[E.node[g->mode].inst0];
@@ -6779,7 +6881,7 @@ static int hears_main(uint32_t m) { return ((E.node[m].ksrc < 2u && (E.node[m].k
 static int arp_thru(uint32_t m) { return m < E.nmod && E.node[m].type == T_ARP && E.node[m].bypass; }
 /* a bypassed Harmonizer hands Main's keys straight on (harmPasses) */
 static int harm_thru(uint32_t m) { return m < E.nmod && E.node[m].type == T_HARM && E.node[m].bypass; }
-/* where group g's notes come from now (grp_t src coding: 0 the keys, 1 + a node); 0xFF nothing */
+/* where group g's notes come from now (grp_t src coding: 0 the keys, 1 + a node); NO_MODULE nothing */
 static uint32_t key_src(uint32_t s)
 {
     uint32_t i, a;
@@ -6787,7 +6889,7 @@ static uint32_t key_src(uint32_t s)
         a = s - 1u;
         if (!arp_thru(a) && !harm_thru(a)) break;
         if (E.node[a].ksrc >= 2u) s = E.node[a].ksrc - 1u;
-        else return (E.node[a].ksrc || !chained_keys || E.armany) && (!E.armany || mset_has(E.armm, a)) ? 0u : 0xFFu;
+        else return (E.node[a].ksrc || !chained_keys || E.armany) && (!E.armany || mset_has(E.armm, a)) ? 0u : NO_MODULE;
     }
     return s;
 }
@@ -7372,9 +7474,9 @@ static void harm_drop(harm_t *h)
 /* everything let go, the latch too (harmonizer.ts harmClear) */
 static void harm_clear(harm_t *h)
 {
-    uint8_t node = h->node;
+    uint16_t node = h->node;
     if (E.node[node].trk) zero_words(harm_voice(h), sizeof(harm_voice_t));
-    /* The node is a byte. A uint32_t store through zero_words can alias
+    /* A uint32_t store through zero_words can alias
      * it invisibly to the optimizer and lose the routing on all-notes-off. */
     *h = (harm_t){ .node = node };
 }
@@ -7939,6 +8041,7 @@ static void arm_apply(eng_mset_t mask);
 /* kc: the key's channel the Harmonizers, the tracks and the Arpeggiators hand on with its notes (VEL_CH) */
 void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
 {
+    if (!E.loaded) return;                       /* a rejected load may have processors but no note pools */
     uint32_t g, v = (uint32_t)clampi((int32_t)(((int64_t)vel_q16 * 127 + 32768) >> 16), 1, 127), kc = ch <= 16u ? ch : 0u;
     if (note < 128u) {
         E.poly_at[note] = 0;                     /* (a new press starts with no poly aftertouch, eng_poly_at) */
@@ -7968,6 +8071,7 @@ void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
 
 void eng_note_off(uint32_t note, uint32_t ch)
 {
+    if (!E.loaded) return;
     uint32_t g;
     if (E.mpe && mpe_key_ch(note) == mpe_ch(ch))
         mpe_key_set(note, 0u);
@@ -8086,7 +8190,7 @@ static void arm_apply(eng_mset_t mask)
         if (E.node[m].grp)
             E.armg |= 1u << E.node[m].grp;
         if (E.node[m].type == T_STEPS && !E.arm)
-            E.arm = (uint8_t)(m + 1u);
+            E.arm = (uint16_t)(m + 1u);
     }
 }
 void eng_arm_mask(eng_mset_t mask)
@@ -8201,7 +8305,10 @@ static uint32_t drum_list(eng_mset_t maps, uint8_t *map, uint8_t *row)
 {
     uint32_t m, r, n = 0, count = 0, all;
     for (m = 0; m < E.nmod; m++)
-        count += mset_has(maps, m) && E.node[m].type == T_DRUMMAP;
+        if (mset_has(maps, m) && E.node[m].type == T_DRUMMAP) {
+            if (m > 255u) return 0;              /* the panel's byte list cannot address this set */
+            count++;
+        }
     for (all = count == 1u; all < 2u && !n; all++)
         for (m = 0; m < E.nmod; m++)
             if (mset_has(maps, m) && E.node[m].type == T_DRUMMAP)
@@ -8245,8 +8352,8 @@ int eng_steps_took(uint32_t *module, uint32_t *word, int32_t *micro)
     if (t == took_head)
         return 0;
     m = took_ring[t % ENG_TOOK][0];
-    *module = m & 0xFFu;
-    *micro = m >> 8 ? (int32_t)(m >> 8) - 32 : ENG_MICRO_KEEP;
+    *module = m & 0xFFFFu;
+    *micro = m >> 16 ? (int32_t)(m >> 16) - 32 : ENG_MICRO_KEEP;
     *word = took_ring[t % ENG_TOOK][1];
     took_tail = (uint16_t)(t + 1u);
     return 1;
@@ -8316,6 +8423,7 @@ void eng_buttons(uint32_t mask)
 {
     uint32_t b, k, was = panel_buttons;
     panel_buttons = (uint16_t)(mask & ((1u << ENG_PANEL_BUTTONS) - 1u));
+    if (!E.loaded) return;                       /* no button targets or note pools until the load succeeds */
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
         if (E.btn_kind[b] == ENG_BTN_TOGGLE && ((was ^ panel_buttons) >> b & 1u))
             for (k = 0; k < E.btn_n[b]; k++) {
@@ -9356,8 +9464,8 @@ static uint32_t lock_at(uint32_t t, uint32_t p, uint32_t k, uint32_t r, uint32_t
             return i;
     return E.nlk;
 }
-/* a lock on module m's parameter j may be set: a plain parameter of a module of the patch (not a Part's settings) */
-static int lock_ok(uint32_t m, uint32_t j) { return m < E.nmod && E.node[m].type != T_PART && j < DEFS[E.node[m].type].npar; }
+/* Lock targets, including the undo records, carry one byte per module. */
+static int lock_ok(uint32_t m, uint32_t j) { return m < ENG_NMOD8_MAX && m < E.nmod && E.node[m].type != T_PART && j < DEFS[E.node[m].type].npar; }
 
 int eng_lock_get(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j, int32_t *v)
 {
@@ -10381,7 +10489,7 @@ uint32_t eng_names_end(const uint8_t *p, uint32_t len, uint32_t at)
         return 0;
     n = p[at++];
     for (i = 0; i < n; i++, at += e)
-        if (!(e = names_entry(p, len, at)))
+        if (!(e = names_entry(p, len, at)) || (p[1] >= ENG_NMOD9 && p[at] >= ENG_NMOD8_MAX))
             return 0;
     return at;
 }
@@ -12377,7 +12485,8 @@ static int32_t env_rate_q8(uint64_t tsr)
     } else {                                                          /* exp(-y) = 2^(-y log2 e) */
         uint64_t z = (y * 1549082005ull) >> 30;                       /* Q30 */
         uint32_t n = (uint32_t)(z >> 30), f = (uint32_t)z & 0x3FFFFFFFu, i = f >> 22, r = (f >> 14) & 255u;
-        uint32_t e31 = EXPN_T[i] - (uint32_t)(((uint64_t)(EXPN_T[i] - EXPN_T[i + 1u]) * r) >> 8);
+        uint32_t first = expn_q31(i);
+        uint32_t e31 = first - (uint32_t)(((uint64_t)(first - expn_q31(i + 1u)) * r) >> 8);
         uint32_t e30 = n >= 31u ? 0u : e31 >> (n + 1u);
         return (int32_t)(1u << 30) - (int32_t)e30;
     }
@@ -12600,7 +12709,7 @@ static void m_rateenv(const node_t *nd, inst_t *it, uint32_t n)
         uint32_t key = (uint32_t)clampi(note < 13 ? 0 : (note - 13) / 3, 0, 31);
         rate_env_sample(s, ENG_SR * 192u, it->in[RATEENV_I_GATE][i] > 32768,
                         it->in[RATEENV_I_HOLD][i] > 32768, ar, d1r, target, d2r, rr, key >> (3u - scaling));
-        it->out[0][i] = s->stage && s->att < 1023 ? (esig_t)((EXPN_T[(s->att & 63) * 4] >> 15) >> (s->att >> 6)) : 0;
+        it->out[0][i] = s->stage && s->att < 1023 ? (esig_t)((expn_q31((s->att & 63) * 4) >> 15) >> (s->att >> 6)) : 0;
     }
 }
 
@@ -14712,8 +14821,7 @@ HOT int32_t slow_sine(uint32_t ph, slow_sine_t *c)
     uint32_t index = ph >> 22, fr = (ph >> 6) & 0xFFFFu;
     if (ENG_RARELY(index != c->index)) {
         c->index = index;
-        c->first = SIN_T[index];
-        c->delta = SIN_T[index + 1u] - c->first;
+        c->first = sin_pair(index, &c->delta);
     }
     return (c->first + (int32_t)(((int64_t)c->delta * fr) >> 16)) >> 14;
 }
@@ -15961,10 +16069,8 @@ static __attribute__((noinline)) void ch_prepare(ch_sweep_t *s, uint32_t n, uint
         uint32_t ix = phase >> 22, fr = (phase >> 6) & 0xFFFFu;
         if (ENG_RARELY(ix != last)) {
             uint32_t iy = (ix + 256u) & 1023u;
-            a = SIN_T[ix];
-            b = SIN_T[iy];
-            da = SIN_T[ix + 1u] - a;
-            db = SIN_T[iy + 1u] - b;
+            a = sin_pair(ix, &da);
+            b = sin_pair(iy, &db);
             last = ix;
         }
         s->tap[i][0] = CH_BASE_Q16 + (uint32_t)mul16(swing, (a + mul16(da, (int32_t)fr)) >> 14);
@@ -16210,7 +16316,7 @@ static void rin_take(uint32_t t, uint32_t node, const inst_t *it, uint32_t j)
     len = clampi(len, 1, TRACK_STEPS);
     rin_drop(j);
     if ((uint16_t)(h - took_tail) < ENG_TOOK) {
-        took_ring[h % ENG_TOOK][0] = node | (drone ? 0u : (uint32_t)x.mc << 8);   /* (a drone has no micro timing) */
+        took_ring[h % ENG_TOOK][0] = node | (drone ? 0u : (uint32_t)x.mc << 16);   /* (a drone has no micro timing) */
         took_ring[h % ENG_TOOK][1] = drone ? NW(x.at, TRACK_STEPS, x.note, x.vel, 0u) | ENG_NOTE_WRAP : NW(x.at, (uint32_t)len, x.note, x.vel, 0u);
         took_head = (uint16_t)(h + 1u);
     }
@@ -16765,7 +16871,7 @@ static int steps_turn(inst_t *it, uint32_t t, uint32_t how)
 {
     uint32_t s = E.song && E.song_n[E.song - 1u] ? E.song : 0u, k;
     if (how == TURN_OWN) {
-        if (s && song_rep && sw_lead != 0xFFu && E.node[sw_lead].trk == t)
+        if (s && song_rep && sw_lead != NO_MODULE && E.node[sw_lead].trk == t)
             song_rep--;
         return 0;
     }
@@ -17403,10 +17509,10 @@ ENG_RARE int32_t steps_sw_at(uint32_t n)
 {
     uint32_t node = 0, ask = 0, song = E.song && E.song_n[E.song - 1u], rec = sw_rec, quiet, t;
     int32_t ht;
-    sw_lead = steps_lead(ENG_PATTERNS, &node, &ht, &ask) ? (uint8_t)node : 0xFFu;
+    sw_lead = steps_lead(ENG_PATTERNS, &node, &ht, &ask) ? (uint16_t)node : NO_MODULE;
     sw_ask = (uint8_t)ask;
     quiet = (!song && !ask && once_st != 2u) || (song && song_rep && sw_k < 0);
-    if (sw_lead == 0xFFu || (quiet && !rec) || !inst_pool[E.node[node].inst0].s.stp.run)
+    if (sw_lead == NO_MODULE || (quiet && !rec) || !inst_pool[E.node[node].inst0].s.stp.run)
         return -1;
     {
         int32_t c = 0, a = steps_turn_at(&E.node[node], n, &c);
@@ -17427,7 +17533,7 @@ uint32_t eng_song_passes(void) { return sw_pass; }
  * from there no track plays a note more (steps_fire) */
 static int32_t steps_once_at(void)
 {
-    return once_st == 2u && sw_lead != 0xFFu && E.trk_once[E.node[sw_lead].trk] == 2u ? sw_at : -1;
+    return once_st == 2u && sw_lead != NO_MODULE && E.trk_once[E.node[sw_lead].trk] == 2u ? sw_at : -1;
 }
 /* play once (D-820), with the FM-1's own clock: the ticks from this block's start to the one on which the longest track
  * (sw_lead) ends the last pass (the next pass's tick 0, which clock out does not send: once_check), 1 the block's first;
@@ -17439,7 +17545,7 @@ ENG_RARE uint32_t steps_once_ticks(void)
     const node_t *nd;
     const inst_t *it;
     int32_t ht, need, q;
-    if (sw_lead == 0xFFu || E.trk_once[E.node[sw_lead].trk] != 2u || (E.song && E.song_n[E.song - 1u] && song_rep && sw_k < 0))
+    if (sw_lead == NO_MODULE || E.trk_once[E.node[sw_lead].trk] != 2u || (E.song && E.song_n[E.song - 1u] && song_rep && sw_k < 0))
         return 0;
     nd = &E.node[sw_lead];
     it = &inst_pool[nd->inst0];
@@ -18812,8 +18918,6 @@ static uint32_t render_route(uint32_t m, uint32_t v)
                     ((t == T_ADSR || t == T_ENV || t == T_ENV8) && g->env[v]) ||
                     (t == T_VCA && g->level[v] != 100u)))
         x |= SCH_FLAW;
-    if (nd->fxrun || (nd->disabled_inputs & nd->side) || t == T_OSC)
-        x |= SCH_SPECIAL;
     return x;
 }
 static __attribute__((noinline)) void apply_flaws(const node_t *nd, inst_t *it, uint32_t v)   /* (v: the part, IT_V(nd, it)) */
@@ -18951,7 +19055,7 @@ static __attribute__((noinline)) void nto_edge(const node_t *nd, inst_t *it, uin
         return;
     nto.off[eng_nout_ev] = (uint16_t)nto_when(ch, note, at);
     nto.pkt[eng_nout_ev++] = (cc ? 0x0Bu | (0xB0u | (ch & 0x0Fu)) << 8 : 0x09u | (0x90u | ch) << 8) | note << 16 | vel << 24;
-    nto.node[nto.n] = (uint8_t)m;
+    nto.node[nto.n] = (uint16_t)m;
     nto.ch[nto.n] = (uint8_t)ch;
     nto.note[nto.n++] = (uint8_t)note;
 }
@@ -19906,10 +20010,10 @@ static int cap_env(uint32_t t) { return t == T_ADSR || t == T_ENV || t == T_ENV8
 static void idle_index(void)
 {
     render_ix_t *ix = &dummy_room.render;
-    uint32_t g, i, ne = 0, nc = 0;
+    uint32_t g, i, nc = 0;
     ix->base = (uintptr_t)&inst_pool[ar_ninst];
     ix->tracked = E.nphys < sizeof ix->held ? E.nphys : sizeof ix->held;
-    ix->env_end[0] = ix->exit_end[0] = 0;
+    ix->exit_end[0] = 0;
     /* MIDI may arrive on successive renders. Index the modules once,
      * but read bypass, side source and message assignments on every event. */
     ix->first_dyn = 0;
@@ -19917,40 +20021,42 @@ static void idle_index(void)
         uint32_t m = E.order[i - 1u];
         if (E.node[m].type == T_DYN) {
             inst_pool[E.node[m].inst0].rd = ix->first_dyn;
-            ix->first_dyn = (uint8_t)(m + 1u);
+            ix->first_dyn = (uint16_t)(m + 1u);
         }
     }
     for (g = 1; g <= E.ngrp; g++) {
-        for (i = 0; i < E.nmod; i++) {
-            const node_t *nd = &E.node[i];
-            if (nd->grp == g && (cap_env(nd->type) || nd->type == T_DX7))
-                ix->env[ne++] = (uint8_t)i;
+        ix->first_env[g] = 0;
+        for (i = E.nmod; i; i--) {
+            const node_t *nd = &E.node[i - 1u];
+            if (nd->grp == g && (cap_env(nd->type) || nd->type == T_DX7)) {
+                inst_pool[nd->inst0].rd = ix->first_env[g];
+                ix->first_env[g] = (uint16_t)i;
+            }
         }
         /* Part control cables are fixed by the load. Preserve their order,
          * including in older patches where unrelated cables can intervene. */
         E.mode_first[g] = E.ncab;
         E.mode_end[g] = 0;
         uint32_t mode = E.grp[g].mode;
-        const inst_t *part = mode == 0xFFu ? 0 : &inst_pool[E.node[mode].inst0];
+        const inst_t *part = mode == NO_MODULE ? 0 : &inst_pool[E.node[mode].inst0];
         int direct = part && !part->nsum;  /* excludes scaled and summed inputs */
         for (i = 0; i < E.ncab; i++) {
-            if (E.to_m[i] == mode && E.to_p[i] <= PART_I_PRIORITY) {
-                uint32_t m = E.from_m[i];
+            if (CAB_TM(i) == mode && CAB_INPUT(i) <= PART_I_PRIORITY) {
+                uint32_t m = CAB_FM(i);
                 if (direct && ((E.node[m].grp && E.node[m].grp != g) ||
-                               part->in[E.to_p[i]] != buf_of(m, E.from_p[i], 0)))
+                               part->in[CAB_INPUT(i)] != buf_of(m, CAB_FP(i), 0)))
                     direct = 0;
                 if (!E.mode_end[g])
                     E.mode_first[g] = (uint16_t)i;
                 E.mode_end[g] = (uint16_t)(i + 1u);
             }
-            if (E.node[E.from_m[i]].grp == g && E.node[E.to_m[i]].grp != g)
+            if (E.node[CAB_FM(i)].grp == g && E.node[CAB_TM(i)].grp != g)
                 ix->exit_cab[nc++] = (uint16_t)i;
         }
         /* Copy zero already points at the source of each direct cable
          * and at zero_buf for unconnected jacks. Read it after rendering. */
         if (direct)
             E.mode_end[g] = 0;
-        ix->env_end[g] = (uint8_t)ne;
         ix->exit_end[g] = (uint16_t)nc;
     }
 }
@@ -19958,18 +20064,18 @@ static __attribute__((noinline)) ENG_SMALL int part_quiet(uint32_t k, uint32_t v
 {
     const render_ix_t *ix = &dummy_room.render;
     uint32_t i, j;
-    if (ix->env_end[k - 1u] == ix->env_end[k])
+    if (!ix->first_env[k])
         return 0;
-    for (j = ix->env_end[k - 1u]; j < ix->env_end[k]; j++) {
-        const node_t *nd = &E.node[ix->env[j]];
+    for (j = ix->first_env[k]; j; j = inst_pool[E.node[j - 1u].inst0].rd) {
+        const node_t *nd = &E.node[j - 1u];
         const inst_t *it = &inst_pool[nd->inst0 + v];
         if (nd->type == T_DX7 ? !dx7_quiet(it->s.dx7.s) : !env_done(nd, it))
             return 0;
     }
     for (j = ix->exit_end[k - 1u]; j < ix->exit_end[k]; j++) {
         uint32_t c = ix->exit_cab[j];
-        const node_t *f = &E.node[E.from_m[c]];
-        int32_t p = E.from_p[c], r = cab_rport(c);
+        const node_t *f = &E.node[CAB_FM(c)];
+        int32_t p = CAB_FP(c), r = cab_rport(c);
         for (;; p = r, r = -1) {
             const esig_t *o = inst_pool[f->inst0 + v].out[p];
             for (i = 0; i < ENG_BLOCK; i++)
@@ -19987,8 +20093,8 @@ static void part_silence(uint32_t k, uint32_t v)
     uint32_t j, i;
     for (j = ix->exit_end[k - 1u]; j < ix->exit_end[k]; j++) {
         uint32_t c = ix->exit_cab[j];
-        const node_t *f = &E.node[E.from_m[c]];
-        int32_t p = E.from_p[c], r = cab_rport(c);
+        const node_t *f = &E.node[CAB_FM(c)];
+        int32_t p = CAB_FP(c), r = cab_rport(c);
         for (;; p = r, r = -1) {
             esig_t *o = inst_pool[f->inst0 + v].out[p];
             for (i = 0; i < ENG_BLOCK; i++)
@@ -20005,7 +20111,7 @@ static void part_silence(uint32_t k, uint32_t v)
  * shuts the VCAs modules rest with). A held note never gives way to another instrument's: a group takes its own oldest
  * instead of a free part while the held notes alone reach the limit (cap_full). */
 #define CAP_ROOTS 16u
-static uint8_t cap_root[CAP_ROOTS] ENG_POOL;      /* cap_build fills every entry below cap_nroot */
+static uint16_t cap_root[CAP_ROOTS] ENG_POOL;     /* cap_build fills every entry below cap_nroot */
 static uint8_t cap_nroot;
 static uint16_t cap_poly;                        /* bit k - 1: group k has envelopes, so its parts count as voices */
 static uint8_t cap_busy;                         /* the limit is reached: an idle part's check waits (voice_cap) */
@@ -20040,11 +20146,11 @@ static int part_cut(uint32_t k, uint32_t v, uint32_t n, int emergency)
 {
     const render_ix_t *ix = &dummy_room.render;
     uint32_t i, j;
-    for (j = ix->env_end[k - 1u]; !emergency && j < ix->env_end[k]; j++)
-        if (E.node[ix->env[j]].type == T_DX7)
+    for (j = ix->first_env[k]; !emergency && j; j = inst_pool[E.node[j - 1u].inst0].rd)
+        if (E.node[j - 1u].type == T_DX7)
             return 0;
-    for (j = ix->env_end[k - 1u]; j < ix->env_end[k]; j++) {
-        const node_t *nd = &E.node[ix->env[j]];
+    for (j = ix->first_env[k]; j; j = inst_pool[E.node[j - 1u].inst0].rd) {
+        const node_t *nd = &E.node[j - 1u];
         inst_t *it = &inst_pool[nd->inst0 + v];
         switch (nd->type) {
         case T_DX7:
@@ -20060,18 +20166,18 @@ static int part_cut(uint32_t k, uint32_t v, uint32_t n, int emergency)
     }
     for (j = ix->exit_end[k - 1u]; j < ix->exit_end[k]; j++) {
         uint32_t c = ix->exit_cab[j];
-        const node_t *f = &E.node[E.from_m[c]];
-        int32_t p = E.from_p[c], r = cab_rport(c);
+        const node_t *f = &E.node[CAB_FM(c)];
+        int32_t p = CAB_FP(c), r = cab_rport(c);
         for (;; p = r, r = -1) {
             esig_t *o = inst_pool[f->inst0 + v].out[p];
             for (i = ix->exit_end[k - 1u]; i < j; i++) {
                 uint32_t prev = ix->exit_cab[i];
-                const inst_t *it = &inst_pool[E.node[E.from_m[prev]].inst0 + v];
+                const inst_t *it = &inst_pool[E.node[CAB_FM(prev)].inst0 + v];
                 int32_t rp = cab_rport(prev);
-                if (it->out[E.from_p[prev]] == o || (rp >= 0 && it->out[rp] == o))
+                if (it->out[CAB_FP(prev)] == o || (rp >= 0 && it->out[rp] == o))
                     break;
             }
-            if (i == j && (p == E.from_p[c] || o != inst_pool[f->inst0 + v].out[E.from_p[c]])) {
+            if (i == j && (p == CAB_FP(c) || o != inst_pool[f->inst0 + v].out[CAB_FP(c)])) {
                 int32_t last = o[cap_n - 1u];
                 for (i = 0; i < n; i++)
                     o[i] = (esig_t)((int64_t)last * (int32_t)(n - 1u - i) / (int32_t)n);
@@ -20370,7 +20476,7 @@ static __attribute__((noinline)) void render_item(const node_t *nd, inst_t *it, 
     ENG_PROF(2, SCH_MODULE(route), v);
     if (!ENG_WORST && !ENG_AOT && nd->reuse)
         sig_forget(nd, it);
-    if (!(route & SCH_SPECIAL) && !nd->bypass)
+    if (!nd->special && !nd->bypass)
         process(nd, it, n);
     else if (nd->fxrun) {
         m_fx(nd, it, n, nd->fxrun);
@@ -20449,9 +20555,9 @@ static int eng_lane_wait(void) { return 0; }                    /* 0: done; else
  * (index 0: shared items), so handing over a block counts awake parts instead of scanning both lanes. */
 static struct __attribute__((aligned(64))) {
     volatile uint32_t done;
-    uint8_t copies[ENG_NPV];            /* a lane has at most 255 items (sched_build) */
+    uint8_t copies[ENG_NPV], high;
 } sch_prog[2] ENG_NOINIT;
-_Static_assert(sizeof sch_prog[0] == 64, "one cache line per lane");
+_Static_assert(sizeof sch_prog[0] == 64 && ENG_MAX_INST + 1u < 512u, "one cache line and at most one carry per lane");
 #define SCH_SYNC 10u                    /* inter-core wait, in the planner's 64-cycle units */
 #define SCH_FORK 28u                    /* handing the job to the second core */
 #define SCH_RV_MIX 16u                  /* a Reverb's own turn once its kernel has an item: the mix (about 1,000 cycles) */
@@ -20460,10 +20566,10 @@ _Static_assert(sizeof sch_prog[0] == 64, "one cache line per lane");
 #define SCH_SOON 100u                   /* the order by longest chain is kept when it ends sooner by 1 / SCH_SOON (sch_order) */
 typedef struct {                        /* (sched_build's, on the main loop's stack; its lists in eng_load's scratch) */
     uint32_t *fin;                      /* [SCH_KIX + SCH_KMAX] when each copy (then each kernel) would end, DEF_COST units */
-    uint8_t *at;                        /* [SCH_KIX + SCH_KMAX] its place in its lane */
-    uint8_t *pos;                       /* [ENG_MAX_MODULES] a module's place in E.order */
-    uint8_t km[SCH_KMAX], kl[SCH_KMAX], nk;   /* the kernels: their Reverb, their lane; how many */
-    uint8_t st[ENG_MAX_TRACKS], nst;     /* the Steps modules, in module order; how many (#1552: sch_deps) */
+    uint16_t *at;                       /* [SCH_KIX + SCH_KMAX] its place in its lane */
+    uint16_t *pos;                      /* [ENG_MAX_MODULES] a module's place in E.order */
+    uint16_t km[SCH_KMAX], st[ENG_MAX_TRACKS];   /* kernel Reverbs; Steps modules in module order (#1552: sch_deps) */
+    uint8_t kl[SCH_KMAX], nk, nst;      /* kernel lanes; counts of kernels and Steps */
     const uint16_t *wl, *wat, *wn;      /* each copy's waits as sch_deps finds them (wl from wat[ix], wn[ix] of them), recorded
                                          * once in the arena's free bytes; wl 0: no room, found again each time */
 } sch_build_t;
@@ -20483,7 +20589,7 @@ static void sch_dep(sch_acc_t *a, uint32_t d)          /* the item waits for cop
         a->nrec++;
         return;
     }
-    t = a->b->fin[d];
+    t = a->b->fin ? a->b->fin[d] : 0u;
     if ((d >= SCH_KIX ? a->b->kl[d - SCH_KIX] : LANE_OF(d)) != a->lane) {
         t += SCH_SYNC;
         if (a->b->at[d] + 1u > a->need)
@@ -20496,8 +20602,8 @@ static void sch_dep(sch_acc_t *a, uint32_t d)          /* the item waits for cop
  * part or the one copy, a stereo source's sides; both jacks of a split pair) */
 static void sch_copies(sch_acc_t *a, uint32_t c, uint32_t v)
 {
-    const node_t *s = &E.node[E.from_m[c]];
-    int32_t rin = DEF_RIN(E.node[E.to_m[c]].type);
+    const node_t *s = &E.node[CAB_FM(c)];
+    int32_t rin = DEF_RIN(E.node[CAB_TM(c)].type);
     uint32_t x = cab_feed(c, CAB_TP(c), v) | (rin >= 0 && (uint32_t)rin != CAB_TP(c) ? cab_feed(c, (uint32_t)rin, v) : 0u), w;
     for (w = 0; w < 8u; w++)
         if (x >> w & 1u)
@@ -20506,7 +20612,7 @@ static void sch_copies(sch_acc_t *a, uint32_t c, uint32_t v)
 /* the copies of cable c's reader that read copy v of its source (buf_end's readers: cab_reads) */
 static void sch_readers(sch_acc_t *a, uint32_t c, uint32_t v)
 {
-    const node_t *r = &E.node[E.to_m[c]];
+    const node_t *r = &E.node[CAB_TM(c)];
     uint32_t w, rd = cab_reads(c, FEED_ANY, v);
     for (w = 0; w < r->ninst; w++)
         if (rd >> w & 1u)
@@ -20519,16 +20625,16 @@ static void sch_readers(sch_acc_t *a, uint32_t c, uint32_t v)
 static void sch_deps(sch_acc_t *a, uint32_t m, uint32_t v)
 {
     const node_t *nd = &E.node[m];
-    const uint8_t *pos = a->b->pos;
+    const uint16_t *pos = a->b->pos;
     uint32_t i = cab_in0[m], ie = cab_in0[m + 1u], u = cab_out0[m], ue = cab_out0[m + 1u], o, w, k;
     while (i < ie || u < ue) {                   /* the cables into m and out of it (cab_index), in cable order */
         if (u >= ue || (i < ie && cab_in[i] < cab_out[u])) {
             uint32_t c = cab_in[i++];
-            if (pos[E.from_m[c]] < pos[m])
+            if (pos[CAB_FM(c)] < pos[m])
                 sch_copies(a, c, v);
         } else {
             uint32_t c = cab_out[u++];
-            if (pos[E.to_m[c]] < pos[m])
+            if (pos[CAB_TM(c)] < pos[m])
                 sch_readers(a, c, v);
         }
     }
@@ -20596,7 +20702,7 @@ static uint32_t sch_plan(sch_build_t *b, int rig, int keep, uint32_t *total)
         uint32_t best = keep ? b->kl[k] : end[1] + cost < end[0] + cost ? 1u : 0u;
         b->kl[k] = (uint8_t)best;
         b->fin[SCH_KIX + k] = end[best] += cost;
-        b->at[SCH_KIX + k] = (uint8_t)sch.n[best]++;
+        b->at[SCH_KIX + k] = sch.n[best]++;
         *total += cost;
     }
     for (k = 0; k < E.norder; k++) {
@@ -20605,7 +20711,7 @@ static uint32_t sch_plan(sch_build_t *b, int rig, int keep, uint32_t *total)
         for (v = 0; v < nd->ninst; v++) {
             uint32_t ix = nd->inst0 + v, best = 0, fin = 0, first = 1;
             for (l = 0; l < (nd->type == T_STEPS || nd->type == T_NOUT ? 1u : 2u); l++) {
-                sch_acc_t a = {b, l, end[l], 0};
+                sch_acc_t a = {.b = b, .lane = l, .t = end[l]};
                 if (keep && l != LANE_OF(ix))
                     continue;
                 sch_waits(&a, m, v);
@@ -20617,7 +20723,7 @@ static uint32_t sch_plan(sch_build_t *b, int rig, int keep, uint32_t *total)
             }
             lane_set(ix, best);
             b->fin[ix] = end[best] = fin;
-            b->at[ix] = (uint8_t)sch.n[best]++;
+            b->at[ix] = sch.n[best]++;
             *total += cost;
         }
     }
@@ -20630,7 +20736,7 @@ static void sch_places(sch_build_t *b)
 {
     uint32_t k;
     for (k = 0; k < E.norder; k++)
-        b->pos[E.order[k]] = (uint8_t)k;
+        b->pos[E.order[k]] = (uint16_t)k;
 }
 /* the plan of E.order as it stands: 1 with a schedule (each item's lane, its place, sch.n), *end when it would end at the
  * rig's costs; 0 when one core would be done as soon */
@@ -20679,9 +20785,9 @@ static void sch_order(sch_build_t *b, int depth)
         /* Equal weights group parallel paths by distance to their readers, not by how costly they are. */
         c = chain[m] += depth ? 1u : sch_cost(b, m, 1);
         for (i = cab_in0[m]; i < cab_in0[m + 1u]; i++)
-            SCH_WAITS(E.from_m[cab_in[i]]);
+            SCH_WAITS(CAB_FM(cab_in[i]));
         for (i = cab_out0[m]; i < cab_out0[m + 1u]; i++)
-            SCH_WAITS(E.to_m[cab_out[i]]);       /* (a feedback cable's reader) */
+            SCH_WAITS(CAB_TM(cab_out[i]));       /* (a feedback cable's reader) */
         if (nd->rest)
             SCH_WAITS(rest_cv(nd->ksrc));
         if (nd->type == T_STEPS)
@@ -20696,7 +20802,7 @@ static void sch_order(sch_build_t *b, int depth)
         m = E.order[k];
         for (i = k; i && chain[E.order[i - 1u]] < chain[m]; i--)
             E.order[i] = E.order[i - 1u];
-        E.order[i] = (uint8_t)m;
+        E.order[i] = (uint16_t)m;
     }
     sch_places(b);
 }
@@ -20723,19 +20829,21 @@ static void sched_build(load_scratch_t *s, enum sched_order mode)
     sch.moved = 0;
     sched_off();
 #if ENG_SCHED
-    b.fin = s->sch.fin;
+    b.fin = sch.fin;
     b.at = s->sch.at;
     b.pos = s->sch.pos;
     sch_places(&b);
     for (k = 0; k < E.norder; k++)
         copies += E.node[E.order[k]].ninst;
     b.nk = 0;
-    for (k = 0; k < E.norder && b.nk < SCH_KMAX && copies + b.nk < ENG_MAX_INST + 1u; k++)
+    /* Preserve the plan and buffer budget on graphs which also fit 1.47. */
+    unsigned max_copies = E.nmod <= ENG_NMOD8_MAX && copies <= 383u ? 383u : ENG_MAX_INST;
+    for (k = 0; k < E.norder && b.nk < SCH_KMAX && copies + b.nk <= max_copies; k++)
         if (E.node[E.order[k]].type == T_REVERB)
-            b.km[b.nk++] = (uint8_t)E.order[k];
+            b.km[b.nk++] = E.order[k];
     for (k = b.nst = 0; k < E.nmod; k++)
         if (E.node[k].type == T_STEPS)
-            b.st[b.nst++] = (uint8_t)k;
+            b.st[b.nst++] = (uint16_t)k;
     b.wl = 0;
     {   /* each copy's waits, recorded once for every pass below, in the arena's free bytes (given back at the end: the
          * buffers and the lines are placed after this) */
@@ -20749,7 +20857,7 @@ static void sched_build(load_scratch_t *s, enum sched_order mode)
             uint16_t *at = w, *n = w + ENG_MAX_INST + 1u, *list = n + ENG_MAX_INST + 1u;
             room -= 2u * (ENG_MAX_INST + 1u);
             for (k = 0; k < E.norder && used <= room; k++)
-                for (m = E.order[k], v = 0; v < E.node[m].ninst; v++) {
+                for (m = E.order[k], v = 0; v < E.node[m].ninst && used <= room; v++) {
                     sch_acc_t a = {&b, 0, 0, 0, list + used, 0, room > used ? room - used : 0u};
                     sch_deps(&a, m, v);
                     at[E.node[m].inst0 + v] = (uint16_t)used;
@@ -20778,8 +20886,8 @@ static void sched_build(load_scratch_t *s, enum sched_order mode)
             on = sch_best(&b, s, &end);
         }
     }
-    if (!on || sch.n[0] > 255u || sch.n[1] > 255u) { /* (need and at hold a lane's places in a byte: no plan leaves this many
-                                                  * on one lane but by most modules having to run there) */
+    /* Keep the same single-core choice as the byte-wide planner for legacy graphs. */
+    if (!on || (E.nmod <= 254u && (sch.n[0] > 255u || sch.n[1] > 255u))) {
         ar_lo = lo;
         if (sch.moved)
             order_walk(s->rd.st, s->rd.member, s->rd.next);
@@ -20787,8 +20895,10 @@ static void sched_build(load_scratch_t *s, enum sched_order mode)
         sched_off();
         return;
     }
+    b.fin = 0;                                   /* sch_waits now needs only the other lane's places */
     sch.on = 1;
     n0 = sch.n[0];
+    sch_prog[0].high = sch_prog[1].high = 255u;
     for (k = 0; k < ENG_NPV; k++)
         sch_prog[0].copies[k] = sch_prog[1].copies[k] = 0;
     for (k = 0; k < b.nk; k++) {                 /* the kernels: their Reverb's item with part 1 (sch_item), waiting for nothing */
@@ -20804,7 +20914,8 @@ static void sched_build(load_scratch_t *s, enum sched_order mode)
             uint32_t ix = nd->inst0 + v, slot = (LANE_OF(ix) ? n0 : 0u) + b.at[ix];
             sch.it[slot] = (uint16_t)(m << 3 | v);
             /* Both copies of a shared stereo module are awake, even when the first poly part sleeps. */
-            sch_prog[LANE_OF(ix)].copies[nd->grp ? E.grp[nd->grp].pv0 + v : 0]++;
+            unsigned lane = LANE_OF(ix), part = nd->grp ? E.grp[nd->grp].pv0 + v : 0;
+            if (!++sch_prog[lane].copies[part]) sch_prog[lane].high = part;
         }
     }
     /* Each lane consumes its items in order. Once it waits for item j,
@@ -20816,11 +20927,11 @@ static void sched_build(load_scratch_t *s, enum sched_order mode)
         const node_t *nd = &E.node[m];
         for (v = 0; v < nd->ninst; v++) {
             uint32_t ix = nd->inst0 + v, slot = (LANE_OF(ix) ? n0 : 0u) + b.at[ix];
-            sch_acc_t a = {&b, LANE_OF(ix), 0, 0};
+            sch_acc_t a = {.b = &b, .lane = LANE_OF(ix)};
             sch_waits(&a, m, v);
             if (a.need > waited[a.lane]) {
                 waited[a.lane] = a.need;
-                sch.need[slot] = (uint8_t)a.need;
+                sch.need[slot] = (uint16_t)a.need;
                 if (a.lane)
                     sch.it[a.need - 1u] |= SCH_PUB;
             } else
@@ -20889,7 +21000,8 @@ static void sch_item(uint32_t slot, uint32_t n, sch_ctx_t *c)
 static uint32_t sch_woke(uint32_t l)
 {
     const uint8_t *copies = sch_prog[l].copies;
-    uint32_t g, v, k = copies[0];
+    unsigned high = sch_prog[l].high;
+    uint32_t g, v, k = copies[0] + (!high || (high < ENG_NPV && !E.pv[high].skip) ? 256u : 0u);
     for (g = 1; g <= E.ngrp; g++) {
         uint32_t first = E.grp[g].pv0;
         for (v = first; v < first + E.grp[g].parts; v++)
@@ -20947,7 +21059,7 @@ static void sch_lane(uint32_t l, uint32_t n)
                 inst_t *it = &inst_pool[nd->inst0 + v];
                 /* An unmodulated copy already has its effective values, including
                  * part flaws. Keep timed copies on the full instrumentation path. */
-                if (!(x & (SCH_SUM | SCH_SPECIAL)) && it->effok && !nd->bypass && !nd->locked &&
+                if (!(x & SCH_SUM) && it->effok && !nd->bypass && !nd->locked && !nd->special &&
                     !ramping(nd) && !(nd->morph && E.morph > 0) && !ENG_ITEM_TIMED()) {
                     c.nd = nd;
                     c.it = it;

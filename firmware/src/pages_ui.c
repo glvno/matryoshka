@@ -73,7 +73,7 @@ static int learn_live(void);
 static pdev_t pg_dev[PG_DEVS] UI_POOL;
 #endif
 /* the k-th module device d is made of (k < nmem) */
-static uint32_t pg_mem(uint32_t d, uint32_t k) { return pg_dev[d].mrun ? pg_dev[d].mem[0] + k : pg_dev[d].mem[k]; }
+static uint32_t pg_mem(uint32_t d, uint32_t k) { return eng_member_id(pg_dev[d].mem, 0, pg_dev[d].mrun, k); }
 /* the Steps track device d is (#196), -1 none: a track's own device, or a card with the track inside, which the device
  * extras name as its own driver (#1202 K2: the kits' DRUMS) */
 static int pg_track_mod(uint32_t d)
@@ -89,7 +89,9 @@ static int pg_track_mod(uint32_t d)
 }
 static char pg_tname[PG_DEVS][9] UI_POOL;              /* a Steps track's name, for its device (m1_track_name: 8 characters) */
 static char pg_pname[PG_DEVS][17] UI_POOL;             /* the preset each device was set to (#194; read from the extras for a new patch) */
-static uint32_t pg_pstructure[PG_DEVS] UI_POOL;        /* remembered namespace; 0: infer a saved name from its values */
+/* pages_extras clears every active entry on a fresh patch, including the first after boot.
+ * A zero namespace means infer the saved name from its values. */
+static uint32_t pg_pstructure[PG_DEVS] ENG_NOINIT;
 static ppage_t pg_page[PG_PAGES] UI_POOL;
 static uint32_t pg_ndev, pg_npage, pg_built_gen = 0xFFFFFFFFu, pg_built_at;
 static uint8_t pg_built_ver;                            /* the binary's format then */
@@ -1297,16 +1299,54 @@ static int pages_page(int32_t s)
     return pages_focus(pg_cur_dev, (uint32_t)(((int32_t)pg_cur_page + s % (int32_t)n + (int32_t)n) % (int32_t)n));
 }
 
+/* Track assembly can use room the editor keeps for later knob turns. Check every
+ * target before starting a ramp or changing the saved bytes. Don't count on a
+ * previous value shrinking: eng_rec_put keeps its old width when possible. */
+static int row_room(uint32_t m, uint32_t j, int32_t v, const uint8_t *more)
+{
+    uint32_t len, cap = pages_capacity(), count = more ? more[0] : 0;
+    const uint8_t *p = pages_src(&len);
+    if (!p || !eng_packed(p) || len + (count + 1u) * 33u <= cap)
+        return 0;  /* at most 16 tag bytes, 8 mask bytes, 4 B-side bytes and a 5-byte value */
+    uint32_t need = len;
+    for (uint32_t i = 0; ; i++) {
+        uint32_t at = eng_rec_at(p, len, m);
+        if (at && j < DEFS[p[at] & 0x7Fu].npar && !eng_tempo_row(m, j)) {
+            const def_t *d = &DEFS[p[at] & 0x7Fu];
+            uint32_t n = eng_rec_npar(p, at), had = 0;
+            int bad;
+            uint32_t bm = eng_b_at(p, len, m, &bad);
+            if (j < n)
+                had = eng_val_bytes(eng_val_code(p, at, j), p + eng_val_at(p, len, at, j));
+            else {
+                need += (j + 4u) / 4u - (n + 3u) / 4u;
+                if (bm) need += (j + 8u) / 8u - (n + 7u) / 8u;
+            }
+            if (bm && (j >= n || !(p[bm + (j >> 3)] >> (j & 7u) & 1u))) need += 4u;
+            uint8_t b[5];
+            int32_t value = i ? clampi(v, def_pmin(d, j), DEF_TOP(d, j)) : v;
+            uint32_t bytes = eng_val_bytes(eng_val_put(b, value, def_pdef(d, j)), b);
+            if (bytes > had) need += bytes - had;
+            if (bad || need > cap) {
+                ui_msg("PATCH FULL: NO CHANGE", 1200);
+                return -1;
+            }
+        }
+        if (i == count) return 0;
+        m = more[1u + 2u * i];
+        j = more[2u + 2u * i];
+    }
+}
+
 /* module m's parameter j turned by `clicks` as knob k turns a device page's row (pages_turn; the SEQ page's K1..K4 too,
  * D-1462): its new value in *v and 0, or -1 when it does not turn here (set when the patch loads, set by a macro range, too
  * new for the binary: the bar says so) */
-static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fast, int fine, int32_t *v)
+static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fast, int fine, int32_t *v, const uint8_t *more)
 {
     const def_t *d;
     if (row_fixed(m, j) || row_set_by(m, j) || row_old(m, j, 1))
         return -1;
     d = &DEFS[eng_type(m)];
-    lag_note(k, m, j);                                  /* (the engine runs with it from its next block) */
     if (d->pchoice && d->pchoice[j]) {                  /* a choice steps one name a click */
         int32_t n = (int32_t)def_nchoice(d, j), i = (eng_get_param(m, j) + 32768) >> 16;
         i = clampi(i + (clicks > 0 ? 1 : -1), 0, n - 1);
@@ -1326,6 +1366,9 @@ static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fa
             inc = def_pstep(d, j) > inc / 10 ? def_pstep(d, j) : inc / 10;
         *v = clampi(eng_get_param(m, j) + clicks * (fast ? 5 : 1) * inc, def_pmin(d, j), row_top(m, j, d));   /* (past pmax: a stretch) */
     }
+    if (row_room(m, j, *v, more))
+        return -1;
+    lag_note(k, m, j);
     return 0;
 }
 
@@ -1390,7 +1433,7 @@ static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *
         *v = clampi(poly_value(m, j & 0x7Fu) + (clicks > 0 ? 1 : -1), (j & 0x7Fu) == 0u ? 1 : 0, poly_top(pg, k));
         return 1;
     }
-    return param_turn(k, m, j, clicks, fast, fine, v);
+    return param_turn(k, m, j, clicks, fast, fine, v, row_more(pg, k));
 }
 
 /* The rows a lock turn can reach, also the ones HOME + LFO marks before the first turn. */
@@ -1451,7 +1494,7 @@ static int row_set_unit(const ppage_t *pg, uint32_t k, int32_t u, uint32_t *mod,
     } else {
         *v = value_of(d, j, u);
     }
-    return 0;
+    return row_room(m, j, *v, row_more(pg, k));
 }
 
 /* knob k set to a position u (Q16 0..1) of its row's range (MIDI CC 16..19): as pages_turn */
@@ -3952,7 +3995,7 @@ static void ds_cable(const dp_at_t *s, uint32_t i, uint32_t *f, uint32_t *fp, ui
         eng_cable(i, f, fp, t, tp);
         return;
     }
-    uint8_t c[4];
+    uint16_t c[4];
     eng_cable_get(p, eng_records_end(p, *s->len, 0), i, c);   /* (the cables follow the records: dp_pb_open checked them) */
     *f = c[0];
     *fp = c[1];
@@ -3985,7 +4028,7 @@ static uint32_t pb_member(const dp_at_t *s, uint32_t k, uint32_t i, uint32_t *n)
     at += 6u + s->pb[at + 5u];
     at += 1u + 2u * s->pb[at];
     (void)eng_members(s->pb, at, n, &run, &from);
-    return run ? s->pb[from] + i : s->pb[from + i];
+    return eng_member_id(s->pb, from, run, i);
 }
 /* the device the walker is on: its index in the binary's device lists */
 static uint32_t ds_bin(const dp_at_t *s) { return s->pb ? s->bin : pg_dev[s->d].bin; }
@@ -4097,19 +4140,6 @@ static int32_t ds_poly_top(const dp_at_t *s, uint32_t mod, uint32_t par)
     xo = pb_page_row(s, mod, par, &found);
     return found && f == ENG_POLY_PARTS && xo && xo < *s->len && s->pb[xo] ? clampi(s->pb[xo], 1, poly_max(f)) : poly_max(f);
 }
-/* where pb's record of module mod starts, 0 malformed (proto.c m1_record's) */
-static uint32_t pb_record(const dp_at_t *s, uint32_t mod)
-{
-    uint32_t at = eng_records_at(s->pb, *s->len), i;
-    if (!at || mod >= s->pb[2])
-        return 0;
-    for (i = 0; i < mod; i++) {
-        if (!eng_rec_ok(s->pb, *s->len, at))
-            return 0;
-        at += eng_rec_size(s->pb, at);
-    }
-    return eng_rec_ok(s->pb, *s->len, at) ? at : 0;
-}
 /* a value into pb (proto.c m1_patch_param's): a counted record that leaves the parameter out grows to hold it, a B side
  * keeps its value (D-1005); one that would not fit in the room is left out. A value at its default that the record leaves
  * out is there already: the record stays as it is, as the editor writes it (patchbin.ts storedParams, #1738). pb_put: any
@@ -4118,11 +4148,11 @@ static uint32_t pb_record(const dp_at_t *s, uint32_t mod)
 static void pb_put(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
 {
     uint8_t *p = s->pb;
-    uint32_t at = pb_record(s, mod), t;
+    uint32_t at = eng_rec_at(p, *s->len, mod), t;
     if (!at)
         return;
     if (par >= eng_rec_npar(p, at) && (((t = p[at] & 0x7Fu) < N_TYPES && par < DEFS[t].npar && v == def_pdef(&DEFS[t], par))
-                                       || p[1] < ENG_COUNTED || eng_rec_grow(p, s->len, s->cap, mod, par + 1u) || !(at = pb_record(s, mod))))
+                                       || p[1] < ENG_COUNTED || eng_rec_grow(p, s->len, s->cap, mod, par + 1u) || !(at = eng_rec_at(p, *s->len, mod))))
         return;                                         /* (a raise to SLIM's layout moves the record: found again) */
     if (eng_b_keep(p, s->len, s->cap, mod, par))
         return;
@@ -4135,7 +4165,7 @@ static void pb_param(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
 }
 static void pb_bypass(dp_at_t *s, uint32_t mod, int on)   /* (proto.c m1_patch_bypass's) */
 {
-    uint32_t at = pb_record(s, mod);
+    uint32_t at = eng_rec_at(s->pb, *s->len, mod);
     if (at)
         s->pb[at] = (uint8_t)(on ? s->pb[at] | 0x80u : s->pb[at] & 0x7Fu);
 }
@@ -4208,9 +4238,9 @@ static int dp_pb_open(dp_at_t *s, uint8_t *buf, uint32_t *len, uint32_t cap, uin
     s->rack = 0;
     s->fmt = n > 1u ? buf[1] : 0u;
     s->main = -1;
-    if (n < 8u || n > cap || buf[2] > ENG_MAX_MODULES || !(at = eng_records_at(buf, n)))
+    if (n < 8u || n > cap || eng_nmod(buf) > ENG_MAX_MODULES || !(at = eng_records_at(buf, n)))
         return -1;
-    s->nmod = buf[2];
+    s->nmod = eng_nmod(buf);
     for (i = 0; i < s->nmod; i++) {
         s->grp[i] = (uint8_t)eng_member(buf, n, i);   /* (eng_records_at: the membership bytes are there) */
         if (!eng_rec_ok(buf, n, at) || s->grp[i] > eng_ngrp(buf))
@@ -4951,7 +4981,7 @@ static uint32_t dp_tracks_of(uint32_t d, uint8_t *mods, uint32_t *nm)
     uint32_t nt = dp_pattern_tracks(d, mods), k;
     *nm = pg_dev[d].nmem;                               /* (a uint8_t: dp_mem's 256 always hold them) */
     for (k = 0; k < *nm; k++)
-        dp_mem[k] = (uint8_t)pg_mem(d, k);
+        dp_mem[k] = pg_mem(d, k) < ENG_NMOD8_MAX ? (uint8_t)pg_mem(d, k) : 255u;
     return nt;
 }
 /* pattern p of the tracks mods[0 .. nt) holds nothing: no notes, no locks */
@@ -5140,7 +5170,7 @@ static __attribute__((noinline)) int dp_room(uint32_t d, const char *name, int f
         }
     }
     at = eng_records_at(bin, len);
-    for (m = 0; m < bin[2]; m++) {
+    for (m = 0; m < eng_nmod(bin); m++) {
         if (!eng_rec_ok(bin, len, at)) return 0;
         if (written[m]) {
             uint32_t held = eng_rec_npar(bin, at), want = held, bm;
@@ -5242,9 +5272,12 @@ static void dp_more_set(uint32_t d, uint32_t mod, uint32_t par, int32_t value)
  * values at pr_at[at ..] */
 static int dp_prepare_poly(uint32_t d, uint32_t at)
 {
-    static int16_t before[PS_MAXV] ENG_POOL;            /* each row's poly value (eng_poly_get: -1 .. 255; 351 rows: off the stack) */
+    /* dp_take has copied the values and any pattern/song pointers; a staged scene reads its own copy.
+     * Poly reload reads the pattern store, not the preset store. Borrow the record until rollback is done. */
+    int32_t *before = ps_vbuf;
     uint32_t i, count = pg_dev[d].nrows;
-    for (i = 0; i < count; i++) before[i] = (int16_t)(dp_row_value(d, i) / 65536);
+    ps_rv = 0;
+    for (i = 0; i < count; i++) before[i] = dp_row_value(d, i) / 65536;
     for (i = 0; i < count; i++) {
         uint32_t m = pg_dev[d].rows[2u * i], p = pg_dev[d].rows[2u * i + 1u];
         int32_t v;
@@ -5859,7 +5892,7 @@ static __attribute__((unused, noinline)) uint32_t pal_scene_names(const uint8_t 
 static uint32_t pal_main_at(const uint8_t *p, uint32_t len, uint32_t *mod)
 {
     uint32_t at = eng_records_at(p, len), i;
-    for (i = 0; at && i < p[2]; i++) {
+    for (i = 0; at && i < eng_nmod(p); i++) {
         if (!eng_rec_ok(p, len, at))
             return 0;
         if ((p[at] & 0x7Fu) == T_FM1) {

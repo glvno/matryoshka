@@ -526,7 +526,7 @@ static int pl_apply_on(uint32_t p, const uint8_t *mods, uint32_t nt, uint32_t la
         m = t < nt ? pl_mod(mods, t) : 0u;
         for (j = 0; t < nt && (got >> t & 1u) && j < c; j++) {
             const uint8_t *x = b + at + 2u + 7u * j;
-            if (mem && x[1] >= nm)
+            if (mem && (x[1] >= nm || mem[x[1]] == 255u))
                 continue;
             mod = mem ? mem[x[1]] : x[1];
             if (pl_restore_lock(m, p, x, mod) < 0)

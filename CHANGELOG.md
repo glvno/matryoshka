@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- More room for instruments. Up to eleven groups can share 32 voices, with up to eight voices in each group. Some factory instruments use fewer module slots without losing controls or changing their sound. Saved patches keep their existing instruments.
+- A patch can now hold up to 320 modules, up from 254. Up to eleven groups can share 32 voices, with up to eight voices in each group. Some factory instruments use fewer module slots without losing controls or changing their sound. Saved patches keep their existing instruments.
+- Patches with more than 254 modules need the new firmware. Back up your bank before returning to an older version.
+- If a knob turn would leave the patch too large to save, the FM-1 says “PATCH FULL: NO CHANGE” and keeps the previous setting.
 - If a track change won’t fit, the FM-1 tells you how many more module slots you need or which other limit you hit. Your track and its music stay as they were.
 - The editor matches factory instruments to the firmware on the FM-1, including when you return to 1.47.
 

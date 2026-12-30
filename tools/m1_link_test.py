@@ -102,6 +102,22 @@ class FontInstall(unittest.TestCase):
         self.assertFalse(self.commands)
 
 
+class ModuleCapacity(unittest.TestCase):
+    def test_info_requires_the_complete_wide_limit_and_format(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        for version, size, expected in [(83, 35, 254), (84, 33, 254), (84, 34, 254), (84, 35, 320)]:
+            with self.subTest(version=version, size=size), patch.object(sys, "argv", ["m1_link", "info"]), \
+                    patch.object(m1_link, "link_from_args") as link, redirect_stdout(StringIO()) as out:
+                info = bytearray(35)
+                info[1], info[8] = 254, version
+                info[29:] = bytes([0, 30, 0, 2, 64, 1])
+                link.return_value.ask.return_value = info[:size]
+                m1_link.main()
+                self.assertIn(f"max modules {expected}, max cables 512, max patch bytes 7680", out.getvalue())
+
+
 class Bank(unittest.TestCase):
     def run_bank(self, fm1, *a, answer="y"):
         out, asked = [], []
@@ -301,12 +317,17 @@ class ByPort(unittest.TestCase):
 
 
 class DiagPages(unittest.TestCase):
-    def test_module_timer_reads_all_254_counters_across_page_gaps(self):
+    def test_module_timer_reads_all_counters_across_page_gaps(self):
+        for count in (254, 257, 320):
+            with self.subTest(count=count):
+                self.check_timer(count)
+
+    def check_timer(self, count):
         from contextlib import redirect_stdout
         from io import StringIO
         from unittest.mock import patch
 
-        pages = list(range(145, 177)) + list(range(203, 210)) + list(range(231, 256))
+        pages = list(range(145, 177)) + list(range(203, 210)) + list(range(231, 256)) + list(range(48, 64))
         requested = []
 
         class Link:
@@ -314,7 +335,7 @@ class DiagPages(unittest.TestCase):
                 page = m1_link.unpack7(msg.data[4:])[0]
                 requested.append(page)
                 if page == 144:
-                    words = [10, 254, 0, 254, 0, 0, 0, 0]
+                    words = [10, count, 0, 254 if count == 254 else 320, 0, 0, 0, 0]
                 else:
                     start = pages.index(page) * 4
                     words = [v for i in range(start, start + 4) for v in (1000 * (i + 1), 1000 * (i + 1001))]
@@ -323,9 +344,16 @@ class DiagPages(unittest.TestCase):
         output = StringIO()
         with patch.object(m1_link.time, "sleep"), redirect_stdout(output):
             m1_link.modtime(Link(), ["0"])
-        self.assertEqual(requested, [144, 144, 144, *pages])
+        self.assertEqual(requested, [144, 144, 144, *pages[:(count + 3) // 4]])
         rows = [line.split() for line in output.getvalue().splitlines()[2:-1]]
-        self.assertEqual(rows, [[str(i), f"{i + 1}.0", f"{i + 1001}.0"] for i in range(254)])
+        self.assertEqual(rows, [[str(i), f"{i + 1}.0", f"{i + 1001}.0"] for i in range(count)])
+
+    def test_module_timer_rejects_overflow_instead_of_printing_wrapped_times(self):
+        from unittest.mock import patch
+
+        with patch.object(m1_link.time, "sleep"), patch.object(m1_link, "diag_words", return_value=[10, 320, 0, 320, 1, 0, 0, 0]):
+            with self.assertRaisesRegex(SystemExit, "overflow"):
+                m1_link.modtime(None, ["0"])
 
 
 if __name__ == "__main__":

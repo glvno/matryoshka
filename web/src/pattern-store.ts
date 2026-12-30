@@ -28,7 +28,7 @@
 // track.ts swingLevel), and every track has it. A payload loaded into pattern index p (applyPayload) gives each track of the patch what the payload holds for it, and
 // drops pattern p from the others; its locks apply only in the layout they were written for.
 import { DEFS } from './modules';
-import { lockAllowed, type Patch } from './patch';
+import { lockAllowed, MAX_MODULES, type Patch } from './patch';
 import { deviceView } from './poly';
 import { lockPlan } from './locks';
 import { setTrackTiming } from './pattern-ops';
@@ -86,6 +86,7 @@ export function encodePayload(source: Patch, p: number, dev: Patch = deviceView(
     const k = tracks.indexOf(dev.modules[lt.track]);
     locks.push([k, list.length, ...list.flatMap((l) => {
       const [mod, par] = lt.rows[l.row][0], v = toQ16(l.value);
+      if (mod >= MAX_MODULES) throw new Error('Stored pattern metadata cannot address high modules');
       if (l.motion !== undefined) motion = true;
       return [lockAtByte(l.at, l.motion), mod, lockIndexByte(par, l.motion), v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
     })]);

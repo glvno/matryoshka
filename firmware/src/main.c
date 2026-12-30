@@ -95,7 +95,7 @@ static uint32_t c1_sum(uint32_t seed)           /* both cores run this: 256 word
 {
     uint32_t i, h = seed ^ 0x811C9DC5u, at = seed & 768u;
     for (i = 0; i < 256u; i++)
-        h = (h ^ (uint32_t)SIN_T[at + i]) * 0x01000193u;
+        h = (h ^ (uint32_t)sin_q30(at + i)) * 0x01000193u;
     return h;
 }
 
@@ -329,7 +329,7 @@ static uint32_t batt_us;                        /* the last battery read's time,
  *        packets, frames in them, SET_CUR requests, bus resets, last fill_min, USB frame number
  *   126: underruns, overruns, missed IN tokens, stalls, packets with the fill servo at its clamp up and down, fill_lo
  *        (min of fill_min since the stream started, 0xFFFFFFFF: none yet), fill_hi
- * pages 40..103 the USB setup log's ring (usb.c ul_ring, #535; m1_link.py usblog), two 16-byte entries a page, entry k
+ * pages 40..47 the USB setup log's ring (usb.c ul_ring, #535; m1_link.py usblog), two 16-byte entries a page, entry k
  * in slot k % USB_LOG_N; page 104 its state (entries added, the one-shot capture's first entry, the mode | USB_LOG_N << 8 |
  * the entry size << 24, fm1_ms now, bus resets, suspends, SETUPs, configured | suspended << 1 | up << 2 | the address
  * << 8 | SIE restarts << 16), page 105 its counters (unknown requests, stalls answered, STALL handshakes sent, of those
@@ -361,14 +361,14 @@ static uint32_t batt_us;                        /* the last battery read's time,
  *        shortest step between two (ns), the steps longer than 1 us with no audio ISR in them (TIMER5's interrupts),
  *        their total (ns), TIMER5's C bodies over the same time (ns) and their count, the audio ISRs that fell in it, the
  *        longest of those steps (ns);
- * pages 144..176, 203..209 and 231..255: module times (#802; modular.c MT_SUM; m1_link.py modtime):
+ * pages 144..176, 203..209, 231..255 and 48..63: module times (#802; modular.c mt_sum; m1_link.py modtime):
  *   144: starts a window (clears the sums) when none runs, else ends it; answers the halves counted, the patch's
- *        modules, 1 while a window runs, module capacity
- *   145..176, 203..209, 231..255: four modules each (starting at 0, 128, 156): mean time on core 0 and on
+ *        modules, 1 while a window runs, module capacity, 1 if the window overflowed
+ *   145..176, 203..209, 231..255, 48..63: four modules each (starting at 0, 128, 156, 256): mean time on core 0 and on
  *        core 1's, ns, over the last window
  * (page 177, TIMER5's parts, went in 1.38 for Bluetooth's flash: D-1378, D-1390) */
 static void settings_store(void);
-static bt_acc_t bt_last ENG_NOINIT;                     /* the window DIAG page 132 took (pages 133..138 report it) */
+static bt_acc_t bt_last ENG_LOWRAM;                     /* the window DIAG page 132 took (pages 133..138 report it) */
 static uint32_t bt_t5_in_n0 BT_POOL, bt_t5_out_n0 BT_POOL;      /* TIMER5's counts when the running window began */
 
 static uint32_t bt_ns(uint32_t sum, uint32_t n)        /* ticks (24 MHz) in total over n, in ns each */
@@ -676,12 +676,16 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         fm1_irq_on();
         return diag_words(out, v, 8);
     }
-    if ((page >= 144u && page <= 176u) || (page >= 203u && page <= 209u) || page >= 231u) {
+#if USB_LOG
+    _Static_assert(40u + USB_LOG_N / 2u <= 48u, "USB log overlaps module times");
+#endif
+    if ((page >= 144u && page <= 176u) || (page >= 203u && page <= 209u) || page >= 231u ||
+        (page >= 48u && page <= 63u)) {
         uint32_t v[8], k;
         if (page == 144u) {
             if (!mt_on) {
-                for (k = 0; k < MT_BANK; k++)
-                    mt_sum[0][k] = mt_sum[1][k] = mt_high[0][k] = mt_high[1][k] = 0;
+                memset(&mt_lane0, 0, sizeof mt_lane0);
+                memset(&mt_lane1, 0, sizeof mt_lane1);
                 mt_blocks = 0;
             }
             mt_on = (uint8_t)!mt_on;
@@ -689,13 +693,14 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             v[1] = E.nmod;
             v[2] = mt_on;
             v[3] = ENG_MAX_MODULES;
-            v[4] = v[5] = v[6] = v[7] = 0;
+            v[4] = mt_lane0.used > MT_WIDE || mt_lane1.used > MT_WIDE;
+            v[5] = v[6] = v[7] = 0;
         } else
             for (k = 0; k < 4u; k++) {
-                uint32_t q = k + (page < 203u ? 4u * (page - 145u) :
+                uint32_t q = k + (page < 144u ? 256u + 4u * (page - 48u) : page < 203u ? 4u * (page - 145u) :
                                   page < 231u ? 128u + 4u * (page - 203u) : 156u + 4u * (page - 231u));
-                v[2u * k] = mt_on ? 0u : bt_ns(MT_SUM(0, q), mt_blocks);
-                v[2u * k + 1u] = mt_on ? 0u : bt_ns(MT_SUM(1, q), mt_blocks);
+                v[2u * k] = mt_on ? 0u : bt_ns(mt_sum(&mt_lane0, q), mt_blocks);
+                v[2u * k + 1u] = mt_on ? 0u : bt_ns(mt_sum(&mt_lane1, q), mt_blocks);
             }
         return diag_words(out, v, 8);
     }

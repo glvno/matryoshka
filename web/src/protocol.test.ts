@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, oneCoreText, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
-import { GUIDE_BYTES, panelOffBy, paramNowValue, parseGuideNow, type PanelState, usedSlots, widePatches } from './protocol';
+import { bypassFrame, GUIDE_BYTES, mapFrame, panelOffBy, paramNowValue, parseGuideNow, type PanelState, usedSlots, widePatches } from './protocol';
 import { FEATURE25_TRACK_CARD, FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, withPad } from './protocol';
 import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, FEATURE_PALETTE, hasPaletteFeature, PAL_LOAD, PAL_STATUS, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, SCENE_DEV, SCENE_DEVS, SCENE_STRUCTURE, type PaletteEntry } from './protocol';
 
@@ -187,6 +187,24 @@ describe('sandbox mode on the wire', () => {
     expect(widePatches(info(83, 255, 29, 0, 2))).toBe(false);
   });
 
+  it('reads the little-endian module limit only from a complete format 84 extension', () => {
+    const info = (v: number, ...limit: number[]) => parseInfo(parse(frame(CMD.info,
+      [1, 254, 255, 3, 1, 0, 0, 31, v, ...Array(20).fill(0), 0, 30, 0, 2, ...limit]))!)!;
+    expect(info(83, 64, 1).maxModules).toBe(254);
+    expect(info(84).maxModules).toBe(254);
+    expect(info(84, 64).maxModules).toBe(254);
+    expect(info(84, 0, 1).maxModules).toBe(256);
+    expect(info(84, 64, 1, 99).maxModules).toBe(320);
+  });
+
+  it('does not pack a high edit as a different module or a reserved byte', () => {
+    for (const i of [254, 255, 256, 319]) {
+      expect(() => paramFrame(i, 0, 0)).toThrow(/module index/);
+      expect(() => bypassFrame(i, true)).toThrow(/module index/);
+      expect(() => mapFrame([1, 74, i, 1, 0, 255])).toThrow(/module index/);
+    }
+  });
+
   it('INFO byte 28 (#1702): why the FM-1 is on one core until power-off, and the status line\'s words for it', () => {
     const info = (b28?: number) => parseInfo(parse(frame(CMD.info, [1, 64, 255, 1, 8, 246, 255, 31, 48, 1, 36, 0, 0, 0, 0, 48, ...Array<number>(12).fill(0), ...(b28 === undefined ? [] : [b28])]))!)!;
     expect(info().oneCore).toBeUndefined();   // (firmware before it: 28 bytes)
@@ -220,6 +238,7 @@ describe('sandbox mode on the wire', () => {
     expect(parseArmsNow([5, 0, 0, 0x80, 1, 1, 0, 0])).toEqual([0x80000005, 0x101, 0, 0, 0, 0, 0, 0]);
     expect(parseArmsNow([5, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x80])).toEqual([5, 0, 1, 0x80000000, 0, 0, 0, 0]);
     expect(parseArmsNow([...new Array(28).fill(0), 0, 0, 0, 0x80])).toEqual([0, 0, 0, 0, 0, 0, 0, 0x80000000]);
+    expect(parseArmsNow([...Array(32).fill(0), 1, 0, 0, 0, 0, 0, 0, 128])).toEqual([...Array(8).fill(0), 1, 0x80000000]);
     expect(parseArmsNow([5, 0, 0, 0, 0, 0, 0])).toBeNull();
   });
 

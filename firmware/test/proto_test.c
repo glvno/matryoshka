@@ -484,20 +484,20 @@ static int old_format(int n, char **argv)
         run(a_l, a_r);
         eng_all_notes_off();
         CHECK(m1_set_current(old, (uint32_t)no) == 0);
-        {   /* (D-1041) raised on the FM-1 to today's format, as for an edit of a parameter appended since (eng_rec_grow: one
+        {   /* (D-1041) raised to the newest format for <=254 modules, as for an edit of a parameter appended since (eng_rec_grow: one
              * before format 64 takes its layout first, eng_slim): it plays the same; one that cannot be (not counted, a master
              * FX bus, no room) is left as it was */
             static uint8_t up[M1_PATCH_MAX];
             uint32_t ul = m1_cur_len;
             memcpy(up, m1_cur, ul);
-            if (!eng_raise(up, &ul, sizeof up, ENG_PATCH_VERSION)) {
-                CHECK(up[1] == ENG_PATCH_VERSION && m1_valid(up, ul) && eng_load(up, ul) == 0);
+            if (!eng_raise(up, &ul, sizeof up, ENG_CABLE16)) {
+                CHECK(up[1] == ENG_CABLE16 && m1_valid(up, ul) && eng_load(up, ul) == 0);
                 E.tick_acc = E.ticks = 0;
                 E.idle_blk = 0;
                 run(b_l, b_r);
                 eng_all_notes_off();
                 if (memcmp(a_l, b_l, sizeof a_l) || memcmp(a_r, b_r, sizeof a_r)) {
-                    fprintf(stderr, "FAIL %s: raised to format %u it renders differently\n", argv[k], ENG_PATCH_VERSION);
+                    fprintf(stderr, "FAIL %s: raised to format %u it renders differently\n", argv[k], ENG_CABLE16);
                     return 1;
                 }
                 raised++;
@@ -524,7 +524,7 @@ static int old_format(int n, char **argv)
                                                                * eng_rec_grow) still plays the same; one that would not fit
                                                                * leaves the binary as it was */
             static uint8_t was[M1_PATCH_MAX];
-            for (m = 0; m < m1_cur[2]; m++) {
+            for (m = 0; m < eng_nmod(m1_cur); m++) {
                 uint32_t at = m1_record(m), wl = m1_cur_len;
                 CHECK(at);
                 memcpy(was, m1_cur, m1_cur_len);
@@ -561,7 +561,7 @@ static int old_format(int n, char **argv)
         free(nw);
     }
     printf("older format ok: %d binaries load, upgrade and render bit-identically; %d upgraded as today's encoder writes them, %d differ, %d too big to upgrade, %d already in today's format; %d records grown to all their parameters render the same; %d raised to format %u render the same; %d over a slot skipped\n",
-           n / 2 - big, same, other, kept, current, grown, raised, ENG_PATCH_VERSION, big);
+           n / 2 - big, same, other, kept, current, grown, raised, ENG_CABLE16, big);
     return 0;
 }
 
@@ -593,7 +593,7 @@ static int grow_test(int n, char **argv)
         CHECK(m1_valid(o, (uint32_t)nb) && eng_load(o, (uint32_t)nb) == 0);
         CHECK(m1_set_current(o, (uint32_t)nb) == 0);
         bset += (o[6] & 1u) != 0u;
-        for (m = 0; m < o[2]; m++) {
+        for (m = 0; m < eng_nmod(o); m++) {
             uint32_t at = m1_record(m);
             const def_t *d;
             CHECK(at);
@@ -625,7 +625,7 @@ static int grow_test(int n, char **argv)
                     m1_patch_att(m, j, v);
                     at = m1_record(m);
                     b = eng_rec_block(m1_cur, at);
-                    if ((m1_cur[at + 1u] & ENG_REC_TEMPLATE) || m1_cur[b] != ENG_PRES_ALL) {
+                    if ((m1_cur[at + 1u] & ENG_REC_TEMPLATE) || (m1_cur[b] & ENG_PRES_ALL) != ENG_PRES_ALL) {
                         CHECK(m1_cur_len == was);
                         lost++;
                         continue;
@@ -769,6 +769,33 @@ static int send_frame(uint32_t cmd, const uint8_t *pl, uint32_t n)
     fr[3] = (uint8_t)cmd;
     return m1_handle(fr, 4u + m1_pack7(pl, n, fr + 4));
 }
+/* HELLO's wide capacity also changes the longest armed-set reply. Exercise both
+ * directions with the last bit set, and ensure high controls cannot alias row 0. */
+static int wide_arms_test(void)
+{
+    uint8_t p[13 + 2 * 320 + 160 + 2] = {0xA1, ENG_NMOD9, 65, 0x80, 0, 0, 0, ENG_FLAG_CABLES3};
+    for (unsigned m = 0; m < 320; m++) {
+        unsigned t = m == 0 ? T_OUTPUT : T_CONST;
+        p[13 + 2 * m] = t;
+        p[14 + 2 * m] = DEFS[t].cvbase < 0 ? 0 : ENG_REC_TEMPLATE;
+    }
+    CHECK(m1_valid(p, sizeof p) && !eng_load(p, sizeof p));
+    uint8_t bits[40] = {1}, back[40];
+    bits[32] = 1;
+    bits[39] = 128;
+    nreplies = 0;
+    CHECK(send_frame(C_ARMS, bits, sizeof bits) && !nreplies);
+    CHECK(mset_has(arms_last, 0) && mset_has(arms_last, 256) && mset_has(arms_last, 319));
+    m1_arms_now(arms_last);
+    CHECK(nreplies == 1 && replies[0][4] == R_ARMS_NOW && reply_len[0] == 52 && replies[0][51] == 0xF7);
+    CHECK(m1_unpack7(replies[0] + 5, reply_len[0] - 6, back, sizeof back) == sizeof bits && !memcmp(bits, back, sizeof bits));
+    m1_param_now(256, 0, ENG_ONE);
+    CHECK(nreplies == 1);
+    m1_param_now(253, 0, ENG_ONE);
+    CHECK(nreplies == 2 && replies[1][4] == R_PARAM_NOW);
+    return 0;
+}
+
 /* the patterns and songs section of the running binary, 0 without one */
 static uint32_t pat_section(void)
 {
@@ -1386,16 +1413,19 @@ static int param_range_test(const char *path)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--wide-arms"))
+        return wide_arms_test();
     if (argc == 3 && !strcmp(argv[1], "--fx"))
         return fx_test(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "--allocation")) {
-        uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[33];
+        uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[35];
         uint32_t n;
         CHECK(m1_handle(q, sizeof q) == 1 && replies[0][4] == R_INFO);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 33u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
+        CHECK(n == 35u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
               && (p[27] & 1u) && (p[27] & 4u) && (p[27] & 8u) && (p[27] & 32u) && (p[27] & 64u));  /* PRESET_LOAD, layout, compact ports, multitrack, voice pool */
         CHECK(p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4 && p[15] == 64u);
+        CHECK(p[1] == 254u && (p[33] | p[34] << 8) == ENG_MAX_MODULES);
         CHECK(p[2] == 255u && (p[29] | p[30] << 8) == M1_PATCH_MAX && (p[31] | p[32] << 8) == ENG_MAX_CABLES);
         printf("allocation rule %u advertised with unchanged format range %u..%u\n", p[13], p[7], p[8]);
         {                                                    /* #1196: feature bit 31 (INFO byte 14 bit 7) and PALETTE (0x1E) goes
@@ -1621,12 +1651,12 @@ int main(int argc, char **argv)
     }
     /* HELLO: INFO with feature bit 8 (sandbox mode, INFO byte 6) and GLO > MIDI > NOTES > MIDI OUT in flag bit 2 */
     {
-        uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[33];
+        uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[35];
         uint32_t n;
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4 && replies[0][4] == R_INFO && replies[1][4] == R_TEMPO_NOW);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 33u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
+        CHECK(n == 35u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
               && p[26] == M1_FEATURES6 && (p[26] & 2u) && (p[26] & 8u));   /* (byte 26, feature bits 40..47, 1.34: bit 41
                                                     * the drawer rebuild, bit 43 EFFECTS) */
         CHECK(p[20] == 3u && p[21] == 0x78u && p[22] == 0x56u && p[23] == 0x34u && p[24] == 0x12u);   /* #602: the font area's flags and id */
@@ -1646,7 +1676,7 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 33u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
+        CHECK(n == 35u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
         CHECK(!(p[3] & M1_INFO_MIDI_OUT));
         midi_out_on = 1;
         /* #702: EDITOR at IGNORE is flag bit 3; at ALLOW the bit is clear (as in older firmware) */
@@ -1655,14 +1685,14 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 33u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
+        CHECK(n == 35u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
         editor_ignore_on = 0;
         CHECK(!p[28]);                                        /* #1702: byte 28, both cores (not barred) */
         one_core_why = 2u;                                    /* barred: a job came back late (hal/fm1_cpu1.h FM1_C1_LATE) */
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 33u && p[28] == 2u && p[14] == M1_FEATURES4);
+        CHECK(n == 35u && p[28] == 2u && p[14] == M1_FEATURES4);
         one_core_why = 0;
         CHECK(p[14] & 4u);                                    /* #915: feature bit 26, the factory region's commands */
         CHECK(p[14] & 8u);                                    /* #1107: feature bit 27, MASTER_EQ */
@@ -2098,14 +2128,14 @@ int main(int argc, char **argv)
         {                                                        /* R_ARMS_NOW (m1_arms_now, #191): the set, ENG_MSET_WORDS (8) u32 LE
                                                                   * (#721, #1286); its first 8 bytes are the oldest form (modules
                                                                   * 0..63), its first 16 1.26's (0..127) */
-            uint8_t d[4u * ENG_MSET_WORDS];
+            uint8_t d[32];
             eng_mset_t s = {{0x00000005u, 0x80000001u, 0x00000001u, 0x80000000u, 0, 0, 0, 0x20000000u}};
             uint32_t r0 = nreplies;
             m1_arms_now(s);
             CHECK(nreplies == r0 + 1u && replies[r0][4] == R_ARMS_NOW && replies[r0][reply_len[r0] - 1u] == 0xF7);
             CHECK(m1_unpack7(replies[r0] + 5, reply_len[r0] - 6u, d, sizeof d) == 32u);
             CHECK(d[0] == 5u && d[1] == 0u && d[2] == 0u && d[3] == 0u && d[4] == 1u && d[5] == 0u && d[6] == 0u && d[7] == 0x80u);
-            CHECK(d[8] == 1u && d[9] == 0u && d[14] == 0u && d[15] == 0x80u && d[31] == 0x20u && mset_has(s, 253u) && mset_eq(mset_read(d, ENG_MSET_WORDS), s));
+            CHECK(d[8] == 1u && d[9] == 0u && d[14] == 0u && d[15] == 0x80u && d[31] == 0x20u && mset_has(s, 253u) && mset_eq(mset_read(d, sizeof d / 4u), s));
             nreplies = r0;
         }
         base = m1_notes_at();

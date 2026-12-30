@@ -303,7 +303,7 @@ static void drw_switch(uint32_t len)
      * Match its survivor mask and never commit an unplayable candidate. */
     eng_mset_t arms = eng_arm_mask_get(), mapped = mset_none();
     for (unsigned i = 0; i < (unsigned)eng_nmodules(); i++)
-        if (drw_mm[i] != 255 && mset_has(arms, i)) mset_put(&mapped, drw_mm[i]);
+        if (drw_mm[i] != DRW_GONE && mset_has(arms, i)) mset_put(&mapped, drw_mm[i]);
     if (eng_load(host_drw_buf, len)) {
         eng_load(pv_bin, pv_len);
         eng_arm_mask(arms);

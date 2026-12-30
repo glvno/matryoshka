@@ -760,8 +760,8 @@ static void link_frames(void)
         return;
     frame(C_HELLO, 0, 0);
     n = reply(0, R_INFO, b, sizeof b);
-    OK(n == 33u && (b[14] & 2u) && b[15] == 48u && rd16(b + 16) > 0u && rd16(b + 18) == pt_total_bytes() && (b[25] & 7u) == 7u && (b[20] & 1u));
-    OK(n == 33u && b[2] == 255u && rd16(b + 29) == 7680u && rd16(b + 31) == 512u);
+    OK(n == 35u && (b[14] & 2u) && b[15] == 48u && rd16(b + 16) > 0u && rd16(b + 18) == pt_total_bytes() && (b[25] & 7u) == 7u && (b[20] & 1u));
+    OK(n == 35u && b[1] == 254u && rd16(b + 33) == 320u && b[2] == 255u && rd16(b + 29) == 7680u && rd16(b + 31) == 512u);
     /* PUT in two chunks */
     memset(b, 0, sizeof b);
     b[2] = (uint8_t)PATTERN_CASES[c].payload_len;

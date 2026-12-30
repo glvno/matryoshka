@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { recoveredLines } from './test-buffer-budget';
+import { widePatch } from './test-wide-patch';
 // Connecting the FM-1 syncs by default (#171): the decision on connect and the chip's state; Live over the budget (#200).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chipState, DeviceLink, type DeviceEvent, holdsFactoryLinks, IGNORED_NOW, ignoredFound, linkCandidates, type LinkCandidate, liveSync, notFound, PatchRefused, sysexRefused, sandboxChip, SANDBOX_HOVER, sameBinary, syncLine, syncOnConnect, syncsWith, syncUpdateNotice, takesTrackCards, transportOf } from './device';
@@ -189,7 +190,8 @@ describe('syncsWith', () => {
     expect(syncsWith(info(246 | (7 << 8)))).toBe(false); // 1.3.0 .. 1.4 (format 34)
   });
   it('uses the reported inclusive range instead of the legacy feature bits', () => {
-    const base = { ...info(0), maxCables: 512, maxPatchBytes: 7680 };
+    const base = { ...info(0), maxCables: 512, maxPatchBytes: 7680, maxModules: 320, features25: FEATURE5_FORMAT_67 };
+    expect(syncsWith({ ...base, maxModules: 254, patchFormats: { min: 31, max: 83 } })).toBe(true);
     expect(syncsWith({ ...base, patchFormats: { min: 31, max: VERSION } })).toBe(true);
     expect(syncsWith({ ...base, patchFormats: { min: VERSION, max: VERSION } })).toBe(true);
     expect(syncsWith({ ...base, patchFormats: { min: 31, max: 200 } })).toBe(true);
@@ -288,6 +290,75 @@ describe('DeviceLink.connect', () => {
       g.window = savedWin;
     }
   };
+  it('negotiates the full module count before any pattern or slot command and never wraps live indices', async () => {
+    const inp = port('i', 'FM-1'), out = port('o', 'FM-1'), link = new DeviceLink();
+    const patch = widePatch(), bin = encodePatch(patch, true);
+    const info = (v: number, ...modules: number[]) => frame(CMD.info, [1, 254, 255, 3, 1, 36, 0, 31, v,
+      1, 48, 0, 48, 1, 16, ...Array(10).fill(0), FEATURE5_FORMAT_67 | 32 | 128, 16, 127, 0, 0, 30, 0, 2, ...modules]);
+    out.send = data => {
+      out.sent.push(data);
+      const { cmd, payload } = parse(data)!;
+      inp.onmidimessage?.({ data: cmd === CMD.hello ? info(83) : frame(CMD.ack, [cmd, payload[0] ?? 0, 0, 0]) });
+    };
+    await withMidi([inp], [out], async () => {
+      await link.connect();
+      const before = out.sent.length;
+      for (const data of [info(83, 64, 1), info(84), info(84, 64), info(84, 0, 1)]) {
+        inp.onmidimessage?.({ data });
+        expect(() => link.encodeFor(patch)).toThrow(/modules/);
+        await expect(link.uploadSlotBin(1, 'BIG', bin)).rejects.toThrow(/257 modules/);
+        await expect(link.store(patch)).rejects.toThrow(/257 modules/);
+        link.info!.features |= 1 << 25;
+        link.info!.features25 |= 2;
+        await expect(link.uploadSlot(1, 'BIG', patch)).rejects.toThrow(/257 modules/);
+      }
+      expect(out.sent).toHaveLength(before);
+      inp.onmidimessage?.({ data: info(84, 1, 1) });
+      expect(DEVICE.modules).toBe(257);
+      expect(DEVICE.instances).toBe(431);
+      const invalid = structuredClone(patch), target = invalid.modules[256];
+      target.map = { p1: ['gain'], p2: [] };
+      target.range = { p1: { gain: [0, 0.5] } };
+      link.info!.features |= 1 << 25;
+      link.info!.features25 |= 2;
+      await expect(link.uploadSlot(1, 'BIG', invalid)).rejects.toBeInstanceOf(PatchRefused);
+      expect(out.sent).toHaveLength(before);
+      inp.onmidimessage?.({ data: info(84, 1, 1) });
+      const sent = await link.upload(patch);
+      expect(sent.bin.slice(0, 3)).toEqual(Uint8Array.of(0xa1, 84, 2));
+      expect(parse(out.sent.at(-1)!)?.cmd).toBe(CMD.commit);
+      await link.uploadSlotBin(1, 'BIG', sent.bin);
+      expect(parse(out.sent.at(-1)!)?.cmd).toBe(CMD.slot);
+      const count = out.sent.length, high = patch.modules[256].id;
+      const reports: DeviceEvent[] = [];
+      link.onEvent = event => reports.push(event);
+      for (const index of [254, 255, 253]) inp.onmidimessage?.({ data: frame(CMD.paramNow, [index, 0, 0, 0, 1, 0]) });
+      expect(reports).toEqual([{ kind: 'param', module: 253, param: 0, value: 1 }]);
+      vi.useFakeTimers();
+      try {
+        for (const m of patch.modules.slice(254)) {
+          expect(link.param(patch, m.id, 'gain', 0.5)).toBe(false);
+          expect(link.bypass(patch, m.id, true)).toBe(false);
+        }
+        expect(link.att(patch, high, 0, 1)).toBe(false);
+        expect(link.range(patch, high, 0, 'gain', null)).toBe(false);
+        expect(link.presetLive(patch, 0, [[patch.modules[253].id, 'gain', 1]], [[high, true]], 'BIG')).toBe(false);
+        link.trackLevel(256, 0);
+        link.voice(patch, high, new Uint8Array(128));
+        link.mute(patch, high, true);
+        link.rowMutes(patch, high, false, []);
+        link.track(patch, high, []);
+        vi.advanceTimersByTime(25);
+        expect(out.sent).toHaveLength(count);
+        expect(link.param(patch, patch.modules[253].id, 'gain', 0.5)).toBe(true);
+        vi.advanceTimersByTime(25);
+        expect(parse(out.sent.at(-1)!)?.payload[0]).toBe(253);
+      } finally { vi.useRealTimers(); }
+      link.release();
+      expect(DEVICE.modules).toBe(254);
+      expect(DEVICE.instances).toBe(383);
+    });
+  });
   it('requires the voice pool even on format 83, before sending any pattern or slot bytes', async () => {
     const inp = port('i', 'FM-1'), out = port('o', 'FM-1');
     const link = new DeviceLink(), patch = newPatch(DEFS);
@@ -569,13 +640,13 @@ describe('DeviceLink.connect', () => {
       expect(out.sent).toHaveLength(sent);
     });
   });
-  it('sends ARMS as 2, 4 or 8 words by the firmware\'s feature bits (#721, #1286)', async () => {
+  it('sends ARMS as 2, 4, 8 or 10 words by the firmware capabilities', async () => {
     const inp = port('i', 'FM-1'), out = port('o', 'FM-1');
     answering(out, inp);
     const link = new DeviceLink();
     await withMidi([inp], [out], async () => {
       await link.connect();
-      const words = [1, 2, 3, 4, 5, 6, 7, 8];
+      const words = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0x80000000];
       const lens: number[] = [];
       for (const [f, f25] of [[FEATURE_ARMS, 0], [FEATURE_ARMS | FEATURE_WIDE_ARMS, 0], [FEATURE_ARMS | FEATURE_WIDE_ARMS, FEATURE5_FORMAT_67]]) {
         link.info!.features = f;
@@ -584,6 +655,10 @@ describe('DeviceLink.connect', () => {
         lens.push(parse(out.sent[out.sent.length - 1])!.payload.length);
       }
       expect(lens).toEqual([8, 16, 32]);
+      inp.onmidimessage?.({ data: frame(CMD.info, [1, 254, 255, 3, 1, 0, 0, 31, 84, 1, 48, 0, 48,
+        ...Array(12).fill(0), FEATURE5_FORMAT_67, 0, 0, 0, 0, 30, 0, 2, 64, 1]) });
+      link.arms(words);
+      expect(parse(out.sent.at(-1)!)!.payload.slice(32)).toEqual([9, 0, 0, 0, 0, 0, 0, 128]);
     });
   });
   it.each(['slot', 'upload'])('discards old patch snapshot indices at the %s boundary', async (boundary) => {

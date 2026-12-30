@@ -180,9 +180,11 @@ static void migrations(void)
         assert(grouped || f.len > 3840);         /* a larger binary does not require wide indices */
         assert(eng_load(f.p, f.len) == 0);
         old = f;
-        assert(eng_raise(f.p, &f.len, want.len - 1, ENG_PATCH_VERSION) == -1);
+        assert(eng_raise(f.p, &f.len, want.len, ENG_NMOD9) == -1);
+        assert(f.len == old.len && !memcmp(f.p, old.p, sizeof f.p));
+        assert(eng_raise(f.p, &f.len, want.len - 1, ENG_CABLE16) == -1);
         assert(f.len == old.len && !memcmp(f.p, old.p, f.len));
-        assert(eng_raise(f.p, &f.len, want.len, ENG_PATCH_VERSION) == 0);
+        assert(eng_raise(f.p, &f.len, want.len, ENG_CABLE16) == 0);
         assert(f.len == want.len && !memcmp(f.p, want.p, f.len));
         assert(eng_cables_end(f.p, f.len) == f.len && eng_load(f.p, f.len) == 0);
         assert(eng_raise(f.p, &f.len, f.len, ENG_MOTION_FMT) == 0 && f.p[1] == 83);
@@ -229,6 +231,312 @@ static void malformed(fixture_t *f)
     for (unsigned i = 0; i < ENG_BLOCK; i++) assert(!l[i] && !r[i]);
 }
 
+/* A single audible path: oscillator 0 through unity Attenuverters to the last module, Output.
+ * The same sound must cross both boundaries, including literal source 255 and encoded source 256. */
+static void module_chain(fixture_t *f, unsigned n)
+{
+    memset(f, 0, sizeof *f);
+    f->p[0] = 0xA1;
+    f->p[1] = n < 255 ? 83 : 84;
+    f->p[2] = n < 255 ? n : n - 255;
+    f->p[3] = 0x80;
+    f->p[4] = (uint8_t)(n - 1);
+    f->p[5] = (n - 1) >> 8;
+    f->p[7] = ENG_FLAG_CABLES3;
+    f->len = 13;
+    for (unsigned m = 0; m < n; m++) {
+        unsigned type = !m ? T_OSC : m == n - 1 ? T_OUTPUT : T_SCALE;
+        put(f, type, 1);
+        put(f, type == T_OUTPUT ? 0 : ENG_REC_TEMPLATE | (type == T_SCALE), 1);
+        if (type == T_SCALE) {
+            put(f, 1, 1);
+            put(f, 49, 1);                       /* packed whole number +1 */
+        }
+    }
+    unsigned counts = f->len;
+    f->len += (n + 1) / 2;
+    for (unsigned m = 1; m < n; m++) {
+        f->p[counts + m / 2] |= 1u << (4 * (m % 2));
+        put(f, m - 1, 1);
+        put(f, m - 1 >= 256 ? 11 : 0, 1);
+    }
+    f->sides = f->len;
+    put(f, 0, 2);
+}
+
+static void wide_modules(void)
+{
+    const unsigned counts[] = {254, 255, 256, 257, 319, 320};
+    fixture_t f;
+    int32_t a[ENG_BLOCK], b[ENG_BLOCK], l[ENG_BLOCK], r[ENG_BLOCK];
+    for (unsigned i = 0; i < sizeof counts / sizeof *counts; i++) {
+        unsigned n = counts[i];
+        module_chain(&f, n);
+        assert(eng_cables_end(f.p, f.len) == f.len && eng_load(f.p, f.len) == 0);
+        assert(eng_nmodules() == (int)n && eng_ncables() == (int)n - 1);
+        assert(eng_type_at(f.p, f.len, n - 1) == T_OUTPUT);
+        for (unsigned c = 0; c < n - 1; c++) {
+            uint32_t from, fp, to, tp;
+            eng_cable(c, &from, &fp, &to, &tp);
+            assert(from == c && to == c + 1 && !fp && !tp);
+        }
+        eng_render(l, r, ENG_BLOCK);
+        if (!i) {
+            memcpy(a, l, sizeof a);
+            memcpy(b, r, sizeof b);
+            int32_t lo = a[0], hi = a[0];
+            for (unsigned k = 1; k < ENG_BLOCK; k++) { if (a[k] < lo) lo = a[k]; if (a[k] > hi) hi = a[k]; }
+            assert(hi - lo > 256);
+        } else assert(!memcmp(a, l, sizeof l) && !memcmp(b, r, sizeof r));
+    }
+
+    f.p[2] = 66;                                /* 321 modules */
+    assert(eng_load(f.p, f.len) == -2);
+    module_chain(&f, 255);
+    f.p[1] = 83; f.p[2] = 255;                  /* same cable bytes; only 84 may represent 255 */
+    assert(eng_load(f.p, f.len) < 0);
+    f.p[1] = 84; f.p[2] = 0;
+    f.p[3] = 0;
+    assert(eng_load(f.p, f.len) < 0);
+    f.p[3] = 0x80; f.p[7] = 0;
+    assert(eng_load(f.p, f.len) < 0);
+    f.p[7] = ENG_FLAG_CABLES3;
+    f.p[f.sides - 2] = 255;                     /* source does not exist */
+    assert(eng_load(f.p, f.len) < 0);
+    f.p[f.sides - 2] = 253;
+    f.p[eng_records_end(f.p, f.len, 0) + 127] |= 0x10;
+    assert(eng_load(f.p, f.len) < 0);            /* odd count: last nibble unused */
+
+    module_chain(&f, 320);
+    f.p[6] = 1;
+    f.p[7] |= ENG_FLAG_MORPH_MODULES;
+    f.p[f.len + 31] = 128;                      /* B side at 255: not the end-of-set sentinel */
+    f.p[f.len + 39] = 64;                       /* and at 318 */
+    f.len += 40;
+    put(&f, 1, 1); put(&f, ENG_ONE / 2, 4);
+    put(&f, 1, 1); put(&f, ENG_ONE / 4, 4);
+    assert(eng_cables_end(f.p, f.len) == f.len && eng_load(f.p, f.len) == 0);
+    assert(eng_rec_grow(f.p, &f.len, sizeof f.p, 318, 2) == 0);
+    assert(eng_b_keep(f.p, &f.len, sizeof f.p, 318, 1) == 0);
+    assert(eng_cables_end(f.p, f.len) == f.len && eng_load(f.p, f.len) == 0);
+}
+
+/* Source 319, output 18, every input on destination 256. Check both extensions' order
+ * and that the high selector bit never aliases another source on an escaped input. */
+static void wide_endpoints(void)
+{
+    fixture_t f = {.p = {0xA1, 84, 65, 0x81, 11, 0, 0, ENG_FLAG_CABLES3, 1}, .len = 17 + 160 + 5};
+    f.p[17 + 128] = 1;                          /* destination in group 1, no stored flaws */
+    for (unsigned i = 0; i < 320; i++) {
+        unsigned type = i == 319 ? T_FM1 : i == 256 ? T_SELECT : T_CONST;
+        put(&f, type, 1);
+        put(&f, DEFS[type].cvbase < 0 ? 0 : ENG_REC_TEMPLATE, 1);
+    }
+    unsigned at = f.len;
+    f.p[at + 128] = 11;
+    f.len += 160;
+    for (unsigned i = 0; i < 11; i++) {
+        put(&f, i >= 4 && i < 8 ? 191 : 63, 1);
+        put(&f, i < 8 ? 0xFB + i % 4 : 0xFF, 1);
+        put(&f, 18, 1);
+        if (i >= 8) put(&f, i, 1);
+    }
+    unsigned last = f.len - 4;
+    put(&f, 0, 2);
+    assert(eng_cables_end(f.p, f.len) == f.len);
+    assert(!eng_load(f.p, f.len) && E.node[256].grp == 1);
+    for (unsigned i = 0; i < 11; i++) {
+        uint16_t o[4];
+        eng_cable_get(f.p, at, i, o);
+        assert(o[0] == 319 && o[1] == 18 && o[2] == 256 && o[3] == i);
+    }
+    for (unsigned len = at; len < f.len; len++)
+        assert(!eng_cables_to(f.p, len, at));
+    f.p[last] = 64;                             /* source 320 */
+    assert(!eng_cables_to(f.p, f.len, at));
+    f.p[last] = 191;
+    assert(!eng_cables_to(f.p, f.len, at));
+    f.p[last] = 63; f.p[last + 2] = 14;
+    assert(!eng_cables_to(f.p, f.len, at));
+    f.p[last + 2] = 18; f.p[last + 3] = 7;
+    assert(!eng_cables_to(f.p, f.len, at));
+    f.p[last + 3] = 11;
+    assert(!eng_cables_to(f.p, f.len, at));
+
+    /* Same high destination, escaped group count, final scaled entry. */
+    f.p[4] = 0; f.p[5] = 2;
+    f.p[at + 128] = 15;
+    f.len = at + 160;
+    put(&f, 512, 2);
+    for (unsigned i = 0; i < 512; i++) {
+        put(&f, i % 256, 1);
+        put(&f, i / 256, 1);
+    }
+    put(&f, 1, 2); put(&f, 511, 2); put(&f, ENG_SIDE_GAIN, 1); put(&f, ENG_ONE / 2, 4);
+    assert(eng_cables_end(f.p, f.len) == f.len);
+    uint16_t o[4];
+    eng_cable_get(f.p, at, 511, o);
+    assert(o[0] == 255 && o[1] == 0 && o[2] == 256 && o[3] == 1);
+    f.p[at + 160] = 1;
+    assert(!eng_cables_to(f.p, f.len, at));
+}
+
+/* No control may silently land on another module, either in slot upload's walk or at playback. */
+static void rejected(fixture_t *f)
+{
+    assert(!eng_maps_at(f->p, f->len));
+    assert(eng_load(f->p, f->len) < 0);
+}
+
+static void wide_controls(void)
+{
+    fixture_t f;
+    module_chain(&f, 320);
+    unsigned tail = f.len;
+    assert(eng_rec_at(f.p, f.len, 319) && !eng_rec_at(f.p, f.len, 320));
+    assert(!eng_load(f.p, f.len));
+    assert(eng_set_range(253, 0, 0, 1, 0, 255));
+    for (unsigned m = 254; m < 320; m++) {
+        assert(!eng_set_range(m, 0, 0, 1, 0, 255));
+        assert(!eng_map_edit(f.p, &f.len, sizeof f.p, 1, m, 0, 0, 255, 1));
+        assert(f.len == tail);
+    }
+    assert(eng_map_edit(f.p, &f.len, sizeof f.p, 1, 253, 0, 0, 255, 1));
+    assert(!eng_load(f.p, f.len));
+    f.p[tail + 2] = 254;
+    rejected(&f);
+    f.len = tail;
+    f.p[6] = 32 | 64 | 2;
+    f.p[7] |= ENG_FLAG_EXTRAS;
+    const uint8_t sections[] = {
+        1, 1,0,1, 0,0,1,254,1, 253,ENG_ROW_MORE,0,1,253,0,0,  /* display + 1, row, linked row */
+        1, ENG_NO_TRACK,0,0,0,0,0, 2,253,0,255,255, ENG_MEMBER_WIDE,2,2,253,0,63,1,
+        ENG_BTN_TOGGLE,0,0,0,0,0,0, 1,253,
+        1,253,0,0,0,255
+    };
+    memcpy(f.p + tail, sections, sizeof sections);
+    f.len += sizeof sections;
+    assert(eng_maps_at(f.p, f.len) == f.len && !eng_load(f.p, f.len));
+    const unsigned refs[] = {7, 9, 13, 24, 43, 45};
+    for (unsigned i = 0; i < sizeof refs / sizeof *refs; i++) {
+        uint8_t *b = &f.p[tail + refs[i]];
+        (*b)++;
+        rejected(&f);
+        (*b)--;
+    }
+}
+
+/* The Arpeggiator and Harmonizer need low addresses, but not low copy numbers.
+ * A poly module pushes both copies past 255; bypass gives the note pools back. */
+static void wide_processors(void)
+{
+    fixture_t f = {.p = {0xA1, 84, 0, 0x81, 0, 0, 0, ENG_FLAG_CABLES3, 8}, .len = 17 + 128 + 5};
+    f.p[17] = 1;
+    for (unsigned m = 0; m < 254; m++) {
+        unsigned t = m == 252 ? T_ARP : m == 253 ? T_HARM : T_CONST;
+        put(&f, t, 1);
+        put(&f, DEFS[t].cvbase < 0 ? 0 : ENG_REC_TEMPLATE, 1);
+    }
+    const unsigned last = f.len;
+    const unsigned types[] = {T_ARP, T_HARM, T_NOUT, T_STEPS, T_DRUMMAP, T_DX7, T_OSC, T_RANDOM, T_SHREG};
+    for (unsigned i = 0; i < sizeof types / sizeof *types; i++) {
+        unsigned t = types[i];
+        f.len = last;
+        put(&f, t, 1);
+        put(&f, DEFS[t].cvbase < 0 ? 0 : ENG_REC_TEMPLATE, 1);
+        f.len += DEFS[t].ndata + 128 + 2;
+        rejected(&f);
+    }
+    f.len = last;
+    put(&f, T_OSC, 1);
+    put(&f, 0, 1);
+    put(&f, ENG_PRES_SEED, 1);
+    put(&f, 253, 1);
+    f.len += 128 + 2;
+    assert(eng_maps_at(f.p, f.len) == f.len && !eng_load(f.p, f.len));
+    assert(sin_full && E.arp_inst[0] > 255 && E.harm_inst[0] > 255);
+    unsigned used = arena_size - arena_free();
+    for (unsigned cached = 0; cached <= 1; cached++) {
+        arena_size = used + (1024u + cached) * sizeof(int32_t);
+        assert(!eng_load(f.p, f.len) && !!sin_full == cached);
+        eng_note_on(72, ENG_ONE, 1);
+        assert(ARP(0).n == 1 && harm_voice(&HARM(0))->nroots == 1);
+        eng_all_notes_off();
+        assert(!ARP(0).n && !harm_voice(&HARM(0))->nroots);
+        for (unsigned m = 252; m <= 253; m++) {
+            eng_set_bypass(m, 1);
+            eng_set_bypass(m, 0);
+        }
+        eng_note_on(73, ENG_ONE, 1);
+        assert(ARP(0).held[0].note == 73 && harm_voice(&HARM(0))->root[0] == 73);
+        eng_all_notes_off();
+        if (cached)
+            for (unsigned k = 0; k <= 1024; k++) assert(sin_full[k] == sin_q30(k));
+    }
+    arena_size = ENG_ARENA;
+    f.p[last + 3] = 254;
+    rejected(&f);
+    assert(!sin_full);
+    eng_note_on(72, ENG_ONE, 1);
+    eng_note_off(72, 1);
+    assert(!ARP(0).n);
+    eng_set_bypass(252, 1);                    /* no pool exists for a partially loaded processor */
+    assert(!eng_bypass(252));
+    assert(steps_sw_at(ENG_BLOCK) == -1 && !steps_once_ticks()); /* no internal-clock track */
+}
+
+/* Sixteen eight-part cards add 112 copies. The last copy drives Output 0; the
+ * Reverb kernel uses the last spare schedule entry at 431. For both lanes build
+ * with -include firmware/test/lanes_host.h -pthread and run with HOST_CORES=2. */
+static void wide_copies(void)
+{
+    const unsigned counts[] = {383, 384, 412, 431, 432};
+    int32_t l[ENG_BLOCK], r[ENG_BLOCK], ref[ENG_BLOCK];
+    for (unsigned k = 0; k < sizeof counts / sizeof *counts; k++) {
+        unsigned n = counts[k] - 112, nb = (n + 1) / 2;
+        fixture_t f = {.p = {0xA1, 84, n - 255, 0x81, 2,0,0,ENG_FLAG_CABLES3, 8}, .len = 17 + nb + 5};
+        for (unsigned m = 0; m < n; m++) {
+            if (m >= 1 && m <= 16) f.p[17 + m / 2] |= 1u << (4 * (m % 2));
+            unsigned type = !m ? T_OUTPUT : m == 17 ? T_OSC : m == 18 ? T_REVERB : m == n - 1 ? T_SCALE : T_CONST;
+            put(&f, type, 1);
+            put(&f, DEFS[type].cvbase < 0 ? 0 : ENG_REC_TEMPLATE | (type == T_SCALE), 1);
+            if (type == T_SCALE) { put(&f, 1, 1); put(&f, 49, 1); }
+        }
+        f.p[f.len] = 1;
+        f.p[f.len + (n - 1) / 2] = 1u << (4 * ((n - 1) % 2));
+        f.len += nb;
+        put(&f, n - 1, 1); put(&f, 11, 1);
+        put(&f, 17, 1); put(&f, 0, 1);
+        put(&f, 0, 2);
+        if (counts[k] == 432) {
+            assert(eng_load(f.p, f.len) == -7);
+            continue;
+        }
+        assert(!eng_load(f.p, f.len) && E.ninst == counts[k]);
+        eng_render(l, r, ENG_BLOCK);
+        if (!k) {
+            assert(l[0] != l[ENG_BLOCK / 2]);
+            memcpy(ref, l, sizeof ref);
+        } else assert(!memcmp(ref, l, sizeof ref));
+    }
+}
+
+static void routing_lifetime(void)
+{
+    uint8_t p[] = {
+        0xA1, 83, 2, 0x80, 1,0,0,ENG_FLAG_CABLES3,
+        0,0,0,0,0,
+        T_STEPS, ENG_REC_TEMPLATE, 0,0,0,0,0,0,0,0,
+        T_HARM, 0,
+        0x10, 0, STEPS_O_KEYS << 4 | HARM_I_KEYS, 0,0
+    };
+    assert(!eng_load(p, sizeof p) && eng_steps_entry_memory());
+    p[7] |= ENG_FLAG_LOCKS;                    /* truncated after the routing buffers are reserved */
+    assert(eng_load(p, sizeof p) == -3 && !eng_steps_entry_memory());
+    p[7] = ENG_FLAG_CABLES3;
+    assert(!eng_load(p, sizeof p) && eng_steps_entry_memory());
+}
+
 int main(void)
 {
     fixture_t f;
@@ -259,6 +567,12 @@ int main(void)
     malformed(&f);
     fan_in();
     wide_ports();
+    wide_modules();
+    wide_endpoints();
+    wide_controls();
+    wide_processors();
+    wide_copies();
+    routing_lifetime();
     printf("PASS wide cables, migration and rejection; arena %u, load scratch %zu\n",
            (unsigned)ENG_ARENA, sizeof(load_scratch_t));
     return 0;

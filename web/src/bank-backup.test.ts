@@ -5,11 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { BANK_BACKUP_KEY, KEPT_PATTERNS_KEY, keepBackup, keptJson, readKeptJson, readSlotsJson, restoreBankBackup, savedSlots, slotsJson, type RestoreLink, type SlotBackup } from './bank-backup';
 import { linksOf } from './bin-links';
 import { DEFS } from './modules';
-import { addModule, newPatch } from './patch';
+import { addModule, connect, newPatch } from './patch';
 import { addPolyGroups } from './test-poly';
+import { widePatch } from './test-wide-patch';
 import { planImport } from './migrate';
 import { encodePatch } from './patchbin';
-import { encodePayload, fnv, FNV0 } from './pattern-store';
+import { encodePayload, fnv, FNV0, payloadHash } from './pattern-store';
 import { buildFactoryBank } from './factory-bank';
 import { CMD, frame, parse, parseInfo, parsePatEntry, parseSlotData, readSlotBinary, slotGetFrame, SLOT_INLINE, type StoredPatternEntry } from './protocol';
 
@@ -146,6 +147,53 @@ describe('Restore FM-1 bank backup', () => {
     await restoreBankBackup(link, () => true, s);
     expect(written.has(onlyNew.slot)).toBe(true);
   });
+  it('requires the larger copy pool even when fewer than 255 modules fit in an older slot format', async () => {
+    const s = memory(), patch = newPatch(DEFS);
+    let source = { module: patch.modules[0].id, port: 'gate' };
+    for (let i = 0; i < 191; i++) {
+      const mixer = addModule(patch, DEFS.mixer, 0, 0);
+      mixer.stereo = true;
+      connect(patch, DEFS, source, { module: mixer.id, port: 'in1' });
+      source = { module: mixer.id, port: 'out' };
+    }
+    connect(patch, DEFS, source, { module: patch.modules[1].id, port: 'l' });
+    const binary = encodePatch(patch, true, 82);
+    s.setItem(BANK_BACKUP_KEY, slotsJson([{ ...inline, binary }]));
+    const { link, written } = fm1(48);
+    const info = [1, 254, 255, 3, 1, 0, 0, 31, 84, ...Array(16).fill(0), 16, 0, 127, 0, 0, 30, 0, 2];
+    link.info = parseInfo({ cmd: CMD.info, payload: info });
+    expect(await restoreBankBackup(link, () => true, s)).toContain('384 module copies');
+    expect(written.size).toBe(0);
+    link.info = parseInfo({ cmd: CMD.info, payload: [...info, 64, 1] });
+    await restoreBankBackup(link, () => true, s);
+    expect(written.get(0)).toEqual(binary);
+  });
+
+  it('checks a format 84 slot before restoring any pattern, then rewrites links past the high cables', async () => {
+    const s = memory(), patch = widePatch();
+    patch.modules[2].patterns = [{ notes: [{ at: 0, len: 1, note: 60, vel: 100 }] }];
+    patch.modules[0].seq = { links: { 1: { id: 555, hash: payloadHash(patch, 1) } } };
+    const binary = encodePatch(patch, true), patterns = [{ id: 555, name: 'BIG P2', payload: encodePayload(patch, 1) }];
+    const save = (bytes: Uint8Array) => s.setItem(BANK_BACKUP_KEY, slotsJson([{ ...inline, binary: bytes, patterns }]));
+    save(binary);
+    const { link, written, puts } = fm1(48);
+    const info = (v: number, ...limit: number[]) => parseInfo({ cmd: CMD.info, payload: [1, 254, 255, 3, 1, 0, 0, 31, v,
+      ...Array(16).fill(0), 16, 0, 127, 0, 0, 30, 0, 2, ...limit] });
+    for (const peer of [info(83, 64, 1), info(84), info(84, 64), info(84, 0, 1)]) {
+      link.info = peer;
+      expect(await restoreBankBackup(link, () => true, s)).toContain('Update the FM-1');
+    }
+    link.info = info(84, 1, 1);
+    save(binary.subarray(0, -1));
+    expect(await restoreBankBackup(link, () => true, s)).toContain('damaged');
+    expect(puts).toEqual([]);
+    expect(written.size).toBe(0);
+    save(binary);
+    await restoreBankBackup(link, () => true, s);
+    expect(puts).toEqual(['BIG P2']);
+    expect(linksOf(written.get(0)!)).toEqual([[1, 100]]);
+  });
+
   it('does not put linked patterns or slot bytes onto a pre-83 FM-1 for either kind of larger patch', async () => {
     const s = memory();
     const many = stored.slice();

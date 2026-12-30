@@ -51,7 +51,7 @@ export function toggleTargets(p: Patch, b: string): number[] {
   const t = panel?.targets?.[b];
   if (kindOf(panel, b) !== 'bypass' || !t) return [];
   const ok = (id: number): boolean => { const m = p.modules.find((x) => x.id === id); return !!m && m.type !== 'fm1' && m.type !== 'output'; };
-  if ('module' in t) return ok(t.module) ? [t.module] : [];
+  if ('module' in t) return t.also ? [t.module, ...t.also].filter(ok) : ok(t.module) ? [t.module] : [];
   const a = assembliesOf(p).find((x) => x.id === t.asm);
   if (!a) return [];
   const own = a.bypass ? new Set(a.kept ?? []) : new Set(p.modules.filter((m) => m.bypass).map((m) => m.id));

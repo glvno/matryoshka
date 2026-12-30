@@ -10,7 +10,8 @@
 import { assembliesOf, assemblyById, deviceModules, parentOf, targetsOf, type AssemblyInst } from './assembly';
 import { instIsEngine } from './engines';
 import { DEFS } from './modules';
-import { ARM_WORDS, polyCfg, type Cable, type ModuleDef, type Patch } from './patch';
+import { ARM_WORDS, MAX_MODULES, polyCfg, type Cable, type ModuleDef, type Patch } from './patch';
+import { NMOD9_ARM_WORDS } from './patch-limits';
 import { deviceView, keyed, keysInto } from './poly';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 
@@ -182,16 +183,16 @@ export function armView(p: Patch, armed: Iterable<DeviceKey>, defs: Record<strin
 }
 
 /** the armed devices as the FM-1 takes them (#191, engine.c eng_arm_mask): a mask of their modules' indices in the device
- * form, as ARM_WORDS 32-bit words (word k: modules 32k..32k+31; the FM-1's 254, #721, #1286) */
+ * form (word k: modules 32k..32k+31). Only format 84 needs the extra two words. */
 export function armMask(p: Patch, armed: Iterable<DeviceKey>, defs: Record<string, ModuleDef> = DEFS): number[] {
   const index = new Map(deviceView(p, true).patch.modules.map((m, i) => [m.id, i]));
-  const words = new Array<number>(ARM_WORDS).fill(0);
+  const words = new Array<number>(index.size > MAX_MODULES ? NMOD9_ARM_WORDS : ARM_WORDS).fill(0);
   for (const k of armedWith(p, armed, defs)) {
     const id = Number(k.slice(1));
     const a = k[0] === 'a' ? assemblyById(p, id) : undefined;
     for (const m of a ? deviceModules(p, a) : [id]) {   // (an instrument's device: its drawer's effects are devices of their own, never armed)
       const i = index.get(m);
-      if (i !== undefined && i < 32 * ARM_WORDS) words[i >> 5] |= 1 << (i & 31);
+      if (i !== undefined && i < 32 * words.length) words[i >> 5] |= 1 << (i & 31);
     }
   }
   return words.map((w) => w >>> 0);

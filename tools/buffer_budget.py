@@ -82,8 +82,11 @@ def main():
                 if variant == 'compiled':
                     assert result['lineArenaBytes'] == fixture['lineArenaBytes'], (fixture['name'], name, 'lines')
                     assert result['compiledScratchOffset'] + result['compiledScratchBytes'] <= free, (fixture['name'], name, 'compiled scratch')
+                    tables_end = result['lineArenaBytes'] + result['wtTablesBytes']
+                    sine = 1025 * 4 if free - tables_end >= 1025 * 4 else 0
+                    assert result['sineCacheBytes'] == sine, (fixture['name'], name, 'sine cache')
                     if result['compiledScratchBytes']:
-                        assert result['compiledScratchOffset'] == result['lineArenaBytes'] + result['wtTablesBytes'] + result['compiledAlignmentBytes'], (fixture['name'], name, 'compiled placement')
+                        assert result['compiledScratchOffset'] == tables_end + sine + result['compiledAlignmentBytes'], (fixture['name'], name, 'compiled placement')
                 assert result['allocationRule'] == (1 if variant.startswith('recovered') else 0), (fixture['name'], name, 'rule')
                 runs[name] = result
         if fixture['name'] == 'compiled-fallback':

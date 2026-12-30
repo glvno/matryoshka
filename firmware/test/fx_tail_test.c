@@ -121,7 +121,7 @@ static void skip_record(void)
     CHECK(!eng_skip_fx(rec, rec + sizeof rec, ENG_FLAG_FX_BUS), "overlapping stereo targets rejected");
     rec[24] = 7; rec[19] = 2;
     CHECK(!eng_skip_fx(rec, rec + sizeof rec, ENG_FLAG_FX_BUS), "out-of-order kind rejected");
-    rec[19] = 3; rec[23] = ENG_MAX_MODULES;
+    rec[19] = 3; rec[23] = ENG_NMOD8_MAX;
     CHECK(!eng_skip_fx(rec, rec + sizeof rec, ENG_FLAG_FX_BUS), "out-of-range target rejected");
     {
         uint8_t sparse[] = {2, ENG_FX_CHORUS, 0, 0, 2, 1, 2, ENG_FX_REVERB, 0, 1, 1, 3};
