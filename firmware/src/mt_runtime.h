@@ -177,9 +177,6 @@ static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot
     int rc = mt_plan_build(&q);
     if (!rc) rc = mt_core(&out, &q);
     if (!rc) {
-        /* Locks follow the surviving processors, never a different synth. */
-        for (unsigned k = 0; k < 2; k++) if (q.processor[k] && q.incoming[k])
-            q.old.mm[q.processor[k] - 1] = q.add.mm[q.incoming[k] - 1];
         rc = mt_music(&out, &q);
         for (unsigned k = 0; k < 2; k++) if (q.processor[k]) q.old.mm[q.processor[k] - 1] = MT_NONE;
     }

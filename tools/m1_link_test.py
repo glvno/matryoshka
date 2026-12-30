@@ -102,6 +102,22 @@ class FontInstall(unittest.TestCase):
         self.assertFalse(self.commands)
 
 
+class ModuleCapacity(unittest.TestCase):
+    def test_info_requires_the_complete_wide_limit_and_format(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        for version, size, expected in [(83, 35, 254), (84, 33, 254), (84, 34, 254), (84, 35, 320)]:
+            with self.subTest(version=version, size=size), patch.object(sys, "argv", ["m1_link", "info"]), \
+                    patch.object(m1_link, "link_from_args") as link, redirect_stdout(StringIO()) as out:
+                info = bytearray(35)
+                info[1], info[8] = 254, version
+                info[29:] = bytes([0, 30, 0, 2, 64, 1])
+                link.return_value.ask.return_value = info[:size]
+                m1_link.main()
+                self.assertIn(f"max modules {expected}, max cables 512, max patch bytes 7680", out.getvalue())
+
+
 class Bank(unittest.TestCase):
     def run_bank(self, fm1, *a, answer="y"):
         out, asked = [], []

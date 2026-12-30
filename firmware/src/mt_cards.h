@@ -146,34 +146,12 @@ static int mt_extra(mt_out_t *o, const mt_input_t *in, unsigned at, eng_mset_t *
         if (d >= DRW_DEVS || in->dm[d] == 255) return -1;
         *e = (*e & ENG_KEYS_UNREACHED_TRACK) | in->dm[d];
     }
-    /* Reuse the dead dictionary for little-endian pairs. A low run may
-     * cross the byte boundary; a split run needs every ID explicitly. */
+    /* The page dictionary is dead: reuse it for a remapped member list. */
     uint8_t *m = (uint8_t *)(void *)ps_vbuf;
-    _Static_assert(sizeof ps_vbuf >= 2 * UINT8_MAX, "card members scratch");
-    unsigned n, form, from, first = 0, wide = 0;
-    (void)eng_members(p, members, &n, &form, &from);
-    unsigned run = n > 1;
-    for (unsigned k = 0; k < n; k++) {
-        unsigned id = eng_member_id(p, from, form, k);
-        if (id >= eng_nmod(p) || id >= ENG_MAX_MODULES) return -1;
-        id = in->mm[id];
-        if (id >= eng_nmod(o->p) || id >= ENG_MAX_MODULES) return -1;
-        if (!k) first = id;
-        if (id != first + k) run = 0;
-        if (id >= ENG_NMOD8_MAX) wide = 1;
-        m[2 * k] = id;
-        m[2 * k + 1] = id >> 8;
-    }
-    if (run && first < ENG_NMOD8_MAX) form = 1;
-    else if (wide) form = 2;
-    else {
-        form = 0;
-        for (unsigned k = 1; k < n; k++) m[k] = m[2 * k];
-    }
-    uint8_t count[] = { ENG_MEMBER_WIDE, n, form };
-    if (n < 128 && form != 2) count[0] = n | (form ? ENG_MEMBER_RUN : 0);
-    return mt_put(o, count, count[0] == ENG_MEMBER_WIDE ? 3 : 1) &&
-           mt_put(o, m, form == 1 ? 1 : form == 2 ? 2 * n : n) ? 0 : -2;
+    _Static_assert(sizeof ps_vbuf >= 3 + 2 * UINT8_MAX, "card members scratch");
+    unsigned size = drw_encode_ids(m, p, members, in->mm, eng_nmod(o->p));
+    if (!size) return -1;
+    return mt_put(o, m, size) ? 0 : -2;
 }
 
 /* Only direct byte references constrain the order, never membership. */
@@ -191,6 +169,14 @@ static int mt_card_refs(const mt_input_t *in, eng_mset_t *refs)
         if (in->dm[d] != 255 && (mt_page(0, in, at, end, refs) || mt_extra(0, in, x, refs))) return -1;
         at = end;
         x = drw_extra_next(p, x);
+    }
+    if (p[6] & 8u) {
+        at = eng_cables_end(p, in->len);
+        if (p[6] & 4u) at = p[1] >= ENG_WTABS ? eng_wtab_end(p, in->len, at) : at + eng_nmod(p);
+        for (unsigned k = p[at++]; k; k--) {
+            mset_put(refs, p[at]);
+            at += 2u + eng_mask_bytes(&DEFS[eng_type_at(p, in->len, p[at])], p[1]);
+        }
     }
     if (p[6] & 2u) {
         at = drw_ranges_at(p, in->len);

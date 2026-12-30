@@ -5,12 +5,14 @@
 // fixed links and routes, then the notes, the patterns and songs, the P-locks). The module count check also reads fixed
 // records before COUNTED. The Flash tab's restore of a bank backup puts a 1.26 slot's linked patterns
 // back with new ids and rewrites its links to them (#1202 G8).
+import { parseBinary } from './bin-parse';
 import { DEFS } from './modules';
 import { packBytes } from './pack';
-import { MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, usesInstanceSeed } from './patch';
+import { MAX_MODULES, MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, SHARED_TYPES, usesInstanceSeed } from './patch';
+import { COPIES_1_45, COPIES_1_47, MAX_COPIES } from './patch-limits';
 import { LEGACY_POLY, MAX_POLY, MAX_POLY_VOICES } from './poly';
 import { FORMAT_CABLE16, FORMAT_NMOD9, NMOD9_MAX, LEGACY_CABLES, MAX_CABLES, COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PACKED, PACKED_BIT, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, PRES_SEED, PRES_KEY, recordSize, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
-import { hasMultitrack, hasNotePools, hasVoicePool, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS, UPDATE_FOR_VOICE_POOL, type Info } from './protocol';
+import { hasMultitrack, hasNotePools, hasVoicePool, moduleCapacity, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS, UPDATE_FOR_VOICE_POOL, type Info } from './protocol';
 import { COUNT_ESC } from './track';
 import { readTables } from './scales';
 
@@ -123,11 +125,35 @@ export function voiceError(info: Info | null, groups: number, parts: (i: number)
   return total > MAX_POLY_VOICES ? `The FM-1 plays at most ${MAX_POLY_VOICES} voices across all poly groups.` : null;
 }
 
+/** Stereo and polyphony can need the new engine's extra copies even in a format 82 or 83 slot. */
+export function copyError(info: Info | null, copies: number): string | null {
+  const limit = moduleCapacity(info) > MAX_MODULES ? MAX_COPIES :
+    (info?.patchFormats?.max ?? 0) >= PACKED ? COPIES_1_47 : COPIES_1_45;
+  return copies > limit ? `This patch needs ${copies} module copies. This FM-1 takes up to ${limit}. Update the FM-1 firmware to send it.` : null;
+}
+
 /** A slot can be accepted for storage but fail to play. Check before restoring even its first pattern.
  *  Unreadable format 83 records still cannot be assumed to have unity levels on older firmware. */
 export function missingSlotFeature(p: Uint8Array, info: Info | null): string | null {
-  if (p[1] >= FORMAT_NMOD9) return 'This editor cannot send patches with more than 254 modules to the FM-1.';
   const compact = packed(p), groups = compact ? p[3] & ~PACKED_BIT : p[3];
+  const wide = p[1] >= FORMAT_NMOD9;
+  if (wide || (p[1] >= PACKED && p[2] * (groups ? MAX_PARTS : 2) > COPIES_1_47)) {
+    const limit = moduleCapacity(info);
+    if (wide && p[2] + 255 > limit) return `This patch has ${p[2] + 255} modules. This FM-1 takes up to ${limit}. Update the FM-1 firmware to send it.`;
+    // A raw backup can bypass the writer. Check the grouped cables, high references and complete
+    // record before writing any patterns, not just the low byte of the count.
+    const bin = parseBinary(p);
+    if (!bin) return 'This patch is damaged or uses a newer format. It was not sent.';
+    let copies = 0;
+    for (const m of bin.modules)
+      copies += m.stereo ? 2 : m.group && !SHARED_TYPES.has(m.type) ? bin.groups[m.group - 1].parts : 1;
+    const error = copyError(info, copies);
+    if (error) return error;
+    if (p[1] >= FORMAT_CABLE16 && !hasMultitrack(info) && bin.modules.some(m => m.seedIndex !== undefined || m.trackKey !== undefined ||
+        (m.type === 'steps' && m.data.some((b, i) => i < 7 && (b & 0x80))))) return UPDATE_FOR_MULTITRACK;
+    if (!hasNotePools(info) && needsNotePools(bin.modules, m => m.type)) return UPDATE_FOR_NOTE_POOLS;
+    return voiceError(info, bin.groups.length, i => bin.groups[i].parts);
+  }
   if (groups) {
     let at = 8;
     const error = voiceError(info, groups, () => {

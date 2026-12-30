@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import { armable, armableDevices, armDrawing, armedFromMask, armedWith, armMask, armView, keepArmed, mutedCables, noKeysReach, virtualCables } from './arm';
-import { assembliesOf } from './assembly';
+import { assembliesOf, makeAssembly } from './assembly';
 import { devicesOf } from './pages';
 import { deviceView } from './poly';
 import { PRESETS } from './presets';
@@ -300,7 +300,7 @@ describe('an engine no keys cable reaches is not armed (D-905, D-818)', () => {
   });
 });
 
-describe('more than 64 modules (#721, #1286: the FM-1 takes 254)', () => {
+describe('more than 64 modules (#721, #1286, #2216)', () => {
   // Main's keys into a Drum map placed after n mixers in a chain to the Output: its index is past n - 1
   const many = (n: number): { p: Patch; dm: number } => {
     const p = newPatch(DEFS);
@@ -331,6 +331,15 @@ describe('more than 64 modules (#721, #1286: the FM-1 takes 254)', () => {
     expect(armedFromMask(p, words.slice(0, 2))).toEqual([]);   // (two words, as older firmware sends: modules 0..63)
   });
 
+  it('arms a card with its key input low and a helper in the tenth word', () => {
+    const { p, dm } = many(300);
+    p.modules.splice(2, 0, p.modules.pop()!);
+    const helper = p.modules.at(-1)!;
+    const card = makeAssembly(p, [dm, helper.id]);
+    const words = armMask(p, [`a${card.id}`]);
+    expect(words[9]).toBe(1 << (302 - 288));
+    expect(armedFromMask(p, words)).toEqual([`a${card.id}`]);
+  });
   it('a module past index 223 goes into the mask\'s eighth word and comes back; four words (1.26 firmware) do not reach it', () => {
     const { p, dm } = many(240);
     const i = deviceView(p, true).patch.modules.findIndex((m) => m.id === dm);

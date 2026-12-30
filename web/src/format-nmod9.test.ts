@@ -4,8 +4,11 @@ import { makeAssembly, promote } from './assembly';
 import { linksOf, missingSlotFeature } from './bin-links';
 import { parseBinary } from './bin-parse';
 import { DEFS } from './modules';
-import { addModule, connect, emptyPatch, type Patch } from './patch';
-import { encodePatch, FLAG_CABLES3, layout, lineBudget, PACKED_BIT } from './patchbin';
+import { addModule, connect, emptyPatch, removeModule, validatePatch, type Patch } from './patch';
+import { readFromFm1 } from './patch-reader';
+import { deviceBudget, encodePatch, FLAG_CABLES3, layout, lineBudget, PACKED_BIT, withPatchCapacity } from './patchbin';
+import { toggleTargets } from './buttons';
+import { renumber } from './drawer-align';
 import { encodePayload, payloadHash } from './pattern-store';
 
 // Output first: the highest index is both a destination and the source of the only audible path.
@@ -58,6 +61,8 @@ describe('format 84 module indices', () => {
     expect(linksOf(bytes)).toEqual([[1, 1234]]);
     steps.patterns[0]!.locks = [{ at: 0, module: last.id, param: 'gain', value: 1.5 }];
     expect(() => encodePayload(p, 1)).toThrow(/metadata/);
+    for (const store of ['assume', 'every', 'spill'] as const)
+      expect(deviceBudget(p, 1, store).over).toContainEqual(expect.objectContaining({ key: 'browser', label: expect.stringMatching(/metadata/) }));
     expect(() => encodePatch(p, true, 0, 0, 'every')).toThrow(/metadata/);
   });
 
@@ -78,7 +83,69 @@ describe('format 84 module indices', () => {
     expect(parseBinary(bytes)).toBeNull();
   });
 
-  it('refuses high metadata and oversize graphs even for host tools; the browser still refuses 255 modules', () => {
+  it('requires an explicit module limit and restores it after encoding for another peer', () => {
+    const p = chain(320);
+    withPatchCapacity(true, () => {
+      expect(() => withPatchCapacity(true, () => encodePatch(p), true, true, true, true, 319)).toThrow(/320 of 319/);
+      expect(() => withPatchCapacity(true, () => encodePatch(p))).toThrow(/320 of 254/);
+      const bin = encodePatch(p);
+      expect(parseBinary(bin)!.modules).toHaveLength(320);
+      expect(bin[1]).toBe(84);
+    }, true, true, true, true, 320);
+    expect(() => encodePatch(p)).toThrow(/320 of 254/);
+  });
+
+  it('counts stereo copies against the negotiated ceiling even below 255 modules', () => {
+    const p = emptyPatch(), out = addModule(p, DEFS.output, 0, 0);
+    for (let i = 0; i < 215; i++) {
+      const m = addModule(p, DEFS.vca, 0, 0);
+      m.stereo = true;
+      connect(p, DEFS, { module: m.id, port: 'out' }, { module: out.id, port: 'l' });
+    }
+    const copies = () => deviceBudget(p, 1).over.find(i => i.key === 'instances');
+    expect(copies()).toMatchObject({ used: 431, max: 383 });
+    withPatchCapacity(true, () => {
+      expect(copies()).toBeUndefined();
+      const m = addModule(p, DEFS.const, 0, 0);
+      connect(p, DEFS, { module: m.id, port: 'out' }, { module: out.id, port: 'l' });
+      expect(copies()).toMatchObject({ used: 432, max: 431 });
+    }, true, true, true, true, 320);
+  });
+
+  it('keeps a firmware Toggle spanning several independent modules through read, save, remap and deletion', () => {
+    const p = chain(256), main = addModule(p, DEFS.fm1, 0, 0);
+    p.modules.unshift(p.modules.pop()!);
+    main.panel = { kinds: { arp: 'bypass' }, targets: { arp: { module: 3, also: [17, 253] } } };
+    const bin = encodePatch(p, true);
+    const read = readFromFm1(bin, { name: 'Toggle' })!;
+    const saved = validatePatch(JSON.parse(JSON.stringify(read.patch)), DEFS);
+    expect(parseBinary(encodePatch(saved, true))!.buttons!.toggles.get('arp')).toEqual([3, 17, 253]);
+    renumber(saved, new Map([[18, 800], [254, 801]]), new Map());
+    expect(toggleTargets(saved, 'arp')).toEqual([4, 800, 801]);
+    removeModule(saved, 4);
+    removeModule(saved, 801);
+    expect(toggleTargets(saved, 'arp')).toEqual([800]);
+  });
+
+  it.each(['steps', 'drummap', 'dx7', 'nout'])('refuses a high %s even without a device page', type => {
+    const p = chain(254), m = addModule(p, DEFS[type], 0, 0);
+    if (type === 'nout') connect(p, DEFS, { module: p.modules[1].id, port: 'out' }, { module: m.id, port: 'gate' });
+    else connect(p, DEFS, { module: m.id, port: DEFS[type].outputs[0].name }, { module: p.modules[0].id, port: 'r' });
+    expect(() => encodePatch(p, true)).toThrow(/metadata/);
+  });
+
+  it('requires a stored byte seed when moving an oscillator above the byte boundary', () => {
+    const p = chain(255), osc = p.modules[1];
+    p.modules.push(...p.modules.splice(1, 1));
+    expect(() => encodePatch(p, true)).toThrow(/metadata/);
+    osc.seedIndex = 1;
+    const bin = encodePatch(p, true);
+    expect(parseBinary(bin)!.modules[254]).toMatchObject({ type: 'osc', seedIndex: 1 });
+    osc.seedIndex = 254;
+    expect(() => encodePatch(p, true)).toThrow(/metadata/);
+  });
+
+  it('refuses high metadata and oversize graphs even for host tools', () => {
     const p = chain(257), last = p.modules[256];
     expect(() => encodePatch(p)).toThrow(/modules/);
     expect(missingSlotFeature(encodePatch(p, true), null)).toMatch(/254/);

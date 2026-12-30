@@ -390,11 +390,15 @@ export interface MainPanel {
   labels?: Record<string, string>;
   /** what each button does (#116, buttons.ts): absent = Gate (a patch from before the kinds); Nothing and Toggle (`bypass`) are listed */
   kinds?: Record<string, 'nothing' | 'bypass' | 'page'>;
-  /** a Toggle's target: a module or an assembly (by id) */
-  targets?: Record<string, { module: number } | { asm: number }>;
+  /** A Toggle's target by id. The FM-1 can switch several independent tracks together. */
+  targets?: Record<string, { module: number; also?: number[] } | { asm: number }>;
   /** a Page button's list (#117): device pages by the editor's device key and page index (pages.ts), in order */
   pages?: Record<string, { device: string; page: number }[]>;
 }
+
+/** One Toggle target, with the rest of the FM-1's list in wire order. */
+export const moduleTarget = (ids: number[]): { module: number; also?: number[] } =>
+  ids.length > 1 ? { module: ids[0], also: ids.slice(1) } : { module: ids[0] };
 
 /** a new patch's panel: every button that has an editor starts as Nothing (no implicit roles, #116); GLO stays as it is (#118) */
 export const NEW_PANEL = (): MainPanel => ({ kinds: Object.fromEntries(['fx', 'scl', 'env', 'lfo', 'edit', 'arp'].map((b) => [b, 'nothing' as const])) });
@@ -438,8 +442,7 @@ export const moduleText = (s: unknown): string => String(s ?? '').replace(/[\u00
  * those fields but their name (moduleText) */
 export function fixTrack(m: ModuleInst): void {
   if (m.type !== 'scale' || m.foldScale !== true) delete m.foldScale;
-  if (m.seedIndex !== undefined && (!usesInstanceSeed(m.type) || !Number.isInteger(m.seedIndex) || m.seedIndex < 0 || m.seedIndex >= 254))
-    delete m.seedIndex;
+  if (m.seedIndex !== undefined && !validInstanceSeed(m)) delete m.seedIndex;
   if (m.type === 'drummap' && Array.isArray(m.names)) {
     const names = Array.from({ length: DRUM_ROWS }, (_, r) => trackName(m.names![r] ?? ''));
     if (names.some((n) => n)) m.names = names;
@@ -506,13 +509,16 @@ export function fixPanel(raw: unknown): MainPanel | undefined {
         .map((x) => ({ device: x.device, page: x.page })).slice(0, PAGE_LIST_MAX);
       if (list.length) pages[k] = list;
     }
-  const targets: Record<string, { module: number } | { asm: number }> = {};
+  const targets: NonNullable<MainPanel['targets']> = {};
   if (r.targets && typeof r.targets === 'object')
     for (const [k, v] of Object.entries(r.targets as Record<string, unknown>)) {
-      const t = v as { module?: unknown; asm?: unknown } | null;
+      const t = v as { module?: unknown; also?: unknown; asm?: unknown } | null;
       if (kinds[k] !== 'bypass' || !t || typeof t !== 'object') continue;
-      if (Number.isInteger(t.module)) targets[k] = { module: t.module as number };
-      else if (Number.isInteger(t.asm)) targets[k] = { asm: t.asm as number };
+      if (typeof t.module === 'number' && Number.isInteger(t.module)) {
+        const ids = new Set([t.module]);
+        if (Array.isArray(t.also)) for (const id of t.also) if (Number.isInteger(id)) ids.add(id);
+        targets[k] = moduleTarget([...ids]);
+      } else if (Number.isInteger(t.asm)) targets[k] = { asm: t.asm as number };
     }
   const toggle = names(r.toggle).filter((b) => !FIXED_BUTTONS.has(b) && kinds[b] !== 'nothing' && kinds[b] !== 'page');   // only Gates and Toggles have PRESS (GLO, SEL, ENV are fixed)
   const on = names(r.on).filter((b) => toggle.includes(b));
@@ -666,9 +672,22 @@ export function morphValue(pd: ParamDef, a: number, b: number, t: number): numbe
   return paramValue(pd, paramUnit(pd, a) + (paramUnit(pd, b) - paramUnit(pd, a)) * t);
 }
 
-/** the FM-1's module limit per patch (engine.h ENG_MAX_MODULES): the budget meter counts against it, the editor does not
- * stop at it. 254 since 1.27 (#1286), 128 since 1.11 (#721, D-256); firmware before it takes 64 (MODULES_1_10) */
+/** Module limit through format 83, and the number of positions addressable by byte metadata even in format 84
+ * (engine.h ENG_NMOD8_MAX). Only an explicit capability raises the connected device's budget. */
 export const MAX_MODULES = 254;
+
+export function validInstanceSeed(m: Pick<ModuleInst, 'type' | 'seedIndex'>): boolean {
+  return usesInstanceSeed(m.type) && m.seedIndex !== undefined && Number.isInteger(m.seedIndex) && m.seedIndex >= 0 && m.seedIndex < MAX_MODULES;
+}
+
+/** Above the byte boundary, event and voice messages cannot name a module. A seeded processor must carry
+ * its original low position instead of inheriting an unrepresentable seed from its new position. */
+export function highModuleAllowed(m: Pick<ModuleInst, 'type' | 'seedIndex'>): boolean {
+  switch (m.type) {
+    case 'arp': case 'harm': case 'nout': case 'steps': case 'drummap': case 'dx7': return false;
+  }
+  return !usesInstanceSeed(m.type) || validInstanceSeed(m);
+}
 /** the module limit of firmware before 1.11: a patch with more is written in FORMAT_1_11 (patchbin.ts formatOf), so an FM-1
  * with older firmware is told to update */
 export const MODULES_1_10 = 64;
@@ -967,8 +986,15 @@ export function dropPanelRefs(p: Patch, gone: { module: number } | { asm: number
   for (const m of p.modules) {
     const panel = m.panel;
     if (panel?.targets) {
-      for (const [b, t] of Object.entries(panel.targets))
-        if ('module' in gone ? 'module' in t && t.module === gone.module : 'asm' in t && t.asm === gone.asm) delete panel.targets[b];
+      for (const [b, t] of Object.entries(panel.targets)) {
+        if ('asm' in gone) {
+          if ('asm' in t && t.asm === gone.asm) delete panel.targets[b];
+        } else if ('module' in t && (t.module === gone.module || t.also?.includes(gone.module))) {
+          const left = [t.module, ...(t.also ?? [])].filter(id => id !== gone.module);
+          if (left.length) panel.targets[b] = moduleTarget(left);
+          else delete panel.targets[b];
+        }
+      }
       if (!Object.keys(panel.targets).length) delete panel.targets;
     }
     if (panel?.pages) {
@@ -1171,7 +1197,15 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
     const mods = new Set(p.modules.map((m) => m.id));
     const asms = new Set((p.assemblies ?? []).map((a) => a?.id));
     const main = p.modules.find((m) => m.type === 'fm1');
-    const gone: ({ module: number } | { asm: number })[] = Object.values(main?.panel?.targets ?? {}).filter((x) => ('module' in x ? !mods.has(x.module) : !asms.has(x.asm)));
+    const gone: ({ module: number } | { asm: number })[] = [];
+    for (const t of Object.values(main?.panel?.targets ?? {})) {
+      if ('asm' in t) {
+        if (!asms.has(t.asm)) gone.push(t);
+      } else {
+        if (!mods.has(t.module)) gone.push(t);
+        for (const module of t.also ?? []) if (!mods.has(module)) gone.push({ module });
+      }
+    }
     for (const list of Object.values(main?.panel?.pages ?? {}))
       for (const { device } of list) {
         const id = Number(device.slice(1));

@@ -54,7 +54,7 @@ function boundary(p: Patch, card: AssemblyInst, player: ModuleInst, members: Set
   const devices = new Set([card, ...descendants(p, card)].map(a => `a${a.id}`));
   for (const id of members) devices.add(`m${id}`);
   if (SIDE_KEYS.some(k => p[k] && members.has(p[k].module)) || p.midiLearn?.some(b => members.has(b.module)) ||
-    Object.values(main.panel?.targets ?? {}).some(t => devices.has('asm' in t ? `a${t.asm}` : `m${t.module}`)) ||
+    Object.values(main.panel?.targets ?? {}).some(t => 'asm' in t ? devices.has(`a${t.asm}`) : members.has(t.module) || t.also?.some(id => members.has(id))) ||
     Object.values(main.panel?.pages ?? {}).some(list => list.some(pg => devices.has(pg.device)))) return custom;
 
   const sends: Send[] = [];

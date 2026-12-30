@@ -42,8 +42,10 @@ export function renumber(p: Patch, mods: IdMap, asms: IdMap): void {
     for (const pat of x.patterns ?? []) pat?.locks?.forEach(row);
     const panel = x.panel;
     if (panel?.targets) for (const t of Object.values(panel.targets)) {
-      if ('module' in t) t.module = m(t.module);
-      else t.asm = a(t.asm);
+      if ('module' in t) {
+        t.module = m(t.module);
+        if (t.also) t.also = t.also.map(m);
+      } else t.asm = a(t.asm);
     }
     if (panel?.pages) for (const list of Object.values(panel.pages)) for (const pg of list) pg.device = device(pg.device);
   }

@@ -106,7 +106,7 @@ static int drt_wiring(const uint8_t *p, uint32_t len, uint32_t own, uint64_t *ou
     static uint8_t mem[256];
     uint32_t st[ENG_FX_EFFECTS], d0 = 0, k, j, i, n, nm, end, at, s;
     int cnt = drt_drawer(p, len, own, st, &d0);
-    uint8_t c[4];
+    uint16_t c[4];
     if (cnt < 0)
         return -1;
     for (k = 0; k < 512u; k++)
@@ -549,7 +549,7 @@ static int drt_refuse_walk(uint32_t sec, uint32_t fb, uint32_t flag, uint32_t of
             drw_mm[ls] = (uint8_t)ls;
         for (ls = 0; ls < (int32_t)DRW_DEVS; ls++)
             drw_dm[ls] = (uint8_t)ls;
-        drw_mm[drt_a[at + off]] = 0xFFu;
+        drw_mm[drt_a[at + off]] = DRW_GONE;
         return drw_remap(drt_a, &k, drw_mm, drw_dm) == -1;
     }
     return -1;
@@ -712,7 +712,7 @@ static void drt_older_rebuild(void)
 static int drt_wide_values(const uint8_t *p, uint32_t len, uint32_t n)
 {
     uint32_t i, s, key;
-    uint8_t c[4];
+    uint16_t c[4];
     if (drw_ncab(p) != n || p[1] != (n > 255u ? ENG_CABLE16 : ENG_CABLE16 - 1u) || !eng_cables_grouped(p) || eng_load(p, len))
         return 0;
     for (i = 0; i < n; i++) {
@@ -728,7 +728,8 @@ static int drt_wide_values(const uint8_t *p, uint32_t len, uint32_t n)
 
 static void drt_wide(void)
 {
-    uint8_t *p = drt_a, c[4] = {0}, x[8];
+    uint8_t *p = drt_a, x[8];
+    uint16_t c[4] = {0};
     uint32_t i, len = 13u, cap = sizeof drt_a, key;
     memset(p, 0, len);
     p[0] = 0xA1;
@@ -772,6 +773,67 @@ static void drt_wide(void)
           !drw_cab_put(p, &len, cap) && drt_wide_values(p, len, 255u));
 }
 
+/* IO 4 has a one-module last effect. Fill the low bank to force a
+ * non-contiguous move on reinsertion. The high tail includes source 311
+ * feeding input 8 (the grouped escape), with a gain to track regrouping. */
+static int drt_wide_rack(void)
+{
+    uint8_t *p = drt_src;
+    unsigned t, cap = sizeof drt_src, len, la, lb, end, at, miss, fresh, own, d0, chain[ENG_FX_EFFECTS];
+    char name[M1_NAME + 1u] = {0};
+    for (t = 0; t < drt_ntgt; t++)
+        if (!fc_patch_info(drt_tgt_patch[t], name, 0, 0) && !strcmp(name, "IO 4")) break;
+    if (t == drt_ntgt) return 0;
+    int bytes = drt_patch(drt_tgt_patch[t], p, cap);
+    if (bytes <= 0) return 0;
+    len = bytes;
+    own = drt_tgt_own[t];
+    int n = drt_drawer(p, len, own, chain, &d0);
+    if (n < 2 || drw_cab_take(p, &len, cap)) return 0;
+    while (eng_nmod(p) < 320u) {
+        unsigned i = eng_nmod(p), ty = i == 319 ? T_SELECT : i == 253 ? T_RANDOM : i == 254 ? T_NOISE : T_CONST;
+        uint8_t rec[] = {ty, (DEFS[ty].cvbase < 0 ? 0 : ENG_REC_TEMPLATE) | (i == 252), 0,0,0,0};
+        uint8_t b[] = {1,31,0,0,0};
+        if (drw_mod_add(p, &len, cap - drw_nx, i, rec, i == 252 ? 6 : 2, i == 252 ? b : 0, i == 252 ? 5 : 0)) return 0;
+        if (i == 254) {
+            /* Exercise both count encodings with a real grouped drawer. */
+            if (drw_cab_put(p, &len, cap) || drw_build(p, len, drt_a, &la, cap, own, chain, n - 1, &miss, &fresh)
+                || eng_load(drt_a, la) || eng_nmodules() != 254 || drt_a[1] >= ENG_NMOD9
+                || drw_build(drt_a, la, drt_b, &lb, cap, own, chain, n, &miss, &fresh)
+                || eng_load(drt_b, lb) || eng_nmodules() != 255 || drt_b[1] != ENG_NMOD9 || drw_cab_take(p, &len, cap)) return 0;
+        }
+    }
+    uint16_t c[] = {311,0,319,8};
+    uint8_t gain[] = {123,0,0,0};
+    if (drw_cab_add(c, ENG_SIDE_GAIN, gain, cap - len) || drw_cab_put(p, &len, cap)) return 0;
+    at = drw_extra_at(p, len, 0, &end);
+    at += 6u + p[at + 5u];
+    at += 1u + 2u * p[at];
+    const uint8_t ids[] = {ENG_MEMBER_WIDE,6,2,252,0,253,0,254,0,255,0,55,1,63,1};
+    if (end - at > sizeof ids || drw_gap(p, &len, cap, at, sizeof ids - (end - at))) return 0;
+    memcpy(p + at, ids, sizeof ids);
+    if (eng_load(p, len) || drw_build(p, len, drt_a, &la, cap, own, chain, n - 1, &miss, &fresh)
+        || eng_load(drt_a, la) || eng_nmodules() != 319) return 0;
+    unsigned temp = chain[n - 1];
+    chain[n - 1] = chain[n - 2];
+    chain[n - 2] = temp;
+    p = drt_b;
+    unsigned out[ENG_FX_EFFECTS];
+    if (drw_build(drt_a, la, p, &lb, cap, own, chain, n, &miss, &fresh) || eng_load(p, lb) || eng_nmodules() != 320
+        || drt_drawer(p, lb, own, out, &d0) != n || memcmp(chain, out, n * sizeof *out)) return 0;
+    uint16_t members[256];
+    int bad;
+    at = eng_b_at(p, lb, 254, &bad);
+    if (!at || bad || rd32(p + at + 1u) != 31 || drw_ids(p, drw_extra_at(p, lb, 0, &end), members) != 6
+        || memcmp(members, (uint16_t[]){254,251,252,255,311,319}, 6 * sizeof *members)) return 0;
+    at = eng_rec_at(p, lb, 251);
+    if ((p[at] & 127u) != T_RANDOM || eng_presence(p, at) != ENG_PRES_SEED || p[eng_rec_block(p, at) + 1u] != 253) return 0;
+    unsigned last = drw_ncab(p) - 1u;
+    drw_cable(p, lb, last, c);
+    at = drw_side_of(p, lb, last);
+    return !memcmp(c, (uint16_t[]){311,0,319,8}, sizeof c) && at && p[at] == ENG_SIDE_GAIN && rd32(p + at + 1u) == 123;
+}
+
 static void drawer_suite(void)
 {
     drt_wide();
@@ -780,6 +842,7 @@ static void drawer_suite(void)
     printf("      (the factory patches packed:)\n");
     drt_splice_all();
     check("drawer rebuild: the patches were packed", drt_npacked > 2u * drt_ntgt - 1u);
+    check("320 modules: remove, swap and restore FX without losing wide wiring, members, seeds or B values", drt_wide_rack());
     drt_packed = 0;
     drt_splice_all();
     drt_preset_load();

@@ -1,16 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* main.c: a drawer rebuild is the same patch, unlike a palette switch (#2167). drw_build removes modules, keeps
- * the survivors in order and appends the new effects. Keep only the deletion mask across the wait: drw_mm is
- * scratch, and both the requested arms and the tracks' positions can still change before the fade ends. */
+/* main.c: unlike a palette switch this keeps the same tracks. Arms can
+ * change during the fade. Save which devices go and which of the first
+ * 254 survivors moved high; both banks preserve their relative order. */
 static uint32_t drw_len ENG_POOL;
-static eng_mset_t drw_removed ENG_POOL;
+static uint32_t drw_removed ENG_POOL, drw_high[8] ENG_POOL;
 static void drw_switch(uint32_t len)
 {
     int32_t bar = eng_run ? eng_next_bar(PAL_LEAD_SAMPLES) : -1;
-    drw_removed = mset_none();
-    for (uint32_t m = 0; m < E.nmod; m++)
-        if (drw_mm[m] == 0xFFu)
-            mset_put(&drw_removed, m);
+    drw_removed = 0;
+    for (unsigned d = 0; d < DRW_DEVS; d++)
+        if (drw_dm[d] == 255u) drw_removed |= 1u << d;
+    memset(drw_high, 0, sizeof drw_high);
+    for (unsigned m = 0, j = 0; m < E.nmod; m++)
+        if (drw_mm[m] != DRW_GONE) {
+            if (j < ENG_NMOD8_MAX && drw_mm[m] >= ENG_NMOD8_MAX) drw_high[j / 32u] |= 1u << (j & 31u);
+            j++;
+        }
     drw_len = len;
     if (eng_run || pal_fade_st)
         pal_fade_arm(bar);                          /* (armed already: the earlier bar line stays) */
@@ -42,17 +47,24 @@ typedef struct {
     int8_t cue;
 } drw_play_t;
 #define DRW_PLAY_AT (sizeof sl_buf - sizeof(drw_play_t))
-_Static_assert(DRW_PLAY_AT % 4u == 0 && PT_NAME + PT_MAX + sizeof(drw_play_t) <= sizeof sl_buf
+_Static_assert(DRW_PLAY_AT % 4u == 0 && PT_NAME + PT_MAX + sizeof(drw_maps_t) <= DRW_PLAY_AT
                && 2u * PT_TAB + sizeof(drw_play_t) <= sizeof sl_buf, "drawer playback state fits after pattern store scratch");
 
 static void drw_capture(drw_play_t *s)
 {
     s->arms = eng_arm_mask_get();                  /* includes a requested change waiting for key-up */
+    eng_mset_t removed = mset_none();
+    for (unsigned d = 0; d < DRW_DEVS; d++)
+        if (drw_removed & (1u << d)) {
+            unsigned end, at = drw_extra_at(m1_cur, m1_cur_len, d, &end);
+            unsigned n = drw_ids(m1_cur, at, drw_maps.ids);
+            for (unsigned i = 0; i < n; i++) mset_put(&removed, drw_maps.ids[i]);
+        }
     s->mapped = mset_none();
-    for (uint32_t m = 0, j = 0; m < E.nmod; m++)
-        if (!mset_has(drw_removed, m)) {
-            if (mset_has(s->arms, m))
-                mset_put(&s->mapped, j);
+    for (unsigned m = 0, j = 0, lo = 0, hi = ENG_NMOD8_MAX; m < E.nmod; m++)
+        if (!mset_has(removed, m)) {
+            unsigned next = j >= ENG_NMOD8_MAX || (drw_high[j / 32u] >> (j & 31u) & 1u) ? hi++ : lo++;
+            if (mset_has(s->arms, m)) mset_put(&s->mapped, next);
             j++;
         }
     s->seen = E.clk_seen;                         /* eng_load samples the input counter, not the last tick consumed */

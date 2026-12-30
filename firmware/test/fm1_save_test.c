@@ -33,11 +33,10 @@ static int32_t kept[PS_MAXV];
 static uint32_t run(const char *name)
 {
     uint32_t d;
-    if (load(name))
+    /* Panel fixtures preserve old graphs. SAVE must compare the actual compact factory slot. */
+    if (ct_load_factory(name))
         return PG_DEVS;
-    pv_gen++;
     m1_edited = 0;
-    pages_ensure();
     memcpy(slot, pv_bin, pv_len);
     slot_len = pv_len;
     memset(slot_name, 0, sizeof slot_name);
@@ -398,13 +397,17 @@ int main(void)
         uint32_t dd, what;
         const int32_t *sec;
         pt_info_t in;
-        for (dd = 0; dd < pg_ndev && !(dn_engine(dd) && dp_pattern_payload(dd, (uint32_t)p, m1_up, sizeof m1_up)); dd++)
+        /* The factory kit starts empty. Find the engine by its driving track, not by existing notes. */
+        uint8_t mods[ENG_MAX_TRACKS];
+        uint32_t nmembers;
+        for (dd = 0; dd < pg_ndev && !(dn_engine(dd) && dp_tracks_of(dd, mods, &nmembers) && mods[0] == mod); dd++)
             ;
         check("(808 KIT: an engine its track drives)", mod >= 0 && p >= 0 && dd < pg_ndev);
         if (dd < pg_ndev) {
             check("  its pattern as loaded is unedited", dp_pattern_unedited(dd, (uint32_t)p));
             eng_steps_toggle((uint32_t)mod, 1u, 36u, 100u);
-            check("  a step added: edited", !dp_pattern_unedited(dd, (uint32_t)p));
+            check("  a step added: edited and ready to store", !dp_pattern_unedited(dd, (uint32_t)p)
+                  && dp_pattern_payload(dd, (uint32_t)p, m1_up, sizeof m1_up));
             k = save(1, msg);
             printf("      (the bar: \"%s\")\n", msg);
             check("SAVE: the pattern went to the store, the bar says + PATTERN", strstr(msg, MSG_SAVED_PATTERN) != 0);

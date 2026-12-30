@@ -89,7 +89,9 @@ static int pg_track_mod(uint32_t d)
 }
 static char pg_tname[PG_DEVS][9] UI_POOL;              /* a Steps track's name, for its device (m1_track_name: 8 characters) */
 static char pg_pname[PG_DEVS][17] UI_POOL;             /* the preset each device was set to (#194; read from the extras for a new patch) */
-static uint32_t pg_pstructure[PG_DEVS] UI_POOL;        /* remembered namespace; 0: infer a saved name from its values */
+/* pages_extras clears every active entry on a fresh patch, including the first after boot.
+ * A zero namespace means infer the saved name from its values. */
+static uint32_t pg_pstructure[PG_DEVS] ENG_NOINIT;
 static ppage_t pg_page[PG_PAGES] UI_POOL;
 static uint32_t pg_ndev, pg_npage, pg_built_gen = 0xFFFFFFFFu, pg_built_at;
 static uint8_t pg_built_ver;                            /* the binary's format then */

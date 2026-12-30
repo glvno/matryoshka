@@ -318,6 +318,32 @@ static void mt_capacity_five(const char *last)
     eng_transport(0);
     for (int t = 0; t < 5; t++) mix_set(t, 100);
     check("The fifth track plays by itself after reload", heard);
+    if (!strcmp(last, "SILVER BOX")) {
+        ct_pick_track(5);
+        mt_capacity_turn_to("IO 4");
+        uint32_t note = mt_capacity_note(5);
+        ok = mt_tone_device() >= 0 && mt_label(5) && !strcmp(mt_label(5), "IO 4");
+        if (ok) eng_steps_set_notes(seq_module(), &note, 1);
+        ok = ok && host_steps_sync() && !eng_load(pv_bin, pv_len) && eng_steps_count() == 6;
+        for (int t = 0; ok && t < 6; t++)
+            ok = eng_steps_note(eng_steps_module(t), t, 48 + t) == mt_capacity_note(t);
+        check("IO 4 after Silver Box preserves all six phrases across reload", ok);
+        return;
+    }
+    if (!strcmp(last, "VERNON 100")) {
+        int modules = eng_nmodules();
+        ct_pick_track(8);
+        int added = eng_steps_count() == 6 && mt_focus_key() == 8 && mt_tone_device() < 0
+                 && eng_nmodules() == modules + 1;
+        check("A sparse silent track fits beside the wide five-instrument patch", added);
+        if (!added) return;
+        mt_delete(8);
+        ok = eng_nmodules() == modules && host_steps_sync() && !eng_load(pv_bin, pv_len)
+          && eng_steps_count() == 5;
+        for (int t = 0; ok && t < 5; t++)
+            ok = eng_steps_note(eng_steps_module(t), t, 48 + t) == mt_capacity_note(t);
+        check("Deleting the silent track keeps all five phrases on reload", ok);
+    }
     if (eng_nmodules() > ENG_NMOD8_MAX) {
         ct_pick_track(4);
         mt_capacity_turn_to("SILVER BOX");
@@ -448,6 +474,7 @@ static void mt_capacity_suite(void)
     mt_capacity_five("SALLEN 20");
     mt_capacity_five("WANDERER");
     mt_capacity_five("VERNON 100");
+    mt_capacity_five("IO 4");
     mt_capacity_seeds();
     mt_capacity_swap();
     mt_capacity_rack();

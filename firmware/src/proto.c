@@ -324,10 +324,11 @@ static void m1_slot_now(uint32_t slot, const char *name)
  * carry the drum row mutes, #1510). Byte 26: feature bits 40..47 (M1_FEATURES6, 1.34). Byte 27: feature bits 48..55
  * (M1_FEATURES7, 1.36). Byte 28 (#1702): why the second core is barred until power-off (hal/fm1_cpu1.h FM1_C1_*: 1 a job
  * refused, 2 a job late, 4 a wrong self-test answer, 5 a crash beside it), 0 when it is not. Older firmware ends at byte
- * 19 and has its type compiled in. Bytes 29..32: patch bytes and cable limit, u16 LE each. */
+ * 19 and has its type compiled in. Bytes 29..34: patch bytes, cable and module limits, u16 LE each.
+ * Bytes 1 and 2 stay at the limits understood by editors with byte-sized indices. */
 static void m1_info(void)
 {
-    uint8_t p[33] = { 0 };
+    uint8_t p[35] = { 0 };
     p[0] = M1_VERSION;
     p[1] = ENG_NMOD8_MAX;
     p[2] = 255;                              /* older editors read only this byte */
@@ -352,6 +353,8 @@ static void m1_info(void)
     p[30] = M1_PATCH_MAX >> 8;
     p[31] = (uint8_t)ENG_MAX_CABLES;
     p[32] = ENG_MAX_CABLES >> 8;
+    p[33] = (uint8_t)ENG_MAX_MODULES;
+    p[34] = ENG_MAX_MODULES >> 8;
     m1_pat_info(p + 14);
     m1_font_info(p + 20);
     m1_reply(R_INFO, p, sizeof p);
@@ -553,6 +556,7 @@ static void m1_patch_stepval(uint32_t mod, uint32_t k, uint32_t note, uint32_t v
 }
 /* a track's notes changed in the engine (#139: cursor entry's chord, a live take): into the running binary */
 static void m1_patch_notes(uint32_t mod) { m1_patch_track(mod); }
+static void m1_reply_long(uint32_t cmd, const uint8_t *payload, uint32_t n);
 /* unasked: the armed set after it changed on the panel (#191: SEL, REC held + a black key, the SEQ page, a slot loaded
  * wired): the module set in ENG_MSET_WORDS u32 LE (engine.c eng_arm_mask_get; the editor's armedFromMask). An editor before
  * feature bit 21 (#721) reads the first two, modules 0..63, one before bit 36 (#1286) the first four: all a patch it sends has */
@@ -560,7 +564,8 @@ static void m1_arms_now(eng_mset_t mask)
 {
     uint8_t p[4u * ENG_MSET_WORDS];
     mset_write(mask, p);
-    m1_reply(R_ARMS_NOW, p, eng_nmodules() > ENG_NMOD8_MAX ? sizeof p : 32u);
+    /* Ten words need 52 bytes with MIDI packing and framing, past m1_reply's 48. */
+    m1_reply_long(R_ARMS_NOW, p, eng_nmodules() > ENG_NMOD8_MAX ? sizeof p : 32u);
 }
 
 /* the long frames to the host, one at a time: m1_send queues a whole frame before it returns (usb.c ota_wire_send), so
@@ -660,6 +665,7 @@ static __attribute__((noinline)) void m1_voice_edited(uint32_t mod)   /* (not in
 static void m1_param_now(uint32_t mod, uint32_t par, int32_t v)
 {
     uint8_t p[6];
+    if (mod >= ENG_NMOD8_MAX) return;   /* internal processors have no byte-addressed editor controls */
     p[0] = (uint8_t)mod;
     p[1] = (uint8_t)par;
     p[2] = (uint8_t)v;

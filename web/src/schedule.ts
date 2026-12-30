@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { DEFS, RIGHT_IN, STACKS } from './modules';
-import type { ModuleInst, Patch } from './patch';
+import { MAX_MODULES, type ModuleInst, type Patch } from './patch';
+import { COPIES_1_47, MAX_COPIES } from './patch-limits';
 import type { DeviceGroup } from './poly';
 import { cableFeeds, cableReaders, feedModel } from './feeds';
 import { restOrder } from './rest';
@@ -20,7 +21,6 @@ export const PLAN_OVERHEAD = { sync: SCH_SYNC, fork: SCH_FORK, item: SCH_ITEM };
 export const SCH_GAIN = 25;
 /** engine.c SCH_SOON: the order by longest chain is kept when it ends sooner by 1 / SCH_SOON (#2066) */
 export const SCH_SOON = 100;
-const MAX_INST = 383;
 
 /** one copy's cost in the plan's units (64 cycles) by module type (engine.c DEF_COST or DEF_TCOST), and a module's that is
  * bypassed when the patch loads (DEF_COST_BYPASS or DEF_TCOST_BYPASS, D-1104: a master FX stage's targets as saved) */
@@ -108,9 +108,11 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
     }
   // D-1103: each Reverb's kernel first (copy 1), waiting for nothing, where it would end first; its Reverb waits for it
   const total0 = copies.reduce((a, b) => a + b, 0);
+  const wide = p.modules.length > MAX_MODULES;
+  const maxCopies = wide || total0 > COPIES_1_47 ? MAX_COPIES : COPIES_1_47;
   const kernels: number[] = [];
   for (const m of first)
-    if (p.modules[m].type === 'reverb' && kernels.length < SCH_KMAX && total0 + kernels.length < MAX_INST + 1) kernels.push(m);
+    if (p.modules[m].type === 'reverb' && kernels.length < SCH_KMAX && total0 + kernels.length < maxCopies + 1) kernels.push(m);
   for (const m of kernels) {
     deps.set(`${m}/1`, []);
     deps.get(`${m}/0`)!.push([m, 1]);
@@ -189,8 +191,8 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
   if (!lane) return { on: false, moved: false, order: first, copies, lane: parity(), items, deps, kernels: [] };
   for (const m of kernels) items[lane[m][1]].push([m, 1]);
   for (const m of order) for (let v = 0; v < copies[m]; v++) items[lane[m][v]].push([m, v]);
-  // (engine.c holds a lane's places in a byte)
-  if (items[0].length > 255 || items[1].length > 255) return { on: false, moved: false, order: first, copies, lane: parity(), items: [[], []], deps, kernels: [] };
+  // Keep the older lane split for byte-addressed graphs (engine.c sched_build).
+  if (!wide && (items[0].length > 255 || items[1].length > 255)) return { on: false, moved: false, order: first, copies, lane: parity(), items: [[], []], deps, kernels: [] };
   return { on: true, moved, depth: mode === 'depth', order, copies, lane, items, deps, kernels };
 }
 type PlanOrder = 'fast' | 'plain' | 'depth';

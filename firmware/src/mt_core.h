@@ -117,17 +117,7 @@ static int mt_cables(mt_out_t *o, const mt_plan_t *q, unsigned main_mod)
                         continue;
                     }
                 }
-                unsigned m = c[2], src = c[0], input = drw_nib(c[3]);
-                /* Format 84 borrows the unused input codes above jack 10.
-                 * For sources 256..319, bit 7 carries input bit 2. */
-                if (src >= 256u) {
-                    src -= 256u;
-                    input = 15u;
-                    if (c[3] < 8u) {
-                        input = 11u + (c[3] & 3u);
-                        src |= (c[3] & 4u) << 5;
-                    }
-                }
+                unsigned m = c[2], src = c[0], input = drw_input(&src, c[3]);
                 if (!pass) {
                     if (++n > ENG_MAX_CABLES) return -MT_CABLES;
                     t->index[m]++;
@@ -190,33 +180,26 @@ static int mt_card_refs(const mt_input_t *in, eng_mset_t *refs);
  * both banks, including the B set. Shared modules use the same translation. */
 static int mt_partition(mt_plan_t *q)
 {
-    eng_mset_t high = mset_none();
-    unsigned need = q->nmod - ENG_NMOD8_MAX;
-    for (unsigned i = !!q->add.len + 1; i-- && need;) {
+    eng_mset_t eligible = mset_none();
+    for (unsigned i = 0; i <= !!q->add.len; i++) {
         const mt_input_t *a = mt_graph_input(q, i);
         const uint8_t *p = a->p;
         eng_mset_t refs = mset_none();
         if (mt_card_refs(a, &refs)) return -1;
         unsigned at = eng_records_at(p, a->len);
-        for (unsigned m = 0; need && m < eng_nmod(p); m++, at += eng_rec_size(p, at)) {
-            if (a->mm[m] == MT_NONE || mset_has(refs, m)) continue;
-            switch (p[at] & 127u) {
-            case T_FILTER: case T_LADDER: case T_SHAPE: case T_CRUSH: case T_EQ:
-            case T_MIXER: case T_XFADE: case T_SELECT: case T_SCALE: case T_MATH:
-            case T_RANGE: case T_RATIO: case T_PAN: case T_VCA: case T_CONST:
-            case T_ADSR: case T_ENV: case T_ENV8: case T_RATEENV: case T_COMP:
-            case T_LFO: case T_QUANT: case T_GLIDE: case T_LOGIC: case T_LPG:
-            case T_PULSE: case T_SH: case T_CLKDIV: case T_VOWEL: case T_COMB:
-                mset_put(&high, a->mm[m]);
-                need--;
-                break;
-            }
-        }
+        for (unsigned m = 0; m < eng_nmod(p); m++, at += eng_rec_size(p, at))
+            if (a->mm[m] != MT_NONE && !mset_has(refs, m) && drw_movable(p[at] & 127u))
+                mset_put(&eligible, a->mm[m]);
     }
-    if (need) return -1;
+    /* Fill from the end so existing high members stay high. Appending a
+     * silent track should displace just one low processor, not both banks. */
     uint16_t *map = (uint16_t *)(void *)ps_vbuf;
-    unsigned lo = 0, hi = ENG_NMOD8_MAX;
-    for (unsigned m = 0; m < q->nmod; m++) map[m] = mset_has(high, m) ? hi++ : lo++;
+    unsigned lo = ENG_NMOD8_MAX, hi = q->nmod;
+    for (unsigned m = q->nmod; m--;) {
+        if (hi > ENG_NMOD8_MAX && mset_has(eligible, m)) map[m] = --hi;
+        else if (lo) map[m] = --lo;
+        else return -1;
+    }
     for (unsigned i = 0; i <= !!q->add.len; i++) {
         mt_input_t *a = i ? &q->add : &q->old;
         for (unsigned m = 0; m < eng_nmod(a->p); m++)
@@ -280,8 +263,10 @@ static int mt_core(mt_out_t *o, mt_plan_t *q)
                     if (bytes > o->cap - o->len) return -2;
                     o->len += drw_pack(o->p + o->len, p + r, size);
                 }
-                if (!i && eng_seeded(type) && (m != a->mm[m] || key < 11)
-                    && eng_keep_identity(o->p, &o->len, o->cap, start, m != a->mm[m] ? m : ENG_MAX_MODULES, key)) return -2;
+                if (!i && eng_seeded(type) && (m != a->mm[m] || key < 11)) {
+                    if (m >= ENG_NMOD8_MAX && !(eng_presence(p, r) & ENG_PRES_SEED)) return -1;
+                    if (eng_keep_identity(o->p, &o->len, o->cap, start, m != a->mm[m] ? m : ENG_MAX_MODULES, key)) return -2;
+                }
                 if (type == T_DRUMMAP) {
                     uint8_t *s = o->p + o->len - DRUMMAP_NDATA;
                     if (*s >= 2u) {
@@ -302,37 +287,48 @@ static int mt_core(mt_out_t *o, mt_plan_t *q)
     }
     if (nm != q->nmod || main_mod == MT_NONE) return -1;
     rc = mt_cables(o, q, main_mod);
-    if (rc || !(flags & 13u)) return rc;
+    if (rc) return rc;
+    /* The replacement owns the cables. Its surviving players keep their
+     * original records, B values, side-input settings and locks. */
+    for (unsigned k = 0; k < 2; k++) if (q->processor[k] && q->incoming[k])
+        q->old.mm[q->processor[k] - 1] = q->add.mm[q->incoming[k] - 1];
+    if (!(flags & 13u)) return 0;
 
-    /* B entries follow the same module order. The old patch owns the settings
-     * of the shared modules; the factory's duplicate copies are not emitted. */
+    /* Reuse the cable cursors to scatter B spans by final module. Visit
+     * the old patch last: even an absent B overrides a factory duplicate. */
+    mt_cursors_t *b = FM1_OPAQUE((mt_cursors_t *)(void *)ps_vbuf);
     unsigned starts[2];
-    uint8_t *mask = mt_put(o, 0, flags & 1u ? (nm + 7u) / 8u : 0u);
-    if (!mask) return -2;
-    unsigned next = 0;
-    for (unsigned bank = 0; bank <= wide; bank++) {
-        if (bank) next = ENG_NMOD8_MAX;
-        for (unsigned i = 0; i <= !!q->add.len; i++) {
-            const mt_input_t *a = mt_graph_input(q, i);
-            const uint8_t *p = a->p;
-            unsigned at = eng_cables_to(p, a->len, eng_records_end(p, a->len, 0));
-            if (flags & 1u) {
-                unsigned r = eng_records_at(p, a->len), mk = at;
-                if (p[6] & 1u) at += (eng_nmod(p) + 7u) / 8u;
-                for (unsigned m = 0; m < eng_nmod(p); m++, r += eng_rec_size(p, r)) {
-                    unsigned d = a->mm[m], n = eng_rec_npar(p, r);
-                    int emit = d == next && (d >= ENG_NMOD8_MAX) == bank;
-                    next += emit;
-                    if (!(p[6] & 1u) || !(p[mk + m / 8u] & (1u << (m & 7u)))) continue;
-                    unsigned size = (n + 7u) / 8u + 4u * eng_bits(p + at, n);
-                    if (emit) {
-                        mask[d / 8u] |= (uint8_t)(1u << (d & 7u));
-                        if (!mt_put(o, p + at, size)) return -2;
-                    }
-                    at += size;
+    if (flags & 1u) memset(b->pos, 0, nm * sizeof *b->pos);
+    for (unsigned i = 1 + !!q->add.len; i--;) {
+        const mt_input_t *a = mt_graph_input(q, i);
+        const uint8_t *p = a->p;
+        unsigned at = eng_cables_to(p, a->len, eng_records_end(p, a->len, 0));
+        if (flags & 1u) {
+            unsigned r = eng_records_at(p, a->len), mk = at;
+            if (p[6] & 1u) at += (eng_nmod(p) + 7u) / 8u;
+            for (unsigned m = 0; m < eng_nmod(p); m++, r += eng_rec_size(p, r)) {
+                unsigned d = a->mm[m], size = 0;
+                int present = (p[6] & 1u) && (p[mk + m / 8u] & (1u << (m & 7u)));
+                if (present) {
+                    unsigned n = eng_rec_npar(p, r);
+                    size = (n + 7u) / 8u + 4u * eng_bits(p + at, n);
                 }
+                if (d != MT_NONE) {
+                    b->pos[d] = present ? at : 0;
+                    b->index[d] = (size << 1) | i;
+                }
+                at += size;
             }
-            starts[i] = at;
+        }
+        starts[i] = at;
+    }
+    if (flags & 1u) {
+        uint8_t *mask = mt_put(o, 0, (nm + 7u) / 8u);
+        if (!mask) return -2;
+        for (unsigned d = 0; d < nm; d++) if (b->pos[d]) {
+            unsigned span = b->index[d];
+            mask[d / 8u] |= (uint8_t)(1u << (d & 7u));
+            if (!mt_put(o, mt_graph_input(q, span & 1u)->p + b->pos[d], span >> 1)) return -2;
         }
     }
     if (flags & 4u) {

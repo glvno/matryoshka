@@ -737,7 +737,8 @@ def main():
     if a[0] == "info":
         p = link.ask(frame(0x01), (0x41,))
         capacity, cables = (p[29] | p[30] << 8, p[31] | p[32] << 8) if len(p) >= 33 else (3840, p[2])
-        print(f"protocol {p[0]}, max modules {p[1]}, max cables {cables}, max patch bytes {capacity}, flash {'ok' if p[3] & 1 else 'no'}, "
+        modules = p[33] | p[34] << 8 if len(p) >= 35 and p[8] >= 84 else p[1]
+        print(f"protocol {p[0]}, max modules {modules}, max cables {cables}, max patch bytes {capacity}, flash {'ok' if p[3] & 1 else 'no'}, "
               f"patch {'loaded' if p[3] & 2 else 'none'}, delays {p[4]}"
               + (", editor IGNORE" if p[3] & 8 else "")     # (INFO flags bit 3, #702, D-484: GLO > LINK > CONNECTIONS > EDITOR)
               # (feature bit 50, byte 27 bit 2: INFO flags bit 4 says the image's controls layout, D-1962)

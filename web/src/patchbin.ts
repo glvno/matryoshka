@@ -159,7 +159,7 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 
 import { CODED_CHOICES, DEFS, delayLine, DELAY_LENGTH_DEFAULT, DEVICE_SR, DRUM_MAP_DEFAULT, DRUM_ROWS, drumRowName, LIMIT_AHEAD, PANEL_BUTTONS, RIGHT_IN, stuLineLen } from './modules';
 import { KIND_CODE, kindOf, mainOf, switches, toggleEngaged, toggleTargets } from './buttons';
-import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, isBipolar, isFlawless, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, withinRange, type ModuleInst, type ParamDef, type Patch } from './patch';
+import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, highModuleAllowed, isBipolar, isFlawless, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, validInstanceSeed, withinRange, type ModuleInst, type ParamDef, type Patch } from './patch';
 import { countBytes, hasTiming, lockAtByte, lockIndexByte, noteWords, patternWords, rtByte, swingLevel, TRACK_NOTES_1_26, wordCount, type Pattern } from './track';
 import { payloadIs } from './pattern-store';
 import { lockPlan, PATCH_LOCKS_MAX } from './locks';
@@ -185,11 +185,9 @@ export const TYPE_ORDER: string[] = Object.keys(DEFS).filter((t) => !EDITOR_ONLY
 export const GROUP_REC = 4 + 5 * MAX_PARTS + 4;
 /** bytes of the panel section before format 64 (engine.h ENG_PANEL_BYTES): two masks and the labels (since: panelBytes) */
 export const PANEL_BYTES = 4 + PANEL_LABEL_KEYS.length * PANEL_LABEL_MAX;
-import { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PATCH_HALF } from './patch-limits';
-export { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PATCH_HALF };
-// Host codec only. VERSION and the device budget still gate transmission at format 83 and 254 modules.
-export const FORMAT_NMOD9 = 84, NMOD9_MAX = 320;
-export const VERSION = FORMAT_CABLE16; // 83: 16-bit cable positions. 82 (PACKED): packed settings, for a patch no older form holds (#1450). 81 (FORMAT_MOTION): continuous motion in the P-locks section and linked patterns (#2131).
+import { COPIES_1_45, COPIES_1_47, FORMAT_CABLE16, FORMAT_NMOD9, LEGACY_CABLES, MAX_CABLES, MAX_COPIES, MAX_PATCH_BYTES, NMOD9_MAX, PATCH_HALF } from './patch-limits';
+export { FORMAT_CABLE16, FORMAT_NMOD9, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, NMOD9_MAX, PATCH_HALF };
+export const VERSION = FORMAT_NMOD9; // 84: 255..320 modules, always packed with grouped cables.
 /**
  * The lowest format the encoder writes: a patch that uses no parameter appended after it (ParamDef.since past it: a value
  * off its default on either morph side, a pin, macro range, input route or card row on it) is written in this format, its
@@ -205,7 +203,7 @@ export const WRITE_FLOOR = 46;
  * 63: the 1.20 module types, FORMAT_1_20; format 64: the EQ module, and the shorter panel labels, cables and Drum map row
  * names when the patch would not fit otherwise, FORMAT_1_22, SLIM; format 66: the FX rack, FORMAT_RACK; format 67: the
  * 1.27 things, FORMAT_1_27, uses127); every other format past WRITE_FLOOR appends parameters (ParamDef.since) */
-export const SECTION_FORMATS: Record<number, string> = { 48: 'patterns and songs', 50: 'notes tied across the loop point', 51: 'counted records', 52: 'the Harmonizer module', 53: 'chained Harmonizer keys routes', 54: 'factory pattern origins', 55: 'master FX stages', 56: 'the linear envelope fall', 57: 'the ADS envelope', 58: 'the oscillator start phase', 59: 'stored pattern links', 60: 'trig conditions', 61: 'note priority on a cable', 62: 'the 1.19 modules', 63: 'the 1.20 features', 64: 'the EQ module and the shorter panel labels, cables and row names', 65: 'MIDI learn mappings', 66: 'FX drawers', 67: 'more than 128 modules', 71: 'the DX7 module', 72: 'the Stereo utility module', 73: 'the Note Out module, cable gains and flams', 74: 'the Speak module', 75: 'the Sampler module', 76: 'the Quantizer\'s new and custom scales', 77: 'the shorter device page names, labels and position names', 79: 'a pattern\'s own swing and a song entry\'s repeat count', 80: 'SWING NOTE', 81: 'recorded knob motion', 82: 'packed binaries and more than 254 module copies', 83: 'more than 255 cables' };
+export const SECTION_FORMATS: Record<number, string> = { 48: 'patterns and songs', 50: 'notes tied across the loop point', 51: 'counted records', 52: 'the Harmonizer module', 53: 'chained Harmonizer keys routes', 54: 'factory pattern origins', 55: 'master FX stages', 56: 'the linear envelope fall', 57: 'the ADS envelope', 58: 'the oscillator start phase', 59: 'stored pattern links', 60: 'trig conditions', 61: 'note priority on a cable', 62: 'the 1.19 modules', 63: 'the 1.20 features', 64: 'the EQ module and the shorter panel labels, cables and row names', 65: 'MIDI learn mappings', 66: 'FX drawers', 67: 'more than 128 modules', 71: 'the DX7 module', 72: 'the Stereo utility module', 73: 'the Note Out module, cable gains and flams', 74: 'the Speak module', 75: 'the Sampler module', 76: 'the Quantizer\'s new and custom scales', 77: 'the shorter device page names, labels and position names', 79: 'a pattern\'s own swing and a song entry\'s repeat count', 80: 'SWING NOTE', 81: 'recorded knob motion', 82: 'packed binaries and more than 254 module copies', 83: 'more than 255 cables', 84: 'more than 254 modules' };
 /** the flag (u16 at offset 6) of the P-locks section (format 49, #524) */
 export const FLAG_LOCKS = 2048;
 
@@ -488,8 +486,6 @@ export const FORMAT_MOTION = 81;
  * past 14 in a byte of their own (cableBytes). Written only when no older form fits the FM-1's bytes.
  */
 export const PACKED = 82, PACKED_BIT = 0x80;
-/** the most module copies firmware before format 82 holds */
-const COPIES_1_45 = 254;
 const flawParts = (cfg: DeviceGroup['cfg']): number => {
   let n = MAX_PARTS;
   while (n && isFlawless(flawOf(cfg, n - 1))) n--;
@@ -929,7 +925,7 @@ export const FLAG_MORPH = 1;
 export const FLAG_MORPH_MODULES = 512;
 /** Format 54: explicit factory pattern provenance, immediately before macro ranges. */
 export const FLAG_PATTERN_ORIGINS = 1 << 13;
-export function originRecord(p: Patch): Uint8Array {
+function patternOrigins(p: Patch) {
   const records: { module: number; pattern: number; id: string }[] = [];
   p.modules.forEach((m, module) => {
     if (m.type !== 'steps' || !m.factoryPatterns || m.factoryPatterns.version !== 1) return;
@@ -940,8 +936,12 @@ export function originRecord(p: Patch): Uint8Array {
       records.push({ module, pattern, id });
     });
   });
-  if (!records.length) return new Uint8Array();
   if (records.length > 16 * 64) throw new Error('Too many factory pattern origins');
+  return records;
+}
+export function originRecord(p: Patch): Uint8Array {
+  const records = patternOrigins(p);
+  if (!records.length) return new Uint8Array();
   const bytes = new Uint8Array(2 + 6 * records.length), view = new DataView(bytes.buffer);
   view.setUint16(0, records.length, true);
   records.forEach((r, i) => {
@@ -1460,7 +1460,11 @@ function layoutOf(source: Patch, view: ReturnType<typeof deviceView>, force: num
   return linked.need <= PATCH_HALF || w.need > DEVICE.bytes ? linked : w;
 }
 function layoutWith(source: Patch, view: ReturnType<typeof deviceView>, force: number, store: LinkStore, one: boolean) {
-  const plan = linkPlan(source, view.patch, store, one);
+  // Check the complete pattern set before spilling anything. An unrepresentable lock must
+  // not enter payload hashing while the editor is counting a patch it will refuse to send.
+  const wide = view.patch.modules.length > MAX_MODULES;
+  const highLocks = wide && lockPlan(source, view.patch).some(t => t.rows.some(row => row.some(([i]) => i >= MAX_MODULES)));
+  const plan = linkPlan(source, view.patch, highLocks ? 'none' : store, one);
   const links = linkRecord(plan.entries);
   const { groups } = view, p = plan.refs.length ? withoutPatterns(view.patch, plan.refs) : view.patch;
   const devs = deviceSection(source, p);
@@ -1472,7 +1476,6 @@ function layoutWith(source: Patch, view: ReturnType<typeof deviceView>, force: n
     const size = sizeOf(p, groups, devs, v, keep, source, named.names, table, packed) + kinds.length + links.length;
     return { v, table, packed, names: named.names, reserve: named.reserve + room, size, bytes: size + named.reserve + room };
   };
-  const wide = p.modules.length >= 255;
   const base = at(Math.max(links.length ? FORMAT_LINKS : 0, plan.entries.some(([q]) => q === 0) ? FORMAT_1_27 : 0, baseFormat(source, p, groups)), wide && devs.length > 0, wide);
   const counted = base.v < COUNTED ? at(COUNTED) : base;
   const slim = base.v < SLIM ? at(SLIM) : base;
@@ -1483,7 +1486,7 @@ function layoutWith(source: Patch, view: ReturnType<typeof deviceView>, force: n
   const need = Math.min(...forms.map((f) => f.bytes));
   const w = force >= PACKED ? packed : force >= LABEL_RULES ? table : force >= SLIM ? slim : force ? counted
     : forms.find((f) => f.bytes <= PATCH_HALF) ?? forms.find((f) => f.bytes === need)!;
-  return { p, groups, devs, kinds, keep, links, ...w, need, base: { v: base.v, bytes: base.bytes }, counted: counted.bytes, slim: slim.bytes, labels: labels.bytes, tabled: table.bytes, packedBytes: packed.bytes, one: plan.refs.includes(0) };
+  return { p, groups, devs, kinds, keep, links, ...w, need, highLocks, base: { v: base.v, bytes: base.bytes }, counted: counted.bytes, slim: slim.bytes, labels: labels.bytes, tabled: table.bytes, packedBytes: packed.bytes, one: plan.refs.includes(0) };
 }
 /** a patch sent to an FM-1 that spills pattern 1 (LinkStore 'spill', #1292) puts its pattern 1 into the store: the patch
  *  cannot hold it */
@@ -1503,7 +1506,8 @@ function sizeOf(p: Patch, dg: DeviceGroup[], devs: Device[], v: number, keep: Ma
   if (tracks.length) size += 1 + tracks.reduce((n, i) => n + trackRecSize(wordCount(p.modules[i].notes)), 0);
   size += patternRecord(source ?? p, p).length;
   size += lockRecord(source ?? p, p).length;
-  size += originRecord(p).length;
+  const origins = patternOrigins(p).length;
+  if (origins) size += 2 + 6 * origins;
   if (source) size += rackRecord(source, p, devs, dg).length + mapRecord(source, p, devs).length;
   if (ranges) size += 1 + 5 * ranges;
   size += drumNamesBytes(p, v);
@@ -1526,6 +1530,7 @@ export function encodePatch(given: Patch, anyway = false, force = 0, allocation:
   if (routingError) throw new Error(routingError);
   const budget = deviceBudget(source, allocation, store === 'every' || store === 'spill' ? store : 'assume');
   if (!budget.fits && !anyway) throw new Error(`over the FM-1 budget: ${budget.over.map((i) => (i.key === 'browser' ? i.label : `${i.label} ${i.used} of ${i.max}`)).join(', ')}`);
+  if (budget.metadataError) throw new Error(budget.metadataError);
   const view = deviceView(source, true);
   const { p, groups, devs, kinds, keep, names, size, need, links, v: ver, table, packed } = layout(source, view, force, store);
   if (!anyway && need > DEVICE.bytes) throw new Error(`over the FM-1 budget: ${LABELS.bytes} ${need} of ${DEVICE.bytes} (its linked patterns go whole: the FM-1's pattern store has not got them)`);
@@ -1539,24 +1544,8 @@ export function encodePatch(given: Patch, anyway = false, force = 0, allocation:
   const origins = originRecord(p);
   const rack = rackRecord(source, p, devs, groups);
   if (ver >= FORMAT_NMOD9) {
-    if (p.modules.length > NMOD9_MAX || p.cables.length > MAX_CABLES || size > MAX_PATCH_BYTES || budget.instances > DEVICE.instances)
+    if (p.modules.length > NMOD9_MAX || p.cables.length > MAX_CABLES || size > MAX_PATCH_BYTES || budget.instances > MAX_COPIES)
       throw new Error('Format 84 patch exceeds the host limits');
-    // Apart from cables and device membership, explicit module references are still byte-sized;
-    // indices 254 and 255 are reserved in the old metadata.
-    const high = (i: number): boolean => i >= MAX_MODULES;
-    const highId = (id: number): boolean => high(index.get(id)!);
-    if (groups.some(g => g.src !== undefined && highId(g.src)) ||
-        routes.some(r => high(r.mod)) || ranges.some(r => high(r.mod)) || valued.some(high) ||
-        drumMaps(p).some(high) || p.modules.some((m, i) => high(i) && m.type === 'steps') ||
-        lockPlan(source, view.patch).some(t => t.rows.some(row => row.some(([i]) => high(i)))) ||
-        devs.some(d => (d.module !== undefined && highId(d.module)) || deviceMembers(source, d, index).length > 255 ||
-          (d.asm !== undefined && cardRows(source, assemblyById(source, d.asm)!).rows.some(r => highId(r.module))) ||
-          d.pages.some(pg => (pg.display !== undefined && highId(pg.display)) ||
-            pg.rows.some(r => highId(r.module) || r.also?.some(t => highId(t.module))))) ||
-        (source.midiLearn ?? []).some(b => highId(b.module)) ||
-        PANEL_BUTTONS.some(b => toggleTargets(source, b).some(highId)) ||
-        rackPlan(source, { patch: p, groups })?.effects.some(e => e.targets.some(highId)))
-      throw new Error('Format 84 cannot address high modules in metadata');
   }
   // an effect's helpers are never written bypassed: its switch leaves them running (D-1100, fx-drawer.ts chainHelpers)
   const helpers = chainHelpers(source);
@@ -1832,14 +1821,15 @@ export let LINE_LOW = 0;
  * (ENG_MAX_INST, ENG_NBUF): the memory is the real limit.
  */
 export const DEVICE = {
-  modules: MAX_MODULES, cables: MAX_CABLES, poly: MAX_POLY, parts: MAX_PARTS, voices: MAX_POLY_VOICES, instances: 383, buffers: 1023,
+  modules: MAX_MODULES, cables: MAX_CABLES, poly: MAX_POLY, parts: MAX_PARTS, voices: MAX_POLY_VOICES, instances: COPIES_1_47, buffers: 1023,
   sums: 512, sources: 640, // engine.c MAX_SUM, MAX_SRC
   memory: ARENA + LINE_LOW, arps: 16, harms: 16, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: MAX_PATCH_BYTES,
 };
-/** Budget for the connected FM-1. Without an explicit capability, charge the full fixed port arrays. */
-export function setPatchCapacity(wide: boolean, packed = true, compact = false, pooled = wide, voicePool = pooled): void {
+/** Without explicit capabilities, charge fixed port arrays and keep the byte-addressed module limit. */
+export function setPatchCapacity(wide: boolean, packed = true, compact = false, pooled = wide, voicePool = pooled, maxModules = MAX_MODULES): void {
   compactPorts = wide && compact;
-  DEVICE.instances = packed ? 383 : COPIES_1_45;
+  DEVICE.modules = wide && packed && Number.isInteger(maxModules) && maxModules > MAX_MODULES ? Math.min(maxModules, NMOD9_MAX) : MAX_MODULES;
+  DEVICE.instances = DEVICE.modules > MAX_MODULES ? MAX_COPIES : packed ? COPIES_1_47 : COPIES_1_45;
   DEVICE.arps = DEVICE.harms = wide && pooled ? DEVICE.tracks : 2;
   DEVICE.poly = wide && voicePool ? MAX_POLY : LEGACY_POLY;
   ARENA = !wide ? LEGACY_ARENA : voicePool ? VOICE_ARENA : pooled ? NOTE_ARENA : WIDE_ARENA;
@@ -1851,12 +1841,12 @@ export function setPatchCapacity(wide: boolean, packed = true, compact = false, 
   DEVICE.bytes = wide ? MAX_PATCH_BYTES : PATCH_HALF;
 }
 /** Count or encode for another FM-1 or the offline bank. Never hold that budget across a MIDI wait. */
-export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true, compact = false, pooled = wide, voicePool = pooled): T {
+export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true, compact = false, pooled = wide, voicePool = pooled, maxModules = MAX_MODULES): T {
   const wasWide = DEVICE.bytes === MAX_PATCH_BYTES, wasPacked = DEVICE.instances > COPIES_1_45, wasCompact = compactPorts;
-  const wasPooled = DEVICE.arps > 2, wasVoicePool = DEVICE.poly === MAX_POLY;
-  if (wide === wasWide && packed === wasPacked && (wide && compact) === wasCompact && pooled === wasPooled && voicePool === wasVoicePool) return read();
-  setPatchCapacity(wide, packed, compact, pooled, voicePool);
-  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked, wasCompact, wasPooled, wasVoicePool); }
+  const wasPooled = DEVICE.arps > 2, wasVoicePool = DEVICE.poly === MAX_POLY, wasModules = DEVICE.modules;
+  if (wide === wasWide && packed === wasPacked && (wide && compact) === wasCompact && pooled === wasPooled && voicePool === wasVoicePool && maxModules === wasModules) return read();
+  setPatchCapacity(wide, packed, compact, pooled, voicePool, maxModules);
+  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked, wasCompact, wasPooled, wasVoicePool, wasModules); }
 }
 
 export type BudgetKey = keyof typeof DEVICE;
@@ -2160,10 +2150,42 @@ export interface Budget {
   lines: LineBudget;
   /** the memory while the patch plays on both cores: what the wavetables really get (`lines` when it plays on one) */
   playbackLines: LineBudget;
+  /** A hard wire-format refusal, even for tools that ignore estimated costs. */
+  metadataError?: string;
 }
 
-/** the patch bytes the budget counts: the binary's, plus the room kept for the engine devices' preset names (presetNames) */
-const bytesOf = (source: Patch, view: ReturnType<typeof deviceView>, store: LinkStore): number => layout(source, view, 0, store).need;
+/** Only cable endpoints and device membership gained wide indices. Check the compiled
+ * positions, not the editor ids, before the MIDI link writes even the first pattern. */
+function wideMetadataError(source: Patch, { p, groups, devs, highLocks }: { p: Patch; groups: DeviceGroup[]; devs: Device[]; highLocks: boolean }): string | undefined {
+  const high = (i: number): boolean => i >= MAX_MODULES;
+  const index = new Map(p.modules.map((m, i) => [m.id, i]));
+  const highId = (id: number): boolean => high(index.get(id)!);
+  const routes = routesOf(p), ranges = rangeList(p);
+  if (routes.length > 255 || ranges.length > 255) return 'Format 84 metadata holds at most 255 input routes and 255 macro ranges';
+  const highRef = 'Format 84 metadata can only control the first 254 modules';
+  if (p.modules.some((m, i) => high(i) && !highModuleAllowed(m)) || highLocks ||
+      groups.some(g => g.src !== undefined && highId(g.src)) ||
+      routes.some(r => high(r.mod)) || ranges.some(r => high(r.mod)) ||
+      source.midiLearn?.some(b => highId(b.module)) ||
+      PANEL_BUTTONS.some(b => toggleTargets(source, b).some(highId)) ||
+      rackPlan(source, { patch: p, groups })?.effects.some(e => e.targets.some(highId))) return highRef;
+  for (const d of devs) {
+    if (d.module !== undefined && highId(d.module)) return highRef;
+    if (d.asm !== undefined) {
+      const rows = cardRows(source, assemblyById(source, d.asm)!).rows;
+      if (rows.length > 255 || deviceMembers(source, d, index).length > 255)
+        return 'Format 84 metadata holds at most 255 rows and 255 members per card';
+      if (rows.some(r => highId(r.module))) return highRef;
+    }
+    for (const pg of d.pages) {
+      if (pg.display !== undefined && highId(pg.display)) return highRef;
+      for (const r of pg.rows) {
+        if (r.also && r.also.length > 255) return 'Format 84 metadata holds at most 255 additional targets per row';
+        if (highId(r.module) || r.also?.some(t => highId(t.module))) return highRef;
+      }
+    }
+  }
+}
 
 /** the pattern store the budget counts with: `every` for an FM-1 that stores every pattern 2..64 (#1202, #1199: only
  *  pattern 1, the songs and the links count against its bytes), `spill` for one of those that reads format 67 (#1292:
@@ -2185,11 +2207,15 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
     parts = Math.max(parts, g.cfg.parts);
     voices += g.cfg.parts;
   }
+  const projected = layout(source, view, 0, store);
+  const metadataError = p.modules.some(m => m.seedIndex !== undefined && !validInstanceSeed(m))
+    ? 'The FM-1 can only store seed metadata from the first 254 module positions'
+    : p.modules.length > MAX_MODULES ? wideMetadataError(source, projected) : undefined;
   const used: Record<BudgetKey, number> = {
     modules: p.modules.length, cables: p.cables.length, poly: groups.length, parts, voices,
     sums: pool.sums, sources: pool.sources,
     instances, buffers, memory: lines.used, arps: count('arp'), harms: count('harm'), tracks: count('steps'), notes: p.modules.reduce((n, m) => n + (m.type === 'steps' ? wordCount(m.notes) + (m.patterns ?? []).reduce((k, x) => k + wordCount(x?.notes), 0) : 0), 0),
-    locks: p.modules.reduce((n, m) => n + (m.type === 'steps' ? (m.locks?.length ?? 0) + (m.patterns ?? []).reduce((k, x) => k + (x?.locks?.length ?? 0), 0) : 0), 0), bytes: bytesOf(source, view, store),
+    locks: p.modules.reduce((n, m) => n + (m.type === 'steps' ? (m.locks?.length ?? 0) + (m.patterns ?? []).reduce((k, x) => k + (x?.locks?.length ?? 0), 0) : 0), 0), bytes: projected.need,
   };
   const items = (Object.keys(DEVICE) as BudgetKey[]).map((key) => ({ key, label: LABELS[key], used: used[key], max: DEVICE[key] }));
   const over: BudgetItem[] = items.filter((i) => (i.key === 'memory' ? !lines.fits : i.used > i.max));
@@ -2205,6 +2231,7 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
   });
   if (cpu.use > 1 && !cpuSettings.warnOnly) over.push({ key: 'cpu', label: 'CPU (estimate)', used: Math.round(cpu.use * 100), max: 100 });
   for (const label of browserOnly(source)) over.push({ key: 'browser', label, used: 1, max: 0 });
-  return { buffers, instances, params, fits: !over.length, items, over, memory, fullest, cpu, use: Math.max(memory, cpu.use), lines, playbackLines };
+  if (metadataError) over.push({ key: 'browser', label: metadataError, used: 1, max: 0 });
+  return { buffers, instances, params, fits: !over.length, items, over, memory, fullest, cpu, use: Math.max(memory, cpu.use), lines, playbackLines, metadataError };
 }
 

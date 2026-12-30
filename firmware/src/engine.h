@@ -145,7 +145,7 @@ static inline uint32_t eng_count_at(const uint8_t *p, uint32_t at, uint32_t *b)
 #define ENG_PATCH_COMPAT_VERSION 31   /* (a format 31 patch reads the same; 31..34 with the parameter counts of their format) */
 #define ENG_MAX_PARTS 8               /* parts of a poly group (notes it plays at once) */
 /* Format 84 is exclusively for 255 or more modules: packed records and grouped cables, byte 2 the excess over 255.
- * Formats through 83 keep their literal count and their limit, also the limit for stored seed indices. */
+ * Only cables, membership and bitmaps address the upper bank. A byte control or seed still names 0..253. */
 #define ENG_PATCH_BYTES 7680u
 #define ENG_NMOD9 84u
 #define ENG_NMOD8_MAX 254u
@@ -317,7 +317,11 @@ static inline uint32_t eng_buttons_end(const uint8_t *p, uint32_t len, uint32_t 
             continue;
         if (at >= len)
             return 0;
-        at += 1u + (k[b] == 3u ? 2u : 1u) * p[at];
+        uint32_t n = p[at++];
+        if (k[b] == ENG_BTN_TOGGLE && p[1] >= ENG_NMOD9)
+            for (uint32_t i = 0; i < n; i++)
+                if (at + i >= len || p[at + i] >= ENG_NMOD8_MAX) return 0;
+        at += k[b] == ENG_BTN_PAGE ? 2u * n : n;
     }
     return at <= len ? at : 0;
 }
@@ -331,7 +335,7 @@ static inline uint32_t eng_notes_end(const uint8_t *p, uint32_t len, uint32_t at
         return 0;
     n = p[at++];
     for (i = 0; i < n; i++) {
-        if (at + 3u > len)
+        if (at + 3u > len || p[at] >= ENG_NMOD8_MAX)
             return 0;
         c = eng_count_at(p, at + 1u, &b);
         at += 1u + b + 4u * c;
@@ -351,7 +355,7 @@ static inline uint32_t eng_patterns_end(const uint8_t *p, uint32_t len, uint32_t
     nt = p[at + 2u];
     at += 3u;
     for (t = 0; t < nt; t++) {
-        if (at + 2u > len)
+        if (at + 2u > len || p[at] >= ENG_NMOD8_MAX)
             return 0;
         np = p[at + 1u] & ~ENG_PAT_8THS;
         at += (p[at + 1u] & ENG_PAT_8THS) ? 10u : 2u;   /* (with the 8THS mask, ENG_SWING8_FMT) */
@@ -379,6 +383,17 @@ static inline uint32_t eng_patterns_end(const uint8_t *p, uint32_t len, uint32_t
     }
     return at <= len ? at : 0;
 }
+/* Counted module/parameter pairs. Only the preset list can have an absent row (FF FF). */
+static inline uint32_t eng_pairs_end(const uint8_t *p, uint32_t len, uint32_t at, int preset)
+{
+    if (at >= len) return 0;
+    uint32_t end = at + 1u + 2u * p[at];
+    if (end > len) return 0;
+    if (p[1] >= ENG_NMOD9)
+        for (at++; at < end; at += 2u)
+            if (p[at] >= ENG_NMOD8_MAX && !(preset && p[at] == 255u && p[at + 1u] == 255u)) return 0;
+    return end;
+}
 /* the end of the P-locks section (patchbin.ts lockRecord, flag bit 11 = p[7] bit 3, format 49, #524) that starts at `at`:
  * u8 tracks, per track u8 module, u8 T rows, per row u8 n and n (module, parameter), u8 P, per pattern u8 its number, u8 L
  * and L locks of 6 bytes (step, row, i32 value). 0 if it runs past `len` */
@@ -390,15 +405,12 @@ static inline uint32_t eng_locks_end(const uint8_t *p, uint32_t len, uint32_t at
         return 0;
     nt = p[at++];
     for (t = 0; t < nt; t++) {
-        if (at + 2u > len)
+        if (at + 2u > len || p[at] >= ENG_NMOD8_MAX)
             return 0;
         n = p[at + 1u];
         at += 2u;
-        for (k = 0; k < n; k++) {
-            if (at >= len)
-                return 0;
-            at += 1u + 2u * p[at];
-        }
+        for (k = 0; k < n; k++)
+            if (!(at = eng_pairs_end(p, len, at, 0))) return 0;
         if (at >= len)
             return 0;
         n = p[at++];
@@ -502,10 +514,7 @@ uint32_t eng_text(const uint8_t *tab, const uint8_t *t, int type, const char **s
 static inline uint32_t eng_row_more_end(const uint8_t *p, uint32_t len, uint32_t at, uint32_t tn)
 {
     uint32_t k;
-    if (at >= len)
-        return 0;
-    at += 1u + 2u * p[at];
-    if (at >= len)
+    if (!(at = eng_pairs_end(p, len, at, 0)) || at >= len)
         return 0;
     k = p[at++];
     if (k & ENG_NAMES_BUILT)
@@ -538,26 +547,23 @@ static inline uint32_t eng_devices_end(const uint8_t *p, uint32_t len, uint32_t 
     for (d = 0; d < n; d++) {
         if (at >= len)
             return 0;
-        if (p[at] == 0u) {
+        if (p[at] == 0u || p[at] == ENG_DEV_NAMED) {
+            if (at + 2u > len || p[at + 1u] >= ENG_NMOD8_MAX) return 0;
             at += 2u;
-            continue;
-        }
-        if (p[at] == ENG_DEV_NAMED) {
-            if (!(at = eng_text_end(p, len, at + 2u, tn)))
-                return 0;
+            if (p[at - 2u] == ENG_DEV_NAMED && !(at = eng_text_end(p, len, at, tn))) return 0;
             continue;
         }
         if (p[at++] != 1u || !(at = eng_text_end(p, len, at, tn)) || at >= len)
             return 0;
         np = p[at++];
         for (g = 0; g < np; g++) {
-            if (!(at = eng_text_end(p, len, at, tn)) || at + 4u > len)
+            if (!(at = eng_text_end(p, len, at, tn)) || at + 4u > len || p[at + 2u] > ENG_NMOD8_MAX)
                 return 0;
             nr = p[at + 3u];
             at += 4u;
             for (r = 0; r < nr; r++) {
                 uint32_t more;
-                if (at + 2u > len)
+                if (at + 2u > len || p[at] >= ENG_NMOD8_MAX)
                     return 0;
                 more = p[at + 1u] & ENG_ROW_MORE ? (p[at + 1u] & 0x80u ? 1u : 2u) : 0u;   /* (1: a poly row's top) */
                 if (!(at = eng_text_end(p, len, at + 2u, tn)))
@@ -627,9 +633,7 @@ static inline uint32_t eng_extras_end(const uint8_t *p, uint32_t len, uint32_t a
         if (at >= len)
             return 0;
         at += 1u + p[at];
-        if (at >= len)
-            return 0;
-        at += 1u + 2u * p[at];
+        if (!(at = eng_pairs_end(p, len, at, 1))) return 0;
         if (at >= len || (p[at] == ENG_MEMBER_WIDE && (at + 2u >= len || p[at + 2u] > (p[1] >= ENG_NMOD9 ? 2u : 1u))))
             return 0;
         uint32_t n, run, from;
@@ -831,6 +835,8 @@ static inline int eng_can_raise(const uint8_t *p)
 }
 void eng_narrow(uint8_t *p, uint32_t *len, uint32_t v);
 int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v);
+/* Byte offset of module mod's record, 0 for an invalid index or malformed record header. */
+uint32_t eng_rec_at(const uint8_t *p, uint32_t len, uint32_t mod);
 /* A counted binary's (ENG_COUNTED) record of module `mod` holds at least `npar` parameters (at most its type's): the
  * missing ones go in at their defaults (and its morph B bitmap grows: their B is their A), so an edit of one can be
  * written in place. A parameter appended after the binary's format raises the binary to that format first

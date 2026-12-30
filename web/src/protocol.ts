@@ -81,7 +81,7 @@
 //                                                    arms the same, so its panel's keys and the editor's notes play the same
 //                                                    devices; no reply, no ARMS_NOW back. Feature bit 20; the four words of
 //                                                    modules 0..127: feature bit 21 (#721), older firmware reads the first two;
-//                                                    all eight (0..253): INFO byte 25 bit 4 (#1286)
+//                                                    eight (0..253): INFO byte 25 bit 4 (#1286); ten for format 84 (0..319)
 //   29 FOCUS    device u8, page u8                   show this device page (indices into the binary's device pages section,
 //                                                    pages.ts) and put it on K1..K4; no reply. Feature bit 4.
 //   2C LIVE     [paused u8]                          every LIVE_MS while the editor's Live is on: the FM-1 plays the
@@ -295,7 +295,8 @@
 //               bit0 PRESET_LOAD, bit1 palette scenes, bit2 the controls layout (flags bit 4: the MODERN image, else the
 //               LEGACY one, #552, D-1962), bit3 compact ports, bit4 note pools, bit5 track levels, keys and seeds,
 //               bit6 eleven groups sharing 32 voices], byte 28 one-core reason,
-//               bytes 29..32 patch size and cable limit (u16 LE each).
+//               bytes 29..32 patch size and cable limit (u16 LE each), bytes 33..34 module limit (u16 LE;
+//               byte 1 remains 254 on format 84 firmware).
 //               Also unasked after a LIVE when MIDI OUT changed since the editor last heard
 //               (feature bit 8) and when EDITOR changed after a HELLO (feature bit 19)
 //   40 ACK      command, seq, status, aux            status 0 ok, 1 bad offset/size, 2 CRC, 3 load error (aux = code),
@@ -304,9 +305,9 @@
 //                                                    its own, after its report of the value kept where one exists, D-2039)
 
 import type { LayoutKey } from './controls';
-import { FORMAT_CABLE16, MAX_CABLES, MAX_PATCH_BYTES, PATCH_HALF } from './patch-limits';
+import { FORMAT_CABLE16, FORMAT_NMOD9, MAX_CABLES, MAX_PATCH_BYTES, NMOD9_ARM_WORDS, NMOD9_MAX, PATCH_HALF } from './patch-limits';
 import { meterOf } from './modules';
-import { ARM_WORDS, type Range } from './patch';
+import { ARM_WORDS, MAX_MODULES, type Range } from './patch';
 import { bytesRows, rowBytes } from './row-mutes';
 import { lockMotion, noteWords, PATTERNS_MAX, SHIFT_MAX, SONG_LEN_MAX, SONGS_MAX, TRACK_NOTES_MAX, wordsNotes, type SongEntry, type StepNote } from './track';
 
@@ -318,8 +319,13 @@ export const CMD = { hello: 0x01, chunk: 0x10, commit: 0x11, store: 0x12, param:
 export const VOICE = { cmd: 0x03, now: 0x6a } as const;
 /** INFO byte 25 bit 5 (Info.features25; 1.30, #1338): the FM-1 takes VOICE and sends VOICE_NOW */
 export const FEATURE25_VOICE = 32;
+/** pack7 masks each value to eight bits. Never let a format 84 module become a different target. */
+function moduleByte(index: number): number {
+  if (!Number.isInteger(index) || index < 0 || index >= MAX_MODULES) throw new RangeError(`Live commands cannot address module index ${index}.`);
+  return index;
+}
 export const voiceFrame = (module: number, voice: ArrayLike<number>): Uint8Array =>
-  frame(VOICE.cmd, [module, ...Array.from({ length: 128 }, (_, i) => (voice[i] ?? 0) & 0x7f)]);
+  frame(VOICE.cmd, [moduleByte(module), ...Array.from({ length: 128 }, (_, i) => (voice[i] ?? 0) & 0x7f)]);
 /** a preset load under Live (#1545, FEATURE26_PRESET_SMOOTH; firmware/src/proto.c C_PRESET_LIVE): begin (device: its index
  *  in the binary's device list), the rows as PARAM frames and the drawer's effect switches as BYPASS frames, then the end
  *  with the preset's name (up to 16 characters). The FM-1 glides the rows and dips the device's sound for a stepped one
@@ -422,7 +428,7 @@ export const chunkFrames = (patch: Uint8Array, size = CHUNK_BYTES): Uint8Array[]
 };
 export const paramFrame = (module: number, param: number, q16: number): Uint8Array => {
   const v = q16 | 0;
-  return frame(CMD.param, [module, param, v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff]);
+  return frame(CMD.param, [moduleByte(module), param, v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff]);
 };
 
 /** the most slots a bank has: an FM-1 whose pattern store is on has fewer (INFO byte 15, slotCount) */
@@ -496,10 +502,10 @@ export async function readSlotBinary(ask: (frame: Uint8Array, match: (p: Parsed 
 
 export const attFrame = (module: number, input: number, q16: number): Uint8Array => {
   const v = q16 | 0;
-  return frame(CMD.att, [module, input, v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff]);
+  return frame(CMD.att, [moduleByte(module), input, v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff]);
 };
 
-export const bypassFrame = (module: number, on: boolean): Uint8Array => frame(CMD.bypass, [module, on ? 1 : 0]);
+export const bypassFrame = (module: number, on: boolean): Uint8Array => frame(CMD.bypass, [moduleByte(module), on ? 1 : 0]);
 /** the most words a TRACK / TRACK_NOW frame carries (proto.c M1_TRACK_WORDS, #1292): a longer pattern comes in frames */
 export const TRACK_FRAME_WORDS = 128;
 /** bit 7 of TRACK / TRACK_NOW's pattern byte: the frame's words follow the frame before's (#1292) */
@@ -508,6 +514,7 @@ export const TRACK_MORE = 0x80;
  * 48: absent, the one the track plays), in frames of TRACK_FRAME_WORDS words at most, each but the last ending before a
  * note */
 export function trackFrames(module: number, notes: readonly StepNote[] | undefined, pat?: number): Uint8Array[] {
+  moduleByte(module);
   const w = noteWords(notes).slice(0, TRACK_NOTES_MAX), out: Uint8Array[] = [];
   let from = 0;
   do {
@@ -567,7 +574,7 @@ export const focusFrame = (device: number, page: number): Uint8Array => frame(CM
 /** MUTE (27): a track muted or not; `rows` (row-mutes.ts words) its drum rows muted too, for firmware with
  *  FEATURE25_ROW_MUTE (older firmware reads the first two bytes, so leave them out for it) */
 export const muteFrame = (module: number, on: boolean, rows?: readonly number[]): Uint8Array =>
-  frame(CMD.mute, [module, on ? 1 : 0, ...(rows ? rowBytes(rows) : [])]);
+  frame(CMD.mute, [moduleByte(module), on ? 1 : 0, ...(rows ? rowBytes(rows) : [])]);
 /** a MUTE / MUTE_NOW payload's drum rows (row-mutes.ts words), undefined when it carries none */
 export const muteRows = (payload: ArrayLike<number>): number[] | undefined => (payload.length >= 18 ? bytesRows(payload, 2) : undefined);
 /** GLO > TIME > TEMPO > TEMPO (global: true), the global tempo (whole bpm; 0 leaves it) and the time signature (a METERS index,
@@ -580,12 +587,11 @@ export const tempoFrame = (global: boolean, bpm: number, meter: number): Uint8Ar
  * feature bit 21: modules 0..63; four before FEATURE5_FORMAT_67: modules 0..127; ARM_WORDS since, #721, #1286) */
 export const armsFrame = (words: readonly number[]): Uint8Array =>
   frame(CMD.arms, words.flatMap((w) => [w, w >>> 8, w >>> 16, w >>> 24].map((b) => b & 0xff)));
-/** an ARMS_NOW payload: its u32 LE words, ARM_WORDS of them (older firmware sends two or four: the rest 0); null when too
- * short */
+/** ARMS_NOW uses ten words for format 84; pad older two- and four-word reports to eight as before. */
 export const parseArmsNow = (payload: number[]): number[] | null => {
   if (payload.length < 8) return null;
-  const n = Math.min(ARM_WORDS, payload.length >> 2);
-  return Array.from({ length: ARM_WORDS }, (_, k) => (k < n ? (payload[4 * k] | (payload[4 * k + 1] << 8) | (payload[4 * k + 2] << 16) | (payload[4 * k + 3] << 24)) >>> 0 : 0));
+  const n = Math.min(NMOD9_ARM_WORDS, payload.length >> 2);
+  return Array.from({ length: Math.max(ARM_WORDS, n) }, (_, k) => (k < n ? (payload[4 * k] | (payload[4 * k + 1] << 8) | (payload[4 * k + 2] << 16) | (payload[4 * k + 3] << 24)) >>> 0 : 0));
 };
 /** a TEMPO_NOW payload: the FM-1's setting and global tempo (bpm 0: not known yet), and its time signature when the
  *  firmware sends one (#1011; older firmware: none, the editor keeps its own) */
@@ -599,7 +605,7 @@ export const liveFrame = (paused = false): Uint8Array => frame(CMD.live, paused 
 export const LIVE_MS = 2000;
 /** a macro range of pin 0 / 1 on parameter `param`: ends 0..1, or null to remove it */
 export const rangeFrame = (module: number, pin: number, param: number, range: Range | null): Uint8Array =>
-  frame(CMD.range, [module, pin, param, range ? (range[2] === 1 ? 3 : 1) : 0, range ? Math.round(range[0] * 255) : 0, range ? Math.round(range[1] * 255) : 0]);
+  frame(CMD.range, [moduleByte(module), pin, param, range ? (range[2] === 1 ? 3 : 1) : 0, range ? Math.round(range[0] * 255) : 0, range ? Math.round(range[1] * 255) : 0]);
 
 export interface Info {
   version: number;
@@ -654,6 +660,11 @@ export interface Info {
 /** A disconnected editor targets the current FM-1. A connected one needs both limits and the new reader. */
 export const widePatches = (info: Info | null): boolean =>
   !info || (info.maxPatchBytes >= MAX_PATCH_BYTES && info.maxCables >= MAX_CABLES && (info.patchFormats?.max ?? 0) >= FORMAT_CABLE16);
+/** A format number alone does not extend the budget. Only a connected peer can opt in. */
+export const moduleCapacity = (info: Info | null): number =>
+  info && widePatches(info) && info.patchFormats && info.patchFormats.min <= FORMAT_NMOD9 && info.patchFormats.max >= FORMAT_NMOD9
+    && (info.features25 & FEATURE5_FORMAT_67) && info.maxModules > MAX_MODULES
+    ? Math.min(info.maxModules, NMOD9_MAX) : MAX_MODULES;
 /** INFO byte 28's reasons (firmware/hal/fm1_cpu1.h FM1_C1_*: 3, barred at the start, never stays in the record) */
 const ONE_CORE_WHY: Record<number, string> = { 1: 'it refused a job', 2: 'a job came back late', 4: 'its self-test answered wrong', 5: 'a crash' };
 /** what the editor's status line adds when the FM-1 runs on one core until power-off (#1702), '' when it runs both */
@@ -791,7 +802,10 @@ export const FEATURE_MAP = 1 << 28;
 /** MIDI learn's command and report (#1067) */
 export const MAP_CMD = { map: 0x1c, mapNow: 0x63 } as const;
 /** MAP: the running patch's mappings, the section patchbin.ts mapRecord writes ([] none) */
-export const mapFrame = (record: number[]): Uint8Array => frame(MAP_CMD.map, record.length ? record : [0]);
+export const mapFrame = (record: number[]): Uint8Array => {
+  for (let i = 2; i < record.length; i += 5) moduleByte(record[i]);
+  return frame(MAP_CMD.map, record.length ? record : [0]);
+};
 /** a MIDI mapping in device form (source byte: patchbin.ts mapSource; module and parameter indices; ends 0..255) */
 export interface MapEntry { src: number; module: number; param: number; lo: number; hi: number }
 /** a MAP_NOW payload: the mappings, and the "also sent" tail when there is one (the learned source byte and the fixed-job
@@ -916,7 +930,9 @@ export function parseInfo(p: Parsed): Info | null {
   if (p.cmd !== CMD.info || p.payload.length < 5) return null;
   const features = (p.payload[5] ?? 0) | ((p.payload[6] ?? 0) << 8) | ((p.payload[12] ?? 0) << 16) | ((p.payload[14] ?? 0) << 24);
   const limits = p.payload.length >= 33;
-  return { version: p.payload[0], maxModules: p.payload[1],
+  const maxModules = p.payload.length >= 35 && p.payload[1] === MAX_MODULES && p.payload[8] >= FORMAT_NMOD9
+    ? p.payload[33] | p.payload[34] << 8 : Math.min(MAX_MODULES, p.payload[1]);
+  return { version: p.payload[0], maxModules,
     maxPatchBytes: limits ? p.payload[29] | (p.payload[30] << 8) : PATCH_HALF,
     maxCables: limits ? p.payload[31] | (p.payload[32] << 8) : p.payload[2],
     flashOk: !!(p.payload[3] & 1), patchLoaded: !!(p.payload[3] & 2), delays: p.payload[4], features,

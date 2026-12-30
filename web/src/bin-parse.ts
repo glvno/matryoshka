@@ -5,7 +5,7 @@
 // magic or a binary that ends early is refused (null).
 import { DEFS, DRUM_ROWS, PANEL_BUTTONS } from './modules';
 import { packBytes, unpackValue } from './pack';
-import { FLAW_NONE, MAX_MODULES, MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX, usesInstanceSeed, type ParamDef } from './patch';
+import { FLAW_NONE, highModuleAllowed, MAX_MODULES, MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX, validInstanceSeed, type ParamDef } from './patch';
 import {
   BYPASS_BIT, COUNTED, DEV_TABLE, FLAG_CABLES3, FLAG_DEVICES, FLAG_EXTRAS, FLAG_INPUT_MAP, FLAG_INPUTS, FLAG_LINKS, FLAG_LOCKS, FLAG_MORPH,
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
@@ -156,7 +156,7 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   if (v < WRITE_FLOOR || v > FORMAT_NMOD9) return null;
   const wideModules = v >= FORMAT_NMOD9;
   const nmod = r.u8() + (wideModules ? 255 : 0), gb = r.u8(), ng = gb & ~PACKED_BIT, packed = gb !== ng, ncab = r.u16(), flags = r.u16();
-  if (wideModules && (nmod > NMOD9_MAX || !packed || !(flags & FLAG_CABLES3))) return null;
+  if (wideModules ? nmod > NMOD9_MAX || !packed || !(flags & FLAG_CABLES3) : nmod > MAX_MODULES) return null;
   const wideCables = v >= FORMAT_CABLE16;
   // Except for cable endpoints and device membership the original metadata index space remains
   // unchanged. An optional one-based reference reads 0 as -1.
@@ -223,7 +223,8 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
         if (pres & PRES_P2) m.p2 = r.mask(mb);
         if (pres & ~(15 | (wideCables ? PRES_SEED | PRES_KEY : 0))) return null;
         if (pres & PRES_SEED) {
-          if (!usesInstanceSeed(type) || (m.seedIndex = r.u8()) >= 254) return null;
+          m.seedIndex = r.u8();
+          if (!validInstanceSeed(m)) return null;
         }
         if (pres & PRES_KEY) {
           if (type !== 'steps' || (m.trackKey = r.u8()) >= 11) return null;
@@ -231,6 +232,7 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
       }
       // (absent masks and attenuverters: the type's template, patch-reader.ts fills them in)
     }
+    if (i >= MAX_MODULES && !highModuleAllowed(m)) return null;
     for (let k = 0; k < (def.data ?? 0); k++) m.data.push(r.u8());
     modules.push(m);
   }

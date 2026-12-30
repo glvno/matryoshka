@@ -381,6 +381,162 @@ static void wide_endpoints(void)
     assert(!eng_cables_to(f.p, f.len, at));
 }
 
+/* No control may silently land on another module, either in slot upload's walk or at playback. */
+static void rejected(fixture_t *f)
+{
+    assert(!eng_maps_at(f->p, f->len));
+    assert(eng_load(f->p, f->len) < 0);
+}
+
+static void wide_controls(void)
+{
+    fixture_t f;
+    module_chain(&f, 320);
+    unsigned tail = f.len;
+    assert(eng_rec_at(f.p, f.len, 319) && !eng_rec_at(f.p, f.len, 320));
+    assert(!eng_load(f.p, f.len));
+    assert(eng_set_range(253, 0, 0, 1, 0, 255));
+    for (unsigned m = 254; m < 320; m++) {
+        assert(!eng_set_range(m, 0, 0, 1, 0, 255));
+        assert(!eng_map_edit(f.p, &f.len, sizeof f.p, 1, m, 0, 0, 255, 1));
+        assert(f.len == tail);
+    }
+    assert(eng_map_edit(f.p, &f.len, sizeof f.p, 1, 253, 0, 0, 255, 1));
+    assert(!eng_load(f.p, f.len));
+    f.p[tail + 2] = 254;
+    rejected(&f);
+    f.len = tail;
+    f.p[6] = 32 | 64 | 2;
+    f.p[7] |= ENG_FLAG_EXTRAS;
+    const uint8_t sections[] = {
+        1, 1,0,1, 0,0,1,254,1, 253,ENG_ROW_MORE,0,1,253,0,0,  /* display + 1, row, linked row */
+        1, ENG_NO_TRACK,0,0,0,0,0, 2,253,0,255,255, ENG_MEMBER_WIDE,2,2,253,0,63,1,
+        ENG_BTN_TOGGLE,0,0,0,0,0,0, 1,253,
+        1,253,0,0,0,255
+    };
+    memcpy(f.p + tail, sections, sizeof sections);
+    f.len += sizeof sections;
+    assert(eng_maps_at(f.p, f.len) == f.len && !eng_load(f.p, f.len));
+    const unsigned refs[] = {7, 9, 13, 24, 43, 45};
+    for (unsigned i = 0; i < sizeof refs / sizeof *refs; i++) {
+        uint8_t *b = &f.p[tail + refs[i]];
+        (*b)++;
+        rejected(&f);
+        (*b)--;
+    }
+}
+
+/* The Arpeggiator and Harmonizer need low addresses, but not low copy numbers.
+ * A poly module pushes both copies past 255; bypass gives the note pools back. */
+static void wide_processors(void)
+{
+    fixture_t f = {.p = {0xA1, 84, 0, 0x81, 0, 0, 0, ENG_FLAG_CABLES3, 8}, .len = 17 + 128 + 5};
+    f.p[17] = 1;
+    for (unsigned m = 0; m < 254; m++) {
+        unsigned t = m == 252 ? T_ARP : m == 253 ? T_HARM : T_CONST;
+        put(&f, t, 1);
+        put(&f, DEFS[t].cvbase < 0 ? 0 : ENG_REC_TEMPLATE, 1);
+    }
+    const unsigned last = f.len;
+    const unsigned types[] = {T_ARP, T_HARM, T_NOUT, T_STEPS, T_DRUMMAP, T_DX7, T_OSC, T_RANDOM, T_SHREG};
+    for (unsigned i = 0; i < sizeof types / sizeof *types; i++) {
+        unsigned t = types[i];
+        f.len = last;
+        put(&f, t, 1);
+        put(&f, DEFS[t].cvbase < 0 ? 0 : ENG_REC_TEMPLATE, 1);
+        f.len += DEFS[t].ndata + 128 + 2;
+        rejected(&f);
+    }
+    f.len = last;
+    put(&f, T_OSC, 1);
+    put(&f, 0, 1);
+    put(&f, ENG_PRES_SEED, 1);
+    put(&f, 253, 1);
+    f.len += 128 + 2;
+    assert(eng_maps_at(f.p, f.len) == f.len && !eng_load(f.p, f.len));
+    assert(sin_full && E.arp_inst[0] > 255 && E.harm_inst[0] > 255);
+    unsigned used = arena_size - arena_free();
+    for (unsigned cached = 0; cached <= 1; cached++) {
+        arena_size = used + (1024u + cached) * sizeof(int32_t);
+        assert(!eng_load(f.p, f.len) && !!sin_full == cached);
+        eng_note_on(72, ENG_ONE, 1);
+        assert(ARP(0).n == 1 && harm_voice(&HARM(0))->nroots == 1);
+        eng_all_notes_off();
+        assert(!ARP(0).n && !harm_voice(&HARM(0))->nroots);
+        for (unsigned m = 252; m <= 253; m++) {
+            eng_set_bypass(m, 1);
+            eng_set_bypass(m, 0);
+        }
+        eng_note_on(73, ENG_ONE, 1);
+        assert(ARP(0).held[0].note == 73 && harm_voice(&HARM(0))->root[0] == 73);
+        eng_all_notes_off();
+        if (cached)
+            for (unsigned k = 0; k <= 1024; k++) assert(sin_full[k] == sin_q30(k));
+    }
+    arena_size = ENG_ARENA;
+    f.p[last + 3] = 254;
+    rejected(&f);
+    assert(!sin_full);
+    eng_note_on(72, ENG_ONE, 1);
+    eng_note_off(72, 1);
+    assert(!ARP(0).n);
+    eng_set_bypass(252, 1);                    /* no pool exists for a partially loaded processor */
+    assert(!eng_bypass(252));
+    assert(steps_sw_at(ENG_BLOCK) == -1 && !steps_once_ticks()); /* no internal-clock track */
+}
+
+/* Sixteen eight-part cards add 112 copies. The last copy drives Output 0; the
+ * Reverb kernel uses the last spare schedule entry at 431. For both lanes build
+ * with -include firmware/test/lanes_host.h -pthread and run with HOST_CORES=2. */
+static void wide_copies(void)
+{
+    const unsigned counts[] = {383, 384, 412, 431, 432};
+    int32_t l[ENG_BLOCK], r[ENG_BLOCK], ref[ENG_BLOCK];
+    for (unsigned k = 0; k < sizeof counts / sizeof *counts; k++) {
+        unsigned n = counts[k] - 112, nb = (n + 1) / 2;
+        fixture_t f = {.p = {0xA1, 84, n - 255, 0x81, 2,0,0,ENG_FLAG_CABLES3, 8}, .len = 17 + nb + 5};
+        for (unsigned m = 0; m < n; m++) {
+            if (m >= 1 && m <= 16) f.p[17 + m / 2] |= 1u << (4 * (m % 2));
+            unsigned type = !m ? T_OUTPUT : m == 17 ? T_OSC : m == 18 ? T_REVERB : m == n - 1 ? T_SCALE : T_CONST;
+            put(&f, type, 1);
+            put(&f, DEFS[type].cvbase < 0 ? 0 : ENG_REC_TEMPLATE | (type == T_SCALE), 1);
+            if (type == T_SCALE) { put(&f, 1, 1); put(&f, 49, 1); }
+        }
+        f.p[f.len] = 1;
+        f.p[f.len + (n - 1) / 2] = 1u << (4 * ((n - 1) % 2));
+        f.len += nb;
+        put(&f, n - 1, 1); put(&f, 11, 1);
+        put(&f, 17, 1); put(&f, 0, 1);
+        put(&f, 0, 2);
+        if (counts[k] == 432) {
+            assert(eng_load(f.p, f.len) == -7);
+            continue;
+        }
+        assert(!eng_load(f.p, f.len) && E.ninst == counts[k]);
+        eng_render(l, r, ENG_BLOCK);
+        if (!k) {
+            assert(l[0] != l[ENG_BLOCK / 2]);
+            memcpy(ref, l, sizeof ref);
+        } else assert(!memcmp(ref, l, sizeof ref));
+    }
+}
+
+static void routing_lifetime(void)
+{
+    uint8_t p[] = {
+        0xA1, 83, 2, 0x80, 1,0,0,ENG_FLAG_CABLES3,
+        0,0,0,0,0,
+        T_STEPS, ENG_REC_TEMPLATE, 0,0,0,0,0,0,0,0,
+        T_HARM, 0,
+        0x10, 0, STEPS_O_KEYS << 4 | HARM_I_KEYS, 0,0
+    };
+    assert(!eng_load(p, sizeof p) && eng_steps_entry_memory());
+    p[7] |= ENG_FLAG_LOCKS;                    /* truncated after the routing buffers are reserved */
+    assert(eng_load(p, sizeof p) == -3 && !eng_steps_entry_memory());
+    p[7] = ENG_FLAG_CABLES3;
+    assert(!eng_load(p, sizeof p) && eng_steps_entry_memory());
+}
+
 int main(void)
 {
     fixture_t f;
@@ -413,6 +569,10 @@ int main(void)
     wide_ports();
     wide_modules();
     wide_endpoints();
+    wide_controls();
+    wide_processors();
+    wide_copies();
+    routing_lifetime();
     printf("PASS wide cables, migration and rejection; arena %u, load scratch %zu\n",
            (unsigned)ENG_ARENA, sizeof(load_scratch_t));
     return 0;

@@ -114,16 +114,15 @@ MIN_SIZE = frozenset((
     "dly_modes", "dly_slow", "slow_fast", "dly_tape", "tape_fast", "tape_loop",
     # Only when the master EQ changes or a Harmonizer key changes; no sample loops.
     "meq_hz", "harm_root_on_snapshot", "harm_root_off", "harm_voicing", "harm_inversion", "harm_buttons", "harm_locks",
+    # Keep the same call boundaries for the wider graph build.
+    "m_osc_ana", "osc_ana", "dly_glide", "m_lfo", "lfo_free", "m_dx7",
 ))
-# main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
-# (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
-LOAD_SPEED = ("wt_build",)
 
 # Helpers that clang still folds into the main loop, patch loader and message handlers at
 # -Oz (#1904). Separate calls shorten live ranges and share function exits. Never impose these boundaries on an
 # interrupt or change the code built for speed. Check both layouts when changing the list.
 MAIN_OUTLINE = frozenset((
-    "ble_poll", "ble_ll_hw_rx", "patch_boot", "po_tick", "seq_poll",
+    "ble_poll", "ble_ll_hw_rx", "patch_boot", "po_tick", "seq_poll", "wt_build",
     "seq_solo_key", "seq_mute_key", "seq_copy_to",
     "sb_parse", "clk_in_take",
     "bufs_place", "fx_load", "idle_index", "rest_build", "sparse_build",
@@ -143,6 +142,7 @@ MAIN_OUTLINE = frozenset((
     "ds_link_get", "fc_preset_tab", "ldr_rec_crc16", "lk_pal_frame", "ll_rx_ctrl", "m1_track_frame", "m1_unpack7",
     "out_read", "pal_now_payload", "pt_blank", "rest_type", "seq_grid_state", "seq_pattern_keep",
     "seq_row_step", "smp_begin", "song_poll", "undo_song_put", "vm_slot",
+    "gl_exits", "menu_knobs",
 ))
 # Both MODERN layouts compile the track builder and its controls; LEGACY compiles neither.
 MODERN_OUTLINE = frozenset((
@@ -150,6 +150,7 @@ MODERN_OUTLINE = frozenset((
     "mt_owners", "mt_page", "mt_processor_owner", "mt_project", "mt_rack", "mt_turn",
     "dev_key", "perf_draw", "perf_knobs", "song_copy_to", "song_knobs_m", "sr_jump", "vp_move",
     "eng_track_key", "help_tabs_row", "mt_plan_build", "song_cue_key", "song_leds",
+    "erase_key_down", "hand_take", "mt_partition", "vp_copy_to",
 ))
 # For these main-loop functions -Os emits less code than -Oz. Keep internal linkage and let the compiler
 # inline as usual; unlike OS_KEEP this does not change how their callees are compiled.
@@ -317,8 +318,6 @@ def main(src, dst, *keep_out):
     def mark(m):
         name = m.group(2)
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
-        if name in LOAD_SPEED:
-            return m.group(1) + " noinline" + m.group(3)
         if name in COLD or name in closure:
             sized.append(name)
             mode = " optsize"

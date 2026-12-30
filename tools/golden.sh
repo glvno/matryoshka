@@ -16,6 +16,7 @@ mkdir -p build
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -DENG_REST=0 -o build/host_test firmware/test/host_test.c -lm -lpthread
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/rest_test firmware/test/host_test.c -lm -lpthread
 gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/proto_test firmware/test/proto_test.c -lm
+build/proto_test --wide-arms
 gcc -O1 -Ifirmware/src -o build/wide_cables_test firmware/test/wide_cables_test.c -lm
 build/wide_cables_test
 gcc -O1 -Ifirmware/src -o build/wide_graph_test firmware/test/wide_graph_test.c -lm -lpthread

@@ -161,7 +161,7 @@ static void wt_build(int16_t *t)
 #define ENG_MAX_RANGES 48           /* macro ranges (patch.ts ModuleInst.range) */
 #define MAX_SUM 512                 /* summed inputs (an input of an instance with two or more sources) */
 #define MAX_SRC 640                 /* their sources: a shared input reading a per-note output has one per note */
-#define ENG_MAX_INST 383u           /* module instances (copies): a shared module has one, a per-note module one per note
+#define ENG_MAX_INST 431u           /* module instances (copies): a shared module has one, a per-note module one per note
                                      * (copy 0 of the arena is the spare: inst_pool). The memory is the real limit (152 B
                                      * plus 4 B per port); past it node_t inst0 (9 bits), and the schedule's tables in NOINIT */
 #define ENG_NBUF 1023u              /* signal buffers of ENG_BLOCK samples (a connected output, a summed input) */
@@ -1464,7 +1464,7 @@ typedef struct {
 #define SCH_FLAW 0x1000u              /* a non-neutral adjustment on this copy */
 #define SCH_MODULE(x) (((x) >> 3) & 0x1FFu)
 typedef char sch_part_bits_check[ENG_MAX_PARTS <= 8 && ENG_MAX_MODULES <= 512u ? 1 : -1];   /* (it[]'s fields) */
-typedef char inst0_bits_check[ENG_MAX_INST <= 511u ? 1 : -1];                               /* (node_t) */
+_Static_assert(ENG_MAX_INST < 512u && sizeof inst_lane * 8u > ENG_MAX_INST, "nine-bit copy index and lane bit including spare");
 static sched_t sch ENG_POOL;    /* the shorter sum table leaves room here instead of beside .fast_text */
 /* a granular line: the recording (Q13 like the delay) and the grains reading it (start, read phase from it Q16, rate Q16,
  * window phase and increment (u32 turns, half a turn over the grain), samples left) */
@@ -2375,7 +2375,7 @@ uint32_t eng_group_at(const uint8_t *p, uint32_t len, uint32_t g)
     if (!eng_packed(p))
         return at + ENG_GROUP_REC * g;
     for (; g--; at += 9u + 5u * p[at + 8u])
-        if (at + 9u > len || p[at + 8u] > ENG_MAX_PARTS)
+        if (at + 9u > len || p[at + 8u] > ENG_MAX_PARTS || p[at + 4u] > ENG_NMOD8_MAX)
             return len + 1u;
     return at;
 }
@@ -2494,6 +2494,23 @@ static inline int eng_rec_ok(const uint8_t *p, uint32_t len, uint32_t at)
     unsigned type = p[at] & 127u;
     return p[1] >= ENG_CABLE16 && eng_seeded(type)
         && !(extra & ~(ENG_PRES_SEED | (type == T_STEPS ? ENG_PRES_KEY : 0u)));
+}
+/* The panel, track records and live voice edits still address these types by byte.
+ * A moved random source must retain its original seed. Check both upload and load. */
+static int eng_index_ok(const uint8_t *p, uint32_t len, uint32_t at, uint32_t i)
+{
+    if (!eng_rec_ok(p, len, at)) return 0;
+    if (i < ENG_NMOD8_MAX) return 1;
+    if (p[1] < ENG_NMOD9) return 0;
+    unsigned type = p[at] & 127u;
+    if (type == T_STEPS || type == T_DRUMMAP || type == T_ARP || type == T_HARM || type == T_NOUT || type == T_DX7)
+        return 0;
+    if (!eng_seeded(type)) return 1;
+    if (p[at + 1u] & ENG_REC_TEMPLATE) return 0;
+    unsigned b = eng_rec_block(p, at);
+    if (!(p[b] & ENG_PRES_SEED)) return 0;
+    b += eng_pres_bytes(&DEFS[type], p[1], p[b]);
+    return b < len && p[b] < ENG_NMOD8_MAX;
 }
 /* the size of the record at p[at] (eng_rec_ok), its type byte included */
 static inline uint32_t eng_rec_size(const uint8_t *p, uint32_t at)
@@ -2695,7 +2712,7 @@ static uint32_t eng_routes_end(const uint8_t *p, uint32_t len, uint32_t at)
     n = p[at++];
     for (i = 0; i < n; i++) {
         int t;
-        if (at + 2u > len || (t = eng_type_at(p, len, p[at])) < 0)
+        if (at + 2u > len || p[at] >= ENG_NMOD8_MAX || (t = eng_type_at(p, len, p[at])) < 0)
             return 0;
         at += 2u + eng_mask_bytes(&DEFS[t], p[1]);
     }
@@ -2708,7 +2725,7 @@ static uint32_t eng_records_end(const uint8_t *p, uint32_t len, uint32_t *npar)
     if (!at)
         return 0;
     for (i = 0; i < eng_nmod(p); i++) {
-        if (!eng_rec_ok(p, len, at))
+        if (!eng_index_ok(p, len, at, i))
             return 0;
         n += eng_rec_npar(p, at);
         at += eng_rec_size(p, at);
@@ -3139,8 +3156,7 @@ int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
     return 0;
 }
 
-/* the offset of module `mod`'s record in a counted binary, 0 if malformed */
-static uint32_t eng_rec_at(const uint8_t *p, uint32_t len, uint32_t mod)
+uint32_t eng_rec_at(const uint8_t *p, uint32_t len, uint32_t mod)
 {
     uint32_t at = eng_records_at(p, len), i;
     if (!at || mod >= eng_nmod(p))
@@ -3489,7 +3505,7 @@ typedef union {
     } rd;
     struct {                                     /* the two-core schedule (sched_build, sch_build_t) */
         uint16_t at[SCH_KIX + SCH_KMAX], pos[ENG_MAX_MODULES];
-        uint8_t keep[(ENG_MAX_INST + 8u) / 8u + SCH_KMAX];   /* the table's plan while the rig's is made (#1073): its
+        uint8_t keep[sizeof inst_lane + SCH_KMAX];   /* the table's plan while the rig's is made (#1073): its
                                                               * lanes and its kernels' */
     } sch;
     struct { uint16_t pos[ENG_MAX_MODULES], seg_end[ENG_MAX_MODULES]; } ln; /* bufs_place */
@@ -3664,6 +3680,19 @@ uint32_t eng_rack_end(const uint8_t *p, uint32_t len, uint32_t at)
     return (uint32_t)(q - p);
 }
 
+/* Macro ranges and MIDI maps both store a byte address every five bytes. */
+static int eng_controls_ok(const uint8_t *e, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
+        if (e[i * ENG_MAP_BYTES] >= ENG_NMOD8_MAX) return 0;
+    return 1;
+}
+static int eng_maps_ok(const uint8_t *p, uint32_t len, uint32_t at)
+{
+    return at == len || (at < len && p[at] && p[at] <= ENG_MAPS_MAX && at + 1u + ENG_MAP_BYTES * p[at] == len
+                         && eng_controls_ok(p + at + 2u, p[at]));
+}
+
 uint32_t eng_maps_at(const uint8_t *p, uint32_t len)
 {
     uint32_t at = len >= 8u ? eng_section_at(p, len, ENG_SEC_FX) : 0u;
@@ -3672,9 +3701,11 @@ uint32_t eng_maps_at(const uint8_t *p, uint32_t len)
     if (p[6] & 2u) {                             /* (the macro ranges: u8 count, five bytes each) */
         if (at >= len)
             return 0;
-        at += 1u + 5u * p[at];
+        uint32_t n = p[at++];
+        if (at + 5u * n > len || (p[1] >= ENG_NMOD9 && !eng_controls_ok(p + at, n))) return 0;
+        at += 5u * n;
     }
-    return at <= len ? at : 0;
+    return p[1] >= ENG_NMOD9 && !eng_maps_ok(p, len, at) ? 0 : at;
 }
 
 uint32_t eng_maps(const uint8_t *p, uint32_t len, const uint8_t **e)
@@ -3689,7 +3720,7 @@ uint32_t eng_maps(const uint8_t *p, uint32_t len, const uint8_t **e)
 int eng_maps_set(uint8_t *p, uint32_t *len, uint32_t cap, const uint8_t *e, uint32_t n)
 {
     uint32_t at = eng_maps_at(p, *len), k;
-    if (!at || n > ENG_MAPS_MAX || (n && at + 1u + ENG_MAP_BYTES * n > cap))
+    if (!at || n > ENG_MAPS_MAX || (n && (at + 1u + ENG_MAP_BYTES * n > cap || !eng_controls_ok(e + 1u, n))))
         return 0;
     if (!n) {
         *len = at;
@@ -3726,7 +3757,7 @@ int eng_map_edit(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t src, uint32_t
         if (!dropped)
             return 0;
     } else {
-        if (m >= ENG_MAPS_MAX)
+        if (m >= ENG_MAPS_MAX || mod >= ENG_NMOD8_MAX)
             return 0;
         keep[ENG_MAP_BYTES * m] = (uint8_t)src;
         keep[ENG_MAP_BYTES * m + 1u] = (uint8_t)mod;
@@ -4419,7 +4450,6 @@ int eng_load(const uint8_t *p, uint32_t len)
     thru_tail = thru_head;                       /* (keys still waiting were for the last patch) */
     took_tail = took_head;
     thru_reserved = 0;
-    if (key_memory) for (uint32_t tr = 0; tr < ENG_MAX_TRACKS; tr++) for (uint32_t w = 0; w < 4u; w++) thru_down[tr][w] = 0;
     E.ngrp = 0;
     ar_lo = ar_ninst = ar_nnode = ar_npad = note_room = 0;
     uint32_t ng = len >= 8u ? eng_ngrp(p) : 0u;
@@ -4448,7 +4478,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < ENG_PANEL_BUTTONS; i++)      /* (before eng_buttons below: no Toggle of the last patch acts on this one) */
         E.btn_kind[i] = (uint8_t)ENG_BTN_GATE, E.btn_n[i] = 0;
     ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8;
-    uint32_t nmod = eng_nmod(p);
+    uint32_t nmod = eng_nmod(p), controls = nmod < ENG_NMOD8_MAX ? nmod : ENG_NMOD8_MAX;
     if (nmod > ENG_MAX_MODULES || (p[1] >= ENG_NMOD9 && len > ENG_PATCH_BYTES) || ncab > (p[1] >= ENG_CABLE16 ? ENG_MAX_CABLES : 255u))
         return -2;
     if (nmod) {                                  /* the modules, from the arena's top (#721): each the spare's until it loads */
@@ -4538,7 +4568,7 @@ int eng_load(const uint8_t *p, uint32_t len)
         uint32_t cnt;
         zero_words(nd, (uint32_t)sizeof *nd);
         nd->par = par_spare;
-        if (!eng_rec_ok(p, len, at))
+        if (!eng_index_ok(p, len, at, i))
             return -3;
         nd->type = p[at] & 0x7Fu;
         nd->bypass = (uint8_t)(p[at] >> 7 && nd->type != T_FM1 && nd->type != T_OUTPUT);   /* bit 7: bypassed (never the panel or the output) */
@@ -4733,6 +4763,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             at += eng_side_size(width, b);
         }
     }
+    key_memory_t *routing = 0;                   /* publish the entry scratch only when the whole patch fits */
     if (chained_keys && E.ntrk) {
         /* A queued note already identifies its track. Only parallel Harmonizers on that same track need
          * distinct snapshots; index them in cable-independent module order, even when bypassed. */
@@ -4748,9 +4779,8 @@ int eng_load(const uint8_t *p, uint32_t len)
         uint32_t bytes = sizeof(key_memory_t) + 1024u * branches;
         if (bytes > arena_free()) return -8;
         ar_hi += bytes;
-        key_memory = (key_memory_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
-        for (i = 0; i < bytes; i++) ((uint8_t *)key_memory)[i] = 0;
-        E.kev = key_memory->events; E.blk_thru = key_memory->block; E.rin = key_memory->rin;
+        routing = (key_memory_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
+        zero_words(routing, bytes);
     }
     /* A bounded path has one of each processor; reject cycles before any note can recurse. */
     for (i = 0; i < E.nmod; i++) {
@@ -4836,7 +4866,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             if (at + 2u > len) return -3;
             mod = p[at];
             input = p[at + 1];
-            if (mod >= E.nmod) return -3;
+            if (mod >= controls) return -3;
             d = &DEFS[E.node[mod].type];
             mb = eng_mask_bytes(d, p[1]);
             if (at + 2u + mb > len) return -3;
@@ -4978,7 +5008,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 x->v = 0;
                 for (k = 0; k < x->n; k++) {
                     uint32_t m = p[at + 1u + 2u * k], j = p[at + 2u + 2u * k];
-                    if (m >= E.nmod || j >= DEFS[E.node[m].type].npar || E.node[m].type == T_PART) return -3;
+                    if (m >= controls || j >= DEFS[E.node[m].type].npar || E.node[m].type == T_PART) return -3;
                     x->mod[k] = (uint8_t)m;
                     x->par[k] = (uint8_t)j;
                     E.node[m].locked = 1;
@@ -5060,7 +5090,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.btn_first[b] = (uint8_t)used;
             E.btn_n[b] = (uint8_t)n;
             for (k = 0; k < n; k++, at++) {
-                if (p[at] >= E.nmod)
+                if (p[at] >= controls)
                     return -3;
                 E.btn_list[used++] = p[at];
             }
@@ -5090,6 +5120,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             return -3;
         for (i = 0; i < nr; i++, at += 5) {
             uint32_t mod = p[at], pin = p[at + 1] & ~RANGE_BIPOLAR, par = p[at + 2];
+            if (p[1] >= ENG_NMOD9 && mod >= controls) return -3;
             if (mod >= E.nmod || pin > 1u || par >= DEFS[E.node[mod].type].npar || !(E.node[mod].map[pin] >> par & 1u))
                 continue;                        /* not a destination of that pin: ignored */
             if (E.nranges >= ENG_MAX_RANGES)
@@ -5104,6 +5135,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.node[mod].ranged[pin] |= 1u << par;
         }
     }
+    if (p[1] >= ENG_NMOD9 && !eng_maps_ok(p, len, at)) return -3;
     ENG_LMARK(LM_SECTIONS);
     /* the instances (initialized with their records): effective values and which of the node's
      * inputs apply_cv reads (cvp, side: the cables, the matrix and the side routes are all known by now) */
@@ -5379,6 +5411,10 @@ int eng_load(const uint8_t *p, uint32_t len)
         sin_full = t;
         c += 1025u * sizeof(int32_t);
     }
+    if (routing) {
+        key_memory = routing;
+        E.kev = routing->events; E.blk_thru = routing->block; E.rin = routing->rin;
+    }
     E.clock_pool = (arp_clock_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi - note_room);
     E.voice_pool = (harm_voice_t *)(E.clock_pool + E.narp);
     for (i = 0; i < E.nmod; i++)
@@ -5570,6 +5606,7 @@ static void set_bypass(uint32_t m, uint8_t on)
 }
 void eng_set_bypass(uint32_t module, int on)
 {
+    if (!E.loaded) return;
     if (module < E.nmod && E.node[module].fxrun) {
         eng_fx_set(fx.run_eff[E.node[module].fxrun - 1u], !on);
         return;
@@ -6041,7 +6078,7 @@ int eng_set_range(uint32_t module, uint32_t input, uint32_t param, int on, uint3
 {
     int bi = (on & 2) != 0;                       /* (bit 1: bipolar, #526) */
     range_t *r;
-    if (module >= E.nmod || input > 1u || param >= DEFS[E.node[module].type].npar)
+    if (module >= ENG_NMOD8_MAX || module >= E.nmod || input > 1u || param >= DEFS[E.node[module].type].npar)
         return 0;
     r = range_find(module, input, param);
     if (!on) {
@@ -8003,6 +8040,7 @@ static void arm_apply(eng_mset_t mask);
 /* kc: the key's channel the Harmonizers, the tracks and the Arpeggiators hand on with its notes (VEL_CH) */
 void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
 {
+    if (!E.loaded) return;                       /* a rejected load may have processors but no note pools */
     uint32_t g, v = (uint32_t)clampi((int32_t)(((int64_t)vel_q16 * 127 + 32768) >> 16), 1, 127), kc = ch <= 16u ? ch : 0u;
     if (note < 128u) {
         E.poly_at[note] = 0;                     /* (a new press starts with no poly aftertouch, eng_poly_at) */
@@ -8032,6 +8070,7 @@ void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
 
 void eng_note_off(uint32_t note, uint32_t ch)
 {
+    if (!E.loaded) return;
     uint32_t g;
     if (E.mpe && mpe_key_ch(note) == mpe_ch(ch))
         mpe_key_set(note, 0u);
@@ -8383,6 +8422,7 @@ void eng_buttons(uint32_t mask)
 {
     uint32_t b, k, was = panel_buttons;
     panel_buttons = (uint16_t)(mask & ((1u << ENG_PANEL_BUTTONS) - 1u));
+    if (!E.loaded) return;                       /* no button targets or note pools until the load succeeds */
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
         if (E.btn_kind[b] == ENG_BTN_TOGGLE && ((was ^ panel_buttons) >> b & 1u))
             for (k = 0; k < E.btn_n[b]; k++) {
@@ -9424,7 +9464,7 @@ static uint32_t lock_at(uint32_t t, uint32_t p, uint32_t k, uint32_t r, uint32_t
     return E.nlk;
 }
 /* Lock targets, including the undo records, carry one byte per module. */
-static int lock_ok(uint32_t m, uint32_t j) { return m <= 255u && m < E.nmod && E.node[m].type != T_PART && j < DEFS[E.node[m].type].npar; }
+static int lock_ok(uint32_t m, uint32_t j) { return m < ENG_NMOD8_MAX && m < E.nmod && E.node[m].type != T_PART && j < DEFS[E.node[m].type].npar; }
 
 int eng_lock_get(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j, int32_t *v)
 {
@@ -10448,7 +10488,7 @@ uint32_t eng_names_end(const uint8_t *p, uint32_t len, uint32_t at)
         return 0;
     n = p[at++];
     for (i = 0; i < n; i++, at += e)
-        if (!(e = names_entry(p, len, at)))
+        if (!(e = names_entry(p, len, at)) || (p[1] >= ENG_NMOD9 && p[at] >= ENG_NMOD8_MAX))
             return 0;
     return at;
 }
@@ -16830,7 +16870,7 @@ static int steps_turn(inst_t *it, uint32_t t, uint32_t how)
 {
     uint32_t s = E.song && E.song_n[E.song - 1u] ? E.song : 0u, k;
     if (how == TURN_OWN) {
-        if (s && song_rep && sw_lead != 0xFFu && E.node[sw_lead].trk == t)
+        if (s && song_rep && sw_lead != NO_MODULE && E.node[sw_lead].trk == t)
             song_rep--;
         return 0;
     }
@@ -17504,7 +17544,7 @@ ENG_RARE uint32_t steps_once_ticks(void)
     const node_t *nd;
     const inst_t *it;
     int32_t ht, need, q;
-    if (sw_lead == 0xFFu || E.trk_once[E.node[sw_lead].trk] != 2u || (E.song && E.song_n[E.song - 1u] && song_rep && sw_k < 0))
+    if (sw_lead == NO_MODULE || E.trk_once[E.node[sw_lead].trk] != 2u || (E.song && E.song_n[E.song - 1u] && song_rep && sw_k < 0))
         return 0;
     nd = &E.node[sw_lead];
     it = &inst_pool[nd->inst0];
@@ -20795,7 +20835,9 @@ static void sched_build(load_scratch_t *s, enum sched_order mode)
     for (k = 0; k < E.norder; k++)
         copies += E.node[E.order[k]].ninst;
     b.nk = 0;
-    for (k = 0; k < E.norder && b.nk < SCH_KMAX && copies + b.nk < ENG_MAX_INST + 1u; k++)
+    /* Preserve the plan and buffer budget on graphs which also fit 1.47. */
+    unsigned max_copies = E.nmod <= ENG_NMOD8_MAX && copies <= 383u ? 383u : ENG_MAX_INST;
+    for (k = 0; k < E.norder && b.nk < SCH_KMAX && copies + b.nk <= max_copies; k++)
         if (E.node[E.order[k]].type == T_REVERB)
             b.km[b.nk++] = E.order[k];
     for (k = b.nst = 0; k < E.nmod; k++)

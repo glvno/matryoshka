@@ -102,7 +102,7 @@ import { DeckControls } from './deck';
 import { releaseFocusAfterPointer } from './focus';
 import { CLICK_ALWAYS, CLICK_COUNT_IN, CLICK_OFF, DEFS, METERS } from './modules';
 import { voiceBytes, voiceHex } from './dx7-voice';
-import { addModule, clampLine, clampPatch, loadClamps, lockAllowed, newPatch, NOTE_NAMES, safeValue, trackLabel, validatePatch, type Patch, type SideKey } from './patch';
+import { addModule, clampLine, clampPatch, loadClamps, lockAllowed, MAX_MODULES, newPatch, NOTE_NAMES, safeValue, trackLabel, validatePatch, type Patch, type SideKey } from './patch';
 import { diffCount, diffLines, diffPatches } from './diff';
 import { loadLibrary, summary } from './assemblies';
 import { assembliesOf, assemblyById, drawerOf, parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
@@ -231,6 +231,7 @@ let wtSineWas = false;   // (the last budget's: the patch plays a sine for its W
 let budgetStore: BudgetStore = 'assume';
 let budgetBytes = DEVICE.bytes;
 let budgetInstances = DEVICE.instances;
+let budgetModules = DEVICE.modules;
 /** the budget's cost list (#942, showBudget): its order, and whether every module is listed or the first CPU_ROWS */
 let cpuSort: 'cost' | 'name' = 'cost';
 let cpuAll = false;
@@ -334,8 +335,16 @@ const pendingRows = new Map<number, number[]>();
  *  big patch takes a few ms: not on every knob event) */
 const GATE_MS = 250;
 let gateTimer = 0;
-function liveEdited(): void {
+function liveEdited(sent = true): void {
   if (!live()) return;
+  // A format 84 helper beyond the byte command range needs a full upload. Never teach
+  // the gate that an edit the FM-1 couldn't receive is already installed.
+  if (!sent) {
+    uploadGate.forget();
+    showBudget();
+    queueUpload();
+    return;
+  }
   uploadGate.edited();
   if (!uploadGate.stale) return;
   clearTimeout(gateTimer);
@@ -1391,7 +1400,7 @@ const editor = new Editor($('canvas'), firstPatch, {
     host.send({ t: 'att', id, index, value });
     queueEmu();
     queueSave(editor.patch);
-    if (live() && indexedLiveReady()) { device.att(editor.patch, id, index, value); liveEdited(); }
+    if (live() && indexedLiveReady()) liveEdited(device.att(editor.patch, id, index, value));
     else if (live()) dirty = true;
   },
   onParam(id, name, value) {
@@ -1456,7 +1465,7 @@ const editor = new Editor($('canvas'), firstPatch, {
     }
     if (!fromEmu) emuParam(id, name, value);
     if (fromDevice) return;
-    if (live() && indexedLiveReady()) { device.param(editor.patch, id, name, value); liveEdited(); }
+    if (live() && indexedLiveReady()) liveEdited(device.param(editor.patch, id, name, value));
     else if (live()) dirty = true;
   },
   onVoice(id, voice) {   // a DX7's voice (#1338): the engines and a Live FM-1 take it live (VOICE), no reload
@@ -1545,7 +1554,7 @@ const editor = new Editor($('canvas'), firstPatch, {
     queueEmu();
     tutorial.bypassed();
     queueSave(editor.patch);
-    if (live() && indexedLiveReady()) { device.bypass(editor.patch, id, on); liveEdited(); }
+    if (live() && indexedLiveReady()) liveEdited(device.bypass(editor.patch, id, on));
     else if (live()) dirty = true;
   },
   onRange(id, index, name, range) {
@@ -1553,7 +1562,7 @@ const editor = new Editor($('canvas'), firstPatch, {
     host.send({ t: 'range', id, index, name, range });
     queueEmu();
     queueSave(editor.patch);
-    if (live() && indexedLiveReady()) { device.range(editor.patch, id, index, name, range); liveEdited(); }
+    if (live() && indexedLiveReady()) liveEdited(device.range(editor.patch, id, index, name, range));
     else if (live()) dirty = true;
   },
   onTransport(on) {
@@ -1596,7 +1605,7 @@ const editor = new Editor($('canvas'), firstPatch, {
   },
   onMaps() {   // (MIDI learn, #1067: the mappings changed in the editor: the FM-1's copy follows, MAP; one from the FM-1 is not sent back)
     if (!live() || fromDevice) return;
-    if (indexedLiveReady() && device.hasMaps) { device.maps(editor.patch); liveEdited(); }
+    if (indexedLiveReady() && device.hasMaps) liveEdited(device.maps(editor.patch));
     else dirty = true;
   },
   onError(msg) {
@@ -2001,9 +2010,10 @@ function wtSineText(left: number): string {
 }
 function showBudget(): void {
   const countChanged = editor.bufferAllocation !== device.bufferAllocation || budgetStore !== device.budgetStore
-    || budgetBytes !== DEVICE.bytes || budgetInstances !== DEVICE.instances;
+    || budgetBytes !== DEVICE.bytes || budgetInstances !== DEVICE.instances || budgetModules !== DEVICE.modules;
   budgetBytes = DEVICE.bytes;
   budgetInstances = DEVICE.instances;
+  budgetModules = DEVICE.modules;
   editor.bufferAllocation = device.bufferAllocation;
   budgetStore = device.budgetStore;
   if (countChanged) fillPicker();
@@ -4124,7 +4134,8 @@ function emuParam(id: number, name: string, value: number): void {
   const m = editor.patch.modules.find((x) => x.id === id);
   const mi = m ? deviceIndex(editor.patch, id) : -1;
   const pi = m ? DEFS[m.type].params.findIndex((q) => q.name === name) : -1;
-  if (mi >= 0 && pi >= 0) emu.ui.param(mi, pi, toQ16(value));
+  if (mi >= MAX_MODULES) queueEmu();
+  else if (mi >= 0 && pi >= 0) emu.ui.param(mi, pi, toQ16(value));
 }
 /** the emulated PRESET knob: the next / previous entry of the Open list (Your patches, then the factory patches), stepping
  *  over sandbox patches as the FM-1's PRESET does: they never go into its bank */

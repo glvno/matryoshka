@@ -28,7 +28,7 @@ import { sendMode, setSendMode } from './fx-drawer';
 import { sendLevels, sendSources, setSendLevels } from './fx-sends';
 import { currentVersion, instrument, instrumentOf, isOlder, translate, versionOf, type InstrumentId, type RowNote, type VersionId } from './instrument';
 import { DEFS } from './modules';
-import { removeModule, sameEnd, type Patch } from './patch';
+import { moduleTarget, removeModule, sameEnd, type Patch } from './patch';
 import { fixLocks, type StepLock } from './track';
 import { olderDrawers, type OlderDrawer, type TodayDrawer } from './older-drawer';
 import { encodePatch } from './patchbin';
@@ -141,7 +141,8 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
   const gone = new Set(assembliesOf(p).filter((x) => x.id === a.id || (x.id !== drawer?.id && [...mine].some((m) => x.modules.includes(m)))).map((x) => x.id));
   // (removeModule drops what names a module that goes: taken first, to be turned to the new card's modules below)
   const learn = p.midiLearn ?? [];
-  const aimed = p.modules.flatMap((m) => Object.entries(m.panel?.targets ?? {}).flatMap(([b, x]) => ('module' in x && mine.has(x.module) ? [{ m, b, module: x.module }] : [])));
+  const aimed = p.modules.flatMap((m) => Object.entries(m.panel?.targets ?? {}).flatMap(([b, x]) =>
+    'module' in x && (mine.has(x.module) || x.also?.some(id => mine.has(id))) ? [{ m, b, ids: [x.module, ...(x.also ?? [])] }] : []));
   const locked = p.modules.map((m) => ({ m, one: m.locks, more: m.patterns?.map((x) => x?.locks) }));
   for (const m of mine) removeModule(p, m);
   p.assemblies = assembliesOf(p).filter((x) => !gone.has(x.id));
@@ -213,9 +214,9 @@ export function updateInstrument(p: Patch, asmId: number): InstrumentUpdate | nu
     const nth = oldMods.slice(0, k).filter((m) => m.type === type).length;
     return newMods.filter((m) => m.type === type)[nth]?.id;
   };
-  for (const { m, b, module } of aimed) {
-    const to = pair(module);
-    if (to !== undefined && m.panel) m.panel.targets = { ...m.panel.targets, [b]: { module: to } };
+  for (const { m, b, ids } of aimed) {
+    const to = ids.map(id => mine.has(id) ? pair(id) : id).filter(id => id !== undefined);
+    if (to.length && m.panel) m.panel.targets = { ...m.panel.targets, [b]: moduleTarget(to) };
   }
   const relock = (list: StepLock[] | undefined): StepLock[] | undefined => fixLocks((list ?? []).flatMap((l) => {
     if (!mine.has(l.module)) return [l];
