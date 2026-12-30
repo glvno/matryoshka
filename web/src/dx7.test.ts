@@ -124,7 +124,13 @@ function corpusCase(c: number): { hash: number; peak: number } {
 describe('the DX7 voice in TypeScript is the C', () => {
   it('works out the firmware tables and dx7_tables.h at 44,118 Hz', () => {
     const dsp = header('firmware/src/dsp_tables.h'), dx7 = header('firmware/src/dx7_tables.h'), r = dx7Rate(44118);
-    expect(Array.from(DSP_TABLES.SIN_T)).toEqual(array(dsp, 'SIN_T'));
+    // The firmware stores peak to zero. Compare the whole cycle, including the interpolation endpoint.
+    const quarter = array(dsp, 'SIN_T');
+    const cycle = Array.from({ length: 1025 }, (_, i) => {
+      const sample = quarter[Math.abs((i & 511) - 256)];
+      return i & 512 && sample !== 0 ? -sample : sample;
+    });
+    expect(Array.from(DSP_TABLES.SIN_T)).toEqual(cycle);
     expect(Array.from(DSP_TABLES.EXP2_T)).toEqual(array(dsp, 'EXP2_T'));
     expect(r.lfoDelta).toEqual(array(dx7, 'DX7_LFO_DELTA'));
     expect(r.fine).toEqual(array(dx7, 'DX7_FINE'));
