@@ -1481,7 +1481,8 @@ static const uint8_t FLAM_MS[FLAM_N] = {10, 12, 15, 18, 21, 26, 31, 38};
 #define STEP_VEL 100
 #define ACCENT_VEL 127
 
-#define POLY_MAX_GROUPS 4
+#define POLY_MAX_GROUPS 11
+#define POLY_MAX_VOICES 32
 #define POLY_MAX_PARTS 8
 #define POLY_FLAW_DETUNE 50  /* a part's flaws (patch.ts PartFlaw): detune -n..n cents, bright -n..n semitones, env -n..n % */
 #define POLY_FLAW_BRIGHT 24

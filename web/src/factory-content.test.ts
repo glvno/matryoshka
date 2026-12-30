@@ -73,6 +73,23 @@ describe('the factory set offered (#915)', () => {
     expect(pickSet(sets, info({ plays: 61 }))!.version).toBe(12);
     expect(pickSet(sets, info({ plays: 49 }))).toBeNull();
   });
+  it('matches the firmware’s track instruments even when two versions share the same HELP', () => {
+    for (const current of manifest.sets.slice(0, 3)) {
+      const helpSig = parseInt(current.help![0], 16);
+      const previous = manifest.sets.find(s => s.version === 36 && s.help?.includes(current.help![0]))!;
+      const older = info({ tierVersion: 36, reads: 7, plays: 83, helpSig, helpOk: true,
+        version: current.version, set: parseInt(current.set, 16) });
+      const newer = { ...older, tierVersion: current.version, version: 36, set: parseInt(previous.set, 16) };
+      for (const sets of [manifest.sets, [...manifest.sets].reverse()]) {
+        expect(pickSet(sets, older)).toBe(previous);
+        expect(pickSet(sets, newer)).toBe(current);
+      }
+      expect(pickSet([current], older)).toBeNull();
+      expect(pickSet([previous], newer)).toBeNull();
+      expect(factoryOffer(older, previous)?.action).toBe('Install');
+      expect(factoryOffer(newer, current)?.action).toBe('Update');
+    }
+  });
   it('selects the factory image with the HELP section for each shortcut map (D-1962)', () => {
     const today = manifest.sets.slice(0, 3), fm1 = (helpSig?: number) => info({ reads: 7, plays: image[5], helpSig });
     for (const s of today) expect(pickSet(manifest.sets, fm1(Number.parseInt(s.help![0], 16)))).toBe(s);

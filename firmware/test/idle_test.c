@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 michael glaviano */
 /* Idle parts' checks are staggered (#434): an idle part runs every IDLE_CHECK-th block to check it is still silent, and no
- * two idle parts run their check in the same block (the FM-1's ENG_MAX_GROUPS x ENG_MAX_PARTS parts fit IDLE_CHECK slots).
+ * two idle parts run their check in the same block (the FM-1's POLY_MAX_VOICES parts fit IDLE_CHECK slots).
  *   idle_test NAME.m1p NAME.ev        (tools/golden.sh runs it on the idle-stagger kit)
  * .ev as host_test reads it: "frame on NOTE VEL [CH]" / "frame off NOTE [CH]", frames multiples of ENG_BLOCK, "end FRAMES". */
 #include <stdio.h>

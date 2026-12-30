@@ -150,16 +150,16 @@ static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot
         if (tone >= 0 && dp_drawer(tone, &first, &count) && count) {
             drw_def_t def;
             drw_claim();
-            if (drw_own(m1_cur, m1_cur_len, eng_fx_device(first), &def)) return -3;
+            if (drw_own(m1_cur, m1_cur_len, eng_fx_device(first), &def)) return -MT_FACTORY;
             q.taps = drw_ps.ji;
             q.owner = pg_dev[tone].bin + 1u;
         }
         int n = mt_source(slot, sl_buf, sizeof sl_buf);
-        if (n <= 0) return -3;
+        if (n <= 0) return -MT_FACTORY;
         q.add.p = sl_buf;
         q.add.len = n;
-        if (sl_buf[1] < ENG_WIDE && eng_raise(sl_buf, &q.add.len, sizeof sl_buf, ENG_WIDE)) return -2;
-        if (mt_instrument(&q.add)) return -3;
+        if (sl_buf[1] < ENG_WIDE && eng_raise(sl_buf, &q.add.len, sizeof sl_buf, ENG_WIDE)) return -MT_BYTES;
+        if (mt_instrument(&q.add)) return -MT_FACTORY;
     }
     q.old.p = m1_cur;
     q.old.len = m1_cur_len;
@@ -170,7 +170,7 @@ static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot
         for (unsigned s = 0; s < MT_SOURCES; s++) if (hash == MT_PARTS[s].fnv) {
             int size = mt_source(s, sl_buf, sizeof sl_buf);
             if (size > 0 && (unsigned)size == mt_original_len && !memcmp(m1_up, sl_buf, size)
-                && mt_instrument(&q.old)) return -3;
+                && mt_instrument(&q.old)) return -MT_FACTORY;
             break;
         }
     }
@@ -199,7 +199,7 @@ static __attribute__((noinline)) int mt_prepare(unsigned target, int key, int sl
     unsigned old = m1_cur_len, edited = m1_edited;
     memcpy(m1_up, m1_cur, old);
     /* Widen before writing live notes: the old format may not hold the take. */
-    int len = -2;
+    int len = -MT_BYTES;
     if (m1_cur[1] >= ENG_WIDE || !eng_raise(m1_cur, &m1_cur_len, sizeof m1_cur, ENG_WIDE)) {
 #ifdef UI_PREVIEW_LIB
         if (host_steps_sync()) len = mt_build(target, key, slot, remove, old);
@@ -257,10 +257,23 @@ static void mt_change(int key, int slot, int remove)
 #endif
     int len = mt_prepare(t, key, slot, remove);
 #ifndef UI_PREVIEW_LIB
-    if (len > 0 && !m1_valid(bank_buf, len)) len = -1;
+    if (len > 0 && !m1_valid(bank_buf, len)) len = -MT_SEPARATE;
 #endif
     if (len <= 0) {
-        ui_msg(len == -3 ? "CHECK FACTORY SOUNDS" : len == -2 ? "NOT ENOUGH ROOM" : "CAN'T SEPARATE TRACK", 1800);
+        static const char *const why[] = {
+            [MT_SEPARATE] = "CAN'T SEPARATE TRACK", [MT_BYTES] = "PATCH FULL",
+            [MT_FACTORY] = "CHECK FACTORY SOUNDS", [MT_DEVICES] = "DEVICE LIMIT",
+            [MT_TRACKS] = "TRACK LIMIT", [MT_GROUPS] = "VOICE GROUP LIMIT", [MT_VOICES] = "VOICE LIMIT",
+            [MT_CABLES] = "CABLE LIMIT", [MT_PAGES] = "PAGE LIMIT",
+            [MT_BUTTONS] = "BUTTON TARGET LIMIT", [MT_FX] = "FX LIMIT",
+            [MT_MAPS] = "MIDI MAP LIMIT", [MT_RANGES] = "RANGE LIMIT"
+        };
+        if (-len > (int)ENG_MAX_MODULES) {
+            int n = -len - (int)ENG_MAX_MODULES;
+            char text[24];
+            put0(put_int(put(text, "NEED "), n), n == 1 ? " MORE MODULE" : " MORE MODULES");
+            ui_msg(text, 1800);
+        } else ui_msg(why[-len], 1800);
         return;
     }
     uint64_t priv = pl_priv;
@@ -276,7 +289,9 @@ static void mt_change(int key, int slot, int remove)
         eng_steps_row_mutes_get(mod, rows[i]);
     }
     int solo_row = seq_solo_capture();
-    int failed = m1_engine_load(bank_buf, len) || eng_wt_short() || eng_steps_count() != n + (t == n) - remove;
+    int load = m1_engine_load(bank_buf, len);
+    int wt_short = !load && eng_wt_short();
+    int failed = load || wt_short || eng_steps_count() != n + (t == n) - remove;
     if (failed) {
         if (m1_engine_load(m1_cur, m1_cur_len)) {
 #ifndef UI_PREVIEW_LIB
@@ -332,7 +347,14 @@ static void mt_change(int key, int slot, int remove)
     eng_resume();
     leds_avail();
 #endif
-    if (failed) { ui_msg("NO ROOM: TRACK KEPT", 1600); return; }
+    if (failed) {
+        /* eng_load: -4 covers more than delays (also strings, reverbs, DX7,
+         * etc.); -7 covers both module storage and the module copy pool. */
+        ui_msg(wt_short ? "WAVETABLE MEMORY FULL" : load == -6 ? "INPUT MIX LIMIT"
+               : load == -7 ? "MODULE MEMORY FULL" : load == -4 || load == -8 ? "AUDIO MEMORY FULL"
+               : "LOAD FAILED: TRACK KEPT", 1800);
+        return;
+    }
     panel_patch_follow();
     if (t >= 0) mt_focus(t, !swap);
     ui_full = 1;
@@ -350,7 +372,7 @@ static void mt_choose(int key)
 {
     int t = mt_ordinal(key);
     if (t >= 0) mt_focus(t, 1);
-    else if (eng_nmodules() == ENG_MAX_MODULES) ui_msg("MODULE LIMIT", 1800);
+    else if (eng_nmodules() == ENG_MAX_MODULES) ui_msg("NEED 1 MORE MODULE", 1800);
     else mt_change(key, -1, 0);
 }
 static void mt_cancel(void) { mt_pending = -2; }

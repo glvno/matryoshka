@@ -956,7 +956,11 @@ _Static_assert(sizeof(pv_t) == 56, "pv_t: the MPE fields live in its padding (#1
 /* an allocator and its parts (engine.ts Group): grp[0] is the shared keyboard (one part, legato auto, last note), grp[1..]
  * the poly groups of the patch binary. One part: the held keys, the sounding one chosen among them. */
 #define ENG_MAX_GROUPS POLY_MAX_GROUPS
-#define ENG_NPV (1 + ENG_MAX_GROUPS * ENG_MAX_PARTS)
+#define ENG_NPV (1 + POLY_MAX_VOICES)  /* Main, then the groups back to back (groups_reset) */
+_Static_assert(ENG_MAX_GROUPS <= 15 && POLY_MAX_VOICES <= 32, "group nibbles and 32-bit voice masks");
+/* A held key's Q16 velocity (0..65536) and member channel (0..16) fit in three
+ * bytes. Keep all 128 keys even when every group plays legato or unison. */
+typedef struct { uint8_t lo, mid, hi; } held_vel_t;
 typedef struct {
     uint8_t parts, assign, legato, priority;   /* patch.ts PolyCfg */
     uint8_t no_steal;               /* format 37: refuse extra polyphonic notes instead of taking a held voice */
@@ -980,8 +984,9 @@ typedef struct {
     uint8_t pv0;                     /* its first part in E.pv[] */
     uint8_t nheld;
     uint8_t held_note[MAX_HELD];
-    int32_t held_vel[MAX_HELD];
+    held_vel_t held_vel[MAX_HELD];
 } grp_t;
+_Static_assert(sizeof(grp_t) == 600u, "patchbin.ts counts 600 bytes per group, including Main");
 
 /* a note a Steps track sounds (modules.ts StepsSound): the key it sent, steps to go after the one it is on, samples left;
  * thru: a key played into the track (#134, #139: the note played + 1, 0 = one of its own), sounding until it is let go;
@@ -1116,7 +1121,8 @@ typedef struct {
     sum_t sum[MAX_SUM];
     const esig_t *sum_src[MAX_SRC];
     uint16_t sum_w[MAX_SRC];                 /* 0: the source adds as it is, else its Q16 weight (para_w) */
-    grp_t grp[1 + ENG_MAX_GROUPS];
+    grp_t *grp;                     /* arena top: Main and the groups in this patch */
+    uint16_t mode_first[ENG_MAX_GROUPS + 1u], mode_end[ENG_MAX_GROUPS + 1u];   /* Part cables (idle_index) */
     pv_t pv[ENG_NPV];
     uint32_t stamp;
     uint32_t clk_seen, clk_pulse;    /* MIDI clock ticks counted so far; the Main module's clock pulse length in this block */
@@ -1485,8 +1491,11 @@ typedef char eng_node_bytes_check[sizeof(node_t) == ENG_NODE_BYTES ? 1 : -1];   
  * budget unchanged: the space saved by indexing sum destinations goes to the schedule. */
 #define WIDE_GAIN (7680u - 4u * (ENG_MAX_CABLES - 255u) - 8u * (MAX_SUM - 160u) - 6u * (MAX_SRC - 320u))
 _Static_assert(MAX_IN < 32u && MAX_SUM < 1024u, "sum counts and indices fit inst_t");
+/* Return the former five fixed groups (3640 bytes), less the group pointer, Part cable
+ * indices and cap roots. Main and four groups take 3000, so old patches still fit. */
+#define GROUP_BUDGET 3520u
 /* Return the former two fixed pairs (1224 bytes) less the indexes and pool bookkeeping. */
-#define ENG_ARENA (ENG_ARENA_EXTRA + LINE_ARENA + 255u * ENG_BUF_BYTES + 129u * ARENA_INST_BUDGET + 1536u * 4u + 64u * ENG_NODE_BYTES \
+#define ENG_ARENA (GROUP_BUDGET + ENG_ARENA_EXTRA + LINE_ARENA + 255u * ENG_BUF_BYTES + 129u * ARENA_INST_BUDGET + 1536u * 4u + 64u * ENG_NODE_BYTES \
                    + ENG_TABLE_BYTES_128 + WIDE_GAIN + 1104u)
 /* Wider pointers and at most one alignment gap per module's port table on a 64-bit host. */
 #define PORT_HOST_EXTRA ((ENG_MAX_INST * (MAX_IN + MAX_OUT) + ENG_MAX_MODULES) * (sizeof(esig_t *) - 4u))
@@ -1556,15 +1565,15 @@ static int arena_inst(uint32_t count)
     zero_words(&inst_pool[i0], count * (uint32_t)sizeof(inst_t));
     return (int)i0;
 }
-/* n zeroed nodes from the arena's top, before anything else is taken from there (eng_load); 0 if they do not fit */
+/* n zeroed nodes below the groups at the arena's top; 0 if they do not fit */
 static node_t *arena_nodes(uint32_t n)
 {
-    uintptr_t top = (uintptr_t)eng_arena + ENG_ARENA_HOST, q;
-    if (ar_hi || n * ENG_NODE_BYTES > arena_free())
+    uintptr_t top = (uintptr_t)eng_arena + ENG_ARENA_HOST - ar_hi, q;
+    if (n * ENG_NODE_BYTES > arena_free())
         return 0;
     q = (top - n * (uint32_t)sizeof(node_t)) & ~(uintptr_t)(__alignof__(node_t) - 1u);
     ar_npad = (uint32_t)(top - q) - n * (uint32_t)sizeof(node_t);   /* (0 on the FM-1: the arena's size is a multiple of 4) */
-    ar_hi = (uint32_t)(top - q);
+    ar_hi += (uint32_t)(top - q);
     ar_nnode = n;
     zero_words((void *)q, n * (uint32_t)sizeof(node_t));
     return (node_t *)q;
@@ -1674,7 +1683,6 @@ typedef struct {
     uint8_t first_dyn;               /* Compressor chain in render order, module index + 1, zero ends it */
     uintptr_t base;
     uint32_t tracked;
-    uint16_t mode_first[ENG_MAX_GROUPS + 1u], mode_end[ENG_MAX_GROUPS + 1u];
     union {
         uint8_t held[704];   /* one byte per physical block, not per cable; larger test arenas fall back to normal DSP */
         uint32_t held_words[704 / sizeof(uint32_t)];
@@ -4362,15 +4370,17 @@ int eng_load(const uint8_t *p, uint32_t len)
     thru_reserved = 0;
     if (key_memory) for (uint32_t tr = 0; tr < ENG_MAX_TRACKS; tr++) for (uint32_t w = 0; w < 4u; w++) thru_down[tr][w] = 0;
     E.ngrp = 0;
+    ar_lo = ar_ninst = ar_nnode = ar_npad = note_room = 0;
+    uint32_t ng = len >= 8u ? eng_ngrp(p) : 0u;
+    ar_hi = (1u + (ng <= ENG_MAX_GROUPS ? ng : 0u)) * sizeof(grp_t);
+    E.grp = (grp_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
+    zero_words(E.grp, sizeof(grp_t));            /* the other groups are set from the records and groups_reset */
     E.grp[0].parts = 1;                          /* the shared keyboard: one part, legato auto, last note */
-    E.grp[0].assign = E.grp[0].legato = E.grp[0].priority = 0;
-    E.grp[0].src = E.grp[0].ch = E.grp[0].lo = 0;
     E.grp[0].hi = 127u;
     E.grp[0].mode = 0xFFu;
     groups_reset();
-    ar_lo = ar_hi = ar_ninst = ar_nnode = ar_npad = note_room = 0;   /* the arena: the old patch's memory is free again */
     par_used = 0;
-    (void)arena_inst(1u);                        /* the spare (inst_pool[0]): every node's until it has its own */
+    int spare = arena_inst(1u);                  /* the spare (inst_pool[0]): every node's until it has its own */
     inst_pool[0].eff = par_spare;
     E.nmod = 0;                                  /* (no modules until this patch's are taken, below) */
     node_none.par = par_spare;
@@ -4380,8 +4390,10 @@ int eng_load(const uint8_t *p, uint32_t len)
     E.order = E.outputs = (uint8_t *)par_spare;
     if (len < 8u || p[0] != 0xA1 || (p[1] > ENG_PATCH_VERSION || p[1] < ENG_PATCH_COMPAT_VERSION))
         return -1;
-    if (!eng_flags_ok(p))
+    if (!eng_flags_ok(p) || ng > ENG_MAX_GROUPS)
         return -1;
+    if (spare < 0)
+        return -7;
     for (i = 0; i < ENG_PANEL_BUTTONS; i++)      /* (before eng_buttons below: no Toggle of the last patch acts on this one) */
         E.btn_kind[i] = (uint8_t)ENG_BTN_GATE, E.btn_n[i] = 0;
     ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8;
@@ -4399,8 +4411,6 @@ int eng_load(const uint8_t *p, uint32_t len)
     }
     E.nmod = p[2];
     chained_keys = 0;
-    if (eng_ngrp(p) > ENG_MAX_GROUPS)
-        return -1;
     at = eng_records_at(p, len);                 /* the poly groups: their settings, then each module's group */
     if (!at)
         return -3;
@@ -4410,15 +4420,21 @@ int eng_load(const uint8_t *p, uint32_t len)
         eng_buttons(on & tog);
         E.btn_sw = (uint16_t)tog;
     }
-    for (i = 0; i < eng_ngrp(p); i++) {
-        const uint8_t *q = p + eng_group_at(p, len, i), *f0 = q + 4u, *s = q + 4u + 5u * ENG_MAX_PARTS;
+    uint32_t voices = 0;
+    for (i = 0; i < ng; i++) {
+        const uint8_t *q = p + eng_group_at(p, len, i), *f0, *s;
         uint32_t nf = ENG_MAX_PARTS;             /* (the parts whose flaws the record holds) */
         grp_t *g = &E.grp[1u + i];
         if (!eng_group_valid(q, p[1]))
             return -3;
         if (eng_packed(p))
             s = q + 4u, nf = q[8], f0 = q + 9u;
+        else
+            f0 = q + 4u, s = f0 + 5u * ENG_MAX_PARTS;
         g->parts = q[0] & 15u;
+        voices += g->parts;
+        if (voices > POLY_MAX_VOICES)            /* before groups_reset writes the parts' drift walks */
+            return -7;
         g->stack = q[0] >> 4;
         g->assign = q[1];
         g->legato = q[2] & 0x3Fu;
@@ -4452,10 +4468,10 @@ int eng_load(const uint8_t *p, uint32_t len)
     }
     for (i = 0; i < E.nmod; i++) {
         member[i] = (uint8_t)eng_member(p, len, i);
-        if (member[i] > eng_ngrp(p))
+        if (member[i] > ng)
             return -3;
     }
-    E.ngrp = (uint8_t)eng_ngrp(p);
+    E.ngrp = (uint8_t)ng;
     groups_reset();
     E.ncab = (uint16_t)ncab;
     E.has_b = 0;
@@ -6338,9 +6354,13 @@ static void mpe_latch(pv_t *x)
 static int32_t mpe_pitch(const pv_t *x) { return E.mpe ? mpe_bend_of(x) * (int32_t)E.mpe_range * 2 / 3 : 0; }
 /* the channel a note on MIDI channel ch gives its part: a member channel of the zone, else 0 */
 static uint32_t mpe_ch(uint32_t ch) { return E.mpe && ch >= 2u && ch <= 1u + E.mpe ? ch : 0u; }
-/* the held list of one part keeps a key's member channel in its velocity's top byte (a velocity needs 17 bits): 0 with MPE off */
-#define HELD_VEL(w) ((w) & 0xFFFFFF)
-#define HELD_CH(w) ((uint32_t)(w) >> 24)
+/* Top five bits: the member channel (zero with MPE off). */
+static inline held_vel_t held_velocity(int32_t vel, uint32_t ch)
+{
+    return (held_vel_t){(uint8_t)vel, (uint8_t)(vel >> 8), (uint8_t)(((uint32_t)vel >> 16 & 7u) | (ch << 3))};
+}
+#define HELD_VEL(w) ((w).lo | (w).mid << 8 | ((w).hi & 7) << 16)
+#define HELD_CH(w) ((uint32_t)(w).hi >> 3)
 /* group_off's channel for a note a Steps track hands on: the key's note on whichever channel (a track's keys are by note) */
 #define MPE_ANY 0xFFu
 /* the member channel a held key came on (0: none, or MPE off): a Steps track playing the keys through hands its note-on the
@@ -6488,7 +6508,7 @@ static void __attribute__((noinline)) unison_switch(grp_t *g, uint32_t u)
             if (j < g->nheld)
                 continue;
             g->held_note[g->nheld] = x->note;
-            g->held_vel[g->nheld++] = x->vel | (int32_t)x->ch << 24;
+            g->held_vel[g->nheld++] = held_velocity(x->vel, x->ch);
         }
         mono_update(g);
     } else if (!u)
@@ -6502,8 +6522,7 @@ static void __attribute__((noinline)) unison_switch(grp_t *g, uint32_t u)
  * sets the group's assign, unison and priority for the next block's keys */
 static __attribute__((noinline)) void group_sum(uint32_t k, int32_t *cv)
 {
-    const render_ix_t *ix = &dummy_room.render;
-    for (uint32_t c = ix->mode_first[k]; c < ix->mode_end[k]; c++) {
+    for (uint32_t c = E.mode_first[k]; c < E.mode_end[k]; c++) {
         uint32_t fm = E.from_m[c], fp = E.from_p[c], tp = E.to_p[c];
         const node_t *f = &E.node[fm];
         int32_t a = 0, gn, of;
@@ -6529,7 +6548,7 @@ static void __attribute__((noinline)) group_cables(void)
         int32_t cv[3] = {0, 0, 0}, u;
         if (g->mode == 0xFFu)
             continue;
-        if (!dummy_room.render.mode_end[k]) {
+        if (!E.mode_end[k]) {
             const inst_t *it = &inst_pool[E.node[g->mode].inst0];
             cv[0] = it->in[PART_I_ASSIGN][0];
             cv[1] = it->in[PART_I_UNISON][0];
@@ -6641,7 +6660,7 @@ static __attribute__((noinline)) ENG_SMALL void group_hold(grp_t *g, uint32_t no
         g->nheld--;
     }
     g->held_note[g->nheld] = (uint8_t)note;
-    g->held_vel[g->nheld] = mpe ? vel_q16 | (int32_t)ch << 24 : vel_q16;
+    g->held_vel[g->nheld] = held_velocity(vel_q16, mpe ? ch : 0u);
     g->nheld++;
     mono_update(g);
 }
@@ -7928,7 +7947,7 @@ void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
     }
     if (E.mpe)
         mpe_key_set(note, mpe_ch(ch));
-    for (g = 0; g <= E.ngrp; g++)
+    for (g = 0; E.grp && g <= E.ngrp; g++)
         if (takes_main(g) && takes_key(&E.grp[g], note, ch))
             E.mpe ? group_on_mpe(&E.grp[g], note, vel_q16, mpe_ch(ch)) : group_on(&E.grp[g], note, vel_q16);
     if (dev_hears(ch)) {
@@ -7952,7 +7971,7 @@ void eng_note_off(uint32_t note, uint32_t ch)
     uint32_t g;
     if (E.mpe && mpe_key_ch(note) == mpe_ch(ch))
         mpe_key_set(note, 0u);
-    for (g = 0; g <= E.ngrp; g++)
+    for (g = 0; E.grp && g <= E.ngrp; g++)
         if (takes_main(g) && takes_key(&E.grp[g], note, ch))
             E.mpe ? group_off_mpe(&E.grp[g], note, mpe_ch(ch)) : group_off(&E.grp[g], note);
     if (dev_hears(ch)) {
@@ -7993,7 +8012,7 @@ static void keys_off(void)
         harm_drop(&HARM(g));
         harm_clear(&HARM(g));
     }
-    for (g = 0; g <= E.ngrp; g++) {
+    for (g = 0; E.grp && g <= E.ngrp; g++) {
         if (E.grp[g].src && grp_src(g) != 0u)
             continue;
         E.grp[g].nheld = 0;
@@ -10691,7 +10710,7 @@ void eng_all_notes_off(void)
     }
     for (i = 0; i < E.nharm; i++)
         harm_clear(&HARM(i));
-    for (i = 0; i <= E.ngrp; i++) {
+    for (i = 0; E.grp && i <= E.ngrp; i++) {     /* eng_mpe may run before the first load */
         E.grp[i].nheld = 0;
         E.grp[i].down[0] = E.grp[i].down[1] = E.grp[i].down[2] = E.grp[i].down[3] = 0;
     }
@@ -19880,8 +19899,8 @@ static __attribute__((noinline)) void m_fx(const node_t *nd, inst_t *it, uint32_
  * envelope, eight-step envelope, at least one) have all finished, and whose outputs that leave the group stayed within IDLE_Q16 for a whole block
  * is idle: those outputs are set to 0 and its modules are skipped until a note reaches it, except every IDLE_CHECK-th block,
  * which runs it and checks again (a part that sounds without its envelopes, a knob opening a drone, comes back). The checks
- * are staggered (#434): part v of group k runs in the blocks where (idle_blk + (k - 1) ENG_MAX_PARTS + v) % IDLE_CHECK is 0,
- * so parts that went idle together (every part after a load) do not all run in one block. */
+ * are staggered (#434). Keep the original eight-block spacing for up to four groups. With more groups,
+ * use consecutive voice slots so group five never probes in the same block as group one. */
 #define IDLE_CHECK 32u
 static int cap_env(uint32_t t) { return t == T_ADSR || t == T_ENV || t == T_ENV8 || t == T_RATEENV; }
 static void idle_index(void)
@@ -19909,8 +19928,8 @@ static void idle_index(void)
         }
         /* Part control cables are fixed by the load. Preserve their order,
          * including in older patches where unrelated cables can intervene. */
-        ix->mode_first[g] = E.ncab;
-        ix->mode_end[g] = 0;
+        E.mode_first[g] = E.ncab;
+        E.mode_end[g] = 0;
         uint32_t mode = E.grp[g].mode;
         const inst_t *part = mode == 0xFFu ? 0 : &inst_pool[E.node[mode].inst0];
         int direct = part && !part->nsum;  /* excludes scaled and summed inputs */
@@ -19920,9 +19939,9 @@ static void idle_index(void)
                 if (direct && ((E.node[m].grp && E.node[m].grp != g) ||
                                part->in[E.to_p[i]] != buf_of(m, E.from_p[i], 0)))
                     direct = 0;
-                if (!ix->mode_end[g])
-                    ix->mode_first[g] = (uint16_t)i;
-                ix->mode_end[g] = (uint16_t)(i + 1u);
+                if (!E.mode_end[g])
+                    E.mode_first[g] = (uint16_t)i;
+                E.mode_end[g] = (uint16_t)(i + 1u);
             }
             if (E.node[E.from_m[i]].grp == g && E.node[E.to_m[i]].grp != g)
                 ix->exit_cab[nc++] = (uint16_t)i;
@@ -19930,7 +19949,7 @@ static void idle_index(void)
         /* Copy zero already points at the source of each direct cable
          * and at zero_buf for unconnected jacks. Read it after rendering. */
         if (direct)
-            ix->mode_end[g] = 0;
+            E.mode_end[g] = 0;
         ix->env_end[g] = (uint8_t)ne;
         ix->exit_end[g] = (uint16_t)nc;
     }
@@ -19986,10 +20005,15 @@ static void part_silence(uint32_t k, uint32_t v)
  * shuts the VCAs modules rest with). A held note never gives way to another instrument's: a group takes its own oldest
  * instead of a free part while the held notes alone reach the limit (cap_full). */
 #define CAP_ROOTS 16u
-static uint8_t cap_root[CAP_ROOTS], cap_nroot, cap_poly;   /* cap_poly: bit k - 1, group k has envelopes in it: its parts are voices (else
-                                                  * its modules run once, a mono instrument's, and its envelope counts) */
+static uint8_t cap_root[CAP_ROOTS] ENG_POOL;      /* cap_build fills every entry below cap_nroot */
+static uint8_t cap_nroot;
+static uint16_t cap_poly;                        /* bit k - 1: group k has envelopes, so its parts count as voices */
 static uint8_t cap_busy;                         /* the limit is reached: an idle part's check waits (voice_cap) */
-static uint32_t cap_cut, cap_n = ENG_BLOCK;      /* the parts cut in the last block (bit (k - 1) * ENG_MAX_PARTS + v), its samples */
+static uint32_t cap_cut, cap_n = ENG_BLOCK;      /* the parts cut in the last block, its samples */
+static inline uint32_t part_slot(uint32_t k, uint32_t v)
+{
+    return E.grp[k].pv0 - 1u + v;                /* bits 0..31, excluding Main; independent of idle probe timing */
+}
 /* the drums and mono instruments, once each (after rest_build) */
 static void cap_build(void)
 {
@@ -19998,7 +20022,7 @@ static void cap_build(void)
     for (cap_nroot = cap_poly = 0, cap_cut = 0, i = 0; i < E.nmod; i++) {
         const node_t *nd = &E.node[i], *c;
         if (nd->grp && (cap_env(nd->type) || nd->type == T_DX7))
-            cap_poly |= (uint8_t)(1u << (nd->grp - 1u));
+            cap_poly |= (uint16_t)(1u << (nd->grp - 1u));
         if (!nd->rest || nd->grp)
             continue;
         c = &E.node[E.node[nd->ksrc].trk];
@@ -20057,7 +20081,7 @@ static int part_cut(uint32_t k, uint32_t v, uint32_t n, int emergency)
         }
     }
     E.pv[E.grp[k].pv0 + v].idle = 1;
-    cap_cut |= 1u << ((k - 1u) * ENG_MAX_PARTS + v);
+    cap_cut |= 1u << part_slot(k, v);
     return 1;
 }
 /* the voices that sound */
@@ -20077,8 +20101,8 @@ static __attribute__((noinline)) void voice_cap(uint32_t n, uint32_t lim)
 {
     uint32_t k, v, sounding = 0, fixed = 0;
     for (k = 1; cap_cut && k <= E.ngrp; k++)     /* the last block's: silent from here on */
-        for (v = 0; v < ENG_MAX_PARTS; v++)
-            if (cap_cut >> ((k - 1u) * ENG_MAX_PARTS + v) & 1u)
+        for (v = 0; v < E.grp[k].parts; v++)
+            if (cap_cut >> part_slot(k, v) & 1u)
                 part_silence(k, v);
     cap_cut = 0;
     if (shed_group) {
@@ -20092,7 +20116,7 @@ static __attribute__((noinline)) void voice_cap(uint32_t n, uint32_t lim)
             for (k = 1; k <= E.ngrp; k++)
                 for (v = 0; v < E.grp[k].parts; v++) {
                     const pv_t *x = &E.pv[E.grp[k].pv0 + v];
-                    if ((cap_poly >> (k - 1u) & 1u) && !x->idle && !x->gate && !x->retrig && !x->on && !(fixed >> ((k - 1u) * ENG_MAX_PARTS + v) & 1u)
+                    if ((cap_poly >> (k - 1u) & 1u) && !x->idle && !x->gate && !x->retrig && !x->on && !(fixed >> part_slot(k, v) & 1u)
                         && (!bk || x->off_stamp < E.pv[E.grp[bk].pv0 + bv].off_stamp))
                         bk = k, bv = v;
                 }
@@ -20101,7 +20125,7 @@ static __attribute__((noinline)) void voice_cap(uint32_t n, uint32_t lim)
             if (part_cut(bk, bv, n, 0))
                 sounding--;
             else
-                fixed |= 1u << ((bk - 1u) * ENG_MAX_PARTS + bv);
+                fixed |= 1u << part_slot(bk, bv);
         }
     }
     cap_busy = lim && sounding >= lim;
@@ -21590,14 +21614,15 @@ static __attribute__((noinline)) ENG_SMALL void render_voice(int32_t *left, int3
         for (k = 1; k <= E.ngrp; k++) {                 /* each part: its pitch flaws, detune + drift (engine.ts render), */
             const grp_t *g = &E.grp[k];                 /* every block, so the wander does not depend on the amount; idle */
             uint32_t skip = 0;
+            uint32_t phase = E.ngrp > IDLE_CHECK / ENG_MAX_PARTS ? g->pv0 - 1u : (k - 1u) * ENG_MAX_PARTS;
             for (v = 0; v < g->parts; v++) {            /* parts woken by a note, else run every IDLE_CHECK-th block, each */
                 pv_t *x = &E.pv[g->pv0 + v];            /* part in its own block of the IDLE_CHECK (staggered, #434) */
                 walk_step(&x->dw, DRIFT_HOLD);
                 x->flaw = (int32_t)g->detune[v] * 65536 / 1200 + flaw_drift(x->dw.y, g->drift[v]);
                 if (x->idle && (x->gate || x->retrig))
                     x->idle = 0;
-                x->skip = (g->shed >> v & 1u) || (x->idle && (cap_busy || (E.idle_blk + (k - 1u) * ENG_MAX_PARTS + v) % IDLE_CHECK != 0u
-                                      || (cap_cut >> ((k - 1u) * ENG_MAX_PARTS + v) & 1u)));   /* (cut: its line plays, part_cut) */
+                x->skip = (g->shed >> v & 1u) || (x->idle && (cap_busy || (E.idle_blk + phase + v) % IDLE_CHECK != 0u
+                                      || (cap_cut >> part_slot(k, v) & 1u)));   /* (cut: its line plays, part_cut) */
                 skip |= (uint32_t)x->skip << v;
             }
 #if ENG_SCHED

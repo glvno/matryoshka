@@ -17,6 +17,7 @@ for c in 0 1 2; do
   grep -v "0 compiled instances" build/aot_test.$c.txt | sed "s/^/cores $c: /"
   expect "^factory ORACLE V +fuzzed, 1 compiled instance$"
   expect "^oracle-v-plain.m1p +fuzzed, 1 compiled instance$"
+  expect "^oracle-v-folded.m1p +fuzzed, 1 compiled instance$"
   expect "^oracle-v-keyed.m1p +fuzzed, 1 compiled instance$"
   expect "^oracle-v-twice.m1p +fuzzed, 2 compiled instances$"
   expect "^oracle-v-drums.m1p +fuzzed, 1 compiled instance$"

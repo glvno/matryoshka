@@ -37,7 +37,7 @@ import { outputRange } from './ranges';
 import { picker } from './picker';
 import { selector } from './selector';
 import type { OriginUpdate } from './pattern-origin';
-import { ALLOC, allocatorOf, captureSeeds, deviceView, copiesOf, makeRoom, MAX_POLY, polyGroups, polyOfModule, setPoly, trackTargets } from './poly';
+import { ALLOC, allocatorOf, captureSeeds, deviceView, copiesOf, makeRoom, polyGroups, polyOfModule, setPoly, trackTargets } from './poly';
 import { makeVoices, voicesOffers, type VoicesResult } from './auto-voices';
 import { trackDrumRows } from './drum-rows';
 import { ROWS_NONE, rowSoloed, sameRows, soloRows, withRowMute } from './row-mutes';
@@ -977,7 +977,7 @@ export class Editor {
       return m ? moduleTitle(m, DEFS[m.type].label) : '';
     }).join(', ');
     const text = results.map((r) => {
-      if (r.kind === 'limit') return `${names(r.modules)} stay one voice: the FM-1 plays at most ${MAX_POLY} poly groups, and this patch has ${MAX_POLY}.`;
+      if (r.kind === 'limit') return `${names(r.modules)} stay one voice: the FM-1 plays at most ${DEVICE.poly} poly groups, and this patch has ${polyGroups(this.patch).length}.`;
       const voices = allocatorOf(p, r.asm)?.params.voices ?? 1;
       const left = r.left.map((l) => ` ${names([l.module])} stays out: ${l.why}.`).join('');
       return (r.kind === 'made'

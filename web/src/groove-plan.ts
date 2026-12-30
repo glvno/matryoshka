@@ -22,7 +22,7 @@ function assignments(count: number, units: number): number[][][] {
 
 const id = (group: number[]) => group.reduce((bits, i) => bits | (1 << i), 0);
 // Both feasibility and the best routing depend on the target firmware's patch capacity.
-const cacheKey = (choices: PartChoice[]) => `${DEVICE.bytes}:${DEVICE.arps}:${compactPorts}:${JSON.stringify(choices)}`;
+const cacheKey = (choices: PartChoice[]) => `${DEVICE.bytes}:${DEVICE.arps}:${DEVICE.poly}:${compactPorts}:${JSON.stringify(choices)}`;
 export const patchesFor = (plan: Plan, lineup: Lineup) => plan.groups.map(group => lineup.results[id(group)]);
 
 /** One worker per dialog. Keep boolean answers across edits, not hundreds of complete patches. */

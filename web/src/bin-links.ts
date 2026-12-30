@@ -7,9 +7,10 @@
 // back with new ids and rewrites its links to them (#1202 G8).
 import { DEFS } from './modules';
 import { packBytes } from './pack';
-import { PANEL_LABEL_KEYS, PANEL_LABEL_MAX, usesInstanceSeed } from './patch';
+import { MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, usesInstanceSeed } from './patch';
+import { LEGACY_POLY, MAX_POLY, MAX_POLY_VOICES } from './poly';
 import { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PACKED, PACKED_BIT, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, PRES_SEED, PRES_KEY, recordSize, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
-import { hasMultitrack, hasNotePools, type Info } from './protocol';
+import { hasMultitrack, hasNotePools, hasVoicePool, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS, UPDATE_FOR_VOICE_POOL, type Info } from './protocol';
 import { COUNT_ESC } from './track';
 import { readTables } from './scales';
 
@@ -107,15 +108,38 @@ export function needsNotePools<T>(modules: readonly T[], typeOf: (m: T) => strin
   return false;
 }
 
+/** Check both the projected groups before writing patterns and the raw records of an existing slot. */
+export function voiceError(info: Info | null, groups: number, parts: (i: number) => number): string | null {
+  if (groups > MAX_POLY) return `The FM-1 plays at most ${MAX_POLY} poly groups.`;
+  if (groups > LEGACY_POLY && !hasVoicePool(info)) return UPDATE_FOR_VOICE_POOL;
+  let total = 0;
+  for (let i = 0; i < groups; i++) {
+    const n = parts(i);
+    if (!n || n > MAX_PARTS) return `Each poly group needs between 1 and ${MAX_PARTS} voices.`;
+    total += n;
+  }
+  return total > MAX_POLY_VOICES ? `The FM-1 plays at most ${MAX_POLY_VOICES} voices across all poly groups.` : null;
+}
+
 /** A slot can be accepted for storage but fail to play. Check before restoring even its first pattern.
  *  Unreadable format 83 records still cannot be assumed to have unity levels on older firmware. */
-export function missingSlotFeature(p: Uint8Array, info: Info | null): 'multitrack' | 'notePools' | null {
+export function missingSlotFeature(p: Uint8Array, info: Info | null): string | null {
+  const compact = packed(p), groups = compact ? p[3] & ~PACKED_BIT : p[3];
+  if (groups) {
+    let at = 8;
+    const error = voiceError(info, groups, () => {
+      const n = p[at] & 15;
+      at += compact ? 9 + 5 * p[at + 8] : GROUP_REC;
+      return at <= p.length ? n : 0;
+    });
+    if (error) return error;
+  }
   const mixer = (p.length < 2 || p[1] >= FORMAT_CABLE16) && !hasMultitrack(info);
   const pools = (!info || !hasNotePools(info)) && p[2] > 2;
   if (!mixer && !pools) return null;
   const recs = records(p);
-  if (mixer && (!recs || needsMultitrack(p, recs))) return 'multitrack';
-  return pools && recs && needsNotePools(recs.at, at => typeOf(p, at)!) ? 'notePools' : null;
+  if (mixer && (!recs || needsMultitrack(p, recs))) return UPDATE_FOR_MULTITRACK;
+  return pools && recs && needsNotePools(recs.at, at => typeOf(p, at)!) ? UPDATE_FOR_NOTE_POOLS : null;
 }
 
 /** Even with every track at 100%, a slot can carry track keys or seeds. Only the first seven name bytes carry level bits. */

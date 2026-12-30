@@ -56,7 +56,7 @@ const STORE_OVER = 'matryoshka.bank-over';
  *  while to work out, and the Library rows ask again on every change) */
 const fitsKnown = new Map<string, boolean>();
 const fits = (p: Patch, allocation: BufferAllocation = 0, store: BudgetStore = 'assume'): boolean => {
-  const key = `${DEVICE.bytes}:${DEVICE.instances}:${DEVICE.arps}:${compactPorts}:${allocation}${store}${JSON.stringify(p)}`;
+  const key = `${DEVICE.bytes}:${DEVICE.instances}:${DEVICE.arps}:${DEVICE.poly}:${compactPorts}:${allocation}${store}${JSON.stringify(p)}`;
   let ok = fitsKnown.get(key);
   if (ok === undefined) {
     ok = deviceBudget(p, allocation, store).fits;

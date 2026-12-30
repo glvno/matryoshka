@@ -29,6 +29,15 @@ const voices = (p: Patch, n: number): void => { for (const m of p.modules) if (m
 for (const name of AOT_ASSEMBLIES) {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   kits[`${slug}-plain`] = aotPatch(name).patch;
+  {   // its fixed Scales folded into cables as in the factory patch, with other values, one of them no longer scaling
+    const { patch } = aotPatch(name, true);
+    const scales = patch.modules.filter((m) => m.foldScale && m.params.gain !== 1);
+    scales.forEach((m, i) => {
+      m.params.gain = i ? (m.params.gain as number) * 0.75 : 1;
+      m.params.offset = i ? (m.params.offset as number) + 0.25 : 0;
+    });
+    kits[`${slug}-folded`] = patch;
+  }
   {   // Main's performance controls, including all the ports each exposed input fans out to
     const { patch, asm } = aotPatch(name);
     controls(patch, asm);

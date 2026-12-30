@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- More room for instruments. Up to eleven groups can share 32 voices, with up to eight voices in each group. Some factory instruments use fewer module slots without losing controls or changing their sound. Saved patches keep their existing instruments.
+- If a track change won’t fit, the FM-1 tells you how many more module slots you need or which other limit you hit. Your track and its music stay as they were.
+- The editor matches factory instruments to the firmware on the FM-1, including when you return to 1.47.
+
 ## 1.47.0 — 2026-12-30
 
 ### Tracks on the FM-1

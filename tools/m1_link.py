@@ -467,6 +467,10 @@ def factory_install(link, img, log=lambda s: None):
     on a full bank outlasts the usual three asks (#1780)"""
     if len(img) < FACTORY_HDR or len(img) > FACTORY_SIZE or img[:4] != b"MFC1":
         sys.exit("not a factory region image (web/public/firmware/matryoshka-factory.bin)")
+    tier = factory_info(link).get("tier_version", 0)
+    version = int.from_bytes(img[6:8], "little")
+    if tier >= 36 and tier != version:
+        sys.exit(f"factory set {version} does not match this firmware's track instruments (set {tier}); nothing written")
     link.ack(frame(C_FACT_BEGIN), C_FACT_BEGIN, wait=3.0)
     sectors = (len(img) + 0xFFF) // 0x1000
     for s in range(sectors):

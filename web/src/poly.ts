@@ -46,7 +46,10 @@ import {
 } from './patch';
 
 /** the FM-1's poly assembly limit (POLY_MAX_GROUPS in defs.h): the budget meter counts against it, the editor does not stop at it */
-export const MAX_POLY = 4;
+export const MAX_POLY = 11;
+export const LEGACY_POLY = 4;
+/** Parts across all groups, not counting Main (POLY_MAX_VOICES). */
+export const MAX_POLY_VOICES = 32;
 /** the allocator module's type */
 export const ALLOC = 'alloc';
 /** a Voicing's inputs that move its settings by a cable (#681; priority: format 61); its Part has them too (deviceView) */

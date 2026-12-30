@@ -98,7 +98,7 @@ static void wide_ports(void)
         0, FM1_O_FOOT, 1, SELECT_I_P2, 1, SELECT_O_G8, 2, OUTPUT_I_L, 0, 0
     };
     int32_t l[ENG_BLOCK], r[ENG_BLOCK];
-    unsigned fixed = 3 * ENG_NODE_BYTES + 4 + 8 * (FM1_NPAR + SELECT_NPAR + OUTPUT_NPAR) + 2 * ENG_BUF_BYTES;
+    unsigned fixed = sizeof(grp_t) + 3 * ENG_NODE_BYTES + 4 + 8 * (FM1_NPAR + SELECT_NPAR + OUTPUT_NPAR) + 2 * ENG_BUF_BYTES;
     arena_size = fixed + 4 * ARENA_INST_BUDGET;
     assert(!eng_load(p, sizeof p));
     eng_render(l, r, ENG_BLOCK);

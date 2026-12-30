@@ -3,7 +3,7 @@
 /* Fixed-point patch engine: the C port of web/src/engine.ts and modules.ts. Integer only (the FM-1 has no FPU).
  * Signals and parameters are Q16.16 (1.0 = 65536); the sample rate is ENG_SR. One patch plays at a time. Polyphony is per
  * poly group (a poly assembly of the editor): up to POLY_MAX_GROUPS per patch, each running its modules once per part
- * (1..ENG_MAX_PARTS), as the reference. */
+ * (1..ENG_MAX_PARTS). The groups share POLY_MAX_VOICES parts; Main has its own. */
 #pragma once
 #include <stdint.h>
 #ifndef FM1_OPAQUE                  /* (a device build: hal/fm1_cc.h; the host builds and the editor's engine: the value as it is) */

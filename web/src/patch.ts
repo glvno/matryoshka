@@ -309,6 +309,8 @@ export const usesInstanceSeed = (type: string): boolean => type === 'osc' || typ
 export interface ModuleInst {
   /** Original engine position when a graph edit moved a seeded module. */
   seedIndex?: number;
+  /** Fixed internal Scale that can run on a device cable. Rechecked after edits. */
+  foldScale?: true;
   id: number;
   type: string;
   x: number;
@@ -435,6 +437,7 @@ export const moduleText = (s: unknown): string => String(s ?? '').replace(/[\u00
  * names, a DX7's voice (every value in the DX7's range), a Speak's phrases (as speak.ts reads them); other modules lose
  * those fields but their name (moduleText) */
 export function fixTrack(m: ModuleInst): void {
+  if (m.type !== 'scale' || m.foldScale !== true) delete m.foldScale;
   if (m.seedIndex !== undefined && (!usesInstanceSeed(m.type) || !Number.isInteger(m.seedIndex) || m.seedIndex < 0 || m.seedIndex >= 254))
     delete m.seedIndex;
   if (m.type === 'drummap' && Array.isArray(m.names)) {

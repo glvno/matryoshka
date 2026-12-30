@@ -11,8 +11,8 @@ import { FNV0, fnv, PAYLOAD_MAX, PAYLOAD_MOTION, storePlan, withLinks } from './
 import { deviceView } from './poly';
 import type { HostMsg } from './worklet';
 import { isEmulatorPort } from './input';
-import { hasMultitrack, paramNowValue, TRACK_LEVEL_PARAM, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS } from './protocol';
-import { missingSlotFeature, needsNotePools } from './bin-links';
+import { hasMultitrack, hasVoicePool, paramNowValue, TRACK_LEVEL_PARAM, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS } from './protocol';
+import { missingSlotFeature, needsNotePools, voiceError } from './bin-links';
 import { bluetoothOnly, isBluetoothPort } from './flasher/fm1ota.js';
 
 /** a module's index on the FM-1: its place in the patch's device form (poly.ts deviceView: editor-only modules such as
@@ -435,7 +435,7 @@ export class DeviceLink {
   private selected = false;
   private get packed(): boolean { return !this.info || (this.info.patchFormats?.max ?? 0) >= PACKED; }
   withCapacity<T>(read: () => T): T {
-    return withPatchCapacity(widePatches(this.info), read, this.packed, hasCompactPorts(this.info), hasNotePools(this.info));
+    return withPatchCapacity(widePatches(this.info), read, this.packed, hasCompactPorts(this.info), hasNotePools(this.info), !this.info || hasVoicePool(this.info));
   }
   /** asks the user which FM-1 to link when several answered and none is remembered (main.ts's chooser): the index chosen,
    *  or null for none. Without it Connect links none of them. `first`: the one to offer first */
@@ -529,7 +529,7 @@ export class DeviceLink {
     }
     this.identity = ids[pick] ?? await this.identify(0, 1);
     this.selected = true;
-    setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info));
+    setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info), hasVoicePool(this.info));
     if (this.hasPads) this.post(padsReadFrame());   // (the FM-1 does not send its map after HELLO: read it; a 'pads' event)
     return info;
   }
@@ -684,7 +684,7 @@ export class DeviceLink {
       if (entry && this.collecting) return this.collecting(entry);
       if (p?.cmd === CMD.info) {
         this.info = parseInfo(p);
-        if (this.selected && this.info) setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info));
+        if (this.selected && this.info) setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info), hasVoicePool(this.info));
       }
       if (p && this.waiter?.match(p)) {
         if (p.cmd === CMD.ack && p.payload[0] === CMD.commit && p.payload[2] === 0) this.origins.resume();
@@ -854,6 +854,8 @@ export class DeviceLink {
     if ((this.info?.patchFormats?.max ?? 0) < FORMAT_MOTION && usesMotion(patch)) throw new Error(UPDATE_TO_SYNC);
     const projected = this.withCapacity(() => layout(patch, undefined, 0, this.budgetStore));
     this.checkCapacity(projected.need, projected.p.cables.length, projected.v);
+    const error = voiceError(this.info, projected.groups.length, i => projected.groups[i].cfg.parts);
+    if (error) throw new PatchRefused(error);
     if (!hasNotePools(this.info) && needsNotePools(projected.p.modules, m => m.type)) throw new PatchRefused(UPDATE_FOR_NOTE_POOLS);
     const plan = storePlan(patch, await this.readPatterns(), name, projected.one);
     const links = { ...plan.links };
@@ -931,8 +933,8 @@ export class DeviceLink {
   private async sendChunks(bin: Uint8Array): Promise<void> {
     this.checkCapacity(bin.length, bin[4] | bin[5] << 8, bin[1]);
     const missing = missingSlotFeature(bin, this.info);
-    if (missing === 'multitrack') throw new MultitrackRefused();
-    if (missing === 'notePools') throw new PatchRefused(UPDATE_FOR_NOTE_POOLS);
+    if (missing === UPDATE_FOR_MULTITRACK) throw new MultitrackRefused();
+    if (missing) throw new PatchRefused(missing);
     const flags = bin[6] | bin[7] << 8;
     if ((flags & FLAG_RACK) && bin[1] >= FORMAT_RACK && (!this.info?.patchFormats || this.info.patchFormats.max < FORMAT_RACK))
       throw new Error('This patch has FX drawers or effects. Update the FM-1 firmware before sending it.');

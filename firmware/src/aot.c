@@ -3,7 +3,9 @@
  *
  * web/scripts/gen-aot.ts (run by npm run export-defs) writes aot_gen.h: for each compiled factory assembly a template
  * (its members' types and groups, its cables, the ports the patch may cable from outside) and one routine per segment
- * (a run of members of one group: once, or once per part). At load, aot_bind finds each device whose structure fingerprint
+ * (a run of members of one group: once, or once per part). A factory patch whose fixed Scales are folded into its cables
+ * keeps the assembly's fingerprint but has fewer members: it has its own template, whose scaled cables take their gain and
+ * offset from the patch (aot_scl). At load, aot_bind finds each device whose structure fingerprint
  * (the device extras, format 34) is a template's, checks that the loaded modules are the template's module for module and
  * cable for cable, and that running its members together gives the same result as the interpreter (every cable keeps its
  * direction in the processing order, no other module runs between them that is cabled to them). Anything else runs on the
@@ -33,8 +35,10 @@ typedef struct { const esig_t *b; int32_t u; } asig_t;   /* a signal: a buffer, 
 #define AOT_MAXSH 32u         /* signals a segment hands to the later ones */
 #define AOT_MAXS 48u          /* signals of one segment */
 #define AOT_MAXCV 12u         /* members with a parameter input cabled (their means kept from part to part) */
+#define AOT_MAXSC 5u          /* cables that may be scaled (a folded Scale's) */
 
-typedef struct { uint8_t from, fp, to, tp, fwd; } aot_cab_t;   /* member indices; fwd: from runs before to */
+typedef struct { uint8_t from, fp, to, tp, fwd, sc; } aot_cab_t;   /* member indices; fwd: from runs before to; sc: 0, or
+                                                                    * 1 + its place in aot_x_t.sc: it may be scaled */
 struct aot_x;
 typedef void (*aot_seg_fn)(struct aot_x *x, uint32_t v, uint32_t n);
 typedef struct {
@@ -53,6 +57,7 @@ typedef struct aot_x {
     uint8_t node[AOT_MAXM];          /* member -> module index */
     asig_t sh[AOT_MAXSH];
     uint8_t on;                      /* this block: compiled (else the interpreter renders its members) */
+    uint16_t sc[AOT_MAXSC];          /* per cable that may be scaled: 1 + its place in E.scab, 0 when this patch's is not */
 } aot_x_t;
 
 typedef struct {                     /* one lane's context while a segment renders one part */
@@ -204,10 +209,8 @@ static asig_t aot_sum(const asig_t *x, uint32_t k, esig_t *dst, uint32_t n)
 
 static inline asig_t ag_const(const inst_t *it) { return AU(EF(it, 0)); }   /* m_const (and a Macro) */
 
-static asig_t ag_scale(inst_t *it, asig_t in, uint32_t n)                   /* m_scale */
+static asig_t aot_gain(asig_t in, int32_t g, int32_t o, esig_t *out, uint32_t n)   /* in times g plus o, a buffer into out */
 {
-    esig_t *out = it->out[0];
-    int32_t g = EF(it, SCALE_P_GAIN), o = EF(it, SCALE_P_OFFSET);
     uint32_t i;
     if (!g)
         return AU(o);
@@ -222,6 +225,20 @@ static asig_t ag_scale(inst_t *it, asig_t in, uint32_t n)                   /* m
         for (i = 0; i < n; i++)
             out[i] = mul16(in.b[i], g) + o;
     return AB(out);
+}
+static asig_t ag_scale(inst_t *it, asig_t in, uint32_t n)                   /* m_scale */
+{
+    return aot_gain(in, EF(it, SCALE_P_GAIN), EF(it, SCALE_P_OFFSET), it->out[0], n);
+}
+/* what cable k of aot_x_t.sc carries of s (sum_weighted of its one source); dst: the input's summing buffer, which only an
+ * input with a scaled cable has */
+static asig_t aot_scl(aot_cx_t *c, asig_t s, uint32_t k, esig_t *dst)
+{
+    const int32_t *t;
+    if (!c->x->sc[k])
+        return s;
+    t = &E.scab[3u * (c->x->sc[k] - 1u)];
+    return aot_gain(s, t[1], t[2], dst, c->n);
 }
 
 static asig_t ag_vca(inst_t *it, asig_t in, asig_t cv, uint32_t n)         /* m_vca */
@@ -555,8 +572,18 @@ static int aot_buffer_guard(const uint8_t *p, uint32_t len)
 #else
 #define AOT_WHY(k) 0
 #endif
-/* do the loaded modules mem[0..t->n) play template t exactly? */
-static int aot_fits(const aot_tpl_t *t, const uint8_t *mem, uint8_t *loc, uint8_t *pos)
+/* 1 + the place in E.scab of cable c's gain and offset, 0 when it is not scaled (cab_scale) */
+static uint32_t aot_scab(uint32_t c)
+{
+    uint32_t i;
+    for (i = 0; i < E.nscab; i++)
+        if ((uint32_t)E.scab[3u * i] == c)
+            return i + 1u;
+    return 0;
+}
+
+/* do the loaded modules mem[0..t->n) play template t exactly? sc: its scaled cables (aot_x_t.sc) */
+static int aot_fits(const aot_tpl_t *t, const uint8_t *mem, uint8_t *loc, uint8_t *pos, uint16_t *sc)
 {
     uint32_t i, c, q, first = 255u, last = 0;
     uint8_t g[8] = {0}, seen[ENG_MAX_CABLES / 8u + 1u] = {0};
@@ -590,25 +617,27 @@ static int aot_fits(const aot_tpl_t *t, const uint8_t *mem, uint8_t *loc, uint8_
                 if (g[q] == E.node[i].grp)
                     return AOT_WHY(6);
     for (c = 0; c < E.ncab; c++) {
-        uint32_t f = loc[E.from_m[c]], to = loc[E.to_m[c]], k;
+        uint32_t f = loc[E.from_m[c]], to = loc[E.to_m[c]], k, scaled;
         if (f == 0xFFu && to == 0xFFu)
             continue;
         if ((f == 0xFFu && ST_NODE(&E.node[E.from_m[c]])) || (to == 0xFFu && ST_NODE(&E.node[E.to_m[c]])))
             return AOT_WHY(12);                              /* (a stereo module outside: its sides, #1141) */
-        {
-            int32_t sg, so;
-            if (E.nscab && cab_scale(c, &sg, &so))
-                return AOT_WHY(13);                          /* (a scaled cable: the routines add their cables as they are, #1475) */
-        }
+        scaled = aot_scab(c);
         if (f != 0xFFu && to != 0xFFu) {                     /* one of the template's, in the template's direction */
             for (k = 0; k < t->ncab; k++)
                 if (t->cab[k].from == f && t->cab[k].fp == E.from_p[c] && t->cab[k].to == to && t->cab[k].tp == E.to_p[c] && !(seen[k >> 3] >> (k & 7u) & 1u))
                     break;
             if (k == t->ncab || (pos[E.from_m[c]] < pos[E.to_m[c]]) != t->cab[k].fwd)
                 return AOT_WHY(7);
+            if (t->cab[k].sc)
+                sc[t->cab[k].sc - 1u] = (uint16_t)scaled;
+            else if (scaled)
+                return AOT_WHY(13);                          /* (the routines add their other cables as they are, #1475) */
             seen[k >> 3] |= (uint8_t)(1u << (k & 7u));
             continue;
         }
+        if (scaled)
+            return AOT_WHY(13);
         {                                                    /* across the edge: only at a port the template exposes */
             const uint8_t *x = f != 0xFFu ? t->xout : t->xin;
             uint32_t m = f != 0xFFu ? f : to, pt = f != 0xFFu ? E.from_p[c] : E.to_p[c];
@@ -662,7 +691,7 @@ static void aot_bind(const uint8_t *p, uint32_t len, uint32_t lines)
         if (t)
             for (i = 0; i < nm; i++)
                 mem[i] = run ? (uint8_t)(p[from] + i) : p[from + i];
-        if (t && aot_fits(t, mem, loc, pos)) {
+        if (t && aot_fits(t, mem, loc, pos, aot_x[aot_nx].sc)) {
             aot_x_t *x = &aot_x[aot_nx];
             uint32_t lo = 255u;
             x->t = t;

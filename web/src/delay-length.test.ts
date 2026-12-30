@@ -143,7 +143,7 @@ describe('the FM-1\'s memory (the lines: D-375; one arena, #649)', () => {
   it('budgets the specified arena and line sizes', () => {
     expect(delayBytes(700) + 8 * LINES.string + LINES.grain).toBe(OLD_POOL);
     expect(LINE_LOW).toBe(0);
-    expect(ARENA).toBe(OLD_POOL + 255 * 512 + 129 * 264 + 1536 * 4 + 64 * NODE_BYTES + TABLE_BYTES_128 + 1916 + 1104);
+    expect(ARENA).toBe(OLD_POOL + 255 * 512 + 129 * 264 + 1536 * 4 + 64 * NODE_BYTES + TABLE_BYTES_128 + 1916 + 1104 + 3520);
     expect(TABLE_BYTES_128).toBe(256);
     expect(LINES).toEqual({ string: 2208, grain: 88428, reverb: 16660, chorus: 1856, limit: 256, dx7: 1328, speak: 260 });
     expect(delayBytes(700)).toBe(61888);
@@ -204,7 +204,7 @@ describe('the FM-1\'s memory (the lines: D-375; one arena, #649)', () => {
     expect(b.lines.fits).toBe(true);
     expect(b.fits).toBe(true);
     expect(b.lines.lines).toBe(delayBytes(500) + delayBytes(300) + delayBytes(900) + 2 * LINES.reverb + 2 * LINES.chorus);
-    expect(b.lines.used).toBe(b.lines.lines + b.lines.copiesBytes + b.lines.buffersBytes + b.lines.paramsBytes + b.lines.nodesBytes + b.lines.tablesBytes);
+    expect(b.lines.used).toBe(b.lines.lines + b.lines.copiesBytes + b.lines.buffersBytes + b.lines.paramsBytes + b.lines.nodesBytes + b.lines.tablesBytes + b.lines.groupBytes);
     expect(b.lines.nodesBytes).toBe(three.modules.length * NODE_BYTES);
     expect(b.lines.tablesBytes).toBe((three.modules.length + 1 + 3) & ~3);   // (a byte per module and per Output module)
     expect(b.items.find((i) => i.key === 'memory')).toMatchObject({ label: 'memory', max: ARENA + LINE_LOW });

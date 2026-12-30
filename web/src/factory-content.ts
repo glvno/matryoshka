@@ -35,6 +35,9 @@ export function pickSet(sets: readonly FactorySet[], info: FactoryInfo): Factory
   let best: FactorySet | null = null, hasHelp = false;
   for (const s of sets) {
     if (s.layout !== info.reads || s.format > info.plays) continue;
+    // Track assignment checks the exact factory graph. Two builds can share
+    // a controls sheet and patch reader but expect different instruments.
+    if (info.tierVersion >= 36 && s.version !== info.tierVersion) continue;
     const matches = sig !== undefined && !!s.help?.includes(sig);
     if (hasHelp && !matches) continue;
     if (!best || matches !== hasHelp || s.version > best.version || (s.version === best.version && s.format > best.format)) {
@@ -80,6 +83,8 @@ export function factoryOffer(info: FactoryInfo, set: FactorySet | null): Factory
   if (info.state === 0) return install('This FM-1 has no factory sounds yet: only its built-in patches play. Install the factory instruments and presets.');
   if (info.state === 2) return install(`This FM-1's factory sounds are for ${olderSet(info) ? 'an older' : 'a newer'} firmware: install the set for the firmware it runs.`);
   if (info.state === 3) return install("This FM-1's factory sounds are damaged: install them again.");
+  if (info.tierVersion >= 36 && info.version > set.version)
+    return install('These factory sounds are for newer firmware. Install the matching set to assign instruments to tracks.');
   if (parseInt(set.set, 16) !== info.set && set.version >= info.version)
     return { text: set.version > info.version ? `Newer factory sounds (${info.version} → ${set.version})` : `A newer build of the factory sounds (version ${set.version})`, action: 'Update', set };
   if (helpMissing(info, set))

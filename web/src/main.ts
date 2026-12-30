@@ -136,7 +136,7 @@ import { WT_BUILTIN, WT_TABLE_BYTES } from './wt-custom';
 import { SCALE_ADAPT, SCALES_1_36 } from './scales';
 import { UploadGate } from './upload-gate';
 import { drawerPickPlan, presetLivePlan } from './preset-live';
-import { ALLOC, deviceView } from './poly';
+import { ALLOC, deviceView, LEGACY_POLY } from './poly';
 import { AboutCard } from './about';
 import { whatsNew } from './whats-new';
 import { demoPatch } from './demo';
@@ -1398,23 +1398,23 @@ const editor = new Editor($('canvas'), firstPatch, {
     if (fromDevice) uploadGate.changedThere();
     // Main's tempo while the tempo is global: the patch's own (an undo, A/B) is only saved; the engines, the FM-1 and the
     // FM-1 tab play the global tempo, which tempo.listen sends
-    if (isGlobalTempo(editor.patch.modules.find((m) => m.id === id)?.type, name)) return queueSave(editor.patch);
+    const mod = editor.patch.modules.find((m) => m.id === id);
+    if (isGlobalTempo(mod?.type, name)) return queueSave(editor.patch);
     host.send({ t: 'param', id, name, value });
     envs.changed();
     if (name === 'len') editor.refreshSteps(id);   // (a Steps module's grid follows its length)
     queueSave(editor.patch);
-    if (editor.patch.modules.find((m) => m.id === id)?.type === ALLOC) {
-      // a Voice allocator's setting changes the poly groups: the FM-1 takes the whole patch again
+    // Allocators change voice groups. A folded Scale changes cable values, or becomes a module again.
+    // Neither edit can be sent by parameter index to the previously loaded graph.
+    if (mod?.type === ALLOC || mod?.foldScale) {
       showBudget();
       if (live() && !fromDevice) queueUpload();   // (from the FM-1: it changed its group itself)
       queueEmu();
       return;
     }
-    // a parameter set when the patch loads (ParamDef.fixed: a Delay's length, the size of its line) changes the effect
     // a parameter set when the patch loads (ParamDef.fixed: a Delay's length, the size of its line), or a Stereo utility's
     // delay that needs another size of line (patchbin.ts stutilBytes, D-1269), changes the effect memory: the budget again,
     // and the FM-1 takes the whole patch again (it sizes the lines as it loads)
-    const mod = editor.patch.modules.find((m) => m.id === id);
     const pd = DEFS[mod?.type ?? '']?.params.find((q) => q.name === name);
     if (fromDevice && pd?.since !== undefined) uploadGate.raised(pd.since);   // (set there, it raised its copy, D-1041)
     let resized = false;
@@ -2069,6 +2069,7 @@ function showBudget(): void {
       lb.fits ? 'The FM-1\'s memory for a patch: its modules, their copies (one per voice in a poly assembly), signal buffers, parameter values, and the lines of the Delays, reverbs, choruses, strings, combs and the Granular. A Delay takes its length; ping-pong: half per side' : linesAdvice(editor.patch, undefined, device.bufferAllocation));
     const parts: { name: string; bytes: number; hint: string; id?: number }[] = [
       { name: `Modules ×${lb.nodes}`, bytes: lb.nodesBytes, hint: 'Each module\'s settings and connections' },
+      { name: 'Voice groups', bytes: lb.groupBytes, hint: 'Main and each poly group keep their own notes and voice settings' },
       { name: `Module copies ×${lb.pool.instances}`, bytes: lb.copiesBytes, hint: 'One per module, one per voice in a poly assembly' },
       { name: `Signal buffers ×${lb.pool.physicalBuffers ?? lb.pool.buffers}`, bytes: lb.buffersBytes, hint: lb.pool.physicalBuffers !== undefined ? 'Storage is reused after the last reader. Feedback and values read outside rendering keep their own storage.' : 'One per connected output (per voice), one per input that sums cables' },
       { name: `Parameter values ×${lb.pool.params}`, bytes: lb.paramsBytes, hint: 'Each module\'s values (twice with a morph B side), and each copy\'s' },
@@ -2090,7 +2091,7 @@ function showBudget(): void {
     })];
   };
   const twoSlots = b.items.some(i => i.key === 'bytes' && i.used > PATCH_HALF);
-  const expanded = twoSlots || b.items.some(i => i.key === 'cables' && i.used > LEGACY_CABLES);
+  const expanded = twoSlots || b.items.some(i => (i.key === 'cables' && i.used > LEGACY_CABLES) || (i.key === 'poly' && i.used > LEGACY_POLY));
   list.replaceChildren(
     head('Memory'),
     ...(expanded && b.fits ? [head(twoSlots ? 'Needs new firmware · two bank slots' : 'Needs new firmware · one bank slot')] : []),

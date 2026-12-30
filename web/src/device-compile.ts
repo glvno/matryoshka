@@ -24,6 +24,7 @@
 //     if they start alike: they do when a patch loads (a voice added later by a live edit starts fresh, then plays the
 //     hoisted module's one copy like the others).
 import { FLAW_TARGETS, type Cable, type ModuleInst, type Patch } from './patch';
+import { projectScales, scaleFolds } from './scale-projection';
 
 /** the compile pass can be switched off (the tests render both ways) */
 export const DEVICE_COMPILE = { on: true };
@@ -161,5 +162,10 @@ export function compileDevice<G extends CompileGroup>(p: Patch, groups: G[], sho
     for (const id of h) modules.delete(id);
     return { ...g, modules };
   });
+  if (q.modules.some(m => m.foldScale)) {
+    const folded = scaleFolds(q, out, seen(), m => !!m.foldScale);
+    for (const g of out) for (const id of folded) g.modules.delete(id);
+    return { patch: projectScales(q, folded), groups: out };
+  }
   return { patch: q, groups: out };
 }

@@ -2,11 +2,11 @@
   "sets": [
     {
       "file": "matryoshka-factory.bin",
-      "version": 36,
-      "set": "7af091",
+      "version": 37,
+      "set": "5ecced",
       "layout": 7,
-      "format": 82,
-      "bytes": 73252,
+      "format": 83,
+      "bytes": 72968,
       "help": [
         "29d42277"
       ],
@@ -14,11 +14,11 @@
     },
     {
       "file": "matryoshka-factory-legacy.bin",
-      "version": 36,
-      "set": "7af091",
+      "version": 37,
+      "set": "5ecced",
       "layout": 7,
-      "format": 82,
-      "bytes": 72949,
+      "format": 83,
+      "bytes": 72665,
       "help": [
         "90f97705"
       ],
@@ -26,11 +26,11 @@
     },
     {
       "file": "matryoshka-factory-modern146.bin",
-      "version": 36,
-      "set": "7af091",
+      "version": 37,
+      "set": "5ecced",
       "layout": 7,
-      "format": 82,
-      "bytes": 73282,
+      "format": 83,
+      "bytes": 72998,
       "help": [
         "de749ff1"
       ],
@@ -132,6 +132,42 @@
       "bytes": 72613,
       "help": [
         "cf6e2c6d"
+      ],
+      "radio": 3
+    },
+    {
+      "file": "factory/matryoshka-factory-v36-7af091.bin",
+      "version": 36,
+      "set": "7af091",
+      "layout": 7,
+      "format": 82,
+      "bytes": 73252,
+      "help": [
+        "29d42277"
+      ],
+      "radio": 3
+    },
+    {
+      "file": "factory/matryoshka-factory-v36-legacy-7af091.bin",
+      "version": 36,
+      "set": "7af091",
+      "layout": 7,
+      "format": 82,
+      "bytes": 72949,
+      "help": [
+        "90f97705"
+      ],
+      "radio": 3
+    },
+    {
+      "file": "factory/matryoshka-factory-v36-modern146-7af091.bin",
+      "version": 36,
+      "set": "7af091",
+      "layout": 7,
+      "format": 82,
+      "bytes": 73282,
+      "help": [
+        "de749ff1"
       ],
       "radio": 3
     }
