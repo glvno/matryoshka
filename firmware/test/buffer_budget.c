@@ -30,10 +30,12 @@ int main(int argc, char **argv)
     uint32_t lines = 0;
     for (uint32_t m = 0; m < E.nmod; m++)
         lines += line_bytes(E.node[m].type, E.node[m].par) * E.node[m].ninst;
-    uint32_t tables = eng_wt ? WT_BYTES : 0u;   /* (the Wavetable's tables after the lines, D-190; the compiled state after them) */
+    uint32_t tables = eng_wt ? WT_BYTES : 0u;
+    uint32_t sine = sin_full ? 1025u * sizeof(*sin_full) : 0u;
     uint32_t scratch = aot_m ? (uint32_t)sizeof(aot_mem_t) : 0;
     uint32_t offset = aot_m ? (uint32_t)((uint8_t *)aot_m - ((uint8_t *)eng_arena + ar_lo)) : 0;
-    uint32_t alignment = (8u - ((ar_lo + lines + tables) & 7u)) & 7u;
+    uint32_t alignment = (8u - ((ar_lo + lines + tables + sine) & 7u)) & 7u;
+    printf(",\"sineCacheBytes\":%u", sine);
     printf(",\"compiledInstances\":%u,\"lineArenaBytes\":%u,\"wtTablesBytes\":%u,\"compiledScratchBytes\":%u,\"compiledScratchOffset\":%u,\"compiledAlignmentBytes\":%u",
            aot_nx, lines, tables, scratch, offset, alignment);
 #endif

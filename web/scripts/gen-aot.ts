@@ -9,12 +9,15 @@
 // The template comes from the assembly in a plain patch, as the CPU checks build it (cpu-checks.ts): its device form
 // (deviceView: dead modules gone, hoisted modules run once), its members in the device extras' order (patchbin.ts
 // extrasRecord), its cables, and the ports the assembly exposes (only there may a patch cable it from outside).
+// The factory patch folds fixed Scales into its cables (compactFactory), so an assembly it folds has a second template.
 import { FACTORY } from '../src/assemblies';
-import { allModules, insertAssembly, type AssemblyInst } from '../src/assembly';
+import { allModules, assembliesOf, deviceModules, insertAssembly, type AssemblyInst } from '../src/assembly';
+import { compactFactory } from '../src/factory-instrument';
 import { DEFS } from '../src/modules';
-import { connect, newPatch, type Patch } from '../src/patch';
+import { cableScaled, connect, newPatch, type Patch } from '../src/patch';
 import { TYPE_ORDER } from '../src/patchbin';
 import { deviceView } from '../src/poly';
+import { FM1_PRESETS } from '../src/presets';
 import { structureOf } from '../src/structure';
 
 /** the factory assemblies the firmware runs compiled */
@@ -27,8 +30,27 @@ const FLAWED = new Set(['filter', 'ladder', 'adsr', 'env', 'env8', 'vca']);
 
 const up = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');
 
-/** the assembly in a patch of its own, heard and played (cpu-checks.ts) */
-export function aotPatch(name: string): { patch: Patch; asm: AssemblyInst } {
+/** the assembly's members that the FM-1 loads */
+const loaded = (p: Patch, a: AssemblyInst): number => {
+  const kept = new Set(deviceView(p, true).patch.modules.map((m) => m.id));
+  return deviceModules(p, a).filter((id) => kept.has(id)).length;
+};
+
+/** mark the Scales the factory patch of that name folds into its cables */
+function foldAsFactory(patch: Patch, asm: AssemblyInst): void {
+  const factory = compactFactory(FM1_PRESETS[asm.name]());
+  const card = assembliesOf(factory).find((a) => a.name === asm.name)!;
+  const members = deviceModules(factory, card);
+  const folds = new Set(factory.modules.filter((m) => m.foldScale).map((m) => m.id));
+  deviceModules(patch, asm).forEach((id, i) => {
+    if (folds.has(members[i])) patch.modules.find((m) => m.id === id)!.foldScale = true;
+  });
+  if (loaded(patch, asm) !== loaded(factory, card)) throw new Error(`gen-aot: ${asm.name} folds other Scales alone than in its factory patch`);
+}
+
+/** the assembly in a patch of its own, heard and played (cpu-checks.ts); folded: its fixed Scales in its cables, as the
+ *  factory patch has them */
+export function aotPatch(name: string, folded = false): { patch: Patch; asm: AssemblyInst } {
   const def = FACTORY.find((d) => d.name === name);
   if (!def) throw new Error(`gen-aot: no factory assembly ${name}`);
   const patch = newPatch(DEFS, def.name);
@@ -40,17 +62,18 @@ export function aotPatch(name: string): { patch: Patch; asm: AssemblyInst } {
     const from = i.port === 'keys' ? 'keys' : (['pitch', 'gate', 'vel'] as const).find((k) => i.port === k || i.label === k);
     if (from) connect(patch, DEFS, { module: main, port: from }, { module: i.module, port: i.port });
   }
+  if (folded) foldAsFactory(patch, a);
   return { patch, asm: a };
 }
 
-interface Cab { f: number; fp: number; t: number; tp: number; fwd: boolean }
+interface Cab { f: number; fp: number; t: number; tp: number; fwd: boolean; sc: number }   // sc: 0, or 1 + its place in aot_x_t.sc
 interface Mem { dev: number; type: string; grp: number; glue: boolean; seg: number }
 type Mode = 'none' | 'sigs' | 'generic';
 interface Sig { m: number; p: number; seg: number; local: number; shared: number; atEnd: boolean; needBuf: boolean; laterBuf: boolean }
 
 /** the template and routines of one assembly (k: its index in AOT_TPL) */
-export function aotAssembly(name: string, k: number): { c: string; members: number; segments: number; structure: number } {
-  const { patch, asm } = aotPatch(name);
+export function aotAssembly(name: string, k: number, folded = false): { c: string; members: number; segments: number; structure: number } {
+  const { patch, asm } = aotPatch(name, folded);
   const view = deviceView(patch, true);
   const dev = view.patch;
   const index = new Map(dev.modules.map((m, i) => [m.id, i]));
@@ -59,7 +82,7 @@ export function aotAssembly(name: string, k: number): { c: string; members: numb
   const outIdx = (type: string, port: string): number => DEFS[type].outputs.findIndex((p) => p.name === port);
   const cab = dev.cables.map((c) => {
     const f = index.get(c.from.module)!, t = index.get(c.to.module)!;
-    return { f, fp: outIdx(dev.modules[f].type, c.from.port), t, tp: inIdx(dev.modules[t].type, c.to.port) };
+    return { f, fp: outIdx(dev.modules[f].type, c.from.port), t, tp: inIdx(dev.modules[t].type, c.to.port), scaled: cableScaled(c) };
   });
   // engine.c visit: the processing order
   const st = new Array(dev.modules.length).fill(0), order: number[] = [];
@@ -84,7 +107,9 @@ export function aotAssembly(name: string, k: number): { c: string; members: numb
   });
   const N = mem.length;
   if (N > 96) throw new Error(`gen-aot: ${name} has ${N} members (aot.c AOT_MAXM 96)`);
-  const cabs: Cab[] = cab.filter((c) => local.has(c.f) && local.has(c.t)).map((c) => ({ f: local.get(c.f)!, fp: c.fp, t: local.get(c.t)!, tp: c.tp, fwd: pos.get(c.f)! < pos.get(c.t)! }));
+  let scaled = 0;
+  const cabs: Cab[] = cab.filter((c) => local.has(c.f) && local.has(c.t)).map((c) => ({ f: local.get(c.f)!, fp: c.fp, t: local.get(c.t)!, tp: c.tp, fwd: pos.get(c.f)! < pos.get(c.t)!, sc: c.scaled ? ++scaled : 0 }));
+  if (scaled > 5) throw new Error(`gen-aot: ${name}: ${scaled} scaled cables (aot.c AOT_MAXSC 5)`);
   const xin: [number, number][] = [], xout: [number, number][] = [];
   for (const i of asm.inputs) for (const t of [i, ...(i.also ?? [])]) {
     const d = index.get(t.module);
@@ -120,6 +145,8 @@ export function aotAssembly(name: string, k: number): { c: string; members: numb
 
   // inputs: how each is read
   const into = (m: number, p: number): Cab[] => cabs.filter((c) => c.t === m && c.tp === p);
+  for (const c of cabs) if (c.sc && (into(c.t, c.tp).length > 1 || exposedIn(c.t, c.tp) || (mem[c.f].grp && mem[c.f].grp !== mem[c.t].grp)))
+    throw new Error(`gen-aot: ${name}: a scaled cable into a sum (aot.c aot_scl takes one source)`);
   const modeOf = (m: number, p: number): Mode => {
     const src = into(m, p);
     if (exposedIn(m, p) || src.some((c) => mem[c.f].grp !== 0 && mem[c.f].grp !== mem[m].grp)) return 'generic';
@@ -179,7 +206,10 @@ export function aotAssembly(name: string, k: number): { c: string; members: numb
     const mode = modeOf(m, p);
     if (mode === 'none') return 'AU(0)';
     if (mode === 'generic') return `(${[...genericPrep(m, p, mem[m].seg), `aot_gsum(${it(m)}, ${p}, c->n)`].join(', ')})`;
-    const src = into(m, p).map((c) => srcExpr(c.f, c.fp, mem[m].seg, c.fwd));
+    const src = into(m, p).map((c) => {
+      const s = srcExpr(c.f, c.fp, mem[m].seg, c.fwd);
+      return c.sc ? `aot_scl(c, ${s}, ${c.sc - 1}, (esig_t *)${it(m)}->in[${p}])` : s;
+    });
     if (src.length === 1) return src[0];
     if (src.length === 2) return `aot_add(${src[0]}, ${src[1]}, (esig_t *)${it(m)}->in[${p}], c->n)`;
     return `aot_sum((const asig_t[]){${src.join(', ')}}, ${src.length}u, (esig_t *)${it(m)}->in[${p}], c->n)`;
@@ -214,7 +244,7 @@ export function aotAssembly(name: string, k: number): { c: string; members: numb
     return ['{', '    asig_t s[MAX_IN];', ...pre.map((x) => '    ' + x), `    aot_prep_in(c, ${m}, ${fl(m)}, 0x${mask.toString(16)}u, s);`, '}'];
   };
 
-  w(`/* ${name}: ${N} members, ${cabs.length} cables, ${segs.length} segments (${segs.map((s) => `${s.grp ? 'per part' : 'once'} ${s.members.length}`).join(', ')}); signals ${segLocal.join(' + ')}, ${shared} handed on, ${cvSlot.size} members with parameter inputs */`);
+  w(`/* ${name}${folded ? ', its fixed Scales folded as in the factory patch' : ''}: ${N} members, ${cabs.length} cables, ${segs.length} segments (${segs.map((s) => `${s.grp ? 'per part' : 'once'} ${s.members.length}`).join(', ')}); signals ${segLocal.join(' + ')}, ${shared} handed on, ${cvSlot.size} members with parameter inputs */`);
   const all = [...sigs.values()].filter((s) => mem[s.m].glue);
   for (const s of all) w(`static asig_t ${getter(s)}(aot_cx_t *c);`);
   // the getters
@@ -277,7 +307,7 @@ export function aotAssembly(name: string, k: number): { c: string; members: numb
         if (mask) body.push('asig_t s[MAX_IN];');
         body.push(...pre, `aot_blk(c, ${m}, ${fl(m)}, 0x${mask.toString(16)}u, ${mask ? 's' : '0'});`);
       } else if (type === 'select') {
-        const { pre, mask } = gather(m, [1, 2, 3, 4, 5, 6, 7, 8].map((j) => inIdx(type, `in${j}`)));
+        const { pre, mask } = gather(m, ['pos', ...[1, 2, 3, 4, 5, 6, 7, 8].map((j) => `in${j}`)].map((port) => inIdx(type, port)));
         body.push(...prep(m));
         body.push(`if ((c->k[${m}] = (int8_t)ag_select_k(${it(m)}, ${inExpr(m, inIdx(type, 'pos'))})) < 0) {   /* it fades: m_select on its inputs */`);
         if (mask) body.push('    asig_t s[MAX_IN];');
@@ -310,7 +340,7 @@ export function aotAssembly(name: string, k: number): { c: string; members: numb
   // the template
   w(`static const uint8_t ${P}_type[${N}] = {${mem.map((m) => `T_${up(m.type)}`).join(', ')}};`);
   w(`static const uint8_t ${P}_grp[${N}] = {${mem.map((m) => m.grp).join(', ')}};`);
-  w(`static const aot_cab_t ${P}_cab[${cabs.length}] = {${cabs.map((c) => `{${c.f}, ${c.fp}, ${c.t}, ${c.tp}, ${c.fwd ? 1 : 0}}`).join(', ')}};`);
+  w(`static const aot_cab_t ${P}_cab[${cabs.length}] = {${cabs.map((c) => `{${c.f}, ${c.fp}, ${c.t}, ${c.tp}, ${c.fwd ? 1 : 0}, ${c.sc}}`).join(', ')}};`);
   w(`static const uint8_t ${P}_xin[] = {${[...xin.flat(), 0xff].join(', ')}};`);
   w(`static const uint8_t ${P}_xout[] = {${[...xout.flat(), 0xff].join(', ')}};`);
   w(`static const uint8_t ${P}_seg_grp[${segs.length}] = {${segs.map((s) => s.grp).join(', ')}};`);
@@ -328,7 +358,9 @@ export function aotHeader(): string {
     '/* Generated by web/scripts/gen-aot.ts (npm run export-defs) from the factory assemblies. Do not edit. Included by aot.c. */',
     '',
   ];
-  const parts = AOT_ASSEMBLIES.map((n, k) => aotAssembly(n, k));
+  // aot_bind tells the two forms of an assembly apart by their members
+  const parts = AOT_ASSEMBLIES.flatMap((n) => [{ n, folded: false }, { n, folded: true }]).map(({ n, folded }, k) => aotAssembly(n, k, folded));
+  if (new Set(parts.map((p) => `${p.structure}.${p.members}`)).size !== parts.length) throw new Error('gen-aot: two templates alike');
   for (const p of parts) out.push(p.c, '');
   out.push(`#define AOT_NTPL ${parts.length}u`);
   out.push(`static const aot_tpl_t *const AOT_TPL[${Math.max(1, parts.length)}] = {${parts.map((_, k) => `&aot${k}`).join(', ') || '0'}};`);
