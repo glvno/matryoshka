@@ -10,6 +10,7 @@ import { crc32 } from './released-factory';
 
 const image = new Uint8Array(readFileSync(new URL('../../firmware/src/font_area.bin', import.meta.url)));
 const bundled = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font.bin', import.meta.url)));
+const previous = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font-1.46.1.bin', import.meta.url)));
 const FA_ID = Number.parseInt(/#define FA_ID 0x([0-9A-F]+)u/.exec(readFileSync(new URL('../../firmware/src/font_bc.h', import.meta.url), 'utf8'))![1], 16);
 
 /** an FM-1's font area over the link: erase, program (bits only clear), the header checked at the commit; `need` the id
@@ -100,8 +101,9 @@ describe('what the editor offers on connect', () => {
 });
 
 describe('the install over the link', () => {
-  it.each([['current', image], ['bundled', bundled]] as const)('%s font commits every sector; run again it skips what is there', async (_, image) => {
-    const fm1 = fakeFm1(crc32(image.subarray(16)), image[5]);
+  it.each([['current', image, 6], ['bundled', bundled, 6], ['1.46.1', previous, 10]] as const)('%s font commits every sector; run again it skips what is there', async (_, image, sectors) => {
+    expect(image[5]).toBe(sectors);
+    const fm1 = fakeFm1(crc32(image.subarray(16)), sectors);
     fm1.flash.fill(0);   // old app data: even a sector of 0xff in the font needs erasing
     const steps: number[] = [];
     await installFont(fm1.ask, image, (done) => steps.push(done));

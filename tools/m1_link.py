@@ -531,14 +531,14 @@ def font_install(link, img=None, log=lambda s: None):
     """the image into the font area, in the factory region's order: BEGIN (the header goes), each sector whose SUM differs
     written a page at a time, then COMMIT (the firmware takes only its own font and checks the image's CRC-32 before it
     programs the magic). Run again after a cut: the matching sectors are skipped"""
-    from fm1_install import EXTENDED_FONT_BIN, FONT_BIN, font_image_id
+    from fm1_install import CLASSIC_FONT_BIN, EXTENDED_FONT_BIN, FONT_BIN, font_image_id
     info = font_info(link)
     if not info:
         sys.exit("the FM-1 did not report a screen font to install")
     if info["blocked"]:
         sys.exit(FONT_BLOCKED)
     if img is None:
-        for path in (FONT_BIN, EXTENDED_FONT_BIN):
+        for path in (FONT_BIN, CLASSIC_FONT_BIN, EXTENDED_FONT_BIN):
             try:
                 with open(path, "rb") as f:
                     img = f.read()

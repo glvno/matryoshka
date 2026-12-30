@@ -37,15 +37,19 @@ describe('bundled stock firmware', () => {
 });
 
 describe('bundled Matryoshka firmware (#161)', () => {
-  it('matryoshka.json names the package and matching screen font it sits next to', async () => {
-    const raw = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka.fwsc', import.meta.url)));
-    const json = JSON.parse(readFileSync(new URL('../public/firmware/matryoshka.json', import.meta.url), 'utf8'));
+  it.each([['modern', 'matryoshka'], ['legacy', 'matryoshka-legacy'], ['modern146', 'matryoshka-modern146']])('%s sidecar names its package and matching screen font', async (layout, stem) => {
+    const raw = new Uint8Array(readFileSync(new URL(`../public/firmware/${stem}.fwsc`, import.meta.url)));
+    const json = JSON.parse(readFileSync(new URL(`../public/firmware/${stem}.json`, import.meta.url), 'utf8'));
+    expect(json.layout).toBe(layout);
     expect(productOf(raw)).toBe(json.product);
     expect(isMatryoshkaProduct(json.product)).toBe(true);   // FM-1_7MMmmpp, or FM-1_7XY before 1.8 (#216)
     expect(json.size).toBe(raw.length);
     expect(json.sha256).toBe(createHash('sha256').update(raw).digest('hex'));
     const font = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font.bin', import.meta.url)));
-    await expect(checkPackageFiles(raw, json, font)).resolves.toMatchObject({ product: json.product, expanded: font[5] === 6 });
+    expect(font[5]).toBe(6);
+    const checked = await checkPackageFiles(raw, json, font);
+    expect(checked).toMatchObject({ product: json.product, expanded: true });
+    expect(checked.fontImage).toBe(font);
     await expect(checkPackageFiles(raw, { ...json, sha256: '0'.repeat(64) }, font)).rejects.toThrow(/checksum/);
     await expect(checkPackageFiles(raw, json, null)).rejects.toThrow(/screen font/);
     await expect(checkPackageFiles(raw, { ...json, layout: 'modern146', factory: 'matryoshka-factory.bin' }, font)).rejects.toThrow(/factory sounds/);
@@ -55,30 +59,55 @@ describe('bundled Matryoshka firmware (#161)', () => {
 });
 
 describe('the expanded app area', () => {
-  it('requires the exact sidecar and six-sector screen font before installing a longer package', async () => {
-    // Use the real packer with small SDK inputs as in tools/build_test.py. The loader headers carry the new marker.
+  const font = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font.bin', import.meta.url)));
+  const old = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font-1.46.1.bin', import.meta.url)));
+  const oldId = new DataView(old.buffer).getUint32(12, true);
+
+  it('accepts the ten-sector font on downgrade but never pairs the shorter app with the bundled font', async () => {
+    // Build a pre-expansion image. The current packer only wraps expanded images, so write the old UFW directory here.
     const raw = new Uint8Array(execFileSync('python3', ['-B', '-c', `
-import sys
+import struct, sys
 sys.path.insert(0, '../tools')
 import fm1pkg_make as pkg
 pkg.sdk_file = lambda name: bytes(32)
+pkg.FLASH_SIZE, pkg.APP_SLOT = 0x93000, 0x8dfbc
+flash = pkg.flash_image(bytes(pkg.APP_SLOT), pkg.KEY)
 body = bytearray(448)
-body[8:30] = b'FELUCCA-LOADER-1:97000'
+body[8:24] = b'FELUCCA-LOADER-1'
 inner = pkg.entry(pkg.crc16(body), 8192, 0x01C0A800, 0, 0, 0, 'usb_hid_ota.bin') + body
 ota = pkg.entry(pkg.crc16(inner), 32, len(inner), 0x41, 0, 0, 'usb_hid_ota.bin') + inner
-sys.stdout.buffer.write(pkg.ufw(pkg.flash_image(bytes(pkg.APP_SLOT), pkg.KEY), ota, 'FM-1_7000000'))
+directory = bytearray()
+for typ, name, off, data in [(0, b'flash.bin', 0x400, flash), (100, b'ota.bin', 0x400 + len(flash), ota)]:
+    entry = bytearray(0x50)
+    struct.pack_into('<H2xH2xII', entry, 0, typ, pkg.crc16(data), off, len(data))
+    entry[0x40:0x40+len(name)] = name
+    pkg.enc(entry, 0, len(entry))
+    directory += entry
+hdr = bytearray(0x40)
+struct.pack_into('<HIH', hdr, 2, pkg.crc16(directory), off + len(ota), 2)
+struct.pack_into('<H', hdr, 0, pkg.crc16(hdr[2:]))
+pkg.enc(hdr, 0, len(hdr))
+logical = (hdr + directory).ljust(0x400, bytes([255]))
+for i, ch in enumerate(b'FM-1_7014601'.ljust(20, bytes(1))):
+    sys.stdout.buffer.write(logical[i*47:(i+1)*47] + bytes([ch+i+1 if ch else 0x7d]))
+sys.stdout.buffer.write(logical[20*47:] + flash + ota)
 `]));
-    const font = new Uint8Array(readFileSync(new URL('../../firmware/src/font_area.bin', import.meta.url)));
-    const side = { product: 'FM-1_7000000', sha256: createHash('sha256').update(raw).digest('hex'), size: raw.length, font: new DataView(font.buffer).getUint32(12, true) };
+    const side = { product: 'FM-1_7014601', sha256: createHash('sha256').update(raw).digest('hex'), size: raw.length, font: oldId };
+    expect(old[5]).toBe(10);
+    const checked = await checkPackageFiles(raw, side, old);
+    expect(checked.expanded).toBe(false);
+    expect(checked.fontImage).toBe(old);
+    await expect(checkPackageFiles(raw, undefined, font)).resolves.toMatchObject({ expanded: false, fontImage: null });
+    await expect(checkPackageFiles(raw, { ...side, font: new DataView(font.buffer).getUint32(12, true) }, font)).rejects.toThrow(/screen font/);
+  });
+
+  it('requires the exact sidecar and six-sector screen font before installing a longer package', async () => {
+    const raw = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka.fwsc', import.meta.url)));
+    const side = JSON.parse(readFileSync(new URL('../public/firmware/matryoshka.json', import.meta.url), 'utf8'));
     await expect(checkPackageFiles(raw, side, font)).resolves.toMatchObject({ product: side.product, expanded: true });
     await expect(checkPackageFiles(raw, undefined, font)).rejects.toThrow(/\.json/);
     await expect(checkPackageFiles(raw, { ...side, font: side.font ^ 1 }, font)).rejects.toThrow(/screen font/);
-    const old = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka-font.bin', import.meta.url)));
-    if (old[5] === 10) {
-      await expect(checkPackageFiles(raw, { ...side, font: new DataView(old.buffer).getUint32(12, true) }, old)).rejects.toThrow(/screen font/);
-      const downgrade = new Uint8Array(readFileSync(new URL('../public/firmware/matryoshka.fwsc', import.meta.url)));
-      await expect(checkPackageFiles(downgrade, undefined, font)).resolves.toMatchObject({ expanded: false, fontImage: null });
-    }
+    await expect(checkPackageFiles(raw, { ...side, font: oldId }, old)).rejects.toThrow(/screen font/);
     // Even a CRC-correct package must not put a false update record where older loaders scan on downgrade.
     const pkg = new Package(raw);
     const record = pkg.flash.subarray(0x96f00, 0x96f00 + 80);

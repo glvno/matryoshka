@@ -62,7 +62,7 @@ class FontInstall(unittest.TestCase):
     def setUp(self):
         import fm1_install
         self.images = []
-        for path in (fm1_install.FONT_BIN, fm1_install.EXTENDED_FONT_BIN):
+        for path in (fm1_install.CLASSIC_FONT_BIN, fm1_install.FONT_BIN):
             with open(path, "rb") as f:
                 self.images.append(f.read())
         self.commands = []
@@ -82,6 +82,13 @@ class FontInstall(unittest.TestCase):
             self.commands.clear()
             m1_link.font_install(self)
             self.assertEqual(self.commands, [("ack", 1), *(("sum", s) for s in range(count)), ("ack", 4)])
+
+    def test_no_matching_local_font_never_erases_the_header(self):
+        self.img = bytearray(self.images[1])
+        self.img[12] ^= 1
+        with self.assertRaisesRegex(SystemExit, "no local screen font matches"):
+            m1_link.font_install(self)
+        self.assertFalse(self.commands)
 
     def test_mismatch_or_damaged_font_never_erases_the_header(self):
         self.img = self.images[1]
