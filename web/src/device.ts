@@ -6,12 +6,13 @@ import { FEATURE_PATTERN_ORIGINS, PatternOrigins, type OriginUpdate } from './pa
 import { DEFS } from './modules';
 import { safeValue, type Patch, type Range } from './patch';
 import { patternName, READ_ONLY_ID, type SongEntry, type StepNote } from './track';
-import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_CABLE16, LEGACY_CABLES, PACKED, setPatchCapacity, withPatchCapacity, FORMAT_MOTION, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, usesMotion, VERSION, type BudgetStore, type LinkStore } from './patchbin';
+import { DEVICE, deviceSection, encodePatch, FLAG_LINKS, FLAG_PATTERN_ORIGINS, FLAG_RACK, FORMAT_1_27, FORMAT_CABLE16, LEGACY_CABLES, PACKED, setPatchCapacity, withPatchCapacity, FORMAT_MOTION, FORMAT_RACK, layout, mapRecord, patternOneSpills, toQ16, usesMotion, usesMultitrack, VERSION, type BudgetStore, type LinkStore } from './patchbin';
 import { FNV0, fnv, PAYLOAD_MAX, PAYLOAD_MOTION, storePlan, withLinks } from './pattern-store';
 import { deviceView } from './poly';
 import type { HostMsg } from './worklet';
 import { isEmulatorPort } from './input';
-import { paramNowValue, TRACK_LEVEL_PARAM } from './protocol';
+import { hasMultitrack, paramNowValue, TRACK_LEVEL_PARAM, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS } from './protocol';
+import { missingSlotFeature, needsNotePools } from './bin-links';
 import { bluetoothOnly, isBluetoothPort } from './flasher/fm1ota.js';
 
 /** a module's index on the FM-1: its place in the patch's device form (poly.ts deviceView: editor-only modules such as
@@ -34,7 +35,7 @@ import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFr
 import { FEATURE26_PRESET_SMOOTH, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
 import type { DrawerPickPlan } from './preset-live';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
-import { STATUS_BANK_FULL, STATUS_SWITCH_WAITS, SWITCH_WAITS, hasCompactPorts, widePatches } from './protocol';
+import { STATUS_BANK_FULL, STATUS_SWITCH_WAITS, SWITCH_WAITS, hasCompactPorts, hasNotePools, widePatches } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
 import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_MAC_OLD, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
@@ -146,6 +147,13 @@ export const storeFullText = (name: string, inline: readonly number[]): string =
 /** a patch the FM-1 cannot take as it is (a send refused before anything of it was written to a slot): a bank send goes on
  *  with the next patch */
 export class PatchRefused extends Error {}
+export class MultitrackRefused extends PatchRefused {
+  constructor() { super(UPDATE_FOR_MULTITRACK); }
+}
+/** Check before writing even the first linked pattern. With no peer the editor can still encode its own patch. */
+function checkMultitrack(info: Info | null, patch: Patch): void {
+  if (info && !hasMultitrack(info) && usesMultitrack(patch)) throw new MultitrackRefused();
+}
 /** The remedy for an incompatible peer: a writer below the readable range needs a newer editor. */
 export const syncUpdateNotice = (info: Info | null): { message: string; label: string; target: 'editor' | 'firmware' } =>
   info?.patchFormats && syncFormat(info) < info.patchFormats.min
@@ -427,7 +435,7 @@ export class DeviceLink {
   private selected = false;
   private get packed(): boolean { return !this.info || (this.info.patchFormats?.max ?? 0) >= PACKED; }
   withCapacity<T>(read: () => T): T {
-    return withPatchCapacity(widePatches(this.info), read, this.packed, hasCompactPorts(this.info));
+    return withPatchCapacity(widePatches(this.info), read, this.packed, hasCompactPorts(this.info), hasNotePools(this.info));
   }
   /** asks the user which FM-1 to link when several answered and none is remembered (main.ts's chooser): the index chosen,
    *  or null for none. Without it Connect links none of them. `first`: the one to offer first */
@@ -521,7 +529,7 @@ export class DeviceLink {
     }
     this.identity = ids[pick] ?? await this.identify(0, 1);
     this.selected = true;
-    setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info));
+    setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info));
     if (this.hasPads) this.post(padsReadFrame());   // (the FM-1 does not send its map after HELLO: read it; a 'pads' event)
     return info;
   }
@@ -631,6 +639,7 @@ export class DeviceLink {
       if (an) return this.onEvent({ kind: 'arms', words: an });
       if (p?.cmd === CMD.paramNow && p.payload.length >= 6) {
         const [module, param, a, b, c, d] = p.payload;
+        if (param === TRACK_LEVEL_PARAM && !hasMultitrack(this.info)) return;
         return this.onEvent({ kind: 'param', module, param, value: paramNowValue(param, a | b << 8 | c << 16 | d << 24) });
       }
       const mn = p?.cmd === MAP_CMD.mapNow ? parseMapNow(p.payload) : null;
@@ -675,7 +684,7 @@ export class DeviceLink {
       if (entry && this.collecting) return this.collecting(entry);
       if (p?.cmd === CMD.info) {
         this.info = parseInfo(p);
-        if (this.selected && this.info) setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info));
+        if (this.selected && this.info) setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info));
       }
       if (p && this.waiter?.match(p)) {
         if (p.cmd === CMD.ack && p.payload[0] === CMD.commit && p.payload[2] === 0) this.origins.resume();
@@ -798,6 +807,7 @@ export class DeviceLink {
     const run = async (): Promise<Sent> => {
       if (!this.info) await this.hello();   // (its USB went and came back: what it plays is not known until it is asked again)
       // Recheck inside the serial queue: the device may have changed after a caller encoded it.
+      checkMultitrack(this.info, submitted);
       if (!takesTrackCards(this.info, submitted)) throw new Error(UPDATE_FOR_TRACK_CARD);
       const sent = this.patternsStored ? await this.storeFirst(submitted, submitted.name) : null;
       const store = this.linkStore;
@@ -818,6 +828,7 @@ export class DeviceLink {
    *  after an upload of it (upload-gate.ts). To an FM-1 that stores every pattern, a pattern no entry holds yet is written
    *  inside it, so the binary differs from the one its upload sends. Throws as encodePatch */
   encodeFor(patch: Patch): Uint8Array {
+    checkMultitrack(this.info, patch);
     return this.withCapacity(() => this.encodeForTarget(patch));
   }
 
@@ -843,6 +854,7 @@ export class DeviceLink {
     if ((this.info?.patchFormats?.max ?? 0) < FORMAT_MOTION && usesMotion(patch)) throw new Error(UPDATE_TO_SYNC);
     const projected = this.withCapacity(() => layout(patch, undefined, 0, this.budgetStore));
     this.checkCapacity(projected.need, projected.p.cables.length, projected.v);
+    if (!hasNotePools(this.info) && needsNotePools(projected.p.modules, m => m.type)) throw new PatchRefused(UPDATE_FOR_NOTE_POOLS);
     const plan = storePlan(patch, await this.readPatterns(), name, projected.one);
     const links = { ...plan.links };
     const inline: number[] = [];
@@ -918,6 +930,9 @@ export class DeviceLink {
 
   private async sendChunks(bin: Uint8Array): Promise<void> {
     this.checkCapacity(bin.length, bin[4] | bin[5] << 8, bin[1]);
+    const missing = missingSlotFeature(bin, this.info);
+    if (missing === 'multitrack') throw new MultitrackRefused();
+    if (missing === 'notePools') throw new PatchRefused(UPDATE_FOR_NOTE_POOLS);
     const flags = bin[6] | bin[7] << 8;
     if ((flags & FLAG_RACK) && bin[1] >= FORMAT_RACK && (!this.info?.patchFormats || this.info.patchFormats.max < FORMAT_RACK))
       throw new Error('This patch has FX drawers or effects. Update the FM-1 firmware before sending it.');
@@ -938,6 +953,7 @@ export class DeviceLink {
     const submitted = structuredClone(patch);
     return this.serial(async () => {
       if (!this.info) await this.hello();   // (as in upload)
+      checkMultitrack(this.info, submitted);
       if (!takesTrackCards(this.info, submitted)) throw new Error(UPDATE_FOR_TRACK_CARD);
       const sent = this.patternsStored ? await this.storeFirst(submitted, name) : null;
       if (!sent && !holdsFactoryLinks(submitted, this.linkStore)) throw new Error(UPDATE_TO_SYNC);
@@ -1213,8 +1229,10 @@ export class DeviceLink {
     });
   }
 
-  store(): Promise<void> {
+  store(patch: Patch): Promise<void> {
     return this.serial(async () => {
+      // A fader can move while the preceding upload is in flight. Never store the old, louder mix in its place.
+      checkMultitrack(this.info, patch);
       await this.ackFor(storeFrame(), CMD.store, undefined, FLASH_TIMEOUT);
     });
   }
@@ -1264,7 +1282,10 @@ export class DeviceLink {
     if (this.holds) return;
     const q = [...this.paramQueue.values()];
     this.paramQueue.clear();
-    for (const [m, p, v] of q) this.out?.send(paramFrame(m, p, v));
+    for (const [m, p, v] of q) {
+      if (p === TRACK_LEVEL_PARAM && !hasMultitrack(this.info)) continue;
+      this.out?.send(paramFrame(m, p, v));
+    }
   }
 
   /** A live parameter change; the latest value per parameter is sent every 25 ms (after a multi-chunk transfer, at its end). */
@@ -1279,7 +1300,7 @@ export class DeviceLink {
 
   /** The FM-1 tab reports the Steps index in the device form already. */
   trackLevel(index: number, percent: number): void {
-    if (this.connected && (this.info?.patchFormats?.max ?? 0) >= FORMAT_CABLE16)
+    if (this.connected && hasMultitrack(this.info))
       this.queueParam(index, TRACK_LEVEL_PARAM, percent);
   }
 

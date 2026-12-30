@@ -10,6 +10,7 @@ import { partControl, partName, stockPart } from './groove-pair';
 import { SENDS_HEAD, taps, type Tap } from './groove-sends';
 import { keyReach } from './key-routing';
 import { cableScaled, removeModule, sameEnd, SIDE_KEYS, trackLabel, type Cable, type ModuleInst, type Patch } from './patch';
+import { captureSeeds } from './poly';
 import { fixLocks, type Pattern } from './track';
 
 type Track = { track: number; card: number; name: string; canonical?: string; drums?: boolean; refusal?: string };
@@ -220,5 +221,6 @@ export function swapInstrument(p: Patch, track: number, name: string, restore?: 
       for (const { from, gain } of sources) patch.cables.push({ from: { ...from }, to: { module, port }, ...(gain === 1 ? {} : { gain }) });
     }
   }
+  captureSeeds(p)(patch, incoming.modules);
   return parked === undefined ? { patch } : { patch, parked };
 }

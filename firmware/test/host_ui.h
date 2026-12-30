@@ -284,6 +284,7 @@ static int m1_default_pattern(uint32_t mod, uint32_t pattern, const uint32_t *wo
     return 1;
 #endif
 } /* preview SAVE uses the editor's mirrored notes; real device persistence is covered through proto.c */
+static int host_steps_sync(void);
 #include "../src/pages_ui.c"
 #include "../src/sandbox_ui.c"
 static const uint8_t *pages_src(uint32_t *len) { *len = pv_len; return pv_bin; }
@@ -298,11 +299,21 @@ static uint32_t host_drw_switches, host_drw_told, host_drw_told_dev, host_drw_to
 static uint8_t *drw_buf(uint32_t *cap) { *cap = sizeof host_drw_buf; return host_drw_buf; }
 static void drw_switch(uint32_t len)
 {
+    /* The hardware reloads the same patch without bumping pages_gen.
+     * Match its survivor mask and never commit an unplayable candidate. */
+    eng_mset_t arms = eng_arm_mask_get(), mapped = mset_none();
+    for (unsigned i = 0; i < (unsigned)eng_nmodules(); i++)
+        if (drw_mm[i] != 255 && mset_has(arms, i)) mset_put(&mapped, drw_mm[i]);
+    if (eng_load(host_drw_buf, len)) {
+        eng_load(pv_bin, pv_len);
+        eng_arm_mask(arms);
+        ui_msg(MSG_DRAWER_KEPT, 1500);
+        return;
+    }
     memcpy(pv_bin, host_drw_buf, len);
     pv_len = len;
     host_drw_switches++;
-    if (!eng_load(pv_bin, pv_len))
-        pv_gen++;
+    eng_arm_mask(mapped);
     drw_commit();
 }
 static void m1_drawer_now(uint32_t dev, uint32_t key, const char *name)

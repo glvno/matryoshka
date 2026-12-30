@@ -281,7 +281,11 @@ static int mt_rack(mt_out_t *o, const mt_plan_t *q)
                     if (i) continue;
                 } else {
                     if (owner >= DRW_DEVS) return -1;
-                    owner = in->dm[owner];
+                    if (!i && q->owner == owner + 1u) owner = q->replacement - 1u;
+                    else {
+                        owner = in->dm[owner];
+                        if (i && q->replacement == owner + 1u && !n) continue;
+                    }
                     if (owner == 255) {
                         if (pos[a + n] != pos[a]) return -1;
                         continue;

@@ -90,10 +90,57 @@ static void compare(const char *name, unsigned pitch)
         assert(!silent[0][i] && !silent[1][i]);
 }
 
+/* Two Attenuverters carry sound into a shared Mixer 4. A third controls
+ * the other track's VCA on the right, and must not follow the fader. */
+static void utilities(void)
+{
+    static const uint8_t types[] = {
+        T_STEPS, T_STEPS, T_OSC, T_OSC, T_SCALE, T_SCALE, T_MIXER, T_SCALE, T_VCA, T_OUTPUT
+    };
+    static const uint8_t cables[][4] = {
+        {0, STEPS_O_PITCH, 2, OSC_I_PITCH}, {1, STEPS_O_PITCH, 3, OSC_I_PITCH},
+        {2, OSC_O_OUT, 4, SCALE_I_IN}, {3, OSC_O_OUT, 5, SCALE_I_IN},
+        {5, SCALE_O_OUT, 6, MIXER_I_IN2}, {6, MIXER_O_OUT, 9, OUTPUT_I_L},
+        {0, STEPS_O_VEL, 7, SCALE_I_IN}, {7, SCALE_O_OUT, 8, VCA_I_CV},
+        {3, OSC_O_OUT, 8, VCA_I_IN}, {8, VCA_O_OUT, 9, OUTPUT_I_R},
+        {4, SCALE_O_OUT, 6, MIXER_I_IN1}
+    };
+    memset(pv_bin, 0, sizeof pv_bin);
+    pv_bin[0] = 0xA1;
+    pv_bin[1] = ENG_CABLE16;
+    pv_bin[2] = sizeof types;
+    pv_bin[4] = sizeof cables / sizeof cables[0];
+    pv_len = eng_records_at(pv_bin, sizeof pv_bin);
+    for (unsigned m = 0; m < sizeof types; m++) {
+        pv_bin[pv_len] = types[m];
+        if (DEFS[types[m]].cvbase >= 0) pv_bin[pv_len + 1] = ENG_REC_TEMPLATE;
+        pv_len += eng_rec_size(pv_bin, pv_len);
+    }
+    memcpy(pv_bin + pv_len, cables, sizeof cables);
+    pv_len += sizeof cables + eng_side_width(pv_bin);
+    static audio_t full, muted, unplugged;
+    play(full, 100, 100, 64);
+    play(muted, 0, 100, 64);
+    pv_bin[4]--;
+    pv_len -= sizeof cables[0];
+    memset(pv_bin + pv_len - eng_side_width(pv_bin), 0, eng_side_width(pv_bin));
+    play(unplugged, 100, 100, 64);
+    int audible = 0, other = 0, control = 0;
+    for (unsigned i = 4 * ENG_BLOCK; i < FRAMES; i++) {
+        assert(muted[0][i] == unplugged[0][i]);
+        assert(muted[1][i] == full[1][i]);
+        audible |= full[0][i] != muted[0][i];
+        other |= muted[0][i] != 0;
+        control |= muted[1][i] != 0;
+    }
+    assert(audible && other && control);
+}
+
 int main(void)
 {
     fc_scan();
     eng_limiter(0);
+    utilities();
     compare("SILVER BOX", 64);
     compare("VERONA DRUM 1", 53);  /* first map, kick */
     return 0;

@@ -828,6 +828,32 @@ static int seq_solo_active(void)
     }
     return seq_solo >= 0 || seq_solo_row >= 0;
 }
+#ifdef MT_CONTROLS
+/* Only for a rebuild of the same patch. The saved mute mask is indexed
+ * by track ordinal; the drum latch alone carries a physical module index. */
+static int seq_solo_capture(void)
+{
+    if (seq_solo_active() && seq_solo_row >= 0)
+        for (int i = 0; i < eng_steps_count(); i++)
+            if (eng_steps_module(i) == seq_row_mod) return i;
+    return -1;
+}
+static void seq_solo_restore(int row, int removed)
+{
+    seq_solo_gen = eng_generation();
+    if (removed >= 0 && seq_solo >= 0) {
+        unsigned low = (1u << removed) - 1u;
+        seq_solo_was = (seq_solo_was & low) | ((seq_solo_was >> 1) & ~low);
+        if (seq_solo == removed) {
+            for (int i = 0; i < eng_steps_count(); i++)
+                eng_steps_mute(eng_steps_module(i), (seq_solo_was >> i) & 1u);
+            seq_solo = -1;
+        } else if (seq_solo > removed) seq_solo--;
+    }
+    if (row < 0 || row == removed) seq_solo_row = -1;
+    else seq_row_mod = eng_steps_module(row - (removed >= 0 && removed < row));
+}
+#endif
 static int seq_row_soloed(int row)
 {
     return seq_solo_row >= 0 && seq_solo_row == row && seq_row_mod == seq_module();

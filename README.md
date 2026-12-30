@@ -52,7 +52,7 @@ An effect can still sit on the canvas, cabled by hand, like any card. The chain 
 
 An instrument's presets hold its drawer: the effects, their settings, their order and which are on ([D-1210](docs/ledger/patches-and-presets.md#D-1210)). Older presets of the instrument alone are tagged "no FX" and leave the drawer as it is. Older patches with a master FX bus turn into a drawer when you open them, and sound the same ([D-1036](docs/ledger/patch-format.md#D-1036)).
 
-On the FM-1, each effect in a drawer is a device of its own, right after its instrument. **FX** shows the first effect of the instrument on screen, else of the armed one, else of the Output drawer; with none, the bar says `NO FX IN THE RACK`. On an effect's page, **SEL** turns that effect on and off, and while it is off the page's header says so: `DRIVE OFF`, dimmed. A patch button set to Toggle turns a drawer or one effect on and off. See [D-946](docs/ledger/device-ui.md#D-946), [D-947](docs/ledger/device-ui.md#D-947), [D-213](docs/ledger/device-ui.md#D-213) and [D-1453](docs/ledger/device-ui.md#D-1453) (Decided).
+On the FM-1, each effect in a drawer is a device of its own, right after its instrument. **FX** shows the first effect of the instrument on screen, else of the armed one, else of the Output drawer. If both drawers are empty, MODERN can open the instrument’s factory effects, switched off. Turn off Live first. Without available effects, the bar says `NO FX IN THE RACK`. On an effect's page, **SEL** turns that effect on and off, and while it is off the page's header says so: `DRIVE OFF`, dimmed. A patch button set to Toggle turns a drawer or one effect on and off. See [D-946](docs/ledger/device-ui.md#D-946), [D-947](docs/ledger/device-ui.md#D-947), [D-213](docs/ledger/device-ui.md#D-213) and [D-1453](docs/ledger/device-ui.md#D-1453) (Decided).
 
 In the melodic factory patches, **LFO** turns Harmony on or off. Harmony, **ARP** and the effects in the drawer start off. Sallen 20’s **SWITCH** and Canvas’s **PULSER** are on **EDIT**. Saved patches keep their own button mappings. The factory effects use a standard 500 ms Delay and single-stage Drive without oversampling; you can edit the underlying modules beyond them. See [D-888](docs/ledger/patches-and-presets.md#D-888).
 
@@ -488,7 +488,7 @@ Right-click the empty canvas and choose **Add comment** (or "Add comment" in Com
 
 ## Arpeggiator in the editor
 
-- The arpeggiator is an **Arpeggiator** module between Main's `keys` and the Voicing. The ARP button in the Main dock offers **+ Add arpeggiator**, which puts one there as one undo step and makes ARP its Toggle. A patch may hold several; the FM-1 takes 2. See [D-574](docs/ledger/editor.md#D-574) and [D-415](docs/ledger/modules.md#D-415).
+- The arpeggiator is an **Arpeggiator** module between Main's `keys` and the Voicing. The ARP button in the Main dock offers **+ Add arpeggiator**, which puts one there as one undo step and makes ARP its Toggle. A patch may hold several; the FM-1 takes up to 16 if they fit, or two on firmware without shared note storage ([D-1722](docs/ledger/patch-format.md#D-1722)). See [D-574](docs/ledger/editor.md#D-574) and [D-415](docs/ledger/modules.md#D-415).
 
 ## Macro ranges
 

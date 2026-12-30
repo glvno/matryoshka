@@ -22,6 +22,10 @@ import { MAX_POLY } from '../src/poly';
 import { FM1_PRESETS } from '../src/presets';
 import { FALLBACK_NAME, fallbackPatch } from '../src/fallback';
 import { factoryPresets, factoryRackPresets } from '../src/factory-presets';
+import { drawerPresetInfo } from '../src/fx-preset-format';
+import { factoryEffectMask } from '../src/factory-instrument';
+import { assemblyById, rackOf } from '../src/assembly';
+import { structureAndRows } from '../src/structure';
 import { readmeWithControls } from './controls-h';
 import { controlsForImage } from './export-controls';
 import { CPU, planCosts } from '../src/cpu';
@@ -248,11 +252,12 @@ w(`#define MAX_PAR ${maxOf((t) => DEFS[t].params.length)}`);
 w();
 w('typedef struct {');
 w('    uint8_t nin, nout, npar;');
-w('    uint8_t fixed_inputs;    /* inputs with independently switchable parameter links */');
 w('    int8_t cvbase;          /* index of the p1 input (p2 follows), -1: the module has no parameter inputs */');
 w('    int8_t thru;            /* the input a bypassed module passes to all of its outputs, -1: they are silent */');
 w('    uint8_t ndata;          /* bytes the record carries after the parameters and pins (a Steps module: name + pattern) */');
-w('    uint8_t stretch;        /* 1: a parameter reaches past its max (ParamDef.top, DEF_TOP) */');
+w('    uint16_t fixed_inputs : 6; /* inputs with independently switchable parameter links */');
+w('    uint16_t stretch : 1;      /* 1: a parameter reaches past its max (ParamDef.top, DEF_TOP) */');
+w('    uint16_t audio_inputs : 9; /* bit i: input i carries audio, including from a utility output */');
 w('    const uint8_t *pkind;   /* per parameter its kind, the place of its range, default, knob click, step, log and unit in the');
 w('                             * PAR_KINDS (def_pmin .. def_punit), or 0: no parameters */');
 w('    const uint8_t *pchoice; /* per parameter its choice list (0: not a choice; CH_NOTE .. CH_RATIO: one ui.c choice_put');
@@ -476,7 +481,10 @@ for (const t of TYPE_ORDER) {
   const has = d.params.length > 0;
   const n = up(t);
   const hasChoice = d.params.some((p) => p.choices);
-  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${d.inputs.reduce((mask, port, i) => mask | (d.params.some((pd) => pd.input === port.name) ? 1 << i : 0), 0)}, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${d.params.some((p) => p.top !== undefined) ? 1 : 0}, ${has ? `DEF_PARAMS + ${paramAt.get(t)}` : '0'}, ${hasChoice ? `${n}_CH` : '0'}},   /* ${t} */`);
+  const fixed = d.inputs.reduce((mask, port, i) => mask + (d.params.some((pd) => pd.input === port.name) ? 2 ** i : 0), 0);
+  const audio = d.inputs.reduce((mask, port, i) => mask + (port.kind === 'audio' ? 2 ** i : 0), 0);
+  if (fixed >= 2 ** 6 || audio >= 2 ** 9) throw new Error(`${t}: input mask exceeds def_t`);
+  w(`    {${n}_NIN, ${n}_NOUT, ${n}_NPAR, ${n}_CVBASE, ${(() => { const t = thruInput(d); return t ? d.inputs.findIndex((p) => p.name === t) : -1; })()}, ${n}_NDATA, ${fixed}, ${d.params.some((p) => p.top !== undefined) ? 1 : 0}, ${audio}, ${has ? `DEF_PARAMS + ${paramAt.get(t)}` : '0'}, ${hasChoice ? `${n}_CH` : '0'}},   /* ${t} */`);
 }
 w('};');
 // what one copy of each type costs a block, in 64 cycles: what the two-core plan balances (engine.c sched_build, #802; cpu.ts
@@ -530,6 +538,9 @@ const binaries = presetNames.map((name, slot) => {
   const patch = FM1_PRESETS[name]();
   const single = patch.modules.filter(m => m.type === 'steps').length === 1;
   partNames.push(single ? name : '');
+  // The device can reuse the stored factory graph and unplug its optional drawer.
+  // Never treat an authored wet default as an empty drawer.
+  if (single && factoryEffectMask(patch)) throw new Error(`${name}: track install needs active default effects`);
   const budget = deviceBudget(patch, 1);
   if (!budget.lines.fits || budget.over.some(item => item.key !== 'cpu'))
     throw new Error(`${name}: selected factory patch exceeds native resource limits`);
@@ -739,6 +750,44 @@ for (const [name, image] of [['factory_region.h', region], ['factory_region146.h
     const crc = crc32([...rec.subarray(0, 20), ...rec.subarray(24), ...binary]);
     return `    {${crc}u, ${fnv32(binary)}u},`;
   });
+  // Share effect definitions and values with the existing preset bank. Only
+  // the recipe (base, authored drawer and indices into the stage table) is new.
+  const stages = new Map<string, number>(), recipes = new Map<string, string>();
+  const fxRows: string[] = [];
+  for (const preset of factoryRackPresets()) {
+    const info = drawerPresetInfo(preset);
+    if (!info || recipes.has(info.baseStructure)) continue;
+    if (!preset.fx || preset.fx.length !== info.count || info.count > 5) throw new Error(`Invalid rack: ${preset.name}`);
+    const ids = preset.fx.map(({ structure, def }) => {
+      if (!stages.has(structure)) {
+        stages.set(structure, stages.size + 1);
+        fxRows.push(`    {0x${structure}u, ${def.params.length + 1}},`);
+      }
+      return stages.get(structure);
+    });
+    recipes.set(info.baseStructure, `    {0x${info.baseStructure}u, 0x${preset.structure}u, {${ids.join(', ')}}},`);
+  }
+  // A kit can have an editable drawer but no bank of instrument presets.
+  for (const name of partNames) {
+    if (!name) continue;
+    const patch = FM1_PRESETS[name]();
+    for (const { owner, effects } of rackOf(patch).drawers) {
+      if (owner === 'output' || !effects.length) continue;
+      const card = (id: number) => structureAndRows(patch, assemblyById(patch, id)!);
+      const base = card(owner).structure;
+      if (recipes.has(base)) continue;
+      if (effects.length > 5) throw new Error(`${name}: too many factory inserts`);
+      const ids = effects.map(id => {
+        const { structure, rows } = card(id);
+        if (!stages.has(structure)) {
+          stages.set(structure, stages.size + 1);
+          fxRows.push(`    {0x${structure}u, ${rows.length + 1}},`);
+        }
+        return stages.get(structure);
+      });
+      recipes.set(base, `    {0x${base}u, 0, {${ids.join(', ')}}},`);
+    }
+  }
   writeFileSync(new URL('../../firmware/src/factory_tier.h', import.meta.url), [
     '/* SPDX-License-Identifier: GPL-3.0-only */',
     '/* Generated by web/scripts/export-defs.ts. Do not edit. What the firmware keeps of the factory content (#915, factory.c):',
@@ -756,6 +805,9 @@ for (const [name, image] of [['factory_region.h', region], ['factory_region146.h
     `#define MT_SOURCES ${partNames.length}u`,
     `static const char MT_NAMES[] = ${packed(partNames)};`,
     'static const struct { uint32_t crc, fnv; } MT_PARTS[MT_SOURCES] = {', ...parts, '};',
+    'static const struct { uint32_t structure; uint8_t words; } MT_STAGES[] = {', ...fxRows, '};',
+    'typedef struct { uint32_t base, key; uint8_t stage[5]; } mt_recipe_t;',
+    'static const mt_recipe_t MT_RECIPES[] = {', ...recipes.values(), '};',
     '#endif',
     `static const uint8_t FALLBACK_PATCH[${fallback.length}] = {${Array.from(fallback).join(',')}};`,
     `static const uint8_t FC_TIER[${tier.length}] = {${Array.from(tier).join(',')}};`, ''].join('\n'));

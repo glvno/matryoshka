@@ -287,6 +287,104 @@ describe('DeviceLink.connect', () => {
       g.window = savedWin;
     }
   };
+  it('checks note pools independently of mixer support before sending any slot or pattern bytes', async () => {
+    const inp = port('i', 'FM-1'), out = port('o', 'FM-1');
+    const link = new DeviceLink(), patch = newPatch(DEFS);
+    const addPair = () => {
+      const harm = addModule(patch, DEFS.harm, 0, 0), arp = addModule(patch, DEFS.arp, 300, 0);
+      connect(patch, DEFS, { module: patch.modules[0].id, port: 'keys' }, { module: harm.id, port: 'keys' });
+      connect(patch, DEFS, { module: harm.id, port: 'keys' }, { module: arp.id, port: 'keys' });
+    };
+    addPair();
+    addPair();
+    const twoEach = encodePatch(patch);
+    const arps = newPatch(DEFS);
+    for (let i = 0; i < 3; i++) addModule(arps, DEFS.arp, 0, i * 100).bypass = true;
+    const legacy = encodePatch(arps);
+    const third = addModule(patch, DEFS.harm, 0, 300), track = addModule(patch, DEFS.steps, 300, 300);
+    connect(patch, DEFS, { module: patch.modules[0].id, port: 'keys' }, { module: third.id, port: 'keys' });
+    connect(patch, DEFS, { module: third.id, port: 'keys' }, { module: track.id, port: 'keys' });
+    track.patterns = [{ notes: [{ at: 0, len: 1, note: 60, vel: 100 }] }];
+    const packed = encodePatch(patch, false, 82);
+    // Pattern store (byte 14 bit 1) and store-first transfers (byte 25 bit 1).
+    const info = (features: number) => frame(CMD.info, [1, 254, 255, 3, 1, 0, 0, 31, 83,
+      ...Array(5).fill(0), 2, ...Array(10).fill(0), FEATURE5_FORMAT_67 | 2, 0, features, 0, 0, 30, 0, 2]);
+    out.send = (data) => {
+      out.sent.push(data);
+      const { cmd, payload } = parse(data)!;
+      inp.onmidimessage?.({ data: cmd === CMD.hello ? info(32) : frame(CMD.ack, [cmd, payload[0] ?? 0, 0, 0]) });
+    };
+    await withMidi([inp], [out], async () => {
+      await link.connect();
+      await link.uploadSlotBin(0, 'TWO EACH', twoEach);
+      const before = out.sent.length;
+      for (const bin of [legacy, packed]) await expect(link.uploadSlotBin(0, 'THREE', bin)).rejects.toThrow(/Update the FM-1/);
+      await expect(link.upload(patch)).rejects.toBeInstanceOf(PatchRefused);
+      await expect(link.uploadSlot(0, 'THREE', patch)).rejects.toBeInstanceOf(PatchRefused);
+      expect(out.sent).toHaveLength(before);
+      inp.onmidimessage?.({ data: info(16) });
+      await expect(link.uploadSlotBin(0, 'SHORT', Uint8Array.of(0xa1, 83, 3))).rejects.toThrow(/track levels/);
+      await link.uploadSlotBin(0, 'THREE', packed);
+      expect(parse(out.sent.at(-1)!)?.cmd).toBe(CMD.slot);
+    });
+  });
+  it('requires explicit multitrack support even on format 83, for both uploads and Live', async () => {
+    const inp = port('i', 'FM-1'), out = port('o', 'FM-1');
+    const link = new DeviceLink(), patch = newPatch(DEFS);
+    addModule(patch, DEFS.steps, 0, 0);
+    const track = addModule(patch, DEFS.steps, 0, 100);
+    track.trackLevel = 100;
+    const unity = encodePatch(patch, false, 83);
+    const info = (features27: number) => frame(CMD.info, [1, 254, 255, 3, 1, 0, 0, 31, 83, 1, 46, 1,
+      ...Array(13).fill(0), FEATURE5_FORMAT_67, 0, features27, 0, 0, 30, 0, 2]);
+    out.send = (data) => {
+      out.sent.push(data);
+      const { cmd, payload } = parse(data)!;
+      inp.onmidimessage?.({ data: cmd === CMD.hello ? info(31) : frame(CMD.ack, [cmd, payload[0] ?? 0, 0, 0]) });
+    };
+    await withMidi([inp], [out], async () => {
+      await link.connect();
+      await link.upload(patch);
+      await link.uploadSlotBin(0, 'UNITY', unity);
+      const before = out.sent.length;
+      for (const metadata of [{ trackLevel: 0 }, { trackKey: 5 }, { seedIndex: 0 }]) {
+        const changed = structuredClone(patch);
+        Object.assign(changed.modules.find(m => m.id === track.id)!, metadata);
+        const bin = encodePatch(changed);
+        expect(() => link.encodeFor(changed)).toThrow(/Update the FM-1/);
+        await expect(link.upload(changed)).rejects.toThrow(/Update the FM-1/);
+        await expect(link.store(changed)).rejects.toThrow(/Update the FM-1/);
+        await expect(link.uploadSlot(0, 'TEST', changed)).rejects.toThrow(/Update the FM-1/);
+        await expect(link.uploadSlotBin(0, 'TEST', bin)).rejects.toThrow(/Update the FM-1/);
+      }
+      track.trackLevel = 0;
+      const cut = encodePatch(patch);
+      const params: DeviceEvent[] = [];
+      link.onEvent = e => { if (e.kind === 'param') params.push(e); };
+      const report = frame(CMD.paramNow, [1, 0xfe, 37, 0, 0, 0]);
+      vi.useFakeTimers();
+      try {
+        inp.onmidimessage?.({ data: report });
+        expect(params).toEqual([]);
+        link.trackLevel(1, 0);
+        vi.advanceTimersByTime(25);
+        expect(out.sent).toHaveLength(before);
+        inp.onmidimessage?.({ data: info(63) });
+        link.trackLevel(1, 50);
+        inp.onmidimessage?.({ data: info(31) });
+        vi.advanceTimersByTime(25);
+        expect(out.sent).toHaveLength(before);
+        inp.onmidimessage?.({ data: info(63) });
+        inp.onmidimessage?.({ data: report });
+        expect(params).toEqual([{ kind: 'param', module: 1, param: 0xfe, value: 37 }]);
+        link.trackLevel(1, 37);
+        vi.advanceTimersByTime(25);
+        expect(parse(out.sent.at(-1)!)).toMatchObject({ cmd: CMD.param, payload: [1, 0xfe, 37, 0, 0, 0] });
+      } finally { vi.useRealTimers(); }
+      expect((await link.upload(patch)).bin).toEqual(cut);
+    });
+    expect(new DeviceLink().encodeFor(patch)).toEqual(encodePatch(patch));
+  });
   it('uses the selected FM-1’s capacity for chips, Live and slot writes, not a probe’s', async () => {
     const inp = port('i', 'FM-1'), out = port('o', 'FM-1');
     const link = new DeviceLink(), patch = newPatch(DEFS);
@@ -328,15 +426,19 @@ describe('DeviceLink.connect', () => {
       const fixed = deviceBudget(patch).lines.copiesBytes;
       inp.onmidimessage?.({ data: info(true, 8) });
       expect(link.withCapacity(() => deviceBudget(patch).lines.copiesBytes)).toBeLessThan(fixed);
+      expect(DEVICE.harms).toBe(2);
+      inp.onmidimessage?.({ data: info(true, 8 | 16) });
+      expect(link.withCapacity(() => [DEVICE.arps, DEVICE.harms])).toEqual([16, 16]);
       expect((await link.upload(patch)).bin).toEqual(bin);
       inp.onmidimessage?.({ data: info(true) });
       expect(deviceBudget(patch).lines.copiesBytes).toBe(fixed);
+      expect(DEVICE.arps).toBe(2);
       await link.uploadSlotBin(3, 'BIG', bin);
       cables[1] = 81;
       await expect(link.uploadSlotBin(3, 'WIDE', cables)).rejects.toThrow(/255 cables/);
       full = true;
       await expect(link.uploadSlot(3, 'BIG', patch)).rejects.toBeInstanceOf(PatchRefused);
-      await expect(link.store()).rejects.toThrow(/Free a slot/);
+      await expect(link.store(patch)).rejects.toThrow(/Free a slot/);
       await link.hello();
       expect(chipOf(patch).fits).toBe(false);
       link.release();

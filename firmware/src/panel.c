@@ -398,6 +398,9 @@ static int fx_button(uint32_t b, int down)
     pages_ensure();
     e = fx_target();
     if (e == UINT32_MAX || (d = pages_dev_of(eng_fx_device(e))) >= pg_ndev) {
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+        if (ctl_modern && mt_open_fx()) return 1;
+#endif
         ui_msg(MSG_NO_FX, 1500);
         return 1;
     }

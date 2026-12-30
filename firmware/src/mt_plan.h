@@ -12,6 +12,10 @@ typedef struct {
     mt_input_t old, add;
     unsigned target, steps, out_steps, nmod, ndev;
     int remove, silent;
+    const uint8_t *keys;
+    /* Device and module numbers plus one, zero if absent. */
+    uint8_t owner, replacement, processor[2], incoming[2];
+    drw_jack_t taps;
 } mt_plan_t;
 
 typedef struct { uint8_t *p; unsigned len, cap; } mt_out_t;

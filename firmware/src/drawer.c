@@ -1030,7 +1030,21 @@ static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
     const uint8_t *c;
     memset(&drw_from, 0, sizeof drw_from);
     memset(&drw_to, 0, sizeof drw_to);
-    for (edge = 0; edge < 2u; edge++) {                         /* (0: the first effect's inputs, 1: the last's outputs) */
+#ifdef MT_CONTROLS
+    /* An empty instrument drawer has no first/last definition. The dry
+     * assembly's direct Output cables are its taps. Leave other tracks alone. */
+    if (!cnt) {
+        for (q = drw_cbn(); q-- > 0u;) {
+            c = drw_cab(q);
+            if (drw_mm[c[0]] != 1u || eng_type_at(p, len, c[2]) != T_OUTPUT) continue;
+            if (c[3] > OUTPUT_I_R || (c[4] & ~3u)) return -1;
+            drw_end_add(&drw_from, c[3], c[0], c[1]);
+            drw_end_add(&drw_to, c[3], c[2], c[3]);
+            drw_cab_del(q);
+        }
+    }
+#endif
+    for (edge = 0; cnt && edge < 2u; edge++) {                 /* (0: the first effect's inputs, 1: the last's outputs) */
         const drw_jack_t *j = edge ? jo : ji;
         uint32_t mine = edge ? 0u : 2u, other = 2u - mine;
         int st, split;
@@ -1123,8 +1137,13 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
         e += 2u + p[e + 1u];
     for (nd = p[e++], r = 0; r < nd && p[e + 3u * r] != own; r++)
         ;
-    if (r == nd || !(cnt = p[e + 3u * r + 2u]))
-        return DRW_SHAPE;
+    if (r == nd) return DRW_SHAPE;
+    cnt = p[e + 3u * r + 2u];
+#ifdef MT_CONTROLS
+    if (!cnt) d0 = own + 1u;
+#else
+    if (!cnt) return DRW_SHAPE;
+#endif
     first = p[e + 3u * r + 1u];
     for (k = 0, e = at + 1u; k < first + cnt; k++, e += 2u + p[e + 1u])
         if (k == first)
@@ -1174,6 +1193,17 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
     for (k = nmod; k-- > 0u;)
         if (drw_mm[k] == 0xFFu)
             drw_rec_del(p, len, k);
+    /* The survivors are already dense. Stamp their former positions
+     * before appending new inserts, which get their own fresh seeds. */
+    at = eng_records_at(p, *len);
+    for (k = 0; k < nmod; k++) {
+        if (drw_mm[k] == 255u) continue;
+        if (drw_mm[k] != k && eng_seeded(p[at] & 127u)) {
+            if ((p[1] < ENG_CABLE16 && eng_raise(p, len, cap - drw_nx, ENG_CABLE16))
+                || eng_keep_identity(p, len, cap - drw_nx, at, k, 255u)) return DRW_ROOM;
+        }
+        at += eng_rec_size(p, at);
+    }
     for (k = 0; k < 2u * DRW_ENDS; k++) {                       /* (the ends are outside the drawer: they stay) */
         drw_from.m[k / DRW_ENDS][k % DRW_ENDS] = drw_mm[drw_from.m[k / DRW_ENDS][k % DRW_ENDS]];
         drw_to.m[k / DRW_ENDS][k % DRW_ENDS] = drw_mm[drw_to.m[k / DRW_ENDS][k % DRW_ENDS]];
@@ -1416,6 +1446,13 @@ static void drw_commit(void)
     pages_ensure();
     if (d >= pg_ndev)
         return;
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    if (!drw_key) {
+        uint32_t first, cnt;
+        if (dp_drawer(d, &first, &cnt) && cnt) pages_focus(pages_dev_of(eng_fx_device(first)), 0);
+        return;
+    }
+#endif
     dp_name_set(d, drw_name);
     pg_pstructure[d] = drw_key;
     m1_drawer_now(pg_dev[d].bin, drw_key, drw_name);

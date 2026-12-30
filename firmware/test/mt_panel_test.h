@@ -20,11 +20,11 @@ static void mt_panel_suite(void)
         check("MODERN tracks: factory Silver Box loads with one track", 0);
         goto done;
     }
-    int base = eng_nmodules();
     ct_pick_track(1);
+    int base = eng_nmodules() - 1;
     int added = eng_steps_count() == 2 && mt_focus_key() == 1 && seq_module() == eng_steps_module(1);
     check("ENV + black 2 adds one silent Steps track and selects it without playing or switching patches",
-          added && eng_nmodules() == base + 1 && mt_tone_device() < 0 && !sr_notes(seq_module())
+          added && eng_fx_count() == 0 && eng_rack_count() == 1 && mt_tone_device() < 0 && !sr_notes(seq_module())
           && !key_sounding && !page && pal_requests == requests && presets_stepped == stepped);
     if (!added)
         goto done;
@@ -49,6 +49,29 @@ static void mt_panel_suite(void)
           && eng_steps_note(seq_module(), 3, 67) == lead && eng_song_len(0) == 1 && presets_stepped == stepped);
     if (!assigned)
         goto done;
+
+    /* The compact track starts dry. A sound brings in its own inserts;
+     * requesting FX explicitly restores the complete editable rack. */
+    enc(6, 1);
+    enc(6, 1);
+    check("A wet Monolith preset adds only its active inserts, without losing focus or music",
+          eng_fx_count() == 1 && eng_fx_on(0) && mt_panel_home(1, "MONOLITH D")
+          && eng_steps_note(seq_module(), 3, 67) == lead && eng_song_len(0) == 1);
+    char label[18];
+    unsigned tone = mt_tone_device();
+    int clean = dn_label(tone, label) && !strchr(label, '*');
+    eng_fx_set(0, 0);
+    int marked = dn_label(tone, label) && strchr(label, '*');
+    eng_fx_set(0, 1);
+    check("The compact preset's star follows an insert edit and clears when restored",
+          clean && marked && dn_label(tone, label) && !strchr(label, '*'));
+    enc(6, -1);
+    check("Returning to the dry sound releases its inserts", !eng_fx_count() && mt_focus_key() == 1);
+    check("A dry compact preset loads without a star", dn_label(mt_tone_device(), label) && !strchr(label, '*'));
+    tap(BTN_ACC);
+    check("FX on an empty drawer opens the factory controls without switching effects on",
+          eng_fx_count() && !eng_fx_on(0) && pg_cur_dev == pages_dev_of(eng_fx_device(0)));
+    ct_pick_track(1);
 
     /* A PRESET turn on a silent instrument must not make the playing track
      * re-evaluate its unchanged parameters on every block of the glide. */
@@ -168,6 +191,21 @@ static void mt_panel_suite(void)
     check("Switching to None keeps the selected pattern and its unedited source",
           eng_pattern() == 2 && eng_pattern_playing(seq_module()) == 2 && eng_pattern_slice(seq_module()) == 1
           && !eng_pattern_has(seq_module(), 2) && eng_steps_note(seq_module(), 3, 67) == lead);
+
+    /* Algo Four has no bare bank to fall back to when the compact rack differs. */
+    ct_down(BTN_ENV);
+    enc(6, 7);
+    ct_up(BTN_ENV);
+    enc(6, 1);
+    tone = mt_tone_device();
+    clean = mt_label(1) && !strcmp(mt_label(1), "ALGO FOUR") && dn_label(tone, label) && !strchr(label, '*');
+    if (clean) {
+        const uint8_t *row = pg_dev[tone].rows;
+        int value = eng_get_param(row[0], row[1]);
+        eng_set_param(row[0], row[1], value ? 0 : ENG_ONE);
+    }
+    check("A compact Algo Four preset gains a star after editing its instrument",
+          clean && dn_label(tone, label) && strchr(label, '*'));
 
     /* A live edit can outgrow the note counts of the original kit's format.
      * The selected pattern and the off-screen cowbell must both survive. */

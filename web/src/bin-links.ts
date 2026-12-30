@@ -2,17 +2,19 @@
 // Where a patch binary's stored pattern links section lies (format 59 and later, patchbin.ts linkRecord: u8 count, then per
 // link u8 pattern index, u16 LE store id), read the way the firmware reads it (firmware/src/engine.c eng_section_at,
 // eng_links_at and the walkers they take: the panel, the counted module records, the cables, format 51's morph B set, the
-// fixed links and routes, then the notes, the patterns and songs, the P-locks). Only counted binaries (COUNTED and later)
-// are walked: every binary with links is one. The Flash tab's restore of a bank backup puts a 1.26 slot's linked patterns
+// fixed links and routes, then the notes, the patterns and songs, the P-locks). The module count check also reads fixed
+// records before COUNTED. The Flash tab's restore of a bank backup puts a 1.26 slot's linked patterns
 // back with new ids and rewrites its links to them (#1202 G8).
 import { DEFS } from './modules';
 import { packBytes } from './pack';
-import { PANEL_LABEL_KEYS, PANEL_LABEL_MAX } from './patch';
-import { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PACKED, PACKED_BIT, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
+import { PANEL_LABEL_KEYS, PANEL_LABEL_MAX, usesInstanceSeed } from './patch';
+import { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PACKED, PACKED_BIT, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, PRES_SEED, PRES_KEY, recordSize, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
+import { hasMultitrack, hasNotePools, type Info } from './protocol';
 import { COUNT_ESC } from './track';
 import { readTables } from './scales';
 
 const REC_COUNT = 0x3f, PRES_ALL = 15;
+const identityBits = (type: string) => (usesInstanceSeed(type) ? PRES_SEED : 0) | (type === 'steps' ? PRES_KEY : 0);
 /** header byte 6's bits and byte 7's (engine.h): morph B set, fixed links (format 73: the patch's wavetables, #1473), routes,
  *  notes; cables 3, morph modules, patterns, P-locks, links */
 const F6_MORPH = 1, F6_FIXED = 4, F6_ROUTES = 8, F6_NOTES = 16;
@@ -63,7 +65,7 @@ function recOk(p: Uint8Array, at: number): boolean {
   if ((c & REC_COUNT) > npar(type, p[1]) || (c & REC_STEREO && (p[1] < FORMAT_1_27 || !DEFS[type].stereo)) || (c & REC_TEMPLATE && !inputs)) return false;
   const b = paramsEnd(p, at);
   if (!inputs || c & REC_TEMPLATE) return b <= p.length;
-  return b < p.length && !(p[b] & ~PRES_ALL);
+  return b < p.length && !(p[b] & ~(PRES_ALL | (p[1] >= FORMAT_CABLE16 ? identityBits(type) : 0)));
 }
 /** the counted record's size, its type byte included (engine.c eng_rec_size) */
 function recSize(p: Uint8Array, at: number): number {
@@ -73,6 +75,7 @@ function recSize(p: Uint8Array, at: number): number {
   if (DEFS[type].paramInputs && !(c & REC_TEMPLATE)) {
     const pres = p[end];
     n += 1 + (pres & PRES_ATT1 ? 4 : 0) + (pres & PRES_ATT2 ? 4 : 0) + ((pres & PRES_P1 ? 1 : 0) + (pres & PRES_P2 ? 1 : 0)) * maskBytes(type, p[1]);
+    n += Number(!!(pres & PRES_SEED)) + Number(!!(pres & PRES_KEY));
   }
   return n;
 }
@@ -82,11 +85,49 @@ function records(p: Uint8Array): { at: number[]; end: number } | null {
   if (!r) return null;
   const at: number[] = [];
   for (let i = 0; i < p[2]; i++) {
-    if (!recOk(p, r)) return null;
     at.push(r);
-    r += recSize(p, r);
+    if (p[1] < COUNTED) {
+      const type = typeOf(p, r);
+      if (!type || r >= p.length) return null;
+      r += recordSize(type, p[1]);
+    } else {
+      if (!recOk(p, r)) return null;
+      r += recSize(p, r);
+    }
   }
   return r <= p.length ? { at, end: r } : null;
+}
+/** Count the modules the FM-1 actually loads, including bypassed ones. The two limits are independent. */
+export function needsNotePools<T>(modules: readonly T[], typeOf: (m: T) => string): boolean {
+  let arps = 0, harms = 0;
+  for (const m of modules) {
+    const type = typeOf(m);
+    if ((type === 'arp' && ++arps > 2) || (type === 'harm' && ++harms > 2)) return true;
+  }
+  return false;
+}
+
+/** A slot can be accepted for storage but fail to play. Check before restoring even its first pattern.
+ *  Unreadable format 83 records still cannot be assumed to have unity levels on older firmware. */
+export function missingSlotFeature(p: Uint8Array, info: Info | null): 'multitrack' | 'notePools' | null {
+  const mixer = (p.length < 2 || p[1] >= FORMAT_CABLE16) && !hasMultitrack(info);
+  const pools = (!info || !hasNotePools(info)) && p[2] > 2;
+  if (!mixer && !pools) return null;
+  const recs = records(p);
+  if (mixer && (!recs || needsMultitrack(p, recs))) return 'multitrack';
+  return pools && recs && needsNotePools(recs.at, at => typeOf(p, at)!) ? 'notePools' : null;
+}
+
+/** Even with every track at 100%, a slot can carry track keys or seeds. Only the first seven name bytes carry level bits. */
+function needsMultitrack(p: Uint8Array, recs: { at: number[]; end: number }): boolean {
+  for (let i = 0; i < recs.at.length; i++) {
+    const at = recs.at[i], type = typeOf(p, at)!;
+    if (DEFS[type].paramInputs && !(p[at + 1] & REC_TEMPLATE) && (p[paramsEnd(p, at)] & (PRES_SEED | PRES_KEY))) return true;
+    if (type !== 'steps') continue;
+    const name = (recs.at[i + 1] ?? recs.end) - DEFS.steps.data!;
+    for (let j = 0; j < 7; j++) if (p[name + j] & 0x80) return true;
+  }
+  return false;
 }
 /** the end of the cables from `at` (engine.c eng_cables_to), format 67's side section included (#1141, patchbin.ts
  * sideRecord: places ascending and under the cable count, sides 1 or 2; format 73, #1475: side 0..2 with SIDE_GAIN and

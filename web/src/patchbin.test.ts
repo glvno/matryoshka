@@ -441,7 +441,7 @@ describe('binary patch format', () => {
 });
 
 describe('the budget\'s memory reading', () => {
-  it('a slot of one or two (one reverb, one of two arpeggiators) counts only when exceeded', () => {
+  it('a single arpeggiator does not make a patch read as half full', () => {
     const p = PRESETS.Init();
     const b = deviceBudget(p);
     expect(b.items.find((i) => i.key === 'arps')?.used).toBe(1);

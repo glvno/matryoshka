@@ -4591,6 +4591,10 @@ static int dp_named_in(uint32_t from, uint32_t n, uint32_t slot)
     return 0;
 }
 
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+static const mt_recipe_t *mt_recipe(uint32_t d);
+#endif
+
 /* Prefer the authored factory bank for this exact rack, falling back to base factory sounds.
  * Both user namespaces remain visible; factory entries are never synthesized at recall time. A factory entry whose name
  * a user entry of the list has is left out: that user preset takes its place (D-1235, as in the editor's lists,
@@ -4608,6 +4612,12 @@ static uint32_t dp_list(uint32_t d)
     dp_older(d, old);
     if (scoped != factory && fc_preset_find(scoped, 0) >= 0)
         factory = scoped;
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    else if (dp_tone) {
+        const mt_recipe_t *r = mt_recipe(d);
+        if (r && fc_preset_find(r->key, 0) >= 0) factory = r->key;
+    }
+#endif
     for (f = fc_preset_find(factory, 0); f >= 0 && n < FC_STRUCT_PRESETS; f = fc_preset_find(factory, (uint32_t)f + 1u))
         pr_list[n++] = (uint16_t)f;
     nf = n;
@@ -4717,7 +4727,7 @@ static int dp_current(uint32_t d, uint32_t n)
     int c, named = -1, same = -1;
     for (k = 0; k < n; k++) {
         c = dp_entry(pr_list[k], nm);
-        if (c >= 0 && (pr_list[k] & PR_USER) && pr_key != pr_structure && pg_pname[d][0] && !ps_name_cmp(nm, pg_pname[d])
+        if (c >= 0 && ((pr_list[k] & PR_USER) ? pr_key != pr_structure : dp_tone) && pg_pname[d][0] && !ps_name_cmp(nm, pg_pname[d])
             && pg_pstructure[d] == pr_key)
             return (int)k;                              /* (a v2 drawer preset it is set to, its drawer rebuilt or waiting) */
         if (c < 0 || (c = dp_validate(d, c)) <= 0) continue;
@@ -5434,6 +5444,9 @@ static uint32_t dp_dc_swap(uint32_t *st, uint32_t n, const uint32_t *from, const
     return c;
 }
 #include "drawer.c"                                     /* the FX drawer rebuild (Q1, #1544) and the effect definitions (Q17, #1546) */
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+#include "mt_drawer.h"
+#endif
 
 /* load list entry k of device d: its rows take the values (the running binary and the editor too); an entry of fewer
  * values than the device has rows (a Cassia 1 preset stored before 1.8.2 kept 88 of its 118, #485, D-858) sets the rows it
@@ -5457,6 +5470,16 @@ static __attribute__((noinline)) int dp_take(uint32_t d, uint32_t e, uint32_t ho
     int n;
     if ((n = dp_entry((uint16_t)e, nm)) < 0)
         return -1;
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    if (how == DP_TONE && !(e & PR_USER) && pr_key != pg_dev[d].structure && pr_key != dp_structure(d)) {
+        n = mt_project(d, n, drw_st);
+        if (n < 0) return -1;
+        if (pr_structure != dp_structure(d)) {
+            *raw = n;
+            return DP_REBUILD;
+        }
+    }
+#endif
     if ((e & PR_USER) && !how)
         dp_ptrs_read(&dp_ptr_new);                       /* (its pattern and song pointers, before anything reads again) */
     if ((e & PR_USER) && ps_section(PS_SEC_DRAWER, &w) && pr_structure != dp_structure(d)) {
@@ -5488,6 +5511,9 @@ static int dp_load_e(uint32_t d, uint32_t e, uint32_t how)
         }
 #endif
         dp_short = 0;
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+        if (!(e & PR_USER)) return mt_load_rack(d, nm, raw);
+#endif
         return drw_preset(d, nm, raw);
     }
     if (n <= 0)
@@ -6247,9 +6273,25 @@ static void dn_update(uint32_t d)
     dn_flag[d] = 0;
     dn_entry[d] = DN_NONE;
     if (pg_pname[d][0]) {                               /* (a preset gone from this FM-1: its name, nothing to compare) */
+        uint32_t scoped = dp_structure(d), bank = scoped, key = pg_pstructure[d];
         dp_older(d, old);
-        e = dp_preset_of(pg_dev[d].structure, dp_structure(d), old, pg_pstructure[d], pg_pname[d]);
-        if (e >= 0 && ((c = dp_entry((uint16_t)e, nm)) < 0 || !dp_same(d, c)))
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+        /* A compact tone remembers the authored rack, not just the inserts that survived the load. */
+        if (key && key != scoped && key != pg_dev[d].structure) {
+            const mt_recipe_t *r = mt_recipe(d);
+            if (r && r->key == key) bank = key;
+        }
+#endif
+        e = dp_preset_of(pg_dev[d].structure, bank, old, key, pg_pname[d]);
+        if (e < 0) return;
+        c = dp_entry((uint16_t)e, nm);
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+        if (bank != scoped && !(e & PR_USER) && pr_key == bank) {
+            uint32_t st[sizeof MT_RECIPES[0].stage];   /* a redraw must not borrow the rebuild's sl_buf */
+            c = mt_project(d, c, st);
+        }
+#endif
+        if (c < 0 || !dp_same(d, c))
             dn_flag[d] = DN_STAR;
         return;
     }

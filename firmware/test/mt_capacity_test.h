@@ -72,6 +72,56 @@ static void mt_capacity_keys(void)
     check("After reload each black key recalls its own phrase and only black 11 has an instrument", ok);
 }
 
+static void mt_capacity_named(void)
+{
+    if (!mt_capacity_empty()) {
+        check("Load empty patch for named tracks", 0);
+        return;
+    }
+    /* Give two ordinary Steps records editor names, without a key hint. */
+    ct_pick_track(0);
+    ct_pick_track(1);
+    if (eng_steps_count() != 2) {
+        check("Add two named tracks", 0);
+        return;
+    }
+    for (unsigned t = 0; t < 2; t++) {
+        unsigned at = eng_rec_at(pv_bin, pv_len, eng_steps_module(t));
+        memcpy(pv_bin + at + eng_rec_size(pv_bin, at) - STEPS_NDATA, t ? "LONGLEAD" : "BASS\0\0\0", TRACK_NAME_MAX);
+    }
+    if (eng_load(pv_bin, pv_len)) {
+        check("Load editor-named tracks", 0);
+        return;
+    }
+    pv_gen++;
+    panel_patch_follow();
+    mt_mix_set(1, 37);
+    mt_delete(0);
+    if (eng_steps_count() != 1 || mt_ordinal(1) != 0) {
+        check("Deleting BASS keeps LONGLEAD on black 2", 0);
+        return;
+    }
+    if (!host_steps_sync() || eng_load(pv_bin, pv_len)) {
+        check("Reload saved named track", 0);
+        return;
+    }
+    pv_gen++;
+    panel_patch_follow();
+    char name[TRACK_NAME_MAX + 1];
+    m1_track_name(eng_steps_module(0), name);
+    check("Saved black 2 keeps its full name and level, leaving black 1 empty",
+          mt_ordinal(0) < 0 && mt_ordinal(1) == 0 && !strcmp(name, "LONGLEAD") && mix_level(0) == 37);
+    /* A rename in the editor must not move an explicitly placed track. */
+    mt_mix_set(0, 100);
+    unsigned at = eng_rec_at(pv_bin, pv_len, eng_steps_module(0));
+    memcpy(pv_bin + at + eng_rec_size(pv_bin, at) - STEPS_NDATA, "TRACK 1", TRACK_NAME_MAX);
+    int loaded = !eng_load(pv_bin, pv_len);
+    pv_gen++;
+    panel_patch_follow();
+    check("Saved black 2 takes precedence over the name TRACK 1 at unity",
+          loaded && mt_ordinal(0) < 0 && mt_ordinal(1) == 0 && mix_level(0) == 100);
+}
+
 static void mt_capacity_instruments(void)
 {
     static uint8_t before[sizeof pv_bin];
@@ -159,12 +209,157 @@ static void mt_capacity_shared(void)
           && eng_steps_note(eng_steps_module(0), 3, 51) == note && eng_song_get(0, 0) == 1);
 }
 
+/* Use the same turns as the panel, not a prebuilt multitrack graph. */
+static void mt_capacity_four(void)
+{
+    static const char *const names[] = { "MONOLITH D", "HERA 6", "VERONA DRUM 1" };
+    static const char *const orders[] = { "0012", "0021", "0102", "0120", "0201", "0210",
+                                         "1002", "1020", "1200", "2001", "2010", "2100" };
+    for (unsigned k = 0; k < sizeof orders / sizeof *orders; k++) {
+        const char *order = orders[k];
+        int ok = !ct_load_factory(names[order[0] - '0']);
+        for (int t = 0; ok && t < 4; t++) {
+            const char *name = names[order[t] - '0'];
+            ct_pick_track(t);
+            if (t) {
+                ct_down(BTN_ENV);
+                for (int i = 0; i < MT_SOURCES; i++) {
+                    enc(6, 1);
+                    if (!strcmp(msg_text, name)) break;
+                }
+                ct_up(BTN_ENV);
+            }
+            uint32_t note = mt_capacity_note(t);
+            /* The initial patch displays its own card name (VERONA DRUM1),
+             * not the browser's slot label (VERONA DRUM 1). */
+            ok = mt_focus_key() == t && mt_tone_device() >= 0 && (!t || (mt_label(t) && !strcmp(mt_label(t), name)));
+            if (ok) eng_steps_set_notes(seq_module(), &note, 1);
+        }
+        ok = ok && host_steps_sync() && !eng_load(pv_bin, pv_len) && eng_steps_count() == 4 && !eng_wt_short();
+        for (int t = 0; ok && t < 4; t++)
+            ok = eng_steps_note(eng_steps_module(t), t, 48 + t) == mt_capacity_note(t);
+        char what[104];
+        snprintf(what, sizeof what, "Two Monoliths, Hera and Verona via ENV, order %s, reload with four phrases", order);
+        check(what, ok);
+    }
+}
+
+static void mt_capacity_swap(void)
+{
+    if (ct_load_factory("MONOLITH D")) {
+        check("Load Monolith for the track edit test", 0);
+        return;
+    }
+    ct_pick_track(0);
+    int arp = eng_find(T_ARP), harm = eng_find(T_HARM);
+    unsigned effects = eng_fx_count();
+    eng_set_param(arp, ARP_P_MODE, ENG_ONE);
+    m1_patch_param(arp, ARP_P_MODE, ENG_ONE);
+    eng_set_bypass(harm, 0);
+    m1_patch_bypass(harm, 0);
+    eng_fx_set(0, 1);
+    const uint8_t *targets;
+    unsigned n = eng_fx_targets(0, &targets);
+    for (unsigned i = 0; i < n; i++) m1_patch_bypass(targets[i], 0);
+    ct_down(BTN_ENV);
+    enc(6, 1);
+    ct_up(BTN_ENV);
+    int changed = mt_label(0) && !strcmp(mt_label(0), "ORACLE V");
+    check("Replacing Monolith with Oracle preserves the active insert and both player edits on reload",
+          changed && !eng_load(pv_bin, pv_len) && effects == eng_fx_count() && eng_fx_on(0)
+          && eng_get_param(eng_find(T_ARP), ARP_P_MODE) == ENG_ONE && !eng_bypass(eng_find(T_HARM)));
+}
+
+static void mt_capacity_seeds(void)
+{
+    if (ct_load_factory("SILVER BOX")) {
+        check("Load Silver Box before the seeded track", 0);
+        return;
+    }
+    ct_pick_track(1);
+    ct_down(BTN_ENV);
+    enc(6, 1);
+    ct_up(BTN_ENV);
+    int positions[32], same = eng_steps_count() == 2 && mt_tone_device() >= 0;
+    int16_t tolerance[4];
+    for (unsigned pass = 0; same && pass < 3; pass++) {
+        if (pass == 1) {
+            ct_pick_track(0);
+            mt_delete(0);
+        }
+        if (pass == 2 && (!host_steps_sync() || eng_load(pv_bin, pv_len))) {
+            same = 0;
+            break;
+        }
+        int mod = eng_steps_module(pass ? 0 : 1);
+        if (mod < 0 || eng_steps_count() != (pass ? 1 : 2)) {
+            same = 0;
+            break;
+        }
+        const inst_t *it = &inst_pool[E.node[mod].inst0];
+        for (int k = 0; k < 32; k++) {
+            int pos = steps_pos_at(it, 16, 3, k, 0);
+            if (!pass) positions[k] = pos;
+            else same &= positions[k] == pos;
+        }
+        int osc = eng_nmodules() - 1;
+        while (osc >= 0 && eng_type(osc) != T_OSC) osc--;
+        if (osc < 0) { same = 0; break; }
+        const int16_t *tol = inst_pool[E.node[osc].inst0].s.osc.tol;
+        if (!pass) memcpy(tolerance, tol, sizeof tolerance);
+        else same &= !memcmp(tolerance, tol, sizeof tolerance);
+    }
+    check("Deleting an earlier instrument keeps random step order and oscillator tolerances through reload", same);
+}
+
+static void mt_capacity_rack(void)
+{
+    if (ct_load_factory("SILVER BOX")) {
+        check("Load Silver Box for compact FX", 0);
+        return;
+    }
+    ct_pick_track(1);
+    ct_down(BTN_ENV);
+    enc(6, 1);
+    ct_up(BTN_ENV);
+    uint32_t switches = host_drw_switches;
+    later(PAL_REFUSE_GAP_MS + 1);
+    pal_next = 1;
+    tap(BTN_ACC);
+    check("Opening dry FX leaves the queued palette switch in place",
+          pal_next == 1 && !strcmp(msg_text, MSG_PAL_NO_EDIT) && host_drw_switches == switches && !eng_fx_count());
+    pal_next = PAL_NONE;
+
+    m1_live(0);
+    tap(BTN_ACC);
+    check("Live refuses to add the complete factory rack on FX",
+          !strcmp(msg_text, "FINISH OTHER EDIT") && !eng_fx_count() && mt_panel_home(1, "MONOLITH D"));
+    enc(6, 1);
+    check("Live still loads a dry preset in place", !strncmp(msg_text, MSG_PRESET, sizeof MSG_PRESET - 1u) && !eng_fx_count());
+    uint32_t params = ct_params();
+    enc(6, 1);
+    check("Live refuses a wet preset that would rebuild the compact rack",
+          !strcmp(msg_text, "FINISH OTHER EDIT") && host_drw_switches == switches && !eng_fx_count() && ct_params() == params);
+    later(LIVE_HOLD_MS + 100);
+    enc(6, 1);
+    check("The same turn adds the wet insert after Live ends", eng_fx_count() == 1 && eng_fx_on(0));
+    m1_live(0);
+    tap(BTN_ACC);
+    check("Live can visit an existing insert", eng_fx_count() == 1 && pg_cur_dev == pages_dev_of(eng_fx_device(0)));
+    later(LIVE_HOLD_MS + 100);
+}
+
 static void mt_capacity_suite(void)
 {
     cfg.layout = 1;
     mt_capacity_keys();
+    mt_capacity_named();
     mt_capacity_instruments();
     mt_capacity_shared();
+    mt_capacity_four();
+    mt_capacity_seeds();
+    mt_capacity_swap();
+    mt_capacity_rack();
     ct_reset();
     cfg.layout = 0;
 }

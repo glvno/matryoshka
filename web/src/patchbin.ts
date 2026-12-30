@@ -40,6 +40,7 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 //                presence byte follows them (PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2) and then only the items it marks, in that
 //                order; there are no knob masks; format 67 (#1141): bit 6 of the count byte (REC_STEREO) says the module
 //                runs in stereo mode (an eligible type outside every poly group: two copies, L and R);
+//                format 83: after the masks, PRES_SEED adds a u8 seed index, then PRES_KEY a u8 Steps black key (0..10);
 //                then the module's data (ModuleDef.data bytes): a Steps module's name (TRACK_NAME_MAX bytes, ASCII, zero
 //                padded; in format 83 the top bits of bytes 0..6 hold 100 minus the level, low bit first);
 //                a Drum map's u8 keys source (0 none, 1 Main's keys, 2 + the module index of a Steps module)
@@ -734,12 +735,17 @@ export function cabledSince(dev: Patch): number {
   }
   return v;
 }
+/** Record extensions not understood by the first firmware that read format 83. */
+export function usesMultitrack(dev: Patch): boolean {
+  return dev.modules.some(m => m.seedIndex !== undefined || m.trackKey !== undefined
+    || (m.type === 'steps' && (m.trackLevel ?? 100) !== 100));
+}
 /** the lowest format that holds what this patch uses: VERSION, or WRITE_FLOOR when it uses nothing appended since (`dev`: its device form) */
 export function baseFormat(source: Patch, dev: Patch = deviceView(source, true).patch, groups: readonly DeviceGroup[] = deviceView(source, true).groups): number {
   const late = (type: string): ParamDef[] => DEFS[type].params.filter((q) => (q.since ?? 0) > WRITE_FLOOR || (q.grew?.since ?? 0) > WRITE_FLOOR);
   const count = copiesOf(dev, [...groups]);
+  if (dev.cables.length > LEGACY_CABLES || usesMultitrack(dev)) return FORMAT_CABLE16;
   // (more copies than a byte counts, #2139: firmware before format 82 would refuse it at the load, so it is told to update)
-  if (dev.cables.length > LEGACY_CABLES || dev.modules.some(m => m.type === 'steps' && (m.trackLevel ?? 100) !== 100)) return FORMAT_CABLE16;
   const floor = Math.max(dev.modules.reduce((n, m) => n + count(m.id), 0) > COPIES_1_45 ? PACKED : usesMotion(source) ? FORMAT_MOTION : usesSwing8(dev) ? FORMAT_1_44 : usesSwingRepeat(source, dev) ? FORMAT_1_43 : 0, cabledSince(dev), typesSince(dev), usesScales(dev) ? FORMAT_1_39 : 0, dev.cables.some(cableScaled) || usesWavetables(dev) || usesFlam(dev) ? FORMAT_1_33 : 0, uses127(source, dev, groups) ? FORMAT_1_27 : rackPlan(source, { patch: dev, groups: [] }) ? FORMAT_RACK : source.midiLearn?.length ? FORMAT_1_23 : uses122(dev) ? FORMAT_1_22 : uses120(dev) ? FORMAT_1_20 : uses119(dev) ? FORMAT_1_19 : usesPriorityCable(dev) ? FORMAT_PRIORITY_CABLE : usesConds(dev) ? FORMAT_CONDS : harmonyLfo(source, dev) ? 55 : originRecord(dev).length ? 54 : chainedHarmonizer(source) ? 53 : uses112(dev) ? FORMAT_1_12 : uses111(source, dev) ? FORMAT_1_11 : uses110(dev) ? FORMAT_1_10 : uses19(source, dev) ? FORMAT_1_9 : patternRecord(source, dev).length ? 48 : WRITE_FLOOR);
   if (!dev.modules.some((m) => late(m.type).length)) return floor;
   let v = floor;
@@ -781,6 +787,7 @@ export const recordSize = (type: string, v = COUNTED - 1): number => {
 export const REC_TEMPLATE = 0x80;
 /** the presence byte's bits (format 51): att1, att2 (i32 each), the p1 mask, the p2 mask (maskBytes each), in that order */
 export const PRES_ATT1 = 1, PRES_ATT2 = 2, PRES_P1 = 4, PRES_P2 = 8;
+export const PRES_SEED = 16, PRES_KEY = 32;
 /** a module's mask of source `s` (bit n: the n-th parameter) */
 export const maskOf = (m: ModuleInst, s: 'p1' | 'p2', names = m.map?.[s]): number => {
   const def = DEFS[m.type];
@@ -802,11 +809,13 @@ export const matrixTemplate = (type: string): { att: [number, number]; p1: numbe
 export function presenceOf(m: ModuleInst): number {
   const t = matrixTemplate(m.type), att = m.att ?? [1, 1];
   return (toQ16(att[0]) !== toQ16(t.att[0]) ? PRES_ATT1 : 0) | (toQ16(att[1]) !== toQ16(t.att[1]) ? PRES_ATT2 : 0)
-    | (maskOf(m, 'p1') !== t.p1 ? PRES_P1 : 0) | (maskOf(m, 'p2') !== t.p2 ? PRES_P2 : 0);
+    | (maskOf(m, 'p1') !== t.p1 ? PRES_P1 : 0) | (maskOf(m, 'p2') !== t.p2 ? PRES_P2 : 0)
+    | (m.seedIndex !== undefined ? PRES_SEED : 0) | (m.trackKey !== undefined ? PRES_KEY : 0);
 }
 /** bytes of a presence byte's items (format 51) for a type */
 const presenceBytes = (type: string, pres: number): number =>
-  ((pres & PRES_ATT1 ? 4 : 0) + (pres & PRES_ATT2 ? 4 : 0) + ((pres & PRES_P1 ? 1 : 0) + (pres & PRES_P2 ? 1 : 0)) * maskBytes(type));
+  (pres & PRES_ATT1 ? 4 : 0) + (pres & PRES_ATT2 ? 4 : 0) + ((pres & PRES_P1 ? 1 : 0) + (pres & PRES_P2 ? 1 : 0)) * maskBytes(type)
+    + (pres & PRES_SEED ? 1 : 0) + (pres & PRES_KEY ? 1 : 0);
 /** bytes of module `m`'s record after its type byte, its count and its parameters in format `v`: the attenuverters and
  * masks (format 51: the presence byte and its items, or nothing at the template), then its data */
 const recordExtra = (m: ModuleInst, v: number): number => {
@@ -1594,6 +1603,8 @@ export function encodePatch(given: Patch, anyway = false, force = 0, allocation:
         }
         if (pres & PRES_P1) mask(maskOf(m, 'p1'));
         if (pres & PRES_P2) mask(maskOf(m, 'p2'));
+        if (pres & PRES_SEED) out[at++] = m.seedIndex!;
+        if (pres & PRES_KEY) out[at++] = m.trackKey!;
       }
     }
     if (m.type === 'steps') {
@@ -1768,7 +1779,8 @@ export const TABLE_BYTES_128 = 2 * 128;
 const LEGACY_ARENA = delayBytes(DELAY_LENGTH_DEFAULT) + 8 * LINES.string + LINES.grain + 255 * BUF_BYTES + 129 * INST_BYTES + 1536 * PAR_BYTES + 64 * NODE_BYTES
   + TABLE_BYTES_128;
 const WIDE_ARENA = LEGACY_ARENA + 1916; // engine.c WIDE_GAIN
-export let ARENA = WIDE_ARENA;
+const NOTE_ARENA = WIDE_ARENA + 1104; // engine.c: the former fixed pairs, less the slot indexes
+export let ARENA = NOTE_ARENA;
 const LEGACY_LOW = lineBytes(2 * 8074) + LINES.chorus + 8192;
 export let LINE_LOW = 0;
 /** the FM-1's limits (firmware/src/engine.c: ENG_MAX_MODULES, ENG_MAX_CABLES, POLY_MAX_GROUPS, POLY_MAX_PARTS, ENG_MAX_ARPS, ENG_MAX_HARMS,
@@ -1779,13 +1791,14 @@ export let LINE_LOW = 0;
 export const DEVICE = {
   modules: MAX_MODULES, cables: MAX_CABLES, poly: MAX_POLY, parts: MAX_PARTS, instances: 383, buffers: 1023,
   sums: 512, sources: 640, // engine.c MAX_SUM, MAX_SRC
-  memory: ARENA + LINE_LOW, arps: 2, harms: 2, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: MAX_PATCH_BYTES,
+  memory: ARENA + LINE_LOW, arps: 16, harms: 16, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: MAX_PATCH_BYTES,
 };
 /** Budget for the connected FM-1. Without an explicit capability, charge the full fixed port arrays. */
-export function setPatchCapacity(wide: boolean, packed = true, compact = false): void {
+export function setPatchCapacity(wide: boolean, packed = true, compact = false, pooled = wide): void {
   compactPorts = wide && compact;
   DEVICE.instances = packed ? 383 : COPIES_1_45;
-  ARENA = wide ? WIDE_ARENA : LEGACY_ARENA;
+  DEVICE.arps = DEVICE.harms = wide && pooled ? DEVICE.tracks : 2;
+  ARENA = !wide ? LEGACY_ARENA : pooled ? NOTE_ARENA : WIDE_ARENA;
   LINE_LOW = wide ? 0 : LEGACY_LOW;
   DEVICE.memory = ARENA + LINE_LOW;
   DEVICE.cables = wide ? MAX_CABLES : LEGACY_CABLES;
@@ -1794,11 +1807,12 @@ export function setPatchCapacity(wide: boolean, packed = true, compact = false):
   DEVICE.bytes = wide ? MAX_PATCH_BYTES : PATCH_HALF;
 }
 /** Count or encode for another FM-1 or the offline bank. Never hold that budget across a MIDI wait. */
-export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true, compact = false): T {
+export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true, compact = false, pooled = wide): T {
   const wasWide = DEVICE.bytes === MAX_PATCH_BYTES, wasPacked = DEVICE.instances > COPIES_1_45, wasCompact = compactPorts;
-  if (wide === wasWide && packed === wasPacked && (wide && compact) === wasCompact) return read();
-  setPatchCapacity(wide, packed, compact);
-  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked, wasCompact); }
+  const wasPooled = DEVICE.arps > 2;
+  if (wide === wasWide && packed === wasPacked && (wide && compact) === wasCompact && pooled === wasPooled) return read();
+  setPatchCapacity(wide, packed, compact, pooled);
+  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked, wasCompact, wasPooled); }
 }
 
 export type BudgetKey = keyof typeof DEVICE;
@@ -1939,6 +1953,25 @@ export function deviceBuffers(source: Patch): number {
   return signalBuffers(p, groups, false, s.on ? s : undefined).physical;
 }
 export const KEY_ROUTING_BYTES = 8040;
+/** eng_load preflights every switch position, including currently bypassed cards. Snapshots travel with
+ * a Steps event, so only Harmonizers on the same track need separate columns in the three queues. */
+function noteBytes(p: Patch): number {
+  const chained = p.modules.some(m => m.type === 'steps') && chainedHarmonizer(p);
+  if (DEVICE.arps === 2) return chained ? KEY_ROUTING_BYTES : 0;
+  let bytes = 0;
+  for (const m of p.modules) bytes += m.type === 'arp' ? 100 : m.type === 'harm' ? 272 : 0;
+  if (!chained) return bytes;
+  const types = new Map(p.modules.map(m => [m.id, m.type]));
+  const counts = new Map<number, number>();
+  let branches = 0;
+  for (const { from, to } of p.cables) {
+    if (from.port !== 'keys' || to.port !== 'keys' || types.get(from.module) !== 'steps' || types.get(to.module) !== 'harm') continue;
+    const n = (counts.get(from.module) ?? 0) + 1;
+    counts.set(from.module, n);
+    branches = Math.max(branches, n);
+  }
+  return bytes + 5992 + 1024 * branches;
+}
 function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBudget {
   const modules: LineUse[] = [];
   const sizes: number[] = [];
@@ -1961,8 +1994,7 @@ function linesOf(p: Patch, ninst: (id: number) => number, pool: PoolUse): LineBu
   const buffersBytes = (pool.physicalBuffers ?? pool.buffers) * BUF_BYTES, paramsBytes = pool.params * PAR_BYTES;
   const nodes = p.modules.length, nodesBytes = nodes * NODE_BYTES;
   const tablesBytes = (nodes + p.modules.filter((m) => m.type === 'output').length + 3) & ~3;
-  // engine.c key_memory_t: bounded queues and transient chord/entry state, allocated only by chained routes.
-  const keyBytes = chainedHarmonizer(p) && p.modules.some(m => m.type === 'steps') ? KEY_ROUTING_BYTES : 0;
+  const keyBytes = noteBytes(p);
   const wavesBytes = p.wavetables?.length ? (wavetableBytes(p.wavetables).length + 3) & ~3 : 0;
   const scalesBytes = scaleArenaBytes(p.scales);
   const scaledBytes = pool.scaled;   // (#1475: engine.c E.scab and E.sclw)
@@ -2111,9 +2143,7 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
   };
   const items = (Object.keys(DEVICE) as BudgetKey[]).map((key) => ({ key, label: LABELS[key], used: used[key], max: DEVICE[key] }));
   const over: BudgetItem[] = items.filter((i) => (i.key === 'memory' ? !lines.fits : i.used > i.max));
-  // a one- or two-of-a-kind slot (one delay, one reverb, two arpeggiators ...) is either there or not: it shows only when
-  // exceeded, so a patch with its one reverb or one of its two arpeggiators does not read as half full or full; the sanity
-  // caps (instances, buffers: the memory is the real limit) likewise
+  // Older devices' two-slot limits and the sanity caps count only when exceeded.
   const counted = items.filter((i) => (i.max > 2 && !SANITY_CAPS.has(i.key)) || i.used > i.max);
   const fullest = counted.reduce<BudgetItem | undefined>((a, i) => (!a || i.used / i.max > a.used / a.max ? i : a), undefined);
   const memory = fullest ? fullest.used / fullest.max : 0;

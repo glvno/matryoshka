@@ -96,7 +96,11 @@ COLD = ("m_comp", "m_dx7", "m_eq", "m_euclid", "m_grain", "m_limit", "m_lpg", "m
         # (D-1139)
         "m_filter", "m_ladder", "m_osc_ana",
         # Part flaws, step locks and the Reverb's cached decay gains, not per-sample work.
-        "apply_flaws", "locks_step", "reverb_gains")
+        "apply_flaws", "locks_step", "reverb_gains",
+        # Keep the weighted sums and master EQ sample loop at -Os, not -Oz: their inner arithmetic stays inline.
+        "meq_run", "meq_hz", "morph_value", "value_of", "unit_of", "reverb_empty", "eng_shed",
+        "overload_watch", "sum_weighted", "m_fx", "group_cables",
+        "osc_copies", "steps_write", "steps_drone_lives")
 # A subset of the size-built functions uses -Oz rather than -Os (D-1140). Keep the same call boundaries:
 # the COLD entry points stay out of line, their private helpers may still inline.
 MIN_SIZE = frozenset((
@@ -104,14 +108,18 @@ MIN_SIZE = frozenset((
     "m_shreg", "smp_xip_piece", "steps_fire", "steps_feel", "quant_find", "pal_fade_half", "mono_part", "key_sets",
     "steps_keys", "co_transport", "harm_intervals", "steps_hit", "steps_turn", "steps_hold", "m_steps",
     "apply_flaws", "locks_step", "reverb_gains", "dm_keys_in", "steps_thru", "steps_ff",
+    # Share the stack setup, step events and constant-signal checks, not the per-sample arithmetic.
+    "m_fx", "group_cables", "osc_copies", "steps_write", "steps_drone_lives", "m_mixer", "m_math", "m_xfade",
     # Delay's lower rates and Tape, including their fixed-time loops. Leave the normal-rate path at -Os.
     "dly_modes", "dly_slow", "slow_fast", "dly_tape", "tape_fast", "tape_loop",
+    # Only when the master EQ changes or a Harmonizer key changes; no sample loops.
+    "meq_hz", "harm_root_on_snapshot", "harm_root_off", "harm_voicing", "harm_inversion", "harm_buttons", "harm_locks",
 ))
 # main-loop kernels a patch load runs, built for speed and kept out of line: the Wavetable's tables built at load
 # (engine.c wt_build, D-190), whose time is part of every load of a patch with a Wavetable and so of a palette switch's gap
 LOAD_SPEED = ("wt_build",)
 
-# Large single-caller helpers that clang still folds into the main loop, patch loader and message handlers at
+# Helpers that clang still folds into the main loop, patch loader and message handlers at
 # -Oz (#1904). Separate calls shorten live ranges and share function exits. Never impose these boundaries on an
 # interrupt or change the code built for speed. Check both layouts when changing the list.
 MAIN_OUTLINE = frozenset((
@@ -119,6 +127,24 @@ MAIN_OUTLINE = frozenset((
     "seq_solo_key", "seq_mute_key", "seq_copy_to",
     "sb_parse", "clk_in_take",
     "bufs_place", "fx_load", "idle_index", "rest_build", "sparse_build",
+    "seq_track_knob", "pages_cc", "rdr_poll", "lrec_motion", "ds_older_vals", "splash_image", "seq_head",
+    "drum_bank_step", "home_tap", "seq_clear_press", "song_del_press", "hl_join", "song_caps",
+    "drw_capture", "drw_restore", "ds_link_write", "init_state", "mix_init", "reader_build", "vl_build",
+    "ble_vm_scan", "ble_midi_enc_add", "bm_kind", "ble_scan_add", "bs_plan", "bs_point", "bs_rx", "bsy_follow", "lk_poll",
+    "fm1_ble_rf_burst", "fm1_ble_rf_lut2", "fm1_ble_rf_wwg", "fm1_ble_vco_scan",
+    "fm1_rf_cal_reg", "fm1_rf_cal_scan", "fm1_rf_cal_win", "fm1_rfc_midbank",
+    "ble_ad_parse", "ble_hw_conn_start", "ble_ll_hw_tx", "fm1_ble_rf_init", "lk_idle", "c1_sum", "smp_cmd_put",
+    "arena_ports", "cab_index", "sch_copies", "eng_slim", "dx7_unpack", "arp_switched", "fx_page_valid",
+    "drw_remap", "drw_settings", "dp_more_set", "dp_user_listed", "fc_released", "sl_scan", "pal_capture",
+    "panel_encoders", "bind_if", "dx7_turn", "pages_turn", "pl_load_entry", "pl_row_more", "sandbox_knob", "sr_knob",
+    "eng_steps_time_set", "seq_lrec_poll", "seq_resize_press", "seq_value", "grid_row", "eff_now", "sb_head",
+    "header_draw_now", "perf_key_label",
+))
+# Both MODERN layouts compile the track builder and its controls; LEGACY compiles neither.
+MODERN_OUTLINE = frozenset((
+    "mt_buttons", "mt_cables", "mt_card_devices", "mt_cards", "mt_core", "mt_extra", "mt_groups", "mt_music",
+    "mt_owners", "mt_page", "mt_processor_owner", "mt_project", "mt_rack", "mt_turn",
+    "dev_key", "hand_take", "perf_draw", "perf_knobs", "song_copy_to", "song_knobs_m", "sr_jump", "vp_move",
 ))
 
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
@@ -274,7 +300,8 @@ def main(src, dst, *keep_out):
         raise SystemExit(f"size_fns: OS_KEEP names a function the IR does not define: {', '.join(OS_KEEP)}")
     timing = speed_set(ir, OS_KEEP) | set(keep_out) | keep_callers
     hot = speed | speed_set(ir, TIMING_ROOTS) | set(keep_out)
-    unexpected = MAIN_OUTLINE - (body.keys() - hot - timing)
+    outline = MAIN_OUTLINE | MODERN_OUTLINE if "mt_build" in body else MAIN_OUTLINE
+    unexpected = outline - (body.keys() - hot - timing)
     if unexpected:
         raise SystemExit(f"size_fns: not a main-loop helper: {', '.join(sorted(unexpected))}")
 
@@ -305,7 +332,7 @@ def main(src, dst, *keep_out):
                                                   r"extern_weak|common)", head):
             head = "define internal " + head[len("define "):]
             local.append(name)
-        return head + " optsize minsize" + (" noinline" if name in MAIN_OUTLINE else "") + m.group(3)
+        return head + " optsize minsize" + (" noinline" if name in outline else "") + m.group(3)
     out = IR_DEF.sub(mark, ir)
     out = IR_BODY.sub(lambda m: inline_calls(m.group(0)) if m.group(1) in hot else m.group(0), out)
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):

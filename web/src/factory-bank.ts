@@ -13,6 +13,7 @@ import { sharedArticulationFactory } from './factory-shared-articulation';
 import { fitCanvasFactory } from './factory-canvas-fit';
 import { FACTORY_KITS, withKitPatterns } from './factory-kit-patterns';
 import { factoryCompressorDef, factoryCompressorName } from './factory-compressor';
+import { factoryInstrument } from './factory-instrument';
 import { applyFactoryLayout } from './factory-layout';
 import { clearAllPatterns } from './pattern-ops';
 import { DEFS } from './modules';
@@ -104,14 +105,15 @@ export const selectedFactoryNames = SOURCE.map(({ name }) => selectedFactoryProf
 
 /** The approved bank shared by browser defaults, numeric exports and firmware. The patches of UNSHIPPED_PATTERNS ship
  *  without their patterns and songs; `full` keeps them, as bank.json holds them (test and measurement material only). Each
- *  patch's top-level cards sit as Tidy lays them out (factory-layout.ts), which sets its FM-1 page order too */
-export function buildSelectedFactoryBank(opts: { full?: boolean } = {}): FactoryCandidate[] {
+ *  patch's top-level cards sit as Tidy lays them out (factory-layout.ts), which sets its FM-1 page order too.
+ *  `instruments` builds the playable parts directly, without fitting out their optional FX drawers. */
+export function buildSelectedFactoryBank(opts: { full?: boolean; instruments?: boolean } = {}): FactoryCandidate[] {
   const measurements: Record<string, FactoryMeasurementOptions> = Object.fromEntries(Object.entries(selectedFactoryProfile).map(([name, { configurationId: _id, outputLevel: _level, trackName: _track, ...options }]) => [name, options]));
   // every melodic instrument's drawer gains the factory Compressor (D-1241; Cassia 1's too since 1.34, D-1682), every kit
   // of SC_OUT_KITS its SC OUT
   for (const { name } of AUDIT) measurements[name] = { ...measurements[name], compressor: true };
   for (const [name, label] of Object.entries(SC_OUT_KITS)) measurements[name] = { ...measurements[name], scOut: label };
-  const bank = buildFactoryBank(measurements);
+  const bank = buildFactoryBank(measurements, opts);
   for (const [sourceName, options] of Object.entries(selectedFactoryProfile)) {
     if (options.outputLevel === undefined) continue;
     if (!AUDIT.some(entry => entry.name === sourceName)) throw new Error(`${sourceName}: protected drums/drones keep their source Output`);
@@ -209,7 +211,7 @@ function harmonyBeforeSteps(p: Patch, harmony: ModuleInst): void {
 }
 
 /** Build unqualified candidates, optionally reducing polyphony or omitting additional new FX for measurement. */
-export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): FactoryCandidate[] {
+export function buildFactoryBank(profile: FactoryMeasurementProfile = {}, { instruments = false }: { instruments?: boolean } = {}): FactoryCandidate[] {
   for (const name of Object.keys(profile)) {
     if (!SOURCE.some(entry => entry.name === name)) throw new Error(`Unknown factory candidate: ${name}`);
     if (profile[name].omit?.some(kind => !['drive', 'chorus', 'delay', 'reverb'].includes(kind))) {
@@ -219,7 +221,7 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
   const names = SOURCE.map(entry => profile[entry.name]?.bankName ?? entry.name);
   if (names.some(name => !name.trim()) || new Set(names).size !== names.length) throw new Error('Factory bank names must be nonempty and unique');
   return SOURCE.map(({ name, patch }: { name: string; patch: unknown }) => {
-    let p = name === 'Canvas' ? fitCanvasFactory(patch as Patch) : structuredClone(patch) as Patch;
+    let p = factoryInstrument(patch as Patch);
     const audit = AUDIT.find(entry => entry.name === name);
     const options = profile[name];
     const keys = Object.keys(options ?? {});
@@ -239,7 +241,8 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
     // and, when selected, the factory FX drawer and SC OUT (nothing else of the kit changes).
     if (!audit) {
       const kit = withKitPatterns(p);
-      const racked = options?.drumRack ? withFxDrawer(kit, options.omit ?? []) : options?.drawer ? withKitDrawer(kit, options.drawer) : kit;
+      const racked = options?.drumRack ? withFxDrawer(kit, options.omit ?? [], instruments)
+        : options?.drawer ? withKitDrawer(kit, instruments ? [] : options.drawer) : kit;
       return { name, patch: options?.scOut ? withScOut(racked, options.scOut, SC_OUT_LEVEL[name]) : racked };
     }
     if (options?.paraphony === 'shared-filter') p = sharedFilterFactory(p);
@@ -253,16 +256,8 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
     let harmony = p.modules.find(m => m.type === 'harm');
     if (!harmony) {
       const feed = p.cables.find(c => c.to.module === arp.id && c.to.port === 'keys')!;
-      let track = p.modules.find(m => m.id === feed.from.module && m.type === 'steps');
-      if (!track) {
-        track = addModule(p, DEFS.steps, 20, Math.max(...p.modules.map(m => m.y)) + 300);
-        track.name = 'PATTERN';
-        track.notes = [];
-        disconnect(p, feed);
-        connect(p, DEFS, feed.from, { module: track.id, port: 'keys' });
-      } else {
-        disconnect(p, feed);
-      }
+      const track = p.modules.find(m => m.id === feed.from.module && m.type === 'steps')!;
+      disconnect(p, feed);
       harmony = addModule(p, DEFS.harm, track.x + 380, track.y);
       harmony.params.type = 0;
       connect(p, DEFS, { module: track.id, port: 'keys' }, { module: harmony.id, port: 'keys' });
@@ -294,10 +289,10 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
       delete main.panel!.labels!.fx;
       for (const cable of fxCables) cable.from.port = 'edit';
     }
-    p = withFxDrawer(p, [...new Set([...(audit.omit as FxStageKind[]), ...(options?.omit ?? [])])]);
-    if (options?.compressor) withCompressor(p, factoryCompressorName(name));
+    p = withFxDrawer(p, [...(audit.omit as FxStageKind[]), ...(options?.omit ?? [])], instruments);
+    if (!instruments && options?.compressor) withCompressor(p, factoryCompressorName(name));
     if (options?.harmonizer === 'removed') removeHarmony(p);
-    if (options?.canvasCaptions) p = fitCanvasFactory(p, options.canvasCaptions);
+    if (name === 'Canvas') p = fitCanvasFactory(p, options?.canvasCaptions);
     if (options?.bankName) {
       p.name = options.bankName;
       for (const a of p.assemblies ?? []) if (a.label === name) a.label = options.bankName;
@@ -309,10 +304,15 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
 /** The factory FX (D-888): the master FX bus without the omitted stages, every stage bypassed, made into an FX drawer
  * (fx-drawer.ts convertLegacyBus), so the patch plays sample for sample as the bus did; the FM-1's FX button opens it.
  * Its Drive gets the dc row, off as the bus played (fx-drawer.ts addDcRows, #1513). */
-function withFxDrawer(source: Patch, omit: readonly FxStageKind[]): Patch {
+function withFxDrawer(source: Patch, omit: readonly FxStageKind[], instruments: boolean): Patch {
   const main = source.modules.find(m => m.type === 'fm1')!;
   if (source.cables.some(c => c.from.module === main.id && c.from.port === 'fx')) throw new Error(`${source.name}: FX is cabled`);
-  const p = convertLegacyBus(withFxBus(source, { omit }));
+  if (instruments) {
+    const drawer = factoryDrawer(source);
+    drawer.label = 'FX';
+    return source;
+  }
+  const p = convertLegacyBus(addFxBus(source, omit));
   addDcRows(p);
   return p;
 }
@@ -423,14 +423,18 @@ export function withSlotScOut(sound: Patch, slot: Patch): Patch | null {
   return out;
 }
 
+function factoryDrawer(p: Patch): AssemblyInst {
+  const cards = assembliesOf(p).filter(a => !parentOf(p, a.id) && !a.drawer && !a.chain);
+  if (cards.length !== 1) throw new Error(`${p.name}: the factory FX drawer needs one instrument card`);
+  return addDrawer(p, cards[0].id);
+}
+
 /** A kit's FX drawer of the 1.27 forms on its one card: `types`' Library effects in chain order, each off (its switch's
  * own form, bypassAssembly: none of its members was off, so all come back with it), a Waveshaper's DC filter off as the
  * kit was released (#1469; its Drive's dc row shows it off, #1513). Off, the kit plays sample for sample as without it
  * (kit-drawer.test.ts); the FM-1's FX button opens the rack. */
 function withKitDrawer(p: Patch, types: readonly string[]): Patch {
-  const cards = assembliesOf(p).filter((a) => !parentOf(p, a.id) && !a.drawer && !a.chain);
-  if (cards.length !== 1) throw new Error(`${p.name}: a kit's FX drawer is for its one card`);
-  const drawer = addDrawer(p, cards[0].id);
+  const drawer = factoryDrawer(p);
   for (const type of types) {
     const e = insertEffect(p, drawer, { type });
     for (const id of allModules(p, e)) {
@@ -455,9 +459,12 @@ const BUS_KINDS: readonly FxStageKind[] = ['drive', 'chorus', 'delay', 'reverb']
  * cables, so they play sample for sample as before (scripts/fxdrawer-proof.ts).
  */
 export function withFxBus(source: Patch, options: { omit?: readonly FxStageKind[] } = {}): Patch {
-  const p: Patch = structuredClone(source);
+  return addFxBus(structuredClone(source), options.omit ?? []);
+}
+
+function addFxBus(p: Patch, omit: readonly FxStageKind[]): Patch {
   if (fxBusOf(p, DEFS)) return p;
-  const kinds = BUS_KINDS.filter((kind) => !options.omit?.includes(kind));
+  const kinds = BUS_KINDS.filter(kind => !omit.includes(kind));
   if (!kinds.length) return p;
   const outputs = p.modules.filter((m) => m.type === 'output');
   if (outputs.length !== 1) throw new Error('FX bus needs exactly one master Output');

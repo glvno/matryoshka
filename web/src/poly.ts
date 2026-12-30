@@ -37,6 +37,7 @@ import {
   sameEnd,
   SHARED_TYPES,
   EDITOR_ONLY,
+  usesInstanceSeed,
   type Cable,
   type ModuleDef,
   type ModuleInst,
@@ -271,6 +272,32 @@ export function deviceView(source: Patch, compile = false): { patch: Patch; grou
   }
   const view = { patch: { ...p, modules, cables, assemblies: undefined }, groups: out };
   return compile ? compileDevice(view.patch, view.groups, DEVICE_COMPILE.on && SHOWN.of ? () => SHOWN.of!(source) : null) : view;
+}
+
+/** Capture the order both engines seed from before editing cables or modules. The
+ * compile pass keeps positions through the last audible seeded module. Apply only
+ * at the end of an edit, never during factory construction or midway through a swap. */
+export function captureSeeds(source: Patch) {
+  const order = (p: Patch) => p.modules.some(m => m.type === ALLOC || EDITOR_ONLY.has(m.type))
+    ? deviceView(p).patch.modules : p.modules;
+  const before = order(source);
+  return function keepSeeds(patch: Patch, inserted?: readonly ModuleInst[]): void {
+    let positions: Map<number, number> | undefined;
+    const after = order(patch);
+    if (before === after) return;
+    for (const [i, m] of after.entries()) {
+      if (!usesInstanceSeed(m.type) || before[i]?.id === m.id || inserted?.includes(m)) continue;
+      if (!positions) {
+        positions = new Map();
+        before.forEach((b, index) => positions!.set(b.id, index));
+      }
+      const old = positions.get(m.id);
+      if (old === undefined || before[old].type !== m.type) continue;
+      const seed = before[old].seedIndex ?? old;
+      if (seed === i) delete m.seedIndex;
+      else m.seedIndex = seed;
+    }
+  };
 }
 
 /** the poly assembly above `a` (not `a` itself), if any; an FX drawer in between ends the search (its effects run once) */

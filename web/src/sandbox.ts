@@ -25,7 +25,7 @@ const known = new Map<string, Chip>();
 /** a patch's chip (a patch that cannot be counted is a sandbox patch), counted for the open FM-1 (`store`: patchbin.ts
  *  BudgetStore) */
 export function chipOf(p: Patch, allocation: BufferAllocation = 0, store: BudgetStore = 'assume'): Chip {
-  const key = `${DEVICE.bytes}:${DEVICE.instances}:${compactPorts}:${allocation}${store}${JSON.stringify(p)}`;
+  const key = `${DEVICE.bytes}:${DEVICE.instances}:${DEVICE.arps}:${compactPorts}:${allocation}${store}${JSON.stringify(p)}`;
   const had = known.get(key);
   if (had) return { ...had };
   let c: Chip;

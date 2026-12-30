@@ -10,7 +10,7 @@ gcc -O1 -Wall -Wno-unused-function -Wno-unused-result -Wno-macro-redefined -o bu
 build/panel_test
 gcc -O1 -Wno-macro-redefined -DFM1_MODERN146=1 -o build/modern146_test firmware/test/modern146_test.c
 build/modern146_test
-for test in mt_music mt_cards track_mix; do
+for test in mt_music mt_cards mt_note_pool track_mix; do
     gcc -O1 -Wno-macro-redefined -o "build/${test}_test" "firmware/test/${test}_test.c"
     "build/${test}_test"
 done

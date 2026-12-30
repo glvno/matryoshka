@@ -2,28 +2,37 @@
 
 ## Unreleased
 
-- **Adding tracks on MODERN:** A patch with a shared mixer can take an independent track when there’s room. Even an empty track needs one sequencer module. If all 254 modules are in use, the FM-1 says `MODULE LIMIT`. Changing or removing an instrument that shares its wiring with another track still shows `CAN’T SEPARATE TRACK`.
+### Tracks on the FM-1
 
-- **Keep your MODERN shortcuts:** Choose **MODERN with 1.46.1 shortcuts** when installing to keep ENV for patches and the palette, SEL for solos on TRACKS and drum grids, and PLAY for choosing songs and cueing entries. Use GLO for the new track controls. This choice does not restore removed actions. Leave both controls boxes unticked for the MODERN shortcuts below.
-
-- **Mixing on MODERN:** Hold PLAY and press a black key to mute a track or a white key to solo it, even while recording. On a drum grid the keys control rows instead. Track and row solos stay marked and work independently. Move a solo with another white key. Press the current solo’s key again with PLAY held to restore your earlier mutes, or change a mute to keep the new mix.
+- **Choose your controls when installing.** Leave both boxes unticked for the MODERN shortcuts below. **MODERN with 1.46.1 shortcuts** puts the new track controls on GLO and keeps ENV for patches and the palette, SEL for solos on TRACKS and drum grids, and PLAY for choosing songs and cueing entries. **Use legacy controls layout** keeps LEGACY. See [installation and shortcuts](README.md#install-on-the-fm-1).
+- **Choose a track or patch.** Hold ENV and press a black key to select a track and play it from the keyboard. To change the whole patch, hold GLO and turn PRESET. With GLO held, tap a black key to recall a palette patch or hold it for one second to store one.
+- **Add a track.** Stop playback and recording and turn off Live in the editor before adding or deleting tracks or changing instruments. Hold ENV and press an empty black key to add a silent track. The first free key shows `+`. Even an empty track needs a sequencer module. A shared mixer doesn’t prevent adding a track, but shared wiring can prevent changing or removing an instrument.
+- **Change the instrument.** Hold ENV, turn PRESET to a factory instrument and release ENV. The track keeps its music and effects, plus arpeggiator and harmonizer settings the instruments have in common. Choose **None** to leave the music in place without an instrument. PRESET alone changes the sound, including its effects. Tap FX on an empty effects drawer to open the factory effects with their switches off.
+- **Set track levels.** On a device page, turn SELECT past the current track’s devices and shared devices to MIXER. Turn ALGO to choose tracks 1–4, 5–8 or 9–11. Use K1–K4 to adjust their levels during playback or while stopped, but not while recording. Save the patch to keep the levels. Mutes and solos aren’t saved.
+- **Mute and solo.** Hold PLAY and press a black key to mute a track or a white key to solo it, even while recording. On a drum grid the keys control rows instead. Track and row solos stay marked and work independently. Move a solo with another white key. Press the current solo’s key again with PLAY held to restore your earlier mutes, or change a mute to keep the new mix.
 - **SONG on MODERN:** Hold SEQ instead of PLAY to choose a song with a black key or cue an entry with a white key. SEL and a white key still select an entry or step. With SEL held, black keys no longer jump to a pitch or solo a row or track.
 - **MODERN:** On a device page, hold SEL to choose an instrument for the keyboard when there’s more than one choice. Hold FX to switch effects only. Hold ARP to see performance controls over the current page. To play several tracks from the keyboard, hold REC and press their black keys.
 - **MODERN:** On the piano roll, hold SEL to see step numbers on the white keys. In the palette, a multitrack patch shows its saved name instead of the first preset.
 
-- **Tracks on MODERN:** Hold ENV and press a black key to select a track or add a silent one. With playback stopped, hold ENV, turn PRESET to an instrument and release ENV to load it. Choose **None** to keep the music without the instrument. Turn PRESET alone to change the sound on this track, including its effects.
-- **Removing music on MODERN:** ENV + LFO asks to delete the selected track. Hold ENV and tap REC twice to clear the patterns and songs on every track without removing the instruments. Press SEL to confirm or HOME to cancel.
+- **Remove music.** Stop playback and recording. ENV + LFO asks to delete the selected track and its music. Other tracks keep their keys. To clear all patterns and songs but keep the instruments and mix, hold ENV and tap REC twice within three seconds. Release the buttons, then press SEL to confirm or HOME to cancel.
+- **Factory effects.** A factory preset adds only the effects it uses. If both the instrument and Output have no effects, tap FX to open the instrument’s factory effects with their switches off. Turn off Live before changing the effect chain this way.
+- **Compatibility.** Older patches start with every track at 100%. Removing a module preserves the random sequences and oscillator variations of the modules that follow it. Update the FM-1 before sending or restoring patches that save those variations, track key positions or reduced levels, or use more than two Arpeggiators or Harmonizers. Firmware 1.46.1 reads patch format 83 but does not support these changes.
 
-- **FM-1:** Patches with many modules or voices can fit in less memory. Connect the updated FM-1 to see the extra room in the editor.
+### Sounds and playback
+
+- **FM-1:** Connect your FM-1 to see the memory estimate for its firmware. The editor now counts 152 bytes plus 4 per input or output for each module copy on updated firmware, instead of 264 bytes per copy ([memory calculation](docs/ledger/engine.md#D-1149)).
 
 - **Oracle V** keeps its five voices and default sound. Turn up **Vintage** for drift and differences between voices. Turn **Filter Rev** down to blend from the Ladder to the Multimode filter. You can also set four chord intervals for unison, adjust the pitch bend range and shape how velocity and aftertouch respond.
 
 - **FM-1:** Some patches with little memory left can keep a two-core execution plan. See the [scheduler rule](docs/ledger/engine.md#D-1145).
 - **FM-1:** If power fails during SAVE, a patch no longer mixes an older first pattern with newer linked patterns.
 - **FM-1:** When a preset replaces effects, your tracks keep their place in the pattern and song. You may hear a short gap. Release and press held keys again to sound them.
+
+### Editor preview (`?groovebox=1`)
+
 - **Build a groovebox** now lets you ask for more voices than an instrument starts with. For example, you can choose eight voices for Hera 6 if the patch fits your FM-1.
-- **Groovebox preview:** In an open patch, choose **Patch → Change track instrument** to change a bass or poly sound without starting the patterns over. Choose **Restore** in the same menu to bring back a previous sound and its recorded knob moves while the change is still in Undo.
-- **Groovebox preview:** Choose a drum track in **Patch → Change track instrument** to change its kit. The menu shows how many rows will go silent. Those hits stay in your patterns so the original kit can play them again.
+- In an open patch, choose **Patch → Change track instrument** to change a bass or poly sound without starting the patterns over. Choose **Restore** in the same menu to bring back a previous sound and its recorded knob moves while the change is still in Undo.
+- Choose a drum track in **Patch → Change track instrument** to change its kit. The menu shows how many rows will go silent. Those hits stay in your patterns so the original kit can play them again.
 
 ## 1.46.1 — 2026-12-28
 

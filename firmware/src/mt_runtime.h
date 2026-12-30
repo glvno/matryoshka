@@ -4,8 +4,9 @@
 
 /* Engine ordinals are dense, keyboard positions need not be. A drawer rebuild
  * keeps the order; a different patch starts in its own Steps order. */
-static uint8_t mt_keys[ENG_MAX_TRACKS];
-static int8_t mt_slots[ENG_MAX_TRACKS], mt_pending = -2;
+static uint8_t mt_keys[ENG_MAX_TRACKS] ENG_POOL;
+static int8_t mt_slots[ENG_MAX_TRACKS] ENG_POOL;
+static int8_t mt_pending = -2;
 static uint32_t mt_gen;
 static void mt_order(void)
 {
@@ -14,19 +15,32 @@ static void mt_order(void)
     unsigned used = 0, n = eng_steps_count();
     memset(mt_slots, -2, sizeof mt_slots);
     memset(mt_keys, 255, sizeof mt_keys);
-    /* A new track's default name persists in ordinary Steps data. Named
-     * tracks from the editor keep their names and fill unclaimed keys. */
+    /* Saved positions take priority over generated names, then unassigned
+     * tracks fill gaps in Steps order (including any duplicate claims). */
     for (unsigned t = 0; t < n; t++) {
-        char name[TRACK_NAME_MAX + 1] = {0}, want[TRACK_NAME_MAX + 1];
+#ifdef UI_PREVIEW_LIB
+        unsigned k = eng_track_key(pv_bin, pv_len, eng_steps_module(t));
+#else
+        unsigned k = eng_track_key(m1_cur, m1_cur_len, eng_steps_module(t));
+#endif
+        if (k < 11 && !(used & (1u << k))) {
+            mt_keys[t] = k;
+            used |= 1u << k;
+        }
+    }
+    for (unsigned t = 0; t < n; t++) {
+        if (mt_keys[t] != 255) continue;
+        char name[TRACK_NAME_MAX + 1] = {0};
         m1_track_name(eng_steps_module(t), name);
         if (memcmp(name, "TRACK ", 6)) continue;
-        for (int k = 0; k < 11; k++) {
-            put_int(put(want, "TRACK "), k + 1);
-            if (!(used & (1u << k)) && str_eq(name, want)) {
-                mt_keys[t] = k;
-                used |= 1u << k;
-                break;
-            }
+        unsigned k = name[6] - '1';
+        if (name[7]) {
+            if (name[6] != '1' || (unsigned)(name[7] - '0') > 1) continue;
+            k = 9 + (name[7] - '0');
+        } else if (k >= 9) continue;
+        if (!(used & (1u << k))) {
+            mt_keys[t] = k;
+            used |= 1u << k;
         }
     }
     for (unsigned t = 0, k = 0; t < n; t++) {
@@ -40,6 +54,12 @@ static void mt_mix_set(unsigned ordinal, unsigned percent)
     unsigned mod = eng_steps_module(ordinal);
     if (mix_level(ordinal) == percent)
         return;
+#if !defined(UI_PREVIEW_LIB) && !defined(MT_EDITOR_ONLY)
+    if (drw_len) {
+        ui_msg("WAIT FOR FX CHANGE", 1200);
+        return;
+    }
+#endif
 #ifdef UI_PREVIEW_LIB
     if (pv_bin[1] < ENG_COUNTED)
         eng_upgrade(pv_bin, &pv_len, sizeof pv_bin);
@@ -97,24 +117,72 @@ static const char *mt_label(int key)
 #define m1_engine_load eng_load
 #endif
 
+/* A factory slot stores its assembly once, inside its playable single-track
+ * wrapper. Extract it into scratch, not into the running patch. Export checks
+ * that the optional drawer is off; intrinsic effects stay in the assembly. */
+static int mt_instrument(mt_input_t *in)
+{
+    const uint8_t *p = in->p;
+    if (p[7] & (ENG_FLAG_FX_BUS >> 8)) {
+        unsigned at = eng_section_at(p, in->len, ENG_SEC_FX), miss, fresh, len;
+        if (p[at]) {
+            for (unsigned e = p[at++]; e; e--) at += 2u + p[at + 1u];
+            if (p[at] != 1 || drw_build(p, in->len, bank_buf, &len, M1_PATCH_MAX,
+                                        p[at + 1], 0, 0, &miss, &fresh)) return -1;
+            memcpy(sl_buf, bank_buf, len);
+            in->len = len;
+            in->p = sl_buf;
+        }
+    }
+    return 0;
+}
+
 /* Never build over the active patch. Materialize stored patterns only for the
  * duration of the rewrite: the old module numbers cease to identify tracks. */
-static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot, int remove)
+static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot, int remove, unsigned mt_original_len)
 {
-    mt_plan_t q = { .target = target, .remove = remove, .silent = !remove && slot < 0 };
+    mt_plan_t q = { .target = target, .remove = remove, .silent = !remove && slot < 0, .keys = mt_keys };
     mt_out_t out = { bank_buf, 0, M1_PATCH_MAX };
     if (slot >= 0) {
+        /* Read the existing chain before sl_buf holds the new assembly. */
+        int tone = mt_tone_device();
+        unsigned first, count;
+        if (tone >= 0 && dp_drawer(tone, &first, &count) && count) {
+            drw_def_t def;
+            drw_claim();
+            if (drw_own(m1_cur, m1_cur_len, eng_fx_device(first), &def)) return -3;
+            q.taps = drw_ps.ji;
+            q.owner = pg_dev[tone].bin + 1u;
+        }
         int n = mt_source(slot, sl_buf, sizeof sl_buf);
         if (n <= 0) return -3;
         q.add.p = sl_buf;
         q.add.len = n;
         if (sl_buf[1] < ENG_WIDE && eng_raise(sl_buf, &q.add.len, sizeof sl_buf, ENG_WIDE)) return -2;
+        if (mt_instrument(&q.add)) return -3;
     }
     q.old.p = m1_cur;
     q.old.len = m1_cur_len;
+    /* A pristine factory patch becomes its first part on adding track two.
+     * Never discard an edited drawer, even if every switch happens to be off. */
+    if (q.silent && target == 1 && eng_steps_count() == 1 && (m1_cur[7] & (ENG_FLAG_FX_BUS >> 8))) {
+        unsigned hash = fc_fnv32(0x811C9DC5u, m1_up, mt_original_len);
+        for (unsigned s = 0; s < MT_SOURCES; s++) if (hash == MT_PARTS[s].fnv) {
+            int size = mt_source(s, sl_buf, sizeof sl_buf);
+            if (size > 0 && (unsigned)size == mt_original_len && !memcmp(m1_up, sl_buf, size)
+                && mt_instrument(&q.old)) return -3;
+            break;
+        }
+    }
     int rc = mt_plan_build(&q);
     if (!rc) rc = mt_core(&out, &q);
-    if (!rc) rc = mt_music(&out, &q);
+    if (!rc) {
+        /* Locks follow the surviving processors, never a different synth. */
+        for (unsigned k = 0; k < 2; k++) if (q.processor[k] && q.incoming[k])
+            q.old.mm[q.processor[k] - 1] = q.add.mm[q.incoming[k] - 1];
+        rc = mt_music(&out, &q);
+        for (unsigned k = 0; k < 2; k++) if (q.processor[k]) q.old.mm[q.processor[k] - 1] = 255;
+    }
     if (!rc) rc = mt_cards(&out, &q);
     if (!rc && q.silent && q.steps == 255) {
         unsigned at = eng_rec_at(out.p, out.len, q.out_steps);
@@ -134,13 +202,13 @@ static __attribute__((noinline)) int mt_prepare(unsigned target, int key, int sl
     int len = -2;
     if (m1_cur[1] >= ENG_WIDE || !eng_raise(m1_cur, &m1_cur_len, sizeof m1_cur, ENG_WIDE)) {
 #ifdef UI_PREVIEW_LIB
-        if (host_steps_sync()) len = mt_build(target, key, slot, remove);
+        if (host_steps_sync()) len = mt_build(target, key, slot, remove, old);
         /* Only the host keeps edits in the engine alone. Keep its synchronized
          * image available for rollback until the replacement has loaded. */
         if (len > 0) return len;
 #else
         static const uint16_t none[ENG_PATTERNS];
-        if (pl_relink(none)) len = mt_build(target, key, slot, remove);
+        if (pl_relink(none)) len = mt_build(target, key, slot, remove, old);
 #endif
     }
     memcpy(m1_cur, m1_up, old);
@@ -207,6 +275,7 @@ static void mt_change(int key, int slot, int remove)
         if (eng_steps_muted(mod)) muted |= 1u << i;
         eng_steps_row_mutes_get(mod, rows[i]);
     }
+    int solo_row = seq_solo_capture();
     int failed = m1_engine_load(bank_buf, len) || eng_wt_short() || eng_steps_count() != n + (t == n) - remove;
     if (failed) {
         if (m1_engine_load(m1_cur, m1_cur_len)) {
@@ -257,6 +326,7 @@ static void mt_change(int key, int slot, int remove)
         eng_steps_mute(mod, (muted >> from) & 1u);
         eng_steps_row_mutes(mod, rows[from]);
     }
+    seq_solo_restore(solo_row, remove && !failed ? removed : -1);
     if (swap && !failed) seq_arm_set(restored);
 #ifndef UI_PREVIEW_LIB
     eng_resume();

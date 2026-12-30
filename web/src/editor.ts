@@ -37,7 +37,7 @@ import { outputRange } from './ranges';
 import { picker } from './picker';
 import { selector } from './selector';
 import type { OriginUpdate } from './pattern-origin';
-import { ALLOC, allocatorOf, deviceView, copiesOf, makeRoom, MAX_POLY, polyGroups, polyOfModule, setPoly, trackTargets } from './poly';
+import { ALLOC, allocatorOf, captureSeeds, deviceView, copiesOf, makeRoom, MAX_POLY, polyGroups, polyOfModule, setPoly, trackTargets } from './poly';
 import { makeVoices, voicesOffers, type VoicesResult } from './auto-voices';
 import { trackDrumRows } from './drum-rows';
 import { ROWS_NONE, rowSoloed, sameRows, soloRows, withRowMute } from './row-mutes';
@@ -1222,7 +1222,9 @@ export class Editor {
     const inDrawers = (): AssemblyInst[] => drawers(this.patch).flatMap((d) => effectsOf(this.patch, d));
     const had = new Set(inDrawers().map((e) => e.id));
     try {
+      const keepSeeds = captureSeeds(this.patch);
       fn();
+      keepSeeds(this.patch);
     } catch (e) {
       this.patch = this.revive(before);
       this.rebuild();

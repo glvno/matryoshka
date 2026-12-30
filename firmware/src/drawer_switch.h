@@ -137,6 +137,9 @@ static __attribute__((noinline)) void drw_poll(void)
     priv = pl_priv;
     s = FM1_OPAQUE((drw_play_t *)(void *)(sl_buf + DRW_PLAY_AT));
     drw_capture(s);
+#ifdef MT_CONTROLS
+    int solo_row = seq_solo_capture();
+#endif
     rc = m1_engine_load(bank_buf, len) || E.ntrk != s->n;
     if (rc) {
         if (m1_engine_load(m1_cur, m1_cur_len) || E.ntrk != s->n) {
@@ -151,6 +154,9 @@ static __attribute__((noinline)) void drw_poll(void)
     m1_pat_load();
     pl_priv = priv;
     drw_restore(s, rc);
+#ifdef MT_CONTROLS
+    seq_solo_restore(solo_row, -1);
+#endif
     __asm__ volatile("" ::: "memory");
     if (faded)
         pal_fade_resume();
