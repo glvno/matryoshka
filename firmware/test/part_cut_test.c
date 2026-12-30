@@ -33,8 +33,7 @@ static void fades(unsigned sources, unsigned dual, unsigned alias, unsigned n, u
     E.node[sources + 1].inst0 = sources + 1;
     inst_pool[sources + 1].s.adsr.stage = 3;
     inst_pool[sources + 1].s.adsr.v = ENG_ONE;
-    ix->env[0] = sources + 1;
-    ix->env_end[1] = ix->env_end[2] = 1;
+    ix->first_env[1] = sources + 2;
     for (unsigned m = 0; m < sources; m++) {
         E.node[m].type = dual ? T_PAN : T_VCA;
         E.node[m].grp = 1;
@@ -48,8 +47,8 @@ static void fades(unsigned sources, unsigned dual, unsigned alias, unsigned n, u
     }
     E.ncab = ENG_MAX_CABLES;
     for (unsigned c = 0; c < E.ncab; c++) {
-        E.from_m[c] = c < sources ? c : sources - 1;
-        E.to_m[c] = sources;
+        E.cab[c].from = CAB_END(c < sources ? c : sources - 1, 0);
+        E.cab[c].to = CAB_END(sources, 0);
         ix->exit_cab[c] = c;
     }
     ix->exit_end[1] = ix->exit_end[2] = E.ncab;

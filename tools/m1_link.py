@@ -1407,11 +1407,11 @@ def fpubench(link, a):
 
 
 # Four modules per page. Keep the benchmark, palette and Bluetooth diagnostics out of the readout.
-MT_PAGES = (*range(145, 177), *range(203, 210), *range(231, 256))
+MT_PAGES = (*range(145, 177), *range(203, 210), *range(231, 256), *range(48, 64))
 
 
 def modtime(link, a):
-    """DIAG 144 (main.c m1_diag, modular.c MT_SUM): each module's mean time a half over one window of SECONDS,
+    """DIAG 144 (main.c m1_diag, modular.c mt_sum): each module's mean time a half over one window of SECONDS,
     on core 0's lane and on core 1's, optionally on a factory patch with notes held"""
     import json
     secs, held, patch, out, run = window_args(a)
@@ -1431,6 +1431,8 @@ def modtime(link, a):
         w = page(144)
         if len(w) < 8:
             sys.exit("incomplete module timer header")
+        if w[4]:
+            sys.exit("module timer overflow; try a shorter window")
         nmod = w[1]
         rows = []
         if nmod > min(w[3] or 128, 4 * len(MT_PAGES)):

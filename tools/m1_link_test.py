@@ -301,12 +301,17 @@ class ByPort(unittest.TestCase):
 
 
 class DiagPages(unittest.TestCase):
-    def test_module_timer_reads_all_254_counters_across_page_gaps(self):
+    def test_module_timer_reads_all_counters_across_page_gaps(self):
+        for count in (254, 257, 320):
+            with self.subTest(count=count):
+                self.check_timer(count)
+
+    def check_timer(self, count):
         from contextlib import redirect_stdout
         from io import StringIO
         from unittest.mock import patch
 
-        pages = list(range(145, 177)) + list(range(203, 210)) + list(range(231, 256))
+        pages = list(range(145, 177)) + list(range(203, 210)) + list(range(231, 256)) + list(range(48, 64))
         requested = []
 
         class Link:
@@ -314,7 +319,7 @@ class DiagPages(unittest.TestCase):
                 page = m1_link.unpack7(msg.data[4:])[0]
                 requested.append(page)
                 if page == 144:
-                    words = [10, 254, 0, 254, 0, 0, 0, 0]
+                    words = [10, count, 0, 254 if count == 254 else 320, 0, 0, 0, 0]
                 else:
                     start = pages.index(page) * 4
                     words = [v for i in range(start, start + 4) for v in (1000 * (i + 1), 1000 * (i + 1001))]
@@ -323,9 +328,16 @@ class DiagPages(unittest.TestCase):
         output = StringIO()
         with patch.object(m1_link.time, "sleep"), redirect_stdout(output):
             m1_link.modtime(Link(), ["0"])
-        self.assertEqual(requested, [144, 144, 144, *pages])
+        self.assertEqual(requested, [144, 144, 144, *pages[:(count + 3) // 4]])
         rows = [line.split() for line in output.getvalue().splitlines()[2:-1]]
-        self.assertEqual(rows, [[str(i), f"{i + 1}.0", f"{i + 1001}.0"] for i in range(254)])
+        self.assertEqual(rows, [[str(i), f"{i + 1}.0", f"{i + 1001}.0"] for i in range(count)])
+
+    def test_module_timer_rejects_overflow_instead_of_printing_wrapped_times(self):
+        from unittest.mock import patch
+
+        with patch.object(m1_link.time, "sleep"), patch.object(m1_link, "diag_words", return_value=[10, 320, 0, 320, 1, 0, 0, 0]):
+            with self.assertRaisesRegex(SystemExit, "overflow"):
+                m1_link.modtime(None, ["0"])
 
 
 if __name__ == "__main__":

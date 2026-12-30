@@ -121,7 +121,9 @@ assert len(table) == total
 COEF_F = 7
 dsp = (ROOT / 'firmware/src/dsp_tables.h').read_text()
 sb = dsp[dsp.index('SIN_T['):]
-SIN_T = [int(x) for x in sb[sb.index('{') + 1:sb.index('};')].replace('\n', ' ').split(',') if x.strip()]
+quarter = [int(x) for x in sb[sb.index('{') + 1:sb.index('};')].replace('\n', ' ').split(',') if x.strip()]
+assert len(quarter) == 257
+SIN_T = [(-1 if i & 512 else 1) * quarter[abs((i & 511) - 256)] for i in range(1025)]
 assert len(SIN_T) == 1025 and SIN_T[256] == 1 << 30
 icoef = [[v for c, s in f for v in (round(c * 32767 * (1 << COEF_F)), round(s * 32767 * (1 << COEF_F)))] for f in js['frames']]
 assert all(-(1 << 23) <= v < (1 << 23) for f in icoef for v in f)

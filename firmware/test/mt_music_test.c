@@ -51,7 +51,7 @@ int main(void)
     memcpy(add + b, factory, sizeof factory);
     add[6] |= 128;
     add[7] = 0;
-    mt_plan_t q = {.old = {old, a + sizeof music, {0,255,1,2}, {0}},
+    mt_plan_t q = {.old = {old, a + sizeof music, {0,MT_NONE,1,2}, {0}},
                    .add = {add, b + sizeof factory, {0,1,2,3}, {0}}};
     assert(!eng_load(old, q.old.len) && !eng_load(add, q.add.len));
     mt_out_t o = {dst, b, sizeof dst};
@@ -74,7 +74,7 @@ int main(void)
     assert(E.nnotes == 6 && E.trk_note[0] == HIT(36) && NW_NOTE(E.trk_note[5]) == 36);
     q.silent = 0;
     q.remove = 1;
-    q.old.mm[0] = 255;
+    q.old.mm[0] = MT_NONE;
     q.old.mm[2] = 0;
     q.old.mm[3] = 1;
     o.len = prefix(dst, 0, 1, 0);
@@ -82,6 +82,15 @@ int main(void)
     assert(E.nnotes == 1 && E.trk_note[0] == NW(1, 1, 36, 100, 0) && E.song_pat[0][0] == 66);
     assert(E.nlk == 1 && E.lk[0].trk == 0 && E.lt[0].mod[0] == 1 && E.lt[0].mod[1] == 0);
     assert(!memcmp(old + a, music, sizeof music));
+    /* Music indices stay byte-sized, even when hidden modules use wide IDs. */
+    q.old.mm[2] = ENG_NMOD8_MAX;
+    o.len = prefix(dst, 0, 1, 0);
+    assert(mt_music(&o, &q) == -1);
+    q.old.mm[2] = 0;
+    q.old.mm[3] = 257;
+    o.len = prefix(dst, 0, 1, 0);
+    assert(mt_music(&o, &q) == -1);
+    q.old.mm[3] = 1;
     /* A surviving track's second lock target belongs to the removed map. */
     unsigned locks = eng_section_at(old, q.old.len, ENG_SEC_LOCKS);
     old[locks + 6] = 1;

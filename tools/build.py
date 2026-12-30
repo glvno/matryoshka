@@ -72,7 +72,8 @@ FPU_FLAGS = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
 # the app's code built for size takes a switch's jump table only when 60 % of its entries are cases (the compiler's 40 %
 # before; #1904: 176 B less, and no function the audio interrupt or the other interrupts reach compiles differently). The
 # speed-built audio path keeps its own density (-jump-table-density), and the loader keeps the compiler's
-APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60"]
+APP_SIZE_FLAGS = ["-mllvm", "-optsize-jump-table-density=60",
+                  "-mllvm", "-pi32v2-merge-max-offset=64", "-mllvm", "-tail-merge-size=1"]
 # Functions that run from SRAM (#1072, #803): their compiled sections (-ffunction-sections: .text.NAME) are renamed
 # .fast_text.NAME in matryoshka.o before the link, so the code is the compiler's own, only placed elsewhere (app.ld .fast_text,
 # in NOINIT, copied there at boot by main.c). Only functions the compiler keeps out of line everywhere: a section attribute in
@@ -545,8 +546,10 @@ def build_app(stem, layout_defines):
     if size:
         subprocess.run([sys.executable, SRC / "tools" / "size_fns.py", OUT / f"{stem}.ll", OUT / f"{stem}_size.ll",
                         *FAST_TEXT], check=True)
-        tc("cc", *[f for f in sflags if not f.startswith(("-I", "-D", "-W"))], "-c",
-           OUT / f"{stem}_size.ll", "-o", OUT / f"{stem}.o")
+        # Fold identical internal helpers (e.g. the stores' little-endian readers) after size_fns has
+        # established linkage. Keep the loader and the direct -Os build on their original flags.
+        tc("cc", *[f for f in sflags if not f.startswith(("-I", "-D", "-W"))], "-Xclang", "-fmerge-functions",
+           "-c", OUT / f"{stem}_size.ll", "-o", OUT / f"{stem}.o")
     # FAST_TEXT's renames, the code that calls to or from it first in .text (size_fns.py near_fast, app.ld), and the merged
     # variables' blocks to their members' alignment (size_fns.py merged_align); the toolchain's objcopy can do none of them
     fix = [a for f in FAST_TEXT for a in ("--rename-section", f".text.{f}=.fast_text.{f}")]

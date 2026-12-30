@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The binary patch read back into its sections (patchbin.ts writes it; the layout is described at the top of that file):
 // the inverse of encodePatch's byte work, nothing more. It names nothing and decides nothing: patch-reader.ts turns the
-// sections into a patch. Every format the encoder writes (WRITE_FLOOR .. VERSION) reads; an older or newer one, a wrong
+// sections into a patch. Every format the encoder writes (WRITE_FLOOR .. FORMAT_NMOD9) reads; an older or newer one, a wrong
 // magic or a binary that ends early is refused (null).
 import { DEFS, DRUM_ROWS, PANEL_BUTTONS } from './modules';
 import { packBytes, unpackValue } from './pack';
-import { FLAW_NONE, MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX, usesInstanceSeed, type ParamDef } from './patch';
+import { FLAW_NONE, MAX_MODULES, MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX, usesInstanceSeed, type ParamDef } from './patch';
 import {
   BYPASS_BIT, COUNTED, DEV_TABLE, FLAG_CABLES3, FLAG_DEVICES, FLAG_EXTRAS, FLAG_INPUT_MAP, FLAG_INPUTS, FLAG_LINKS, FLAG_LOCKS, FLAG_MORPH,
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
-  FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, LABEL_RULES, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, NAMES_BUILT, OLD_MASKS, POLY_ROW,
+  FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, LABEL_RULES, MEMBER_RUN, MEMBER_WIDE, MEMBER_U16, NAMED_MODULE, NAMES_BUILT, OLD_MASKS, POLY_ROW,
   PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, PRES_SEED, PRES_KEY, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
-  typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS, FORMAT_MOTION,
+  typeText, FORMAT_NMOD9, NMOD9_MAX, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS, FORMAT_MOTION,
   FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PACKED, PACKED_BIT, toQ16,
 } from './patchbin';
 import { MAX_POLY, MAX_POLY_VOICES } from './poly';
@@ -153,9 +153,18 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   const r = new Reader(bin);
   if (r.u8() !== 0xa1) return null;
   const v = r.u8();
-  if (v < WRITE_FLOOR || v > VERSION) return null;
-  const nmod = r.u8(), gb = r.u8(), ng = gb & ~PACKED_BIT, packed = gb !== ng, ncab = r.u16(), flags = r.u16();
+  if (v < WRITE_FLOOR || v > FORMAT_NMOD9) return null;
+  const wideModules = v >= FORMAT_NMOD9;
+  const nmod = r.u8() + (wideModules ? 255 : 0), gb = r.u8(), ng = gb & ~PACKED_BIT, packed = gb !== ng, ncab = r.u16(), flags = r.u16();
+  if (wideModules && (nmod > NMOD9_MAX || !packed || !(flags & FLAG_CABLES3))) return null;
   const wideCables = v >= FORMAT_CABLE16;
+  // Except for cable endpoints and device membership the original metadata index space remains
+  // unchanged. An optional one-based reference reads 0 as -1.
+  const moduleRef = (base = 0): number => {
+    const index = r.u8() - base;
+    if (wideModules && index >= MAX_MODULES) throw new RangeError('High metadata index');
+    return index;
+  };
   if (bin.length > MAX_PATCH_BYTES || ncab > (wideCables ? MAX_CABLES : LEGACY_CABLES)) return null;
   if ((packed && v < PACKED) || ng > MAX_POLY) return null;
   const groups: BinGroup[] = [];
@@ -168,7 +177,7 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
     const s8 = (x: number): number => (x << 24) >> 24;
     const flawed = (n: number): void => { for (let k = 0; k < n; k++) flaws.push({ detune: s8(r.u8()), drift: r.u8(), bright: s8(r.u8()), env: s8(r.u8()), level: r.u8() }); };
     if (!packed) flawed(MAX_PARTS);
-    const src = r.u8() - 1, channel = r.u8(), low = r.u8(), high = r.u8();
+    const src = moduleRef(1), channel = r.u8(), low = r.u8(), high = r.u8();
     if (packed) {   // (the parts whose flaws it holds; the others have none)
       const n = r.u8();
       if (n > MAX_PARTS) return null;
@@ -232,12 +241,23 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
     cableForm = 'grouped';
     const counts: number[] = [];
     for (let k = 0; k < Math.ceil(nmod / 2); k++) { const b = r.u8(); counts.push(b & 15, b >> 4); }
+    if (wideModules && (nmod & 1) && counts[nmod]) return null;
     counts.forEach((n, i) => { if (n === 15) counts[i] = wideCables ? r.u16() : r.u8(); });
     if (counts.reduce((sum, n) => sum + n, 0) !== ncab) return null;
     for (let to = 0; to < nmod; to++) for (let k = 0; k < counts[to]; k++) {
       const c = port4(r.u8(), to, r.u8());
       if (c.fromPort === 15) c.fromPort = r.u8();
-      if (c.toPort === 15) c.toPort = r.u8();
+      if (wideModules) {
+        if (c.toPort === 15) {
+          c.toPort = r.u8();
+          if (c.toPort < 8 || c.toPort > 10) return null;
+          c.from += 256;
+        } else if (c.toPort >= 11) {
+          c.toPort += (c.from >> 7) * 4 - 11;
+          c.from = 256 + (c.from & 127);
+        }
+        if (c.from >= nmod || c.fromPort >= DEFS[modules[c.from].type].outputs.length || c.toPort >= DEFS[modules[to].type].inputs.length) return null;
+      } else if (c.toPort === 15) c.toPort = r.u8();
       cables.push(c);
     }
   } else if (flags & FLAG_CABLES3 && v >= SLIM) {
@@ -288,7 +308,7 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   } else if (flags & FLAG_INPUTS) r.at += nmod;
   const routes: BinPatch['routes'] = [];
   if (flags & FLAG_INPUT_MAP) for (let k = r.u8(); k > 0; k--) {
-    const module = r.u8(), input = r.u8();
+    const module = moduleRef(), input = r.u8();
     if (!modules[module]) return null;
     routes.push({ module, input, mask: r.mask(maskBytes(modules[module].type)) });
   }
@@ -296,14 +316,14 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   if (cuts) cuts[0] = r.at;
   const notes = new Map<number, number[]>();
   if (flags & FLAG_NOTES) for (let k = r.u8(); k > 0; k--) {
-    const module = r.u8(), n = r.count(wide);
+    const module = moduleRef(), n = r.count(wide);
     notes.set(module, Array.from({ length: n }, () => r.u32()));
   }
   let patterns: BinPatternSet | undefined;
   if (flags & FLAG_PATTERNS) {
     patterns = { pattern: r.u8(), song: r.u8(), tracks: [], songs: [] };
     for (let k = r.u8(); k > 0; k--) {
-      const module = r.u8(), b = r.u8(), np = b & ~PAT_8THS;
+      const module = moduleRef(), b = r.u8(), np = b & ~PAT_8THS;
       let m8 = 0n;   // (SWING NOTE's 8THS mask, format 80)
       for (let j = 0n; b & PAT_8THS && j < 64n; j += 8n) m8 |= BigInt(r.u8()) << j;
       const list: BinPatternSet['tracks'][number]['patterns'] = [];
@@ -327,10 +347,10 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   }
   const locks: BinLocks[] = [];
   if (flags & FLAG_LOCKS) for (let k = r.u8(); k > 0; k--) {
-    const t: BinLocks = { module: r.u8(), rows: [], pats: [] };
+    const t: BinLocks = { module: moduleRef(), rows: [], pats: [] };
     for (let n = r.u8(); n > 0; n--) {
       const row: [number, number][] = [];
-      for (let q = r.u8(); q > 0; q--) row.push([r.u8(), r.u8()]);
+      for (let q = r.u8(); q > 0; q--) row.push([moduleRef(), r.u8()]);
       t.rows.push(row);
     }
     for (let n = r.u8(); n > 0; n--) {
@@ -369,8 +389,8 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
     if (count & DEV_TABLE) for (let n = r.u8(); n > 0; n--) table.push(r.text());
     for (let k = count & ~DEV_TABLE; k > 0; k--) {
       const kind = r.u8();
-      if (kind === 0) { devices.push({ kind: 0, module: r.u8(), name: '', pages: [] }); continue; }
-      if (kind === NAMED_MODULE) { const module = r.u8(); devices.push({ kind: 2, module, name: text(module), pages: [] }); continue; }
+      if (kind === 0) { devices.push({ kind: 0, module: moduleRef(), name: '', pages: [] }); continue; }
+      if (kind === NAMED_MODULE) { const module = moduleRef(); devices.push({ kind: 2, module, name: text(module), pages: [] }); continue; }
       if (kind !== 1) return null;
       const d: BinDevice = { kind: 1, module: -1, name: '', pages: [] };
       if (r.b[r.at] & TEXT_TYPE && !(r.b[r.at] & TEXT_REF)) typeNamed.push([d, r.u8() & 0x3f]);
@@ -380,15 +400,15 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
         r.at += (b & 0xc0 ? 0 : b) + 3;   // (past the name, part, parts and display: the row count)
         const first = r.u8() ? r.b[r.at] : undefined;   // (its first row's module: a type name's)
         r.at = at;
-        const pg: BinPage = { name: text(first), part: r.u8(), parts: r.u8(), display: r.u8() - 1, rows: [] };
+        const pg: BinPage = { name: text(first), part: r.u8(), parts: r.u8(), display: moduleRef(1), rows: [] };
         if (v >= LABEL_RULES && !pg.name && pg.part > 0 && d.pages.length) pg.name = d.pages[d.pages.length - 1].name || d.name;
         for (let nr = r.u8(); nr > 0; nr--) {
-          const module = r.u8(), pb = r.u8();
+          const module = moduleRef(), pb = r.u8();
           const row: BinRow = { module, par: pb & ~ROW_MORE, label: text(), also: [], names: [], top: 0 };
           if (pb & ROW_MORE) {
             if (pb & POLY_ROW) row.top = r.u8();
             else {
-              for (let q = r.u8(); q > 0; q--) row.also.push([r.u8(), r.u8()]);
+              for (let q = r.u8(); q > 0; q--) row.also.push([moduleRef(), r.u8()]);
               const n = r.u8();
               if (n & NAMES_BUILT) {
                 const t = TYPE_ORDER[r.u8()], j = r.u8(), choices = DEFS[t]?.params[j]?.choices;
@@ -407,16 +427,26 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   const extras: BinExtra[] = [];
   if (flags & FLAG_EXTRAS) for (let k = r.u8(); k > 0; k--) {
     const e: BinExtra = { track: r.u8(), structure: r.u32(), preset: r.text(), rows: [], members: [] };
-    for (let n = r.u8(); n > 0; n--) e.rows.push([r.u8(), r.u8()]);
-    const c = r.u8();
-    if (v >= FORMAT_1_27 && c === MEMBER_WIDE) {
-      const n = r.u8(), form = r.u8();
-      if (form === 1) { const first = r.u8(); e.members = Array.from({ length: n }, (_, i) => first + i); }
-      else e.members = Array.from({ length: n }, () => r.u8());
-    } else if (v >= COUNTED && c & MEMBER_RUN) {
+    for (let n = r.u8(); n > 0; n--) {
+      const module = r.u8(), par = r.u8();
+      if (wideModules && module >= MAX_MODULES && !(module === 255 && par === 255)) return null;
+      e.rows.push([module, par]);
+    }
+    const c = r.u8(), extended = v >= FORMAT_1_27 && c === MEMBER_WIDE;
+    const n = extended ? r.u8() : v >= COUNTED ? c & 127 : c;
+    const form = extended ? r.u8() : v >= COUNTED && c & MEMBER_RUN ? 1 : 0;
+    if (form === 1) {
       const first = r.u8();
-      e.members = Array.from({ length: c & 0x7f }, (_, i) => first + i);
-    } else e.members = Array.from({ length: c }, () => r.u8());
+      if (wideModules && (first >= MAX_MODULES || first + n > nmod)) return null;
+      e.members = Array.from({ length: n }, (_, i) => first + i);
+    } else if (form === MEMBER_U16 && wideModules) {
+      if (!n) return null;
+      e.members = Array.from({ length: n }, () => r.u16());
+      if (e.members.some(i => i >= nmod)) return null;
+    } else {
+      if (form !== 0) return null;
+      e.members = Array.from({ length: n }, () => moduleRef());
+    }
     extras.push(e);
   }
   for (const [d, form] of typeNamed) {   // (rule T on an assembly's name: its first member's type)
@@ -433,14 +463,14 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
         buttons!.pages.set(b, list);
       } else if (buttons!.kinds[i] === 2) {
         const list: number[] = [];
-        for (let n = r.u8(); n > 0; n--) list.push(r.u8());
+        for (let n = r.u8(); n > 0; n--) list.push(moduleRef());
         buttons!.toggles.set(b, list);
       }
     });
   }
   const drumNames = new Map<number, (string | undefined)[]>();
   if (flags & FLAG_NAMES) for (let k = r.u8(); k > 0; k--) {
-    const module = r.u8();
+    const module = moduleRef();
     if (v >= SLIM) {
       const named = r.u8();
       drumNames.set(module, Array.from({ length: DRUM_ROWS }, (_, row) => (named & (1 << row) ? r.text() : undefined)));
@@ -448,14 +478,14 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   }
   if (cuts) cuts[2] = r.at;
   const origins: BinPatch['origins'] = [];
-  if (flags & FLAG_PATTERN_ORIGINS) for (let k = r.u16(); k > 0; k--) origins.push({ module: r.u8(), pattern: r.u8(), id: r.u32() });
+  if (flags & FLAG_PATTERN_ORIGINS) for (let k = r.u16(); k > 0; k--) origins.push({ module: moduleRef(), pattern: r.u8(), id: r.u32() });
   if (cuts) cuts[3] = r.at;
   let rack: BinPatch['rack'];
   let bus: BinPatch['bus'];
   if (flags & FLAG_RACK) {
     if (v >= FORMAT_RACK) {
       rack = { effects: [], drawers: [] };
-      for (let k = r.u8(); k > 0; k--) { const device = r.u8(); const targets: number[] = []; for (let n = r.u8(); n > 0; n--) targets.push(r.u8()); rack.effects.push({ device, targets }); }
+      for (let k = r.u8(); k > 0; k--) { const device = r.u8(); const targets: number[] = []; for (let n = r.u8(); n > 0; n--) targets.push(moduleRef()); rack.effects.push({ device, targets }); }
       for (let k = r.u8(); k > 0; k--) rack.drawers.push({ owner: r.u8(), first: r.u8(), count: r.u8() });
     } else {   // (formats 55..65: the master FX bus, eng_skip_fx: u8 count, per stage four bytes, kind first and the target count last, then the targets)
       bus = [];
@@ -470,11 +500,11 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   }
   const ranges: BinPatch['ranges'] = [];
   if (flags & FLAG_RANGE) for (let k = r.u8(); k > 0; k--) {
-    const module = r.u8(), pin = r.u8();
+    const module = moduleRef(), pin = r.u8();
     ranges.push({ module, pin: pin & 0x7f, bi: !!(pin & 0x80), par: r.u8(), lo: r.u8(), hi: r.u8() });
   }
   const maps: BinPatch['maps'] = [];
-  if (v >= FORMAT_1_23 && r.left > 0) for (let k = r.u8(); k > 0; k--) maps.push({ src: r.u8(), module: r.u8(), par: r.u8(), lo: r.u8(), hi: r.u8() });
+  if (v >= FORMAT_1_23 && r.left > 0) for (let k = r.u8(); k > 0; k--) maps.push({ src: r.u8(), module: moduleRef(), par: r.u8(), lo: r.u8(), hi: r.u8() });
   if (r.left !== 0) return null;
   return { version: v, flags, groups, modules, panel, cables, cableForm, routes, notes, patterns, locks, links, devices, extras, buttons, drumNames, origins, rack, bus, ranges, maps, ...(wavetables ? { wavetables } : {}), ...(scales ? { scales } : {}) };
 }

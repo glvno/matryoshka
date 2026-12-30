@@ -18,8 +18,8 @@ static void mt_roles(const mt_input_t *in, int incoming, uint8_t *keys)
     const uint8_t *p = in->p;
     unsigned names = names_at(p, in->len), rec = eng_records_at(p, in->len);
     memset(keys, 0, MT_ROLES);
-    for (unsigned m = 0; m < p[2]; m++, rec += eng_rec_size(p, rec)) {
-        if ((in->mm[m] != 255) != incoming || (p[rec] & 127u) != T_DRUMMAP) continue;
+    for (unsigned m = 0; m < eng_nmod(p); m++, rec += eng_rec_size(p, rec)) {
+        if ((in->mm[m] != MT_NONE) != incoming || (p[rec] & 127u) != T_DRUMMAP) continue;
         unsigned at = names + 1, n = names ? p[names] : 0;
         for (; n && p[at] != m; n--) at += names_entry(p, in->len, at);
         unsigned mask = n ? p[at + 1] : 0;
@@ -48,7 +48,7 @@ static void mt_roles(const mt_input_t *in, int incoming, uint8_t *keys)
 static int mt_pitches(const mt_plan_t *q, uint8_t *pitch)
 {
     uint8_t a[MT_ROLES], b[MT_ROLES];
-    if (!q->add.len || q->steps == 255) return 0;
+    if (!q->add.len || q->steps == MT_NONE) return 0;
     mt_roles(&q->old, 0, a);
     mt_roles(&q->add, 1, b);
     for (unsigned i = 0; i < 128; i++) pitch[i] = (uint8_t)i;
@@ -65,7 +65,8 @@ static int mt_pitches(const mt_plan_t *q, uint8_t *pitch)
  * to track ordinals and a lock layout: the caller must inline it first. */
 static int mt_music(mt_out_t *o, const mt_plan_t *q)
 {
-    const uint8_t *p = q->old.p, *mm = q->old.mm;
+    const uint8_t *p = q->old.p;
+    const uint16_t *mm = q->old.mm;
     if (p[7] & ENG_FLAG_LINKS) return -1;
     unsigned at = eng_section_at(p, q->old.len, ENG_SEC_NOTES);
     uint8_t pitch[128];
@@ -81,7 +82,7 @@ static int mt_music(mt_out_t *o, const mt_plan_t *q)
             unsigned start = at, m = p[at++], np = 1;
             int drop = q->remove && m == q->steps;
             if (drop) head[h - 1]--;
-            else if (mm[m] == 255) return -1;
+            else if (mm[m] >= ENG_NMOD8_MAX) return -1;
             if (pat) {
                 np = p[at] & 127u;
                 at += p[at] & ENG_PAT_8THS ? 9 : 1;
@@ -92,15 +93,18 @@ static int mt_music(mt_out_t *o, const mt_plan_t *q)
             if (!drop) {
                 uint8_t *t = mt_put(o, p + start, at - start);
                 if (!t) return -2;
-                *t = mm[m];
+                *t = (uint8_t)mm[m];
                 /* Rows can span several modules and even other tracks. Keep
                  * every pair or refuse; never rebind to a replacement. */
                 if (locks) {
                     unsigned rows = t[1];
                     t += 2;
                     while (rows--)
-                        for (unsigned pairs = *t++; pairs; pairs--, t += 2)
-                            if ((*t = mm[*t]) == 255) return -1;
+                        for (unsigned pairs = *t++; pairs; pairs--, t += 2) {
+                            unsigned mod = mm[*t];
+                            if (mod >= ENG_NMOD8_MAX) return -1;
+                            *t = (uint8_t)mod;
+                        }
                 }
             }
             for (; np; np--) {

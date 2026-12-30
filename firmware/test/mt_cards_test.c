@@ -9,12 +9,16 @@
 
 static unsigned prefix(uint8_t *p, unsigned modules, unsigned version)
 {
-    memset(p, 0, 1024);
+    memset(p, 0, 2048);
     p[0] = 0xa1;
     p[1] = version;
-    p[2] = modules;
-    unsigned at = eng_section_at(p, 1024, ENG_SEC_DEVICES);
-    assert(at && at < 512);
+    if (version >= ENG_NMOD9) {
+        p[2] = modules - 255;
+        p[3] = 128;
+        p[7] = ENG_FLAG_CABLES3;
+    } else p[2] = modules;
+    unsigned at = eng_section_at(p, 2048, ENG_SEC_DEVICES);
+    assert(at && at < 2048);
     return at;
 }
 
@@ -46,9 +50,88 @@ static void input(mt_input_t *in, uint8_t *p, unsigned base)
     assert(eng_maps_at(p, in->len) == in->len - 6);
 }
 
+static void wide_cards(void)
+{
+    uint8_t a[2048], b[2048];
+    unsigned at = prefix(a, 7, 82);
+    /* Display, row, linked parameter and preset row refer to four distinct
+     * modules. Only the three hidden members are free to move above 253. */
+    const uint8_t tail[] = {
+        1, 1,0,1, 0,0,1,1,1, 1,ENG_ROW_MORE,0,1,2,0,0,
+        1, ENG_NO_TRACK,0,0,0,0,0, 1,3,0, ENG_MEMBER_RUN | 3,4
+    };
+    a[6] = 32;
+    a[7] = ENG_FLAG_EXTRAS;
+    memcpy(a + at, tail, sizeof tail);
+    mt_plan_t q = { .ndev = 1, .nmod = 320, .old = { .p = a, .len = at + sizeof tail,
+                    .mm = { 3,2,1,0,253,254,255 } } };
+    eng_mset_t refs = mset_one(7);
+    assert(!mt_card_refs(&q.old, &refs));
+    assert(refs.w[0] == 0x8f);
+    unsigned start = prefix(b, q.nmod, ENG_NMOD9), end;
+    mt_out_t o = { b, start, sizeof b };
+    assert(!mt_cards(&o, &q));
+    at = drw_page_at(b, o.len, 0, &end);
+    assert(at && b[at + 6] == 4 && b[at + 8] == 2 && b[at + 12] == 1);
+    at = drw_extra_at(b, o.len, 0, &end);
+    assert(at && b[at + 7] == 0 && end == at + 11 && b[at + 9] == (ENG_MEMBER_RUN | 3) && b[at + 10] == 253);
+
+    q.old.mm[4] = 254;
+    q.old.mm[5] = 255;
+    q.old.mm[6] = 256;
+    o.len = start;
+    assert(!mt_cards(&o, &q));
+    assert(!memcmp(b + at + 9, (uint8_t[]){ ENG_MEMBER_WIDE,3,2,254,0,255,0,0,1 }, 9));
+    q.old.mm[4] = 4;
+    q.old.mm[6] = 319;
+    o.len = start;
+    assert(!mt_cards(&o, &q));
+    assert(!memcmp(b + at + 9, (uint8_t[]){ ENG_MEMBER_WIDE,3,2,4,0,255,0,63,1 }, 9));
+    assert(eng_maps_at(b, o.len) == o.len);
+    unsigned len = o.len;
+    o.cap = len - 1;
+    o.len = start;
+    assert(mt_cards(&o, &q) == -2);
+    o.cap = sizeof b;
+    for (unsigned k = 0; k < 4; k++) {
+        q.old.mm[k] = 255;
+        o.len = start;
+        assert(mt_cards(&o, &q) == -1);
+        q.old.mm[k] = 3 - k;
+    }
+    o.len = start;
+    assert(!mt_cards(&o, &q) && o.len == len);
+
+    /* Read the extended list back into an ordinary byte list. */
+    q.old.p = b;
+    q.old.len = o.len;
+    q.old.mm[4] = 6;
+    q.old.mm[255] = 4;
+    q.old.mm[319] = 5;
+    q.nmod = 7;
+    o.p = a;
+    start = prefix(a, q.nmod, 82);
+    o.len = start;
+    assert(!mt_cards(&o, &q));
+    at = drw_extra_at(a, o.len, 0, &end);
+    assert(at && end == at + 13 && !memcmp(a + at + 9, (uint8_t[]){3,6,4,5}, 4));
+    q.old.mm[319] = MT_NONE;
+    o.len = start;
+    assert(mt_cards(&o, &q) == -1);
+    q.old.mm[319] = 5;
+    q.old.len--;
+    o.len = start;
+    assert(mt_cards(&o, &q) == -1);
+    q.old.len++;
+    b[len - 2] = 64; /* member 320, just past the last module */
+    o.len = start;
+    assert(mt_cards(&o, &q) == -1);
+}
+
 int main(void)
 {
-    uint8_t a[1024], b[1024], p[1024];
+    wide_cards();
+    uint8_t a[2048], b[2048], p[2048];
     mt_plan_t q = { .ndev = 4, .nmod = 4 };
     input(&q.old, a, 0);
     input(&q.add, b, 2);

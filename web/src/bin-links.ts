@@ -9,7 +9,7 @@ import { DEFS } from './modules';
 import { packBytes } from './pack';
 import { MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, usesInstanceSeed } from './patch';
 import { LEGACY_POLY, MAX_POLY, MAX_POLY_VOICES } from './poly';
-import { FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PACKED, PACKED_BIT, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, PRES_SEED, PRES_KEY, recordSize, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
+import { FORMAT_CABLE16, FORMAT_NMOD9, NMOD9_MAX, LEGACY_CABLES, MAX_CABLES, COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PACKED, PACKED_BIT, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, PRES_SEED, PRES_KEY, recordSize, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
 import { hasMultitrack, hasNotePools, hasVoicePool, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS, UPDATE_FOR_VOICE_POOL, type Info } from './protocol';
 import { COUNT_ESC } from './track';
 import { readTables } from './scales';
@@ -47,13 +47,13 @@ function paramsEnd(p: Uint8Array, at: number): number {
   return q;
 }
 /** where the module records start (engine.h eng_records_at), 0 when cut short */
-function recordsAt(p: Uint8Array): number {
+function recordsAt(p: Uint8Array, nmod: number): number {
   const g = p[3] & ~PACKED_BIT;
   let at = 8;
   if (packed(p)) {
     for (let k = 0; k < g; k++) at += 9 + 5 * p[at + 8];
-    at += g ? (p[2] + 1) >> 1 : 0;
-  } else at += GROUP_REC * g + (g ? p[2] : 0);
+    at += g ? (nmod + 1) >> 1 : 0;
+  } else at += GROUP_REC * g + (g ? nmod : 0);
   const n = panelBytes(p, at);
   return n ? at + n : 0;
 }
@@ -82,10 +82,12 @@ function recSize(p: Uint8Array, at: number): number {
 }
 /** each module record's offset, and the records' end; null when malformed */
 function records(p: Uint8Array): { at: number[]; end: number } | null {
-  let r = recordsAt(p);
+  const wide = p[1] >= FORMAT_NMOD9, nmod = p[2] + (wide ? 255 : 0);
+  if (wide && (p[1] > FORMAT_NMOD9 || nmod > NMOD9_MAX || !packed(p) || !(p[7] & F7_CABLES3))) return null;
+  let r = recordsAt(p, nmod);
   if (!r) return null;
   const at: number[] = [];
-  for (let i = 0; i < p[2]; i++) {
+  for (let i = 0; i < nmod; i++) {
     at.push(r);
     if (p[1] < COUNTED) {
       const type = typeOf(p, r);
@@ -124,6 +126,7 @@ export function voiceError(info: Info | null, groups: number, parts: (i: number)
 /** A slot can be accepted for storage but fail to play. Check before restoring even its first pattern.
  *  Unreadable format 83 records still cannot be assumed to have unity levels on older firmware. */
 export function missingSlotFeature(p: Uint8Array, info: Info | null): string | null {
+  if (p[1] >= FORMAT_NMOD9) return 'This editor cannot send patches with more than 254 modules to the FM-1.';
   const compact = packed(p), groups = compact ? p[3] & ~PACKED_BIT : p[3];
   if (groups) {
     let at = 8;
@@ -156,15 +159,16 @@ function needsMultitrack(p: Uint8Array, recs: { at: number[]; end: number }): bo
 /** the end of the cables from `at` (engine.c eng_cables_to), format 67's side section included (#1141, patchbin.ts
  * sideRecord: places ascending and under the cable count, sides 1 or 2; format 73, #1475: side 0..2 with SIDE_GAIN and
  * SIDE_OFFSET, never an entry that says nothing, each value 4 bytes after it), 0 when malformed */
-function cablesTo(p: Uint8Array, at: number): number {
+function cablesTo(p: Uint8Array, at: number, nmod: number): number {
   const ncab = p[4] | p[5] << 8;
   const width = p[1] >= FORMAT_CABLE16 ? 2 : 1;
   if (ncab > (width === 2 ? MAX_CABLES : LEGACY_CABLES)) return 0;
   if (packed(p) && p[7] & F7_CABLES3) {
     const counts = at;
     let n = 0;
-    at += (p[2] + 1) >> 1;
-    for (let i = 0; i < p[2]; i++) {
+    at += (nmod + 1) >> 1;
+    if (at > p.length || (nmod & 1 && p[at - 1] >> 4)) return 0;
+    for (let i = 0; i < nmod; i++) {
       const c = p[counts + (i >> 1)] >> 4 * (i & 1) & 15;
       if (c !== 15) n += c;
       else {
@@ -176,10 +180,10 @@ function cablesTo(p: Uint8Array, at: number): number {
     for (let k = 0; k < ncab; k++) at += 2 + (p[at + 1] >> 4 === 15 ? 1 : 0) + ((p[at + 1] & 15) === 15 ? 1 : 0);
   } else if (!(p[1] >= SLIM && p[7] & F7_CABLES3)) at += (p[7] & F7_CABLES3 && p[1] < SLIM ? 3 : 4) * ncab;
   else {
-    const nb = (p[2] + 1) >> 1;
-    if (at + nb > p.length || (p[2] & 1 && p[at + nb - 1] >> 4)) return 0;
+    const nb = (nmod + 1) >> 1;
+    if (at + nb > p.length || (nmod & 1 && p[at + nb - 1] >> 4)) return 0;
     let n = 0;
-    for (let i = 0; i < p[2]; i++) n += p[at + (i >> 1)] >> (4 * (i & 1)) & 15;
+    for (let i = 0; i < nmod; i++) n += p[at + (i >> 1)] >> (4 * (i & 1)) & 15;
     if (n !== ncab) return 0;
     at += nb + 2 * ncab;
   }
@@ -206,9 +210,9 @@ const bits = (p: Uint8Array, at: number, n: number): number => {
 /** the end of format 51's morph B set from `at` (engine.c eng_bset_walk), 0 when malformed */
 function bsetEnd(p: Uint8Array, recs: number[], at: number): number {
   const mk = at;
-  at += (p[2] + 7) >> 3;
+  at += (recs.length + 7) >> 3;
   if (at > p.length) return 0;
-  for (let i = 0; i < p[2]; i++) {
+  for (let i = 0; i < recs.length; i++) {
     if (!(p[mk + (i >> 3)] >> (i & 7) & 1)) continue;
     const n = p[recs[i] + 1] & REC_COUNT;
     if (at + ((n + 7) >> 3) > p.length || (n & 7 && p[at + (n >> 3)] >> (n & 7))) return 0;
@@ -294,15 +298,15 @@ export function linksAt(p: Uint8Array): number {
   if (p.length < 8 || p[0] !== 0xa1 || p[1] < COUNTED || !(p[7] & F7_LINKS)) return 0;
   const recs = records(p);
   if (!recs) return 0;
-  let at = cablesTo(p, recs.end);
+  let at = cablesTo(p, recs.end, recs.at.length);
   if (at && p[6] & F6_MORPH) at = bsetEnd(p, recs.at, at);
-  else if (at && p[7] & F7_MORPH_MODULES) at += (p[2] + 7) >> 3;
+  else if (at && p[7] & F7_MORPH_MODULES) at += (recs.at.length + 7) >> 3;
   if (!at || at > p.length) return 0;
   if (p[6] & F6_FIXED && p[1] >= FORMAT_1_33) {   // (format 73: the patch's wavetables there instead, #1473; format 76: its custom scales after them, #1710)
     const w = readTables(p, at, p[1]);
     if (!w) return 0;
     at = w.end;
-  } else if (p[6] & F6_FIXED) at += p[2];
+  } else if (p[6] & F6_FIXED) at += recs.at.length;
   const walk: [boolean, End][] = [[!!(p[6] & F6_ROUTES), routesEnd(recs.at)], [!!(p[6] & F6_NOTES), notesEnd], [!!(p[7] & F7_PATTERNS), patternsEnd], [!!(p[7] & F7_LOCKS), locksEnd]];
   for (const [has, end] of walk) if (has && !(at = end(p, at))) return 0;
   return at < p.length && at + 1 + 3 * p[at] <= p.length ? at : 0;

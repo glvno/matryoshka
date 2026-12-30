@@ -329,7 +329,7 @@ static void m1_info(void)
 {
     uint8_t p[33] = { 0 };
     p[0] = M1_VERSION;
-    p[1] = ENG_MAX_MODULES;
+    p[1] = ENG_NMOD8_MAX;
     p[2] = 255;                              /* older editors read only this byte */
     p[3] = (uint8_t)((m1_flash_ok() ? 1u : 0u) | (m1_cur_len ? 2u : 0u) | (m1_midi_out() ? M1_INFO_MIDI_OUT : 0u)
                      | m1_panel_flags());
@@ -431,18 +431,7 @@ static int m1_set_current(const uint8_t *p, uint32_t len)
 #define M1_TYPE(b) ((b) & 0x7Fu)
 
 /* byte offset of module `mod`'s record in the patch binary, 0 if the binary is malformed */
-static uint32_t m1_record(uint32_t mod)
-{
-    uint32_t at = eng_records_at(m1_cur, m1_cur_len), i;
-    if (!at || mod >= m1_cur[2])
-        return 0;
-    for (i = 0; i < mod; i++) {
-        if (!eng_rec_ok(m1_cur, m1_cur_len, at))
-            return 0;
-        at += eng_rec_size(m1_cur, at);
-    }
-    return eng_rec_ok(m1_cur, m1_cur_len, at) ? at : 0;
-}
+static uint32_t m1_record(uint32_t mod) { return eng_rec_at(m1_cur, m1_cur_len, mod); }
 
 static void m1_put32(uint32_t at, int32_t v)
 {
@@ -571,7 +560,7 @@ static void m1_arms_now(eng_mset_t mask)
 {
     uint8_t p[4u * ENG_MSET_WORDS];
     mset_write(mask, p);
-    m1_reply(R_ARMS_NOW, p, sizeof p);
+    m1_reply(R_ARMS_NOW, p, eng_nmodules() > ENG_NMOD8_MAX ? sizeof p : 32u);
 }
 
 /* the long frames to the host, one at a time: m1_send queues a whole frame before it returns (usb.c ota_wire_send), so
@@ -725,7 +714,7 @@ static int m1_valid(const uint8_t *p, uint32_t len)
         return 0;
     if (!eng_flags_ok(p))
         return 0;
-    if (p[2] > ENG_MAX_MODULES || ((uint32_t)p[4] | (uint32_t)p[5] << 8) > ENG_MAX_CABLES)
+    if (eng_nmod(p) > ENG_MAX_MODULES || ((uint32_t)p[4] | (uint32_t)p[5] << 8) > ENG_MAX_CABLES)
         return 0;
     uint32_t voices = 0;
     for (uint32_t g = 0; g < eng_ngrp(p); g++) {

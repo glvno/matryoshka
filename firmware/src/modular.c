@@ -72,7 +72,7 @@ bootguard_t bootguard __attribute__((section(".noinit")));   /* (sealed against 
 #define ENG_LANE_HOOKS 1           /* #271, #802: engine.c hands lane 1 of its schedule to the second core (fm1_cpu1.h) */
 #define BT_POOL ENG_POOL
 #include "blk_time.h"              /* the block's time, measured (#802, #803: DIAG pages 132..139) */
-#define ENG_TMARK(k) (bt_eng[k] = fm1_ticks(), (k) == 0 && mt_on ? (mt_count = E.nmod, (void)mt_blocks++) : (void)0)
+#define ENG_TMARK(k) (bt_eng[k] = fm1_ticks(), (k) == 0 && mt_on ? mt_block(E.nmod) : (void)0)
 static volatile uint32_t ld_t[11] BT_POOL __attribute__((used));   /* the last patch load's phase marks (#1552: engine.c
                                                                      * LM_*), ticks: read only by the emulator, by symbol
                                                                      * (m1emu cpu --loadtime), so never optimized out */
@@ -81,17 +81,76 @@ static volatile uint32_t ld_t[11] BT_POOL __attribute__((used));   /* the last p
 #define ENG_LANE_GET(p) fm1_cpu1_get(p)
 #define ENG_LANE_NOW() fm1_ticks()                       /* core 0's waits inside the job count as its waits (BT_WAIT) */
 #define ENG_LANE_WAITED(t0) (bt_wait += fm1_ticks() - (t0))
-/* One simultaneous window for both banks. Page 144 clears both before enabling the timer. */
-#define MT_BANK 128u
+/* One 1 KiB bank per lane, no shared writes. Keep every 24 MHz tick. A counter whose upper word
+ * reaches 229 (625 ms of work) takes one of 27 wider slots; the byte then names that slot. Thus
+ * even a fully busy lane fits 17 s. Report exhaustion rather than returning a wrapped measurement.
+ * tools/emu/src/cpu.rs also reads this layout, including trailing modules that never ran. */
+#define MT_MODULES 320u
+#define MT_WIDE 27u
+#define MT_DIRECT (256u - MT_WIDE)
+typedef struct {
+    uint16_t lo[MT_MODULES];
+    uint8_t hi[MT_MODULES];
+    uint16_t wide[MT_WIDE], used;
+    volatile uint16_t count, pending;
+    volatile uint32_t value;
+} mt_lane_t;
+_Static_assert(sizeof(mt_lane_t) == 1024u, "module timer bank");
 static uint8_t mt_on;
-static volatile uint8_t mt_count;   /* emulator: include trailing modules even when none of their copies ran */
-static uint32_t mt_sum[2][MT_BANK] ENG_POOL, mt_blocks ENG_NOINIT;
-static uint32_t mt_high[2][MT_BANK];
-#define MT_SUM(l, m) (((m) < MT_BANK ? mt_sum : mt_high)[l][(m) % MT_BANK])
+static uint32_t mt_blocks ENG_NOINIT;
+static mt_lane_t mt_lane0 ENG_POOL, mt_lane1;
+
+static void mt_block(uint32_t count)
+{
+    mt_lane0.count = (uint16_t)count;
+    if (mt_blocks == UINT32_MAX)
+        mt_lane0.used = MT_WIDE + 1u;
+    else
+        mt_blocks++;
+}
+
+static uint32_t mt_sum(const mt_lane_t *p, uint32_t m)
+{
+    uint32_t h = p->hi[m];
+    return p->lo[m] | (h < MT_DIRECT ? h : (uint32_t)p->wide[h - MT_DIRECT]) << 16;
+}
+
+static __attribute__((noinline)) void mt_add(mt_lane_t *p, uint32_t m, uint32_t ticks)
+{
+    uint32_t h, sum;
+    if (!mt_blocks)                  /* emulator armed mid-item: wait for the first block start */
+        return;
+    if (ticks < 65536u - p->lo[m]) {
+        p->lo[m] += (uint16_t)ticks;
+        return;
+    }
+    h = p->hi[m];
+    sum = mt_sum(p, m) + ticks;
+    if (sum < ticks || (h < MT_DIRECT && (sum >> 16) >= MT_DIRECT && p->used >= MT_WIDE)) {
+        p->used = MT_WIDE + 1u;
+        return;
+    }
+    /* The emulator can stop between the stores of a carry. Publish the complete sum until done. */
+    p->value = sum;
+    p->pending = (uint16_t)(m + 1u);
+    RING_PUBLISH();
+    p->lo[m] = (uint16_t)sum;
+    if ((sum >> 16) < MT_DIRECT)
+        p->hi[m] = (uint8_t)(sum >> 16);
+    else {
+        if (h < MT_DIRECT) {
+            h = MT_DIRECT + p->used++;
+            p->hi[m] = (uint8_t)h;
+        }
+        p->wide[h - MT_DIRECT] = (uint16_t)(sum >> 16);
+    }
+    RING_PUBLISH();
+    p->pending = 0;
+}
 #define ENG_ITEM_TIMED() mt_on
 #define ENG_ITEM_BEGIN() (mt_on ? fm1_ticks() : 0u)
 #define MT_END(nd, lane, t0) do { if (mt_on) { uint32_t mt_m = (uint32_t)((nd) - E.node); \
-    MT_SUM((lane), mt_m) += fm1_ticks() - (t0); } } while (0)
+    mt_add((lane) ? &mt_lane1 : &mt_lane0, mt_m, fm1_ticks() - (t0)); } } while (0)
 #define ENG_ITEM_END(nd, it, t0) MT_END(nd, IT_LANE(nd, it), t0)
 #define ENG_KERNEL_END(nd, it, slot, t0) MT_END(nd, (slot) >= sch.n[0], t0)
 static uint8_t lanes_off;                  /* DIAG pages 110 / 111 (tools/m1_link.py cores split off / on): core 0 renders every part (to measure) */
@@ -127,7 +186,7 @@ static int eng_lane_wait(void)             /* -1: given up (held, barred): core 
 static const uint8_t *smp_xip_piece(uint32_t n, uint32_t k);   /* samplestore.c: the Sampler's pieces in place (D-1620) */
 #define ENG_SMP_PIECE(num, k) smp_xip_piece(num, k)
 #include "engine.c"
-_Static_assert(ENG_MAX_MODULES <= 2u * MT_BANK, "module timer coverage");
+_Static_assert(ENG_MAX_MODULES <= MT_MODULES, "module timer coverage");
 static void bt_parts(uint32_t arg)         /* the awake items handed over, per lane: the schedule's (#802), or a poly */
 {                                          /* segment's of group `arg` (render_split: the even parts on core 0) */
     uint32_t v;

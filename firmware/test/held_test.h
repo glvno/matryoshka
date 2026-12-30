@@ -59,15 +59,12 @@ static int hk_octave(void)
 /* the patch's first cable as if from Main's jack of patch button b (ENV 2, SEL 1: a Gate wired), or back (b < 0) */
 static void held_wire(int b)
 {
-    static uint8_t m0, p0;
+    static uint16_t from;
     if (b >= 0) {
-        m0 = E.from_m[0];
-        p0 = E.from_p[0];
-        E.from_m[0] = (uint8_t)eng_find(T_FM1);
-        E.from_p[0] = (uint8_t)(FM1_O_FX + (uint32_t)b);
+        from = E.cab[0].from;
+        E.cab[0].from = CAB_END(eng_find(T_FM1), FM1_O_FX + (uint32_t)b);
     } else {
-        E.from_m[0] = m0;
-        E.from_p[0] = p0;
+        E.cab[0].from = from;
     }
 }
 

@@ -4,7 +4,7 @@
 //! - the survey (tools/rig_cpu_survey.py): for each factory slot and each count of held notes, the slot loaded again
 //!   (TRS MIDI program change), the notes held for `--hold` ms, and every 500 ms the longest audio interrupt since the
 //!   last sample (DIAG page 127: `diag_us_peak` / `eng_us_max`) and the mean of `eng_us_last` over those 500 ms;
-//! - with `--modtime`, each module's time a half buffer (`m1_link.py modtime`, DIAG 144: `mt_on`, `mt_sum`, `mt_high`,
+//! - with `--modtime`, each module's time a half buffer (`m1_link.py modtime`, DIAG 144: `mt_on`, `mt_lane0`, `mt_lane1`,
 //!   `mt_blocks`): eight notes held for 1 s, then a window of `--window` ms;
 //! - with `--onset`, the blocks right after a chord one by one (#1773): each one's audio interrupt and module times.
 //!
@@ -19,7 +19,11 @@ use crate::smoke;
 
 const NOTES: [u8; 8] = [60, 64, 67, 71, 72, 76, 79, 83];
 const PLAY: u8 = 12;
-const MT_BANK: u32 = 128;
+const MT_BANK: u32 = 128; // legacy banks of u32 counters
+// modular.c mt_lane_t, one 1 KiB bank per lane
+const MT_MODULES: u32 = 320;
+const MT_WIDE: u32 = 27;
+const MT_USED: u32 = MT_MODULES * 3 + MT_WIDE * 2;
 
 /// The local and global symbols of a 32-bit little-endian ELF file: name -> address (a name defined twice with two
 /// addresses is left out).
@@ -175,29 +179,79 @@ struct Syms {
     eng_overload: Option<u32>,
     load_end: Option<u32>,
     mt_on: u32,
-    mt_sum: u32,
-    mt_high: Option<u32>,
-    mt_count: Option<u32>,
+    timers: Timers,
     mt_blocks: u32,
 }
 
+enum Timers {
+    Lanes([u32; 2]),
+    Legacy { sum: u32, high: Option<u32>, count: Option<u32> },
+}
+
 impl Syms {
-    fn modules(&self) -> u32 {
-        if self.mt_high.is_some() { 2 * MT_BANK } else { MT_BANK }
-    }
-
-    fn counter(&self, lane: u32, q: u32) -> u32 {
-        let bank = if q < MT_BANK { self.mt_sum } else { self.mt_high.unwrap() };
-        bank + 4 * (lane * MT_BANK + q % MT_BANK)
-    }
-
-    fn clear_mt(&self, m: &mut Machine) {
-        for lane in 0..2 {
-            for q in 0..self.modules() {
-                m.soc.write32(self.counter(lane, q), 0);
+    fn start_mt(&self, m: &mut Machine) -> Result<(), String> {
+        match self.timers {
+            Timers::Lanes(banks) => {
+                // mt_add ignores a span already in progress until the next block starts.
+                for base in banks {
+                    for off in (0..1024).step_by(4) {
+                        m.soc.write32(base + off, 0);
+                    }
+                }
+                m.soc.write32(self.mt_blocks, 0);
+                m.soc.write8(self.mt_on, 1);
+            }
+            Timers::Legacy { sum, high, .. } => {
+                // An item begun before the write below can add the entire uptime. Wait it out.
+                m.soc.write8(self.mt_on, 1);
+                m.run_for(5)?;
+                for base in [Some(sum), high].into_iter().flatten() {
+                    for q in 0..2 * MT_BANK {
+                        m.soc.write32(base + 4 * q, 0);
+                    }
+                }
+                m.soc.write32(self.mt_blocks, 0);
             }
         }
-        m.soc.write32(self.mt_blocks, 0);
+        Ok(())
+    }
+
+    fn sums(&self, m: &mut Machine) -> Result<Vec<[u64; 2]>, String> {
+        let bus = &mut m.soc;
+        match self.timers {
+            Timers::Lanes(banks) => {
+                let count = bus.read16(banks[0] + MT_USED + 2) as u32;
+                let mut rows = vec![[0; 2]; count as usize];
+                for (lane, base) in banks.into_iter().enumerate() {
+                    if bus.read16(base + MT_USED) as u32 > MT_WIDE {
+                        return Err("module timer overflow; try a shorter window".into());
+                    }
+                    let pending = bus.read16(base + MT_USED + 4) as u32;
+                    for q in 0..count {
+                        let ticks = if pending == q + 1 {
+                            bus.read32(base + MT_USED + 6) // stopped mid-carry
+                        } else {
+                            let tag = bus.read8(base + 2 * MT_MODULES + q) as u32;
+                            let hi = if tag < 256 - MT_WIDE {
+                                tag
+                            } else {
+                                bus.read16(base + 3 * MT_MODULES + 2 * (tag - (256 - MT_WIDE))) as u32
+                            };
+                            hi << 16 | bus.read16(base + 2 * q) as u32
+                        };
+                        rows[q as usize][lane] = ticks as u64;
+                    }
+                }
+                Ok(rows)
+            }
+            Timers::Legacy { sum, high, count } => {
+                let n = count.map_or(if high.is_some() { 2 * MT_BANK } else { MT_BANK }, |a| bus.read8(a) as u32);
+                Ok((0..n).map(|q| {
+                    let p = (if q < MT_BANK { sum } else { high.unwrap() }) + 4 * (q % MT_BANK);
+                    [bus.read32(p) as u64, bus.read32(p + 4 * MT_BANK) as u64]
+                }).collect())
+            }
+        }
     }
 }
 
@@ -309,19 +363,13 @@ fn modtime(m: &mut Machine, s: &Syms, slot: u32, play: &Play) -> Result<(u32, Ve
     keys(m, &play.keys, true)?;
     m.run_for(play.settle)?;
     let window = play.window;
-    // The firmware starts a window from its main loop, where no module is between ENG_ITEM_BEGIN and ENG_ITEM_END. A
-    // write here can land inside one (in the audio interrupt, or on core 1): its BEGIN, taken while mt_on was off,
-    // reads 0, and its END would add the whole uptime. So the counters are cleared again once every span in progress
-    // has ended (well within 5 ms: a block is 2.9 ms).
-    m.soc.write8(s.mt_on, 1);
-    m.run_for(5)?;
+    s.start_mt(m)?;
     if let Some(t) = m.timing.as_mut() {
         if let Some(p) = t.prof.as_mut() {
             p.at.clear();
         }
         t.prof_on = true;
     }
-    s.clear_mt(m);
     let mut isr = 0u64;
     for _ in 0..window {
         m.run_for(1)?;
@@ -332,17 +380,11 @@ fn modtime(m: &mut Machine, s: &Syms, slot: u32, play: &Play) -> Result<(u32, Ve
         t.prof_on = false;
     }
     let blocks = m.soc.read32(s.mt_blocks);
-    let mut rows: Vec<[u64; 2]> = Vec::new();
-    for q in 0..s.modules() {
-        let mut ns = |lane: u32| {
-            let sum = m.soc.read32(s.counter(lane, q)) as u64;
-            if blocks == 0 { 0 } else { sum * 125 / (3 * blocks as u64) } // main.c bt_ns: 24 MHz ticks
-        };
-        rows.push([ns(0), ns(1)]);
+    let mut rows = s.sums(m)?;
+    for ticks in rows.iter_mut().flatten() {
+        *ticks = if blocks == 0 { 0 } else { *ticks * 125 / (3 * blocks as u64) }; // main.c bt_ns: 24 MHz
     }
-    if let Some(addr) = s.mt_count {
-        rows.truncate(m.soc.read8(addr) as usize);
-    } else {
+    if matches!(s.timers, Timers::Legacy { count: None, .. }) {
         while rows.last() == Some(&[0, 0]) {
             rows.pop();
         }
@@ -363,15 +405,11 @@ fn modtime(m: &mut Machine, s: &Syms, slot: u32, play: &Play) -> Result<(u32, Ve
 /// (SLOT-msN.tsv), so that a block's work can be read from the ms it spans.
 struct Blocks {
     b: u32,
-    sums: Vec<u32>,
+    sums: Vec<[u64; 2]>,
     rows: Vec<String>,
 }
 
 impl Blocks {
-    fn sums(m: &mut Machine, s: &Syms) -> Vec<u32> {
-        (0..s.modules()).flat_map(|q| [m.soc.read32(s.counter(0, q)), m.soc.read32(s.counter(1, q))]).collect()
-    }
-
     /// one ms on; a block row when a block ended in it
     fn step(&mut self, m: &mut Machine, s: &Syms, at: i64) -> Result<(), String> {
         m.run_for(1)?;
@@ -379,12 +417,14 @@ impl Blocks {
         if b == self.b {
             return Ok(());
         }
-        let now = Self::sums(m, s);
-        let ns = |k: usize| now[k].wrapping_sub(self.sums[k]) as u64 * 125 / 3; // 24 MHz ticks
-        let mut mods: Vec<String> = (0..now.len()).step_by(2).map(|q| format!("[{},{}]", ns(q), ns(q + 1))).collect();
-        if let Some(addr) = s.mt_count {
-            mods.truncate(m.soc.read8(addr) as usize);
-        } else {
+        let now = s.sums(m)?;
+        let mut mods = Vec::with_capacity(now.len());
+        for (q, row) in now.iter().enumerate() {
+            let prev = self.sums.get(q).copied().unwrap_or_default();
+            let ns = |lane: usize| (row[lane] as u32).wrapping_sub(prev[lane] as u32) as u64 * 125 / 3;
+            mods.push(format!("[{},{}]", ns(0), ns(1)));
+        }
+        if matches!(s.timers, Timers::Legacy { count: None, .. }) {
             while mods.last().is_some_and(|c| c == "[0,0]") {
                 mods.pop();
             }
@@ -420,10 +460,8 @@ fn prof_set(m: &mut Machine, on: bool) {
 fn onset(m: &mut Machine, s: &Syms, funcs: &[(u32, u32, String)], slot: u32, name: &str, play: &Play) -> Result<String, String> {
     load(m, slot)?;
     m.run_for(play.settle)?;
-    m.soc.write8(s.mt_on, 1);
-    m.run_for(5)?; // (as modtime: clear once every span in progress has ended)
-    s.clear_mt(m);
-    let mut bl = Blocks { b: 0, sums: Blocks::sums(m, s), rows: Vec::new() };
+    s.start_mt(m)?;
+    let mut bl = Blocks { b: 0, sums: Vec::new(), rows: Vec::new() };
     bl.blocks(m, s, 2, -100)?;
     bl.rows.clear();
     prof_set(m, true);
@@ -518,9 +556,11 @@ pub fn run(app: &[u8], a: &[String]) -> ExitCode {
             eng_overload: syms.get("eng_overload").copied(),
             load_end: syms.get("ld_t").map(|addr| addr + 4 * LOAD_PHASES.len() as u32),
             mt_on: mt("mt_on")?,
-            mt_sum: mt("mt_sum")?,
-            mt_high: syms.get("mt_high").copied(),
-            mt_count: syms.get("mt_count").copied(),
+            timers: if let Some(&base) = syms.get("mt_lane0") {
+                Timers::Lanes([base, mt("mt_lane1")?])
+            } else {
+                Timers::Legacy { sum: mt("mt_sum")?, high: syms.get("mt_high").copied(), count: syms.get("mt_count").copied() }
+            },
             mt_blocks: mt("mt_blocks")?,
         })
     })() {

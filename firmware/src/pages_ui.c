@@ -73,7 +73,7 @@ static int learn_live(void);
 static pdev_t pg_dev[PG_DEVS] UI_POOL;
 #endif
 /* the k-th module device d is made of (k < nmem) */
-static uint32_t pg_mem(uint32_t d, uint32_t k) { return pg_dev[d].mrun ? pg_dev[d].mem[0] + k : pg_dev[d].mem[k]; }
+static uint32_t pg_mem(uint32_t d, uint32_t k) { return eng_member_id(pg_dev[d].mem, 0, pg_dev[d].mrun, k); }
 /* the Steps track device d is (#196), -1 none: a track's own device, or a card with the track inside, which the device
  * extras name as its own driver (#1202 K2: the kits' DRUMS) */
 static int pg_track_mod(uint32_t d)
@@ -3952,7 +3952,7 @@ static void ds_cable(const dp_at_t *s, uint32_t i, uint32_t *f, uint32_t *fp, ui
         eng_cable(i, f, fp, t, tp);
         return;
     }
-    uint8_t c[4];
+    uint16_t c[4];
     eng_cable_get(p, eng_records_end(p, *s->len, 0), i, c);   /* (the cables follow the records: dp_pb_open checked them) */
     *f = c[0];
     *fp = c[1];
@@ -3985,7 +3985,7 @@ static uint32_t pb_member(const dp_at_t *s, uint32_t k, uint32_t i, uint32_t *n)
     at += 6u + s->pb[at + 5u];
     at += 1u + 2u * s->pb[at];
     (void)eng_members(s->pb, at, n, &run, &from);
-    return run ? s->pb[from] + i : s->pb[from + i];
+    return eng_member_id(s->pb, from, run, i);
 }
 /* the device the walker is on: its index in the binary's device lists */
 static uint32_t ds_bin(const dp_at_t *s) { return s->pb ? s->bin : pg_dev[s->d].bin; }
@@ -4101,7 +4101,7 @@ static int32_t ds_poly_top(const dp_at_t *s, uint32_t mod, uint32_t par)
 static uint32_t pb_record(const dp_at_t *s, uint32_t mod)
 {
     uint32_t at = eng_records_at(s->pb, *s->len), i;
-    if (!at || mod >= s->pb[2])
+    if (!at || mod >= s->nmod)
         return 0;
     for (i = 0; i < mod; i++) {
         if (!eng_rec_ok(s->pb, *s->len, at))
@@ -4208,9 +4208,9 @@ static int dp_pb_open(dp_at_t *s, uint8_t *buf, uint32_t *len, uint32_t cap, uin
     s->rack = 0;
     s->fmt = n > 1u ? buf[1] : 0u;
     s->main = -1;
-    if (n < 8u || n > cap || buf[2] > ENG_MAX_MODULES || !(at = eng_records_at(buf, n)))
+    if (n < 8u || n > cap || eng_nmod(buf) > ENG_MAX_MODULES || !(at = eng_records_at(buf, n)))
         return -1;
-    s->nmod = buf[2];
+    s->nmod = eng_nmod(buf);
     for (i = 0; i < s->nmod; i++) {
         s->grp[i] = (uint8_t)eng_member(buf, n, i);   /* (eng_records_at: the membership bytes are there) */
         if (!eng_rec_ok(buf, n, at) || s->grp[i] > eng_ngrp(buf))
@@ -4951,7 +4951,7 @@ static uint32_t dp_tracks_of(uint32_t d, uint8_t *mods, uint32_t *nm)
     uint32_t nt = dp_pattern_tracks(d, mods), k;
     *nm = pg_dev[d].nmem;                               /* (a uint8_t: dp_mem's 256 always hold them) */
     for (k = 0; k < *nm; k++)
-        dp_mem[k] = (uint8_t)pg_mem(d, k);
+        dp_mem[k] = pg_mem(d, k) < ENG_NMOD8_MAX ? (uint8_t)pg_mem(d, k) : 255u;
     return nt;
 }
 /* pattern p of the tracks mods[0 .. nt) holds nothing: no notes, no locks */
@@ -5140,7 +5140,7 @@ static __attribute__((noinline)) int dp_room(uint32_t d, const char *name, int f
         }
     }
     at = eng_records_at(bin, len);
-    for (m = 0; m < bin[2]; m++) {
+    for (m = 0; m < eng_nmod(bin); m++) {
         if (!eng_rec_ok(bin, len, at)) return 0;
         if (written[m]) {
             uint32_t held = eng_rec_npar(bin, at), want = held, bm;
@@ -5242,9 +5242,12 @@ static void dp_more_set(uint32_t d, uint32_t mod, uint32_t par, int32_t value)
  * values at pr_at[at ..] */
 static int dp_prepare_poly(uint32_t d, uint32_t at)
 {
-    static int16_t before[PS_MAXV] ENG_POOL;            /* each row's poly value (eng_poly_get: -1 .. 255; 351 rows: off the stack) */
+    /* dp_take has copied the values and any pattern/song pointers; a staged scene reads its own copy.
+     * Poly reload reads the pattern store, not the preset store. Borrow the record until rollback is done. */
+    int32_t *before = ps_vbuf;
     uint32_t i, count = pg_dev[d].nrows;
-    for (i = 0; i < count; i++) before[i] = (int16_t)(dp_row_value(d, i) / 65536);
+    ps_rv = 0;
+    for (i = 0; i < count; i++) before[i] = dp_row_value(d, i) / 65536;
     for (i = 0; i < count; i++) {
         uint32_t m = pg_dev[d].rows[2u * i], p = pg_dev[d].rows[2u * i + 1u];
         int32_t v;
@@ -5859,7 +5862,7 @@ static __attribute__((unused, noinline)) uint32_t pal_scene_names(const uint8_t 
 static uint32_t pal_main_at(const uint8_t *p, uint32_t len, uint32_t *mod)
 {
     uint32_t at = eng_records_at(p, len), i;
-    for (i = 0; at && i < p[2]; i++) {
+    for (i = 0; at && i < eng_nmod(p); i++) {
         if (!eng_rec_ok(p, len, at))
             return 0;
         if ((p[at] & 0x7Fu) == T_FM1) {

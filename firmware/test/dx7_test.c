@@ -292,10 +292,15 @@ int main(void)
     int c, write = getenv("DX7_WRITE") != 0;
     check_rom();
     check_unpack();
+    static int32_t full[1025];
+    for (unsigned i = 0; i <= 1024; i++) full[i] = sin_q30(i);
     for (c = 0; c < CORPUS_CASES; c++) {
         int32_t peak = 0;
+        sin_full = 0;
         got[c] = corpus_case(c, &peak);
         CHECK(peak > 300, "corpus case %d is silent (peak %d)", c, peak);
+        sin_full = full;
+        CHECK(corpus_case(c, &peak) == got[c], "sine cache changes corpus case %d", c);
     }
     if (write) {
         FILE *f = fopen("firmware/test/dx7_hashes.h", "w");

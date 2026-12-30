@@ -284,20 +284,13 @@ static void mt_capacity_four(void)
     }
 }
 
-static void mt_capacity_five(void)
+static void mt_capacity_five(const char *last)
 {
-    static const char *const names[] = { "MONOLITH D", "MONOLITH D", "HERA 6", "VERONA DRUM 1", "SILVER BOX" };
+    const char *const names[] = { "MONOLITH D", "MONOLITH D", "HERA 6", "VERONA DRUM 1", last };
     int ok = !ct_load_factory(names[0]);
     for (int t = 0; ok && t < 5; t++) {
         ct_pick_track(t);
-        if (t) {
-            ct_down(BTN_ENV);
-            for (int i = 0; i < MT_SOURCES; i++) {
-                enc(6, 1);
-                if (!strcmp(msg_text, names[t])) break;
-            }
-            ct_up(BTN_ENV);
-        }
+        if (t) mt_capacity_turn_to(names[t]);
         ok = mt_focus_key() == t && mt_tone_device() >= 0 && (!t || (mt_label(t) && !strcmp(mt_label(t), names[t])));
         uint32_t note = mt_capacity_note(t);
         if (ok) eng_steps_set_notes(seq_module(), &note, 1);
@@ -305,7 +298,9 @@ static void mt_capacity_five(void)
     ok = ok && host_steps_sync() && !eng_load(pv_bin, pv_len) && eng_steps_count() == 5 && !eng_wt_short();
     for (int t = 0; ok && t < 5; t++)
         ok = eng_steps_note(eng_steps_module(t), t, 48 + t) == mt_capacity_note(t);
-    check("Two Monoliths, Hera, Verona and Silver Box via ENV reload with five phrases", ok);
+    char what[96];
+    snprintf(what, sizeof what, "Two Monoliths, Hera, Verona and %s via ENV reload with five phrases", last);
+    check(what, ok);
     if (!ok) return;
     int six = 0;
     for (int g = 0; g < POLY_MAX_GROUPS; g++)
@@ -323,6 +318,15 @@ static void mt_capacity_five(void)
     eng_transport(0);
     for (int t = 0; t < 5; t++) mix_set(t, 100);
     check("The fifth track plays by itself after reload", heard);
+    if (eng_nmodules() > ENG_NMOD8_MAX) {
+        ct_pick_track(4);
+        mt_capacity_turn_to("SILVER BOX");
+        ok = mt_label(4) && !strcmp(mt_label(4), "SILVER BOX") && pv_bin[1] < ENG_NMOD9
+          && host_steps_sync() && !eng_load(pv_bin, pv_len) && eng_steps_count() == 5;
+        for (int t = 0; ok && t < 5; t++)
+            ok = eng_steps_note(eng_steps_module(t), t, 48 + t) == mt_capacity_note(t);
+        check("Swapping back to a smaller instrument preserves all phrases in the older format", ok);
+    }
 }
 
 static void mt_capacity_swap(void)
@@ -438,7 +442,12 @@ static void mt_capacity_suite(void)
     mt_capacity_instruments();
     mt_capacity_shared();
     mt_capacity_four();
-    mt_capacity_five();
+    mt_capacity_five("SILVER BOX");
+    mt_capacity_five("MONOLITH D");
+    mt_capacity_five("SHUSH 101");
+    mt_capacity_five("SALLEN 20");
+    mt_capacity_five("WANDERER");
+    mt_capacity_five("VERNON 100");
     mt_capacity_seeds();
     mt_capacity_swap();
     mt_capacity_rack();

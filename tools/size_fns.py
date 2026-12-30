@@ -130,22 +130,30 @@ MAIN_OUTLINE = frozenset((
     "seq_track_knob", "pages_cc", "rdr_poll", "lrec_motion", "ds_older_vals", "splash_image", "seq_head",
     "drum_bank_step", "home_tap", "seq_clear_press", "song_del_press", "hl_join", "song_caps",
     "drw_capture", "drw_restore", "ds_link_write", "init_state", "mix_init", "reader_build", "vl_build",
-    "ble_vm_scan", "ble_midi_enc_add", "bm_kind", "ble_scan_add", "bs_plan", "bs_point", "bs_rx", "bsy_follow", "lk_poll",
+    "ble_vm_scan", "ble_midi_enc_add", "bm_kind", "ble_scan_add", "bs_plan", "bs_point", "bsy_follow",
     "fm1_ble_rf_burst", "fm1_ble_rf_lut2", "fm1_ble_rf_wwg", "fm1_ble_vco_scan",
     "fm1_rf_cal_reg", "fm1_rf_cal_scan", "fm1_rf_cal_win", "fm1_rfc_midbank",
     "ble_ad_parse", "ble_hw_conn_start", "ble_ll_hw_tx", "fm1_ble_rf_init", "lk_idle", "c1_sum", "smp_cmd_put",
-    "arena_ports", "cab_index", "sch_copies", "eng_slim", "dx7_unpack", "arp_switched", "fx_page_valid",
+    "arena_ports", "cab_index", "sch_copies", "eng_slim", "dx7_unpack", "fx_page_valid",
     "drw_remap", "drw_settings", "dp_more_set", "dp_user_listed", "fc_released", "sl_scan", "pal_capture",
     "panel_encoders", "bind_if", "dx7_turn", "pages_turn", "pl_load_entry", "pl_row_more", "sandbox_knob", "sr_knob",
     "eng_steps_time_set", "seq_lrec_poll", "seq_resize_press", "seq_value", "grid_row", "eff_now", "sb_head",
     "header_draw_now", "perf_key_label",
+    "ann_later", "arena_nodes", "bs_time_of", "bu_run", "dp_pattern_payload", "drw_claim", "drw_rec_del",
+    "ds_link_get", "fc_preset_tab", "ldr_rec_crc16", "lk_pal_frame", "ll_rx_ctrl", "m1_track_frame", "m1_unpack7",
+    "out_read", "pal_now_payload", "pt_blank", "rest_type", "seq_grid_state", "seq_pattern_keep",
+    "seq_row_step", "smp_begin", "song_poll", "undo_song_put", "vm_slot",
 ))
 # Both MODERN layouts compile the track builder and its controls; LEGACY compiles neither.
 MODERN_OUTLINE = frozenset((
     "mt_buttons", "mt_cables", "mt_card_devices", "mt_cards", "mt_core", "mt_extra", "mt_groups", "mt_music",
     "mt_owners", "mt_page", "mt_processor_owner", "mt_project", "mt_rack", "mt_turn",
-    "dev_key", "hand_take", "perf_draw", "perf_knobs", "song_copy_to", "song_knobs_m", "sr_jump", "vp_move",
+    "dev_key", "perf_draw", "perf_knobs", "song_copy_to", "song_knobs_m", "sr_jump", "vp_move",
+    "eng_track_key", "help_tabs_row", "mt_plan_build", "song_cue_key", "song_leds",
 ))
+# For these main-loop functions -Os emits less code than -Oz. Keep internal linkage and let the compiler
+# inline as usual; unlike OS_KEEP this does not change how their callees are compiled.
+MAIN_OS = frozenset(("cap_w", "fa_scan", "groups_reset", "map_row_name"))
 
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
@@ -301,7 +309,8 @@ def main(src, dst, *keep_out):
     timing = speed_set(ir, OS_KEEP) | set(keep_out) | keep_callers
     hot = speed | speed_set(ir, TIMING_ROOTS) | set(keep_out)
     outline = MAIN_OUTLINE | MODERN_OUTLINE if "mt_build" in body else MAIN_OUTLINE
-    unexpected = outline - (body.keys() - hot - timing)
+    main_os = MAIN_OS | {"mt_card_list"} if "mt_build" in body else MAIN_OS
+    unexpected = (outline | main_os) - (body.keys() - hot - timing)
     if unexpected:
         raise SystemExit(f"size_fns: not a main-loop helper: {', '.join(sorted(unexpected))}")
 
@@ -326,12 +335,14 @@ def main(src, dst, *keep_out):
             return m.group(1) + " optsize" + m.group(3)
         # the rest (the UI, the stores, the menus, the editor link): -Oz, and internal linkage, so the compiler keeps no
         # out-of-line copy of a function it inlined everywhere
-        small.append(name)
         head = m.group(1)
         if name not in external and not re.match(r"define (?:internal|private|linkonce|weak|available_externally|"
                                                   r"extern_weak|common)", head):
             head = "define internal " + head[len("define "):]
             local.append(name)
+        if name in main_os:
+            return head + " optsize" + m.group(3)
+        small.append(name)
         return head + " optsize minsize" + (" noinline" if name in outline else "") + m.group(3)
     out = IR_DEF.sub(mark, ir)
     out = IR_BODY.sub(lambda m: inline_calls(m.group(0)) if m.group(1) in hot else m.group(0), out)

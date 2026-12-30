@@ -484,20 +484,20 @@ static int old_format(int n, char **argv)
         run(a_l, a_r);
         eng_all_notes_off();
         CHECK(m1_set_current(old, (uint32_t)no) == 0);
-        {   /* (D-1041) raised on the FM-1 to today's format, as for an edit of a parameter appended since (eng_rec_grow: one
+        {   /* (D-1041) raised to the newest format for <=254 modules, as for an edit of a parameter appended since (eng_rec_grow: one
              * before format 64 takes its layout first, eng_slim): it plays the same; one that cannot be (not counted, a master
              * FX bus, no room) is left as it was */
             static uint8_t up[M1_PATCH_MAX];
             uint32_t ul = m1_cur_len;
             memcpy(up, m1_cur, ul);
-            if (!eng_raise(up, &ul, sizeof up, ENG_PATCH_VERSION)) {
-                CHECK(up[1] == ENG_PATCH_VERSION && m1_valid(up, ul) && eng_load(up, ul) == 0);
+            if (!eng_raise(up, &ul, sizeof up, ENG_CABLE16)) {
+                CHECK(up[1] == ENG_CABLE16 && m1_valid(up, ul) && eng_load(up, ul) == 0);
                 E.tick_acc = E.ticks = 0;
                 E.idle_blk = 0;
                 run(b_l, b_r);
                 eng_all_notes_off();
                 if (memcmp(a_l, b_l, sizeof a_l) || memcmp(a_r, b_r, sizeof a_r)) {
-                    fprintf(stderr, "FAIL %s: raised to format %u it renders differently\n", argv[k], ENG_PATCH_VERSION);
+                    fprintf(stderr, "FAIL %s: raised to format %u it renders differently\n", argv[k], ENG_CABLE16);
                     return 1;
                 }
                 raised++;
@@ -524,7 +524,7 @@ static int old_format(int n, char **argv)
                                                                * eng_rec_grow) still plays the same; one that would not fit
                                                                * leaves the binary as it was */
             static uint8_t was[M1_PATCH_MAX];
-            for (m = 0; m < m1_cur[2]; m++) {
+            for (m = 0; m < eng_nmod(m1_cur); m++) {
                 uint32_t at = m1_record(m), wl = m1_cur_len;
                 CHECK(at);
                 memcpy(was, m1_cur, m1_cur_len);
@@ -561,7 +561,7 @@ static int old_format(int n, char **argv)
         free(nw);
     }
     printf("older format ok: %d binaries load, upgrade and render bit-identically; %d upgraded as today's encoder writes them, %d differ, %d too big to upgrade, %d already in today's format; %d records grown to all their parameters render the same; %d raised to format %u render the same; %d over a slot skipped\n",
-           n / 2 - big, same, other, kept, current, grown, raised, ENG_PATCH_VERSION, big);
+           n / 2 - big, same, other, kept, current, grown, raised, ENG_CABLE16, big);
     return 0;
 }
 
@@ -593,7 +593,7 @@ static int grow_test(int n, char **argv)
         CHECK(m1_valid(o, (uint32_t)nb) && eng_load(o, (uint32_t)nb) == 0);
         CHECK(m1_set_current(o, (uint32_t)nb) == 0);
         bset += (o[6] & 1u) != 0u;
-        for (m = 0; m < o[2]; m++) {
+        for (m = 0; m < eng_nmod(o); m++) {
             uint32_t at = m1_record(m);
             const def_t *d;
             CHECK(at);
@@ -625,7 +625,7 @@ static int grow_test(int n, char **argv)
                     m1_patch_att(m, j, v);
                     at = m1_record(m);
                     b = eng_rec_block(m1_cur, at);
-                    if ((m1_cur[at + 1u] & ENG_REC_TEMPLATE) || m1_cur[b] != ENG_PRES_ALL) {
+                    if ((m1_cur[at + 1u] & ENG_REC_TEMPLATE) || (m1_cur[b] & ENG_PRES_ALL) != ENG_PRES_ALL) {
                         CHECK(m1_cur_len == was);
                         lost++;
                         continue;
@@ -2098,14 +2098,14 @@ int main(int argc, char **argv)
         {                                                        /* R_ARMS_NOW (m1_arms_now, #191): the set, ENG_MSET_WORDS (8) u32 LE
                                                                   * (#721, #1286); its first 8 bytes are the oldest form (modules
                                                                   * 0..63), its first 16 1.26's (0..127) */
-            uint8_t d[4u * ENG_MSET_WORDS];
+            uint8_t d[32];
             eng_mset_t s = {{0x00000005u, 0x80000001u, 0x00000001u, 0x80000000u, 0, 0, 0, 0x20000000u}};
             uint32_t r0 = nreplies;
             m1_arms_now(s);
             CHECK(nreplies == r0 + 1u && replies[r0][4] == R_ARMS_NOW && replies[r0][reply_len[r0] - 1u] == 0xF7);
             CHECK(m1_unpack7(replies[r0] + 5, reply_len[r0] - 6u, d, sizeof d) == 32u);
             CHECK(d[0] == 5u && d[1] == 0u && d[2] == 0u && d[3] == 0u && d[4] == 1u && d[5] == 0u && d[6] == 0u && d[7] == 0x80u);
-            CHECK(d[8] == 1u && d[9] == 0u && d[14] == 0u && d[15] == 0x80u && d[31] == 0x20u && mset_has(s, 253u) && mset_eq(mset_read(d, ENG_MSET_WORDS), s));
+            CHECK(d[8] == 1u && d[9] == 0u && d[14] == 0u && d[15] == 0x80u && d[31] == 0x20u && mset_has(s, 253u) && mset_eq(mset_read(d, sizeof d / 4u), s));
             nreplies = r0;
         }
         base = m1_notes_at();

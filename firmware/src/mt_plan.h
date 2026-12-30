@@ -8,11 +8,13 @@ enum {
 };
 
 /* Read-only views over the current patch and one verified factory instrument.
- * mm and dm map source modules and devices to the result. 255 means absent. */
+ * mm and dm map source modules and devices to the result. */
+#define MT_NONE UINT16_MAX
 typedef struct {
     const uint8_t *p;
     unsigned len;
-    uint8_t mm[ENG_MAX_MODULES], dm[DRW_DEVS];
+    uint16_t mm[ENG_MAX_MODULES];           /* MT_NONE: absent */
+    uint8_t dm[DRW_DEVS];                  /* 255: absent */
 } mt_input_t;
 
 typedef struct {
@@ -21,7 +23,8 @@ typedef struct {
     int remove, silent;
     const uint8_t *keys;
     /* Device and module numbers plus one, zero if absent. */
-    uint8_t owner, replacement, processor[2], incoming[2];
+    uint8_t owner, replacement;
+    uint16_t processor[2], incoming[2];
     drw_jack_t taps;
 } mt_plan_t;
 

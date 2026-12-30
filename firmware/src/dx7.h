@@ -110,14 +110,19 @@ static const int8_t DX7_PENV_TAB[100] = {
 
 /* ------------------------------------------------------------------ sine, exp2, frequency (FM-1: the firmware's tables) */
 
-/* phase Q24 (one turn = 1 << 24), result Q24: SIN_T (sin in Q30, 1,025 entries) interpolated */
-static inline int32_t dx7_sin(int32_t phase)
+/* Phase and result Q24. Choose the table outside the 64-sample operator loop. */
+static inline int32_t dx7_lookup(int32_t phase, const int32_t *table)
 {
     int32_t low = phase & ((1 << 14) - 1), i = (phase >> 14) & 1023;
-    int32_t y0 = SIN_T[i], y1 = SIN_T[i + 1];
-    int32_t y = y0 + (int32_t)(((int64_t)(y1 - y0) * low) >> 14);
+    int32_t delta, y0;
+    if (table) {
+        y0 = table[i];
+        delta = table[i + 1] - y0;
+    } else y0 = sin_fold(i, &delta);
+    int32_t y = y0 + (int32_t)(((int64_t)delta * low) >> 14);
     return (y + 32) >> 6;
 }
+static inline int32_t dx7_sin(int32_t phase) { return dx7_lookup(phase, sin_full); }
 
 /* 2^x, x Q24, result Q24: EXP2_T (2^(i/256) in Q28, 257 entries) interpolated over 16 bits */
 static inline int32_t dx7_exp2(int32_t x)
@@ -389,46 +394,35 @@ typedef struct {
 static inline int32_t dx7_wrap(int32_t a, int32_t b) { return (int32_t)((uint32_t)a + (uint32_t)b); }
 
 /* gain ramps from g1 to g2 over the block: (1 + i) / 64 of the way at sample i */
-static void dx7_k_mod(int32_t *o, const int32_t *in, int32_t ph, int32_t f, int32_t g1, int32_t g2, int add)
+static inline __attribute__((always_inline)) void dx7_kernel(int32_t *o, const int32_t *in, int32_t ph, int32_t f,
+    int32_t g1, int32_t g2, int32_t *fb, int shift, int add, const int32_t *table)
 {
     int32_t dg = (g2 - g1 + (DX7_N >> 1)) >> DX7_LG_N, g = g1;
-    int i;
-    for (i = 0; i < DX7_N; i++) {
-        int32_t y;
-        g += dg;
-        y = (int32_t)(((int64_t)dx7_sin(dx7_wrap(ph, in[i])) * g) >> 24);
-        o[i] = add ? o[i] + y : y;
-        ph = dx7_wrap(ph, f);
-    }
-}
-
-static void dx7_k_pure(int32_t *o, int32_t ph, int32_t f, int32_t g1, int32_t g2, int add)
-{
-    int32_t dg = (g2 - g1 + (DX7_N >> 1)) >> DX7_LG_N, g = g1;
-    int i;
-    for (i = 0; i < DX7_N; i++) {
-        int32_t y;
-        g += dg;
-        y = (int32_t)(((int64_t)dx7_sin(ph) * g) >> 24);
-        o[i] = add ? o[i] + y : y;
-        ph = dx7_wrap(ph, f);
-    }
-}
-
-static void dx7_k_fb(int32_t *o, int32_t ph, int32_t f, int32_t g1, int32_t g2, int32_t *fb, int shift, int add)
-{
-    int32_t dg = (g2 - g1 + (DX7_N >> 1)) >> DX7_LG_N, g = g1, y0 = fb[0], y = fb[1];
-    int i;
-    for (i = 0; i < DX7_N; i++) {
-        int32_t s = (y0 + y) >> (shift + 1);
+    int32_t y0 = fb ? fb[0] : 0, y = fb ? fb[1] : 0;
+    for (int i = 0; i < DX7_N; i++) {
+        int32_t s = fb ? (y0 + y) >> (shift + 1) : in ? in[i] : 0;
         g += dg;
         y0 = y;
-        y = (int32_t)(((int64_t)dx7_sin(dx7_wrap(ph, s)) * g) >> 24);
+        y = (int32_t)(((int64_t)dx7_lookup(dx7_wrap(ph, s), table) * g) >> 24);
         o[i] = add ? o[i] + y : y;
         ph = dx7_wrap(ph, f);
     }
-    fb[0] = y0;
-    fb[1] = y;
+    if (fb) {
+        fb[0] = y0;
+        fb[1] = y;
+    }
+}
+
+/* Keep the sample loops out of the voice dispatcher, whose live operator state
+ * would otherwise compete with the phase and gain ramps for registers. */
+static __attribute__((noinline)) void dx7_operator(int32_t *o, const int32_t *in, const dx7_op_t *op, int32_t g1,
+                                                  int32_t *fb, int shift, int add)
+{
+    int32_t ph = op->phase, f = op->freq, g2 = op->gain_out;
+    if (!sin_full) dx7_kernel(o, in, ph, f, g1, g2, fb, shift, add, 0);
+    else if (fb) dx7_kernel(o, 0, ph, f, g1, g2, fb, shift, add, sin_full);
+    else if (in) dx7_kernel(o, in, ph, f, g1, g2, 0, shift, add, sin_full);
+    else dx7_kernel(o, 0, ph, f, g1, g2, 0, shift, add, sin_full);
 }
 
 /* FM-1: an outside signal x (Q16, the first xn samples there, the rest hold the last) in place of the sine: x, at most
@@ -525,13 +519,11 @@ static void dx7_core(int32_t *out, dx7_op_t *p, int alg, int32_t *fb, int shift,
                 add = 0;
             if (x[5 - op])
                 dx7_k_ext(o, x[5 - op], xn, g1, g2, add);
-            else if (inbus == 0 || !has[inbus]) {
-                if ((flags & 0xc0) == 0xc0 && shift < 16)
-                    dx7_k_fb(o, p[op].phase, p[op].freq, g1, g2, fb, shift, add);
-                else
-                    dx7_k_pure(o, p[op].phase, p[op].freq, g1, g2, add);
-            } else
-                dx7_k_mod(o, bus + (inbus - 1) * DX7_N, p[op].phase, p[op].freq, g1, g2, add);
+            else {
+                const int32_t *in = inbus && has[inbus] ? bus + (inbus - 1) * DX7_N : 0;
+                int32_t *feedback = !in && (flags & 0xc0) == 0xc0 && shift < 16 ? fb : 0;
+                dx7_operator(o, in, p + op, g1, feedback, shift, add);
+            }
             has[outbus] = 1;
         } else if (!add)
             has[outbus] = 0;

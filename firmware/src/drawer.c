@@ -179,7 +179,9 @@ static uint32_t drw_members(const uint8_t *p, uint32_t at, uint8_t *out)
 /* cable i of p (any form): from module, from output, to module, to input */
 static void drw_cable(const uint8_t *p, uint32_t len, uint32_t i, uint8_t *c)
 {
-    eng_cable_get(p, eng_records_end(p, len, 0), i, c);
+    uint16_t endpoints[4];
+    eng_cable_get(p, eng_records_end(p, len, 0), i, endpoints);
+    for (unsigned j = 0; j < 4; j++) c[j] = (uint8_t)endpoints[j];
 }
 /* Offset of cable i's side flags (not the index), 0 if none. */
 static uint32_t drw_side_of(const uint8_t *p, uint32_t len, uint32_t i)
@@ -345,7 +347,9 @@ static int drw_cab_take(uint8_t *p, uint32_t *len, uint32_t cap)
     cab_open(&cables, p, at);
     for (k = 0; k < n; k++) {
         uint8_t *c = drw_cab(k);
-        cab_next(&cables, c);
+        uint16_t endpoints[4];
+        cab_next(&cables, endpoints);
+        for (unsigned j = 0; j < 4; j++) c[j] = (uint8_t)endpoints[j];
         c[4] = 0;
     }
     for (s = side.at + w; s < e; s += size) {
@@ -763,7 +767,7 @@ static void drw_rec_del(uint8_t *p, uint32_t *len, uint32_t m)
             uint32_t np = eng_rec_npar(p, rec);
             bsz = (np + 7u) / 8u + 4u * eng_bits(p + bent, np);
         }
-        at = eng_bset_walk(p, *len, at, 0xFFu);
+        at = eng_bset_walk(p, *len, at, ENG_MAX_MODULES);
     }
     if ((p[6] & 4u) && p[1] < ENG_WTABS)
         eng_cut(p, len, at + m, 1u);
@@ -787,7 +791,7 @@ static void drw_rec_del(uint8_t *p, uint32_t *len, uint32_t m)
 static int drw_mod_add(uint8_t *p, uint32_t *len, uint32_t cap, const uint8_t *rec, uint32_t rlen, const uint8_t *b, uint32_t blen)
 {
     uint32_t n = p[2], rend, at, bmask = 0, bend = 0, msk = 0, grow, raw = rlen;
-    if (n >= ENG_MAX_MODULES)
+    if (n >= ENG_NMOD8_MAX)
         return -1;
     if (eng_packed(p))                                          /* (a body's records are plain, drw_parse) */
         rlen = drw_pack(0, rec, raw);
@@ -802,7 +806,7 @@ static int drw_mod_add(uint8_t *p, uint32_t *len, uint32_t cap, const uint8_t *r
     }
     if (p[6] & 1u) {
         bmask = at;
-        at = bend = eng_bset_walk(p, *len, at, 0xFFu);
+        at = bend = eng_bset_walk(p, *len, at, ENG_MAX_MODULES);
     }
     if ((p[6] & 4u) && p[1] < ENG_WTABS)
         msk = at + n;
@@ -1118,7 +1122,8 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
     drw_jack_t *ji = &drw_ps.ji, *jo = &drw_ps.jo, *prev = &drw_ps.prev;
     uint32_t at, e, k, i, nd, r, first, cnt, d0 = 0, need = ENG_SIDES, runs = 0, nmod, ndev, end;
     drw_claim();
-    if (n > ENG_FX_EFFECTS || slen > cap || slen < 8u || src[1] < 66u || !(src[7] & (ENG_FLAG_FX_BUS >> 8)))
+    if (n > ENG_FX_EFFECTS || slen > cap || slen < 8u || src[1] < 66u || src[1] >= ENG_NMOD9
+        || !(src[7] & (ENG_FLAG_FX_BUS >> 8)))
         return DRW_SHAPE;
     for (k = 0; k < n; k++) {
         if (drw_load(st[k], &f)) {
@@ -1230,7 +1235,7 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
         for (bm = 0, i = 0; bm < f.b[2]; bm++)                   /* (drw_parse marked the members 0) */
             if (!drw_map[bm])
                 drw_map[bm] = (uint8_t)(base + i++);
-        if (base + i > ENG_MAX_MODULES)
+        if (base + i > ENG_NMOD8_MAX)
             return DRW_ROOM;
         for (bm = 0, rec = eng_records_at(f.b, f.blen); bm < f.b[2]; rec += eng_rec_size(f.b, rec), bm++) {
             uint32_t bo = 0, bl = 0, np = eng_rec_npar(f.b, rec);

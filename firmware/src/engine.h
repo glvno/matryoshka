@@ -33,7 +33,7 @@ eng_step_entry_t *eng_steps_entry_memory(void); /* NULL for legacy routes */
 
 #define ENG_BLOCK 128u
 #define ENG_ONE 65536
-#define ENG_PATCH_VERSION 83   /* 83: wide cables (ENG_CABLE16); 82: packed binaries (ENG_PACKED, #1450); 81: live knob motion in the lock records (ENG_MOTION_FMT, #2131); 80 (1.44, patchbin.ts FORMAT_1_44): SWING NOTE, the 8THS mask of a track in the patterns section (ENG_PAT_8THS, ENG_SWING8_FMT); 79 (1.43, patchbin.ts FORMAT_1_43): a pattern's own swing in its rate byte's top half and a song entry's repeat count in its pattern byte's top bits (ENG_RT, ENG_SONG_REP, ENG_SWING_FMT); 78 (1.41, patchbin.ts FORMAT_1_41): the Quantizer's root input, move and order appended (QUANT_I_ROOT, QUANT_P_MOVE, QUANT_P_ORDER, quant_glide); 77 (1.40, patchbin.ts FORMAT_1_40): the label rules in the device pages section (ENG_LABELS: rules P, T, C and the text table D, D-1707); 76 (1.39, patchbin.ts FORMAT_1_39): the Quantizer's custom scales after the wavetables (ENG_SCALES, #1710) and its scales past format 75's eleven; 75 (1.36, patchbin.ts FORMAT_1_36): the Sampler module type (T_SAMPLER, docs/ledger/samples.md D-1612); 74 (1.34, patchbin.ts FORMAT_1_34): the Speak module type, its phrases the record's data (T_SPEAK, #1553); 73 (1.33, patchbin.ts FORMAT_1_33): the Note Out module type (T_NOUT, D-1271) and the cables' gains and offsets in the side section (ENG_SCALED, #1475); 72 (1.31, patchbin.ts FORMAT_1_31): the Stereo utility module type (T_STUTIL, #1324); 71 (1.30, patchbin.ts FORMAT_1_30): the DX7 module type, its packed voice the record's data (T_DX7, #1338); 70 (1.29, patchbin.ts FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (SHIFT_I_PM, SHIFT_P_PM, #1337); 69 (1.28.1, patchbin.ts FORMAT_1_28_1): the Harmonizer's `retrig` appended (HARM_P_RETRIG, #1329); 68 (1.28, patchbin.ts FORMAT_1_28): the Harmonizer's `invkeys` appended (HARM_P_INVKEYS, the inversion keys, #1311); 67 (1.27, patchbin.ts FORMAT_1_27): more than 128 modules (ENG_MAX_MODULES 254, #1286) and a device's member count past 127 (ENG_MEMBER_WIDE); 66 (1.26.3, patchbin.ts FORMAT_RACK): flag bit 14 is the FX rack instead of the master FX bus: the patch's effects and FX drawers (eng_rack_end, ENG_FX_EFFECTS, #1214); 65 (the release after 1.22, patchbin.ts FORMAT_1_23): the MIDI learn mappings as the binary's last section (eng_maps, ENG_MAPS, #1067); 64 (the release after 1.21, patchbin.ts FORMAT_1_22): the EQ type (T_EQ, #1107) appended after the Euclid, and the shorter panel labels, cables and Drum map row names (ENG_SLIM, D-1025); 63 (release 1.20, patchbin.ts FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid type (T_EUCLID, #1018) appended after the Limiter, and Steps notes' timing words, ratchets and micro timing (ENG_TIME_BIT, #675, #677); 62 (release 1.19, patchbin.ts FORMAT_1_19): the Low pass gate (T_LPG, #1018) and the Limiter (T_LIMIT, #1019) types appended after the Harmonizer; 61: a cable into a Part's priority input (PART_I_PRIORITY, #976); 60: trig conditions, a note's condition word after it (ENG_NOTE_COND, #674); 59: the stored pattern links (ENG_FLAG_LINKS, #901) after the P-locks; 58: the Oscillator's `phase` (where sync restarts the cycle, #691) appended; 57: the ADSR's `ads` (release at the decay's time, D-745) appended; 56: Env L/R's `curve` (a linear fall, #689) appended; 55: optional validated master FX bus after format54 origins and before macro ranges */
+#define ENG_PATCH_VERSION 84   /* 84: wide modules (ENG_NMOD9); 83: wide cables (ENG_CABLE16); 82: packed binaries (ENG_PACKED, #1450); 81: live knob motion in the lock records (ENG_MOTION_FMT, #2131); 80 (1.44, patchbin.ts FORMAT_1_44): SWING NOTE, the 8THS mask of a track in the patterns section (ENG_PAT_8THS, ENG_SWING8_FMT); 79 (1.43, patchbin.ts FORMAT_1_43): a pattern's own swing in its rate byte's top half and a song entry's repeat count in its pattern byte's top bits (ENG_RT, ENG_SONG_REP, ENG_SWING_FMT); 78 (1.41, patchbin.ts FORMAT_1_41): the Quantizer's root input, move and order appended (QUANT_I_ROOT, QUANT_P_MOVE, QUANT_P_ORDER, quant_glide); 77 (1.40, patchbin.ts FORMAT_1_40): the label rules in the device pages section (ENG_LABELS: rules P, T, C and the text table D, D-1707); 76 (1.39, patchbin.ts FORMAT_1_39): the Quantizer's custom scales after the wavetables (ENG_SCALES, #1710) and its scales past format 75's eleven; 75 (1.36, patchbin.ts FORMAT_1_36): the Sampler module type (T_SAMPLER, docs/ledger/samples.md D-1612); 74 (1.34, patchbin.ts FORMAT_1_34): the Speak module type, its phrases the record's data (T_SPEAK, #1553); 73 (1.33, patchbin.ts FORMAT_1_33): the Note Out module type (T_NOUT, D-1271) and the cables' gains and offsets in the side section (ENG_SCALED, #1475); 72 (1.31, patchbin.ts FORMAT_1_31): the Stereo utility module type (T_STUTIL, #1324); 71 (1.30, patchbin.ts FORMAT_1_30): the DX7 module type, its packed voice the record's data (T_DX7, #1338); 70 (1.29, patchbin.ts FORMAT_1_29): the Freq shifter's `pm` input and `pm` parameter appended (SHIFT_I_PM, SHIFT_P_PM, #1337); 69 (1.28.1, patchbin.ts FORMAT_1_28_1): the Harmonizer's `retrig` appended (HARM_P_RETRIG, #1329); 68 (1.28, patchbin.ts FORMAT_1_28): the Harmonizer's `invkeys` appended (HARM_P_INVKEYS, the inversion keys, #1311); 67 (1.27, patchbin.ts FORMAT_1_27): more than 128 modules (ENG_MAX_MODULES 254, #1286) and a device's member count past 127 (ENG_MEMBER_WIDE); 66 (1.26.3, patchbin.ts FORMAT_RACK): flag bit 14 is the FX rack instead of the master FX bus: the patch's effects and FX drawers (eng_rack_end, ENG_FX_EFFECTS, #1214); 65 (the release after 1.22, patchbin.ts FORMAT_1_23): the MIDI learn mappings as the binary's last section (eng_maps, ENG_MAPS, #1067); 64 (the release after 1.21, patchbin.ts FORMAT_1_22): the EQ type (T_EQ, #1107) appended after the Euclid, and the shorter panel labels, cables and Drum map row names (ENG_SLIM, D-1025); 63 (release 1.20, patchbin.ts FORMAT_1_20): the Arpeggiator's `swing` appended and its bar rates past 1/32 (#1010, #1012), the Euclid type (T_EUCLID, #1018) appended after the Limiter, and Steps notes' timing words, ratchets and micro timing (ENG_TIME_BIT, #675, #677); 62 (release 1.19, patchbin.ts FORMAT_1_19): the Low pass gate (T_LPG, #1018) and the Limiter (T_LIMIT, #1019) types appended after the Harmonizer; 61: a cable into a Part's priority input (PART_I_PRIORITY, #976); 60: trig conditions, a note's condition word after it (ENG_NOTE_COND, #674); 59: the stored pattern links (ENG_FLAG_LINKS, #901) after the P-locks; 58: the Oscillator's `phase` (where sync restarts the cycle, #691) appended; 57: the ADSR's `ads` (release at the decay's time, D-745) appended; 56: Env L/R's `curve` (a linear fall, #689) appended; 55: optional validated master FX bus after format54 origins and before macro ranges */
 #define ENG_LABELS 77                 /* the first format with the label rules in the device pages section (patchbin.ts
                                        * LABEL_RULES, D-1707): an empty page name on a later page of its device's group (part
                                        * > 0) is the page before's (rule P); a text may be ENG_TEXT_TYPE (rule T) or a reference
@@ -144,11 +144,13 @@ static inline uint32_t eng_count_at(const uint8_t *p, uint32_t at, uint32_t *b)
                                        * (128..254), u8 form (0: the n module indices follow, 1: one run, u8 first follows) */
 #define ENG_PATCH_COMPAT_VERSION 31   /* (a format 31 patch reads the same; 31..34 with the parameter counts of their format) */
 #define ENG_MAX_PARTS 8               /* parts of a poly group (notes it plays at once) */
-/* the modules of a patch (#721, D-256; 254 since 1.27, #1286): the binary's count is a byte, and index 253 is the last
- * the Drum map's keys source (2 + index) and key_src's 0xFF sentinel leave room for; past 128 a patch is format 67 (a
- * device's member count then takes ENG_MEMBER_WIDE). A node takes ENG_NODE_BYTES of the arena (#649), and the order and
- * Output tables a byte per module there too, so a patch pays for its own modules */
-#define ENG_MAX_MODULES 254u
+/* Format 84 is exclusively for 255 or more modules: packed records and grouped cables, byte 2 the excess over 255.
+ * Formats through 83 keep their literal count and their limit, also the limit for stored seed indices. */
+#define ENG_PATCH_BYTES 7680u
+#define ENG_NMOD9 84u
+#define ENG_NMOD8_MAX 254u
+#define ENG_MAX_MODULES 320u
+static inline uint32_t eng_nmod(const uint8_t *p) { return p[1] >= ENG_NMOD9 ? p[2] + 255u : p[2]; }
 #define ENG_MAX_TRACKS 16
 #define ENG_MAX_ARPS ENG_MAX_TRACKS
 #define ENG_MAX_HARMS ENG_MAX_TRACKS
@@ -246,7 +248,8 @@ static inline int eng_flags_ok(const uint8_t *p)
     return (!(p[7] & 64u) || (p[1] >= 55u && (p[6] & 32u))) && (!(p[7] & 32u) || p[1] >= 54u) && !(p[7] & ~f7) && (!(p[7] & 2u) || (p[1] >= 36u && (p[6] & 1u))) && (!(p[7] & 4u) || p[1] >= 48u)
         && (!(p[7] & 8u) || p[1] >= 49u) && (!(p[7] & 16u) || p[1] >= ENG_COUNTED) && (!(p[7] & 128u) || p[1] >= 59u) && (p[1] < ENG_COUNTED || !(p[6] & 1u) || (p[7] & 2u))
         && (p[1] >= 34u || !p[7]) && (p[1] >= 33u || !(p[6] & 128u)) && (p[1] >= 17u || !(p[6] & 4u)) && (p[1] >= 18u || !(p[6] & 8u))
-        && (p[1] >= 27u || !(p[6] & 16u)) && (p[1] >= 30u || !(p[6] & 64u));
+        && (p[1] >= 27u || !(p[6] & 16u)) && (p[1] >= 30u || !(p[6] & 64u))
+        && (p[1] < ENG_NMOD9 ? p[2] <= ENG_NMOD8_MAX : (p[3] & 0x80u) && (p[7] & ENG_FLAG_CABLES3));
 }
 
 #define ENG_PANEL_BUTTONS 7            /* the patch buttons: FX SCL ENV LFO EDIT GLO ARP (modules.ts PANEL_BUTTONS); SEQ and REC are the step page's */
@@ -277,14 +280,14 @@ static inline uint32_t eng_ngrp(const uint8_t *p) { return p[1] >= ENG_PACKED ? 
 uint32_t eng_group_at(const uint8_t *p, uint32_t len, uint32_t g);
 
 /* where the panel section of a patch binary starts: after the 8 header bytes, the poly groups' records (ENG_GROUP_REC each,
- * header byte 3 = their count) and, with any group, one membership byte per module. 0 if the binary is too short. */
+ * header byte 3 = their count) and, with any group, one membership byte (packed: nibble) per module. 0 if too short. */
 static inline uint32_t eng_panel_at(const uint8_t *p, uint32_t len)
 {
     uint32_t at;
     if (len < 8u)
         return 0;
     at = eng_group_at(p, len, eng_ngrp(p));
-    at += !eng_ngrp(p) ? 0u : eng_packed(p) ? (p[2] + 1u) / 2u : p[2];
+    at += !eng_ngrp(p) ? 0u : eng_packed(p) ? (eng_nmod(p) + 1u) / 2u : eng_nmod(p);
     return at <= len && eng_panel_bytes(p, len, at) ? at : 0;
 }
 
@@ -591,14 +594,22 @@ static inline uint32_t eng_members(const uint8_t *p, uint32_t at, uint32_t *n, u
 {
     if (p[at] == ENG_MEMBER_WIDE) {
         *n = p[at + 1u];
-        *run = p[at + 2u] != 0u;
+        *run = p[at + 2u];
         *from = at + 3u;
     } else {
         *n = p[at] & ~ENG_MEMBER_RUN & 0xFFu;
         *run = (p[at] & ENG_MEMBER_RUN) != 0u;
         *from = at + 1u;
     }
-    return *from - at + (*run ? 1u : *n);
+    return *from - at + (*run == 2 ? 2u * *n : *run ? 1u : *n);
+}
+static inline uint32_t eng_member_id(const uint8_t *p, unsigned from, unsigned run, unsigned i)
+{
+    if (run == 2) {
+        from += 2u * i;
+        return p[from] | (unsigned)p[from + 1u] << 8;
+    }
+    return run ? p[from] + i : p[from + i];
 }
 static inline uint32_t eng_members_size(const uint8_t *p, uint32_t at)
 {
@@ -619,9 +630,14 @@ static inline uint32_t eng_extras_end(const uint8_t *p, uint32_t len, uint32_t a
         if (at >= len)
             return 0;
         at += 1u + 2u * p[at];
-        if (at >= len || (p[at] == ENG_MEMBER_WIDE && at + 2u >= len))
+        if (at >= len || (p[at] == ENG_MEMBER_WIDE && (at + 2u >= len || p[at + 2u] > (p[1] >= ENG_NMOD9 ? 2u : 1u))))
             return 0;
-        at += eng_members_size(p, at);
+        uint32_t n, run, from;
+        at += eng_members(p, at, &n, &run, &from);
+        if (at > len) return 0;
+        if (p[1] >= ENG_NMOD9)
+            for (unsigned i = 0; i < n; i++)
+                if (eng_member_id(p, from, run, i) >= eng_nmod(p)) return 0;
     }
     return at <= len ? at : 0;
 }
