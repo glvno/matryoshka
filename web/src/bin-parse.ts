@@ -5,12 +5,12 @@
 // magic or a binary that ends early is refused (null).
 import { DEFS, DRUM_ROWS, PANEL_BUTTONS } from './modules';
 import { packBytes, unpackValue } from './pack';
-import { FLAW_NONE, MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX, type ParamDef } from './patch';
+import { FLAW_NONE, MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX, usesInstanceSeed, type ParamDef } from './patch';
 import {
   BYPASS_BIT, COUNTED, DEV_TABLE, FLAG_CABLES3, FLAG_DEVICES, FLAG_EXTRAS, FLAG_INPUT_MAP, FLAG_INPUTS, FLAG_LINKS, FLAG_LOCKS, FLAG_MORPH,
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
   FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, LABEL_RULES, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, NAMES_BUILT, OLD_MASKS, POLY_ROW,
-  PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
+  PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, PRES_SEED, PRES_KEY, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TEXT_REF, TEXT_TYPE, TYPE_ORDER,
   typeText, VERSION, WRITE_FLOOR, maskBytes, paramsAt, PAT_8THS, FORMAT_MOTION,
   FORMAT_CABLE16, LEGACY_CABLES, MAX_CABLES, MAX_PATCH_BYTES, PACKED, PACKED_BIT, toQ16,
 } from './patchbin';
@@ -28,6 +28,8 @@ export interface BinGroup {
 }
 /** a module record: raw Q16.16 values as written */
 export interface BinModule {
+  seedIndex?: number;
+  trackKey?: number;
   type: string;
   bypass: boolean;
   stereo: boolean;
@@ -205,6 +207,13 @@ function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
         m.att = [pres & PRES_ATT1 ? r.i32() : 65536, pres & PRES_ATT2 ? r.i32() : 65536];
         if (pres & PRES_P1) m.p1 = r.mask(mb);
         if (pres & PRES_P2) m.p2 = r.mask(mb);
+        if (pres & ~(15 | (wideCables ? PRES_SEED | PRES_KEY : 0))) return null;
+        if (pres & PRES_SEED) {
+          if (!usesInstanceSeed(type) || (m.seedIndex = r.u8()) >= 254) return null;
+        }
+        if (pres & PRES_KEY) {
+          if (type !== 'steps' || (m.trackKey = r.u8()) >= 11) return null;
+        }
       }
       // (absent masks and attenuverters: the type's template, patch-reader.ts fills them in)
     }

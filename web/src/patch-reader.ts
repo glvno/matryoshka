@@ -95,6 +95,7 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
         bm.b.forEach((raw, j) => { m.paramsB![ps[j].name] = fromQ(raw, ps[j]); });
       }
     }
+    if (bm.seedIndex !== undefined) m.seedIndex = bm.seedIndex;
     if (bm.bypass) m.bypass = true;
     if (bm.stereo) m.stereo = true;
     if (def.paramInputs) {
@@ -118,6 +119,7 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
       }
       if (s) m.name = s;
       if (cut) m.trackLevel = Math.max(0, 100 - cut);
+      if (bm.trackKey !== undefined) m.trackKey = bm.trackKey;
     }
     if (type === 'dx7') m.voice = voiceHex(bm.data);   // (its packed voice, the record's data)
     if (type === 'speak') m.phrase = speakText(bm.data);   // (its phoneme string, the record's data)

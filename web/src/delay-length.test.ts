@@ -143,7 +143,7 @@ describe('the FM-1\'s memory (the lines: D-375; one arena, #649)', () => {
   it('budgets the specified arena and line sizes', () => {
     expect(delayBytes(700) + 8 * LINES.string + LINES.grain).toBe(OLD_POOL);
     expect(LINE_LOW).toBe(0);
-    expect(ARENA).toBe(OLD_POOL + 255 * 512 + 129 * 264 + 1536 * 4 + 64 * NODE_BYTES + TABLE_BYTES_128 + 1916);
+    expect(ARENA).toBe(OLD_POOL + 255 * 512 + 129 * 264 + 1536 * 4 + 64 * NODE_BYTES + TABLE_BYTES_128 + 1916 + 1104);
     expect(TABLE_BYTES_128).toBe(256);
     expect(LINES).toEqual({ string: 2208, grain: 88428, reverb: 16660, chorus: 1856, limit: 256, dx7: 1328, speak: 260 });
     expect(delayBytes(700)).toBe(61888);

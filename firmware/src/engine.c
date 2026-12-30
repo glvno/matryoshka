@@ -180,8 +180,6 @@ static void wt_build(int16_t *t)
 #define STR_LEN 1104u               /* ceil(ENG_SR / 40) + 1: the lowest string is 40 Hz, as the reference */
 #define CH_LEN 927u                 /* ceil(ENG_SR * 0.021): 12 ms +- 8 ms of sweep */
 #define MAX_HELD 128
-#define ENG_MAX_ARPS 2               /* Arpeggiator modules of a patch (a third does not load) */
-#define ENG_MAX_HARMS 2              /* Harmonizer modules of a patch (#598; a third does not load) */
 #define HARM_ZONE 7                  /* the keys under a Harmonizer's split that are its chord buttons (harmonizer.ts HARM_ZONE) */
 #define HARM_INV_KEYS 3              /* its inversion keys (`invkeys` on, #1311): buttons HARM_ZONE.. are the 1st..3rd inversion */
 #define HARM_INV_AT 17               /* the first inversion key, over the split (F5 over C4; harmonizer.ts HARM_INV_AT) */
@@ -191,7 +189,6 @@ static void wt_build(int16_t *t)
 #define HARM_ROOTS 10                /* roots a Harmonizer holds at once (a further one is not played) */
 #define HARM_TONES 8                 /* notes of one chord at most (root, 2nd, 3rd, 4th, 5th, 7th, 9th) */
 #define HARM_VOICING 8               /* the voicing's reach, inversions up or down */
-#define ENG_MAX_TRACKS 16            /* Steps modules of a patch (their notes live in E.trk_note) */
 #define ENG_MAX_NOTES 1536           /* the notes of all Steps tracks of a patch, every pattern (patchbin.ts DEVICE.notes) */
 #define ENG_KEV (key_memory ? 256u : 64u)                   /* at most an old and new eight-note set for each of sixteen tracks */
 #define ARP_HELD 16                  /* keys an arpeggiator holds (arpeggiator.ts ARP_HELD) */
@@ -757,6 +754,33 @@ typedef struct {
 _Static_assert(sizeof(speak_t) == SPK_LINE, "speak.ts SPEAK_LINE");
 ENG_RARE void speak_init(speak_t *s, const uint8_t *data);
 
+/* A bypassed card still needs its keys or chord controls: switching on plays held keys, and Lock survives bypass.
+ * These fit in the module's own copy. Only a running processor takes a clock or sounding chords from the arena. */
+typedef struct { uint32_t note : 7, down : 1, q : 17, ch : 5; } arp_key_t;
+typedef struct {
+    uint8_t node, n, running, clk_hi;
+    int16_t cur;
+    arp_key_t held[ARP_HELD];
+    uint32_t pos, since, interval, next, seed, rate_phase;
+} arp_t;
+typedef struct {
+    arp_key_t pass[ARP_HELD];        /* bar rates: keys at the start of this pass */
+    uint32_t pend_pos, wait, late, steps, j, cycle, o_ticks, o_frac;
+    uint8_t ncyc, pend, fit, fit_run;
+} arp_clock_t;
+typedef struct {
+    uint8_t node, toggle;
+    uint16_t down, gesture, locked;
+    uint32_t stamp[HARM_ALL], clock;
+    uint8_t button_key[64];          /* two MIDI notes per byte: press-time button + 1, zero for a root */
+} harm_t;
+typedef struct {
+    uint8_t nroots, root[HARM_ROOTS], nnote[HARM_ROOTS], note[HARM_ROOTS][HARM_TONES];
+    uint8_t count[128];              /* roots sounding each note */
+    int32_t vel[HARM_ROOTS];
+} harm_voice_t;
+_Static_assert(sizeof(arp_clock_t) == 100 && sizeof(harm_voice_t) == 272, "patchbin.ts note budget");
+
 /* one running copy of a module: its buffers, effective parameters and DSP state. A shared module has one, a per-voice
  * module one per voice (engine.ts: Inst) */
 typedef struct {
@@ -829,12 +853,8 @@ typedef struct {
         struct { float s1, s2, c[6]; int32_t key[4]; uint8_t ok; } eq;   /* EQ (#1107): the filter's two states (steps of Q16), its six numbers (eq_design), the shape, freq, gain and q they are for (ok: worked out) */
         struct { int32_t rem, t1; } pls;
         struct { int32_t w[SELECT_NOUT - 1]; int8_t k; uint8_t fading; } sel;   /* Selector: each input's weight (Q16), the position (-1: none yet) */
-        struct { int32_t cvel[ARP_HELD]; uint32_t pend_pos, wait, late, steps, j, cycle, o_ticks, o_frac;
-                 uint8_t cnote[ARP_HELD], ncyc, pend, fit, fit_run; } arp;   /* Arpeggiator (arp_block; here, so the engine's
-                 * own RAM does not grow, #1010, #1012): swing's step waiting (pend: the step, wait: samples after its
-                 * time) and how late the sounding note started; the bar rates: they ran in the last block (fit), aligned
-                 * to the transport (fit_run), the pass's keys (cnote, cvel, ncyc) and steps, its next step, its number
-                 * since the transport started, where a pass started while stopped (ticks, the clock's phase in the tick) */
+        arp_t arp;
+        harm_t harm;
     } s;
 } inst_t;
 /* note n of a drum row muted on the Steps instance (#1510, engine.h eng_steps_row_mute) */
@@ -862,7 +882,7 @@ typedef struct {
     uint32_t over;                   /* bit j: parameter j's B side is past its max (a stretch, DEF_TOP): PARB(nd)[j] is B - its min in 1/2048 */
     uint32_t ranged[2];              /* bit j: input p1 / p2 has a macro range on parameter j (the entry is in E.ranges) */
     uint8_t trk;                     /* a Steps module: its track (E.trk_first / trk_n / trk_snd); a VCA others rest with: what
-                                      * shuts it (rest_root) */
+                                      * shuts it (rest_root); ARP / HARM: one plus the active slot, zero when bypassed */
     uint8_t grp;                     /* 0 = it runs once and plays the shared keyboard */
     uint8_t ksrc;                    /* a Drum map: where its keys come from (0 none, 1 the keys, 2 + a Steps module's or an
                                       * Arpeggiator's index); a Steps module: 1 = a cable from Main's keys into its keys in
@@ -986,7 +1006,7 @@ _Static_assert(sizeof(lock_t) == 8 && ENG_LOCK_TARGETS <= 32 && MAX_PAR <= 32, "
  * outside the interrupt): module index, the note (bit 7: on), velocity */
 #define ENG_THRU (key_memory ? 128u : 32u)
 static uint8_t thru_legacy[32][3];
-static uint32_t steps_emit_snapshot;
+static const uint16_t *steps_emit_snapshot;
 static uint8_t chained_keys;
 static volatile uint16_t thru_head, thru_tail;
 static uint32_t thru_reserved;
@@ -1014,11 +1034,17 @@ typedef struct {
     uint32_t down[ENG_MAX_TRACKS][4], took[256][2];
     rin_t rin[128];
     uint8_t thru[128][3], block[128][3], events[256][3];
-    uint32_t thru_snapshot[128], block_snapshot[128], event_snapshot[256];
     eng_step_entry_t entry;
+    uint16_t snapshot[];              /* 128 thru, 128 block and 256 events, one column per branch of a track */
 } key_memory_t;
-typedef char key_memory_size_check[sizeof(key_memory_t) == 8040u ? 1 : -1];
+_Static_assert(sizeof(key_memory_t) == 5992u, "patchbin.ts KEY_ROUTING_BYTES");
 static key_memory_t *key_memory;
+static uint8_t branches, branch[ENG_MAX_HARMS];
+static uint16_t *key_snapshot(uint32_t index) { return key_memory->snapshot + index * branches; }
+static void snap_copy(uint16_t *dst, const uint16_t *src)
+{
+    for (uint32_t i = 0; i < branches; i++) dst[i] = src ? src[i] : 0;
+}
 static uint32_t load_generation;
 __attribute__((noinline)) uint32_t eng_generation(void) { return load_generation; }   /* (the main loop's: a call is smaller
                                                  * than the variable's address at each use) */
@@ -1072,29 +1098,6 @@ static hit_t steps_hits[STEPS_HITS] ENG_POOL;
 static int8_t steps_early[ENG_MAX_TRACKS] ENG_NOINIT;
 static uint8_t steps_nhits[ENG_MAX_TRACKS] ENG_NOINIT;   /* each track's slots in use: none, and no sample looks at them */
 
-/* an Arpeggiator module as it runs (web/src/arpeggiator.ts, the same steps): its keys in press order, the step counter, the
- * note it plays, samples since the last step and between the last two, the clock tick of its next step, the random mode's
- * generator, the clk input's last state (swing's and the bar rates' state in its instance: inst_t s.arp) */
-typedef struct { uint8_t note, down; int32_t vel; } arp_key_t;
-typedef struct {
-    uint8_t node, n, running, clk_hi;
-    int16_t cur;
-    arp_key_t held[ARP_HELD];
-    uint32_t pos, since, interval, next, seed, rate_phase;
-} arp_t;
-
-/* a Harmonizer module as it runs (web/src/harmonizer.ts, the same steps, #598): the chord buttons down, Lock's press under
- * way, latched set and toggle, the buttons' press order (the quality pressed last wins), the roots held (oldest first)
- * with the notes each started and its velocity (RETRIG's re-formed notes take it), and per note how many held roots
- * sound it */
-typedef struct {
-    uint8_t node, toggle, nroots;
-    uint16_t down, gesture, locked;              /* bit b: button b (the chord buttons, then the inversion keys) */
-    uint8_t root[HARM_ROOTS], nnote[HARM_ROOTS], note[HARM_ROOTS][HARM_TONES];
-    uint8_t count[128], button_key[128];          /* MIDI note -> press-time button + 1; zero is not a button */
-    uint32_t stamp[HARM_ALL], clock;
-    int32_t vel[HARM_ROOTS];
-} harm_t;
 
 typedef struct {
     uint8_t loaded, nmod, norder, nout, ngrp, format;   /* ngrp: the poly groups, E.grp[1..ngrp] */
@@ -1168,10 +1171,11 @@ typedef struct {
     uint8_t nrin;
     rin_t rin_legacy[16], *rin;
     uint8_t running;                 /* the transport as this block saw it */
-    uint8_t narp;
-    arp_t arp[ENG_MAX_ARPS];
-    uint8_t nharm;
-    harm_t harm[ENG_MAX_HARMS];
+    uint8_t narp, nharm;
+    uint16_t arp_inst[ENG_MAX_ARPS], harm_inst[ENG_MAX_HARMS];
+    uint16_t clocks, voices;         /* slots in use, independent of module order */
+    arp_clock_t *clock_pool;
+    harm_voice_t *voice_pool;
     int32_t ctl[ENG_NCTL];           /* pitch bend, mod wheel, aftertouch (engine.h ENG_CTL_*), Q16 */
     int16_t mpe_bend[16];            /* MPE (#1404, eng_mpe_expr): each channel's bend (-8192..8191), pressure and timbre */
     uint8_t mpe_press[16], mpe_timbre[16];   /* (0..127), [channel - 1]; the master channel's stay at rest */
@@ -1481,23 +1485,28 @@ typedef char eng_node_bytes_check[sizeof(node_t) == ENG_NODE_BYTES ? 1 : -1];   
  * budget unchanged: the space saved by indexing sum destinations goes to the schedule. */
 #define WIDE_GAIN (7680u - 4u * (ENG_MAX_CABLES - 255u) - 8u * (MAX_SUM - 160u) - 6u * (MAX_SRC - 320u))
 _Static_assert(MAX_IN < 32u && MAX_SUM < 1024u, "sum counts and indices fit inst_t");
+/* Return the former two fixed pairs (1224 bytes) less the indexes and pool bookkeeping. */
 #define ENG_ARENA (ENG_ARENA_EXTRA + LINE_ARENA + 255u * ENG_BUF_BYTES + 129u * ARENA_INST_BUDGET + 1536u * 4u + 64u * ENG_NODE_BYTES \
-                   + ENG_TABLE_BYTES_128 + WIDE_GAIN)
+                   + ENG_TABLE_BYTES_128 + WIDE_GAIN + 1104u)
 /* Wider pointers and at most one alignment gap per module's port table on a 64-bit host. */
 #define PORT_HOST_EXTRA ((ENG_MAX_INST * (MAX_IN + MAX_OUT) + ENG_MAX_MODULES) * (sizeof(esig_t *) - 4u))
 #define ENG_ARENA_HOST (ENG_ARENA + PORT_HOST_EXTRA + (ENG_MAX_INST + 1u) * (sizeof(inst_t) > ENG_INST_BYTES ? (uint32_t)sizeof(inst_t) - ENG_INST_BYTES : 0u) \
                         + (sizeof(node_t) > ENG_NODE_BYTES ? ENG_MAX_MODULES * ((uint32_t)sizeof(node_t) - ENG_NODE_BYTES) + 8u : 0u))
 static uint32_t eng_arena[ENG_ARENA_HOST / 4u] ENG_POOL __attribute__((aligned(8)));
 #define inst_pool ((inst_t *)eng_arena)           /* (the copies start the arena: a fixed address, as the old array's) */
+#define ARP(i) (inst_pool[E.arp_inst[i]].s.arp)
+#define HARM(i) (inst_pool[E.harm_inst[i]].s.harm)
+static harm_voice_t *harm_voice(const harm_t *h) { return &E.voice_pool[E.node[h->node].trk - 1u]; }
 static uint32_t ar_lo, ar_hi, ar_ninst, ar_nnode, ar_npad;   /* bytes taken from the bottom and from the top; copies taken (the
                                                               * spare too); nodes taken; host alignment and extra port bytes */
 
 static uint32_t arena_size = ENG_ARENA;     /* (a test may make it smaller, to reach a patch that does not fit) */
+static uint32_t note_room;                  /* worst-case toggle headroom, including slots currently in use */
 /* the arena's bytes still free, counted as on the FM-1 (a copy as ENG_INST_BYTES) */
 static uint32_t arena_free(void)
 {
     uint32_t used = ar_lo - ar_ninst * (uint32_t)sizeof(inst_t) + ar_ninst * ENG_INST_BYTES
-                  + ar_hi - ar_nnode * (uint32_t)sizeof(node_t) - ar_npad + ar_nnode * ENG_NODE_BYTES;
+                  + ar_hi - ar_nnode * (uint32_t)sizeof(node_t) - ar_npad + ar_nnode * ENG_NODE_BYTES + note_room;
     return used < arena_size ? arena_size - used : 0u;
 }
 /* `bytes` (a multiple of 4) at word-aligned p zeroed a word at a time (#1552: a byte loop took 4 stores a word: a
@@ -1509,6 +1518,24 @@ static void zero_words(void *p, uint32_t bytes)
         w[i] = 0;
 }
 typedef char zero_words_fit[sizeof(inst_t) % 4u == 0 && sizeof(node_t) % 4u == 0 && __alignof__(node_t) % 4u == 0 ? 1 : -1];
+/* The planner leaves enough room for every combination. Claim a free slot only when switched on; never move a
+ * neighbour's sounding notes. Both masks fit the track field of the key queues. */
+_Static_assert(ENG_MAX_TRACKS <= 16, "key queue track and processor masks");
+static void note_slot(node_t *nd, int enable)
+{
+    int arp = nd->type == T_ARP;
+    uint16_t *used = arp ? &E.clocks : &E.voices;
+    if (enable) {
+        uint32_t k = (uint32_t)__builtin_ctz(~(uint32_t)*used);
+        *used |= (uint16_t)(1u << k);
+        if (arp) zero_words(E.clock_pool + k, sizeof(arp_clock_t));
+        else zero_words(E.voice_pool + k, sizeof(harm_voice_t));
+        nd->trk = (uint8_t)(k + 1u);
+    } else {
+        *used &= (uint16_t)~(1u << (nd->trk - 1u));
+        nd->trk = 0;
+    }
+}
 /* n bytes from the bottom (a multiple of 4), 0 if they do not fit */
 static void *arena_lo(uint32_t n)
 {
@@ -2302,7 +2329,8 @@ static inline uint32_t eng_mask_template(const def_t *d, uint32_t s)
 static inline uint32_t eng_pres_bytes(const def_t *d, uint32_t ver, uint32_t pres)
 {
     return ((pres & ENG_PRES_ATT1) ? 4u : 0u) + ((pres & ENG_PRES_ATT2) ? 4u : 0u)
-        + (((pres & ENG_PRES_P1) ? 1u : 0u) + ((pres & ENG_PRES_P2) ? 1u : 0u)) * eng_mask_bytes(d, ver);
+        + (((pres & ENG_PRES_P1) ? 1u : 0u) + ((pres & ENG_PRES_P2) ? 1u : 0u)) * eng_mask_bytes(d, ver)
+        + !!(pres & ENG_PRES_SEED) + !!(pres & ENG_PRES_KEY);
 }
 /* bytes a record of a format before ENG_COUNTED has beyond its type byte and parameters: the attenuverters and the six
  * masks (p1, p2, k1..k4), then its data */
@@ -2400,8 +2428,11 @@ static uint32_t eng_rec_block(const uint8_t *p, uint32_t at)
         return eng_val_at(p, 0x7FFFFFFFu, at, p[at + 1u] & ENG_REC_COUNT);
     return at + eng_rec_head(p[1]) + 4u * eng_rec_npar(p, at);
 }
-/* the record at p[at] (at < len) is whole enough to size: its type is known and, since ENG_COUNTED, its count byte (and a
- * presence byte it has) is in the binary, the count at most its format's, its flag bits ones its type can have */
+static inline int eng_seeded(unsigned type)
+{
+    return type == T_OSC || type == T_RANDOM || type == T_STEPS || type == T_SHREG;
+}
+/* The record is whole enough to size: its type, count and flags are valid. */
 static inline int eng_rec_ok(const uint8_t *p, uint32_t len, uint32_t at)
 {
     const def_t *d;
@@ -2425,7 +2456,12 @@ static inline int eng_rec_ok(const uint8_t *p, uint32_t len, uint32_t at)
         b = at + 2u + 4u * (c & ENG_REC_COUNT);
     if (d->cvbase < 0 || (c & ENG_REC_TEMPLATE))
         return 1;
-    return b < len && !(p[b] & ~ENG_PRES_ALL);
+    if (b >= len) return 0;
+    unsigned extra = p[b] & ~ENG_PRES_ALL;
+    if (!extra) return 1;
+    unsigned type = p[at] & 127u;
+    return p[1] >= ENG_CABLE16 && eng_seeded(type)
+        && !(extra & ~(ENG_PRES_SEED | (type == T_STEPS ? ENG_PRES_KEY : 0u)));
 }
 /* the size of the record at p[at] (eng_rec_ok), its type byte included */
 static inline uint32_t eng_rec_size(const uint8_t *p, uint32_t at)
@@ -3060,6 +3096,42 @@ static uint32_t eng_rec_at(const uint8_t *p, uint32_t len, uint32_t mod)
     }
     return eng_rec_ok(p, len, at) ? at : 0;
 }
+static unsigned eng_presence(const uint8_t *p, unsigned rec)
+{
+    return p[rec + 1] & ENG_REC_TEMPLATE ? 0 : p[eng_rec_block(p, rec)];
+}
+
+static int eng_track_key(const uint8_t *p, unsigned len, unsigned mod)
+{
+    if (len < 8 || p[1] < ENG_CABLE16) return -1;
+    unsigned rec = eng_rec_at(p, len, mod);
+    if (!rec || !(eng_presence(p, rec) & ENG_PRES_KEY)) return -1;
+    unsigned end = rec + eng_rec_size(p, rec);
+    return end <= len ? (int)p[end - STEPS_NDATA - 1u] : -1;
+}
+
+/* Stamp only moved survivors, never a freshly added copy. The old seed
+ * stays authoritative through any number of subsequent compactions. */
+static int eng_keep_identity(uint8_t *p, unsigned *len, unsigned cap, unsigned rec, unsigned old, unsigned key)
+{
+    unsigned type = p[rec] & 127u, b = eng_rec_block(p, rec), pres = eng_presence(p, rec);
+    unsigned at = b + !(p[rec + 1] & ENG_REC_TEMPLATE) + eng_pres_bytes(&DEFS[type], p[1], pres & ENG_PRES_ALL);
+    unsigned add = (old < ENG_MAX_MODULES && !(pres & ENG_PRES_SEED) ? ENG_PRES_SEED : 0u)
+                 | (key < 11 && !(pres & ENG_PRES_KEY) ? ENG_PRES_KEY : 0u);
+    if (key < 11 && (pres & ENG_PRES_KEY)) p[at + !!(pres & ENG_PRES_SEED)] = (uint8_t)key;
+    if (!add) return 0;
+    unsigned header = !!(p[rec + 1] & ENG_REC_TEMPLATE);
+    unsigned bytes = header + !!(add & ENG_PRES_SEED) + !!(add & ENG_PRES_KEY);
+    if (*len + bytes > cap) return -1;
+    eng_gap(p, len, at + !!(pres & ENG_PRES_SEED), bytes);
+    p[rec + 1] &= ~ENG_REC_TEMPLATE;
+    p[b] = (uint8_t)(pres | add);
+    at += header + !!(pres & ENG_PRES_SEED);
+    if (add & ENG_PRES_SEED) p[at++] = (uint8_t)old;
+    if (add & ENG_PRES_KEY) p[at] = (uint8_t)key;
+    return 0;
+}
+
 /* Format 83: each of the first seven ASCII name bytes lends its high bit
  * to the track's attenuation in percent, least significant bit first. An
  * untouched name means unity, including on patches with no free bytes. */
@@ -3071,8 +3143,8 @@ static unsigned mix_saved(const uint8_t *name)
     return cut > 100 ? 0 : 100 - cut;
 }
 
-/* A cable rewrite may shrink the side table only if its other format-83
- * feature, the mix, would survive a downgrade too. */
+/* A cable rewrite may shrink the side table only when no other feature
+ * needs format 83. */
 static inline int mix_stored(const uint8_t *p, unsigned len)
 {
     if (p[1] < ENG_CABLE16)
@@ -3080,6 +3152,7 @@ static inline int mix_stored(const uint8_t *p, unsigned len)
     unsigned at = eng_records_at(p, len);
     for (unsigned m = 0; m < p[2]; m++) {
         unsigned type = p[at] & 127u;
+        if (eng_seeded(type) && (eng_presence(p, at) & (ENG_PRES_SEED | ENG_PRES_KEY))) return 1;
         at += eng_rec_size(p, at);
         if (type == T_STEPS && mix_saved(p + at - STEPS_NDATA) != 100)
             return 1;
@@ -3262,7 +3335,7 @@ uint32_t eng_rec_matrix(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod)
     mb = eng_mask_bytes(d, p[1]);
     blk = eng_rec_block(p, at);
     pres = (p[at + 1u] & ENG_REC_TEMPLATE) ? 0u : p[blk];
-    if (pres == ENG_PRES_ALL)
+    if ((pres & ENG_PRES_ALL) == ENG_PRES_ALL)
         return blk + 1u;
     need = ((p[at + 1u] & ENG_REC_TEMPLATE) ? 1u : 0u) + eng_pres_bytes(d, p[1], ENG_PRES_ALL & ~pres);
     if (*len + need > cap)
@@ -3271,7 +3344,7 @@ uint32_t eng_rec_matrix(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod)
         eng_gap(p, len, blk, 1u);
         p[at + 1u] &= (uint8_t)~ENG_REC_TEMPLATE;
     }
-    p[blk] = ENG_PRES_ALL;
+    p[blk] = (uint8_t)(pres | ENG_PRES_ALL);
     for (q = blk + 1u, k = 0; k < 4u; k++) {     /* att1, att2, p1, p2: the missing ones at their template */
         uint32_t sz = k < 2u ? 4u : mb;
         if (!(pres & (1u << k))) {
@@ -4261,6 +4334,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     E.clk_pulse = 0;
     E.narp = 0;
     E.nharm = 0;
+    E.clocks = E.voices = 0;
     E.ntrk = 0;
     E.key_candidates = mset_none();
     for (i = 0; i < STEPS_HITS; i++)             /* (the last patch's hits to come: #675, #677) */
@@ -4294,7 +4368,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     E.grp[0].hi = 127u;
     E.grp[0].mode = 0xFFu;
     groups_reset();
-    ar_lo = ar_hi = ar_ninst = ar_nnode = ar_npad = 0;   /* the arena: the old patch's memory is free again */
+    ar_lo = ar_hi = ar_ninst = ar_nnode = ar_npad = note_room = 0;   /* the arena: the old patch's memory is free again */
     par_used = 0;
     (void)arena_inst(1u);                        /* the spare (inst_pool[0]): every node's until it has its own */
     inst_pool[0].eff = par_spare;
@@ -4407,6 +4481,7 @@ int eng_load(const uint8_t *p, uint32_t len)
         if (at + eng_rec_size(p, at) > len)
             return -3;
         const uint32_t rec = at;
+        unsigned seed = i;
         at += eng_rec_head(p[1]) + (eng_packed(p) ? (n0 + 3u) / 4u : 0u);
         nd->par = par_take((p[6] & 1u) ? 2u * d->npar : d->npar);   /* (with the morph B side, flag bit 0) */
         if (!nd->par) {
@@ -4435,6 +4510,8 @@ int eng_load(const uint8_t *p, uint32_t len)
                 nd->map[0] = eng_rdmask(p + at, mb), at += mb;
             if (pres & ENG_PRES_P2)
                 nd->map[1] = eng_rdmask(p + at, mb), at += mb;
+            if ((pres & ENG_PRES_SEED) && (seed = p[at++]) >= ENG_MAX_MODULES) return -3;
+            if ((pres & ENG_PRES_KEY) && p[at++] >= 11u) return -3;
             if (p[1] < ENG_COUNTED)
                 at += 4u * mb;                   /* (the knob masks k1..k4 of the older formats: nothing reads them) */
         }
@@ -4481,35 +4558,29 @@ int eng_load(const uint8_t *p, uint32_t len)
                 nd->ninst = 1;
                 return -7;
             }
-            for (k = 0; k < nc; k++)
-                inst_pool[i0 + (int)k].eff = par_spare;
+            for (k = 0; k < nc; k++) {
+                inst_t *it = &inst_pool[i0 + (int)k];
+                it->eff = par_spare;
+                init_state(nd, it, seed, k);
+            }
             nd->inst0 = (uint32_t)i0 & 511u;
             nd->ninst = nc & 15u;
             E.ninst = (uint16_t)(E.ninst + nd->ninst);
         }
         if (nd->type == T_FM1 && E.main == NO_MAIN)
             E.main = (uint8_t)i;
-        if (nd->type == T_ARP) {                 /* an arpeggiator: its note logic runs before the modules (arp_block) */
-            arp_t *a = &E.arp[E.narp];
-            uint8_t *az = (uint8_t *)a;
-            if (E.narp >= ENG_MAX_ARPS)
-                return -2;
-            for (j = 0; j < sizeof *a; j++)
-                az[j] = 0;
+        if (nd->type == T_ARP) {
+            if (E.narp >= ENG_MAX_ARPS) return -2;
+            E.arp_inst[E.narp++] = nd->inst0;
+            arp_t *a = &inst_pool[nd->inst0].s.arp;
             a->node = (uint8_t)i;
             a->cur = -1;
             a->seed = 0x2545F491u;
-            E.narp++;
         }
-        if (nd->type == T_HARM) {                /* a Harmonizer: its notes go out as the keys come (harm_key) */
-            harm_t *h = &E.harm[E.nharm];
-            uint8_t *hz = (uint8_t *)h;
-            if (E.nharm >= ENG_MAX_HARMS)
-                return -2;
-            for (j = 0; j < sizeof *h; j++)
-                hz[j] = 0;
-            h->node = (uint8_t)i;
-            E.nharm++;
+        if (nd->type == T_HARM) {
+            if (E.nharm >= ENG_MAX_HARMS) return -2;
+            E.harm_inst[E.nharm++] = nd->inst0;
+            inst_pool[nd->inst0].s.harm.node = (uint8_t)i;
         }
     }
     ENG_LMARK(LM_RECORDS);
@@ -4596,7 +4667,18 @@ int eng_load(const uint8_t *p, uint32_t len)
         }
     }
     if (chained_keys && E.ntrk) {
-        uint32_t bytes = (sizeof(key_memory_t) + 3u) & ~3u;
+        /* A queued note already identifies its track. Only parallel Harmonizers on that same track need
+         * distinct snapshots; index them in cable-independent module order, even when bypassed. */
+        branches = 0;
+        for (i = 0; i < E.nharm; i++) {
+            uint32_t src = E.node[HARM(i).node].ksrc;
+            if (src < 2u) continue;
+            uint8_t n = 0;
+            for (j = 0; j < i; j++) n += E.node[HARM(j).node].ksrc == src;
+            branch[i] = n;
+            if (branches <= n) branches = n + 1u;
+        }
+        uint32_t bytes = sizeof(key_memory_t) + 1024u * branches;
         if (bytes > arena_free()) return -8;
         ar_hi += bytes;
         key_memory = (key_memory_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
@@ -4956,7 +5038,7 @@ int eng_load(const uint8_t *p, uint32_t len)
         }
     }
     ENG_LMARK(LM_SECTIONS);
-    /* the instances (their copies were taken with their records): state and effective values; and which of the node's
+    /* the instances (initialized with their records): effective values and which of the node's
      * inputs apply_cv reads (cvp, side: the cables, the matrix and the side routes are all known by now) */
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
@@ -4977,7 +5059,6 @@ int eng_load(const uint8_t *p, uint32_t len)
                 return -8;
             }
             it->effok = 0;
-            init_state(nd, it, i, k);
         }
     }
     ENG_LMARK(LM_COPIES);
@@ -5018,6 +5099,10 @@ int eng_load(const uint8_t *p, uint32_t len)
         E.sclw = (int32_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
     }
     ENG_LMARK(LM_ORDER);
+    /* Check the worst case before accepting the patch. The live pools grow into this gap only on demand. */
+    uint32_t need = E.narp * (uint32_t)sizeof(arp_clock_t) + E.nharm * (uint32_t)sizeof(harm_voice_t);
+    if (need > arena_free()) return -8;
+    note_room = need;
     /* the lanes (#802) and the buffers: a two-core schedule's while they and the lines fit, else the one-core allocation's
      * (which the editor's budget counts) */
     sched_build(&s, SCH_FAST);
@@ -5214,6 +5299,11 @@ int eng_load(const uint8_t *p, uint32_t len)
         } else
             eng_wt_miss = 1;
     }
+    E.clock_pool = (arp_clock_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi - note_room);
+    E.voice_pool = (harm_voice_t *)(E.clock_pool + E.narp);
+    for (i = 0; i < E.nmod; i++)
+        if ((E.node[i].type == T_ARP || E.node[i].type == T_HARM) && !E.node[i].bypass)
+            note_slot(&E.node[i], 1);
     E.loaded = 1;
     E.format = p[1];
     for (i = 0; i < E.nmod; i++)                 /* a track that plays a Drum map is never shifted by a song (engine.ts) */
@@ -5386,20 +5476,25 @@ uint32_t eng_rack_count(void) { return E.loaded ? fx.nrack : 0u; }
 uint32_t eng_rack_owner(uint32_t r) { return r < eng_rack_count() ? fx.rack[r][0] : UINT32_MAX; }
 uint32_t eng_rack_first(uint32_t r) { return r < eng_rack_count() ? fx.rack[r][1] : UINT32_MAX; }
 uint32_t eng_rack_len(uint32_t r) { return r < eng_rack_count() ? fx.rack[r][2] : 0u; }
+static void set_bypass(uint32_t m, uint8_t on)
+{
+    node_t *nd = &E.node[m];
+    if (nd->type == T_FM1 || nd->type == T_OUTPUT || nd->bypass == on) return;
+    int processor = nd->type == T_ARP || nd->type == T_HARM;
+    if (processor && !on) note_slot(nd, 1);
+    /* Route the old chord's note-offs before its output starts passing the input through. */
+    if (nd->type == T_HARM) harm_switched(m);
+    nd->bypass = on;
+    if (nd->type == T_ARP) arp_switched(m);
+    if (processor && on) note_slot(nd, 0);
+}
 void eng_set_bypass(uint32_t module, int on)
 {
     if (module < E.nmod && E.node[module].fxrun) {
         eng_fx_set(fx.run_eff[E.node[module].fxrun - 1u], !on);
         return;
     }
-    if (module < E.nmod && E.node[module].type != T_FM1 && E.node[module].type != T_OUTPUT) {
-        uint8_t was = E.node[module].bypass;
-        E.node[module].bypass = (uint8_t)(on != 0);
-        if (E.node[module].type == T_ARP && was != E.node[module].bypass)
-            arp_switched(module);
-        if (E.node[module].type == T_HARM && was != E.node[module].bypass)
-            harm_switched(module);
-    }
+    if (module < E.nmod) set_bypass(module, (uint8_t)(on != 0));
     toggles_sync();
 }
 
@@ -6679,7 +6774,7 @@ static uint32_t key_src(uint32_t s)
 }
 static uint32_t grp_src(uint32_t g) { return key_src(E.grp[g].src); }
 static uint32_t dm_src(const node_t *nd) { return nd->ksrc < 2u ? nd->ksrc : key_src(nd->ksrc - 1u) + 1u; }
-static void processor_keys(uint32_t src, uint32_t note, int32_t vel, uint32_t snapshot);
+static void processor_keys(uint32_t src, uint32_t note, int32_t vel);
 static void thru_put(uint32_t module, uint32_t kv, uint32_t vel);
 static void dm_keys(uint32_t src, uint32_t kv, uint32_t vel);
 
@@ -6706,8 +6801,9 @@ static void arp_note_on(arp_t *a, uint32_t note, int32_t vel)
             a->held[i - 1] = a->held[i];
         a->n--;
     }
-    a->held[a->n].note = (uint8_t)note;
-    a->held[a->n].vel = vel;
+    a->held[a->n].note = note & 127u;
+    a->held[a->n].q = (uint32_t)vel & 0x1FFFFu;
+    a->held[a->n].ch = VEL_CH(vel) & 31u;
     a->held[a->n].down = 1;
     a->n++;
 }
@@ -6746,7 +6842,7 @@ static int arp_pick(arp_t *a, const arp_key_t *k, uint32_t n, int32_t *vel)
     uint32_t i, j, o, len = 0, idx;
     for (i = 0; i < n; i++) {
         base[i] = k[i].note;
-        bvel[i] = k[i].vel;
+        bvel[i] = VEL_WITH(k[i].q, k[i].ch);
     }
     if (mode != 4)                               /* sorted by note (insertion sort: stable, as Array.sort) */
         for (i = 1; i < n; i++)
@@ -6983,7 +7079,7 @@ static void harm_emit_on(const harm_t *h, uint32_t note, int32_t vel, int again)
 {
     uint32_t g, v, ch = VEL_CH(vel);
     int32_t q = VEL_Q(vel);
-    processor_keys(h->node, note, vel, 0);
+    processor_keys(h->node, note, vel);
     dm_keys(h->node + 2u, note | 128u, (uint32_t)(((int64_t)q * 127 + 32768) >> 16));
     for (g = 1; g <= E.ngrp; g++)
         if (grp_src(g) == h->node + 1u && note >= E.grp[g].lo && note <= E.grp[g].hi && ch_takes(&E.grp[g], ch)) {
@@ -6998,7 +7094,7 @@ static void harm_emit_on(const harm_t *h, uint32_t note, int32_t vel, int again)
 static void harm_emit_off(const harm_t *h, uint32_t note)
 {
     uint32_t g;
-    processor_keys(h->node, note, 0, 0);
+    processor_keys(h->node, note, 0);
     dm_keys(h->node + 2u, note, 0);
     for (g = 1; g <= E.ngrp; g++)
         if (grp_src(g) == h->node + 1u)
@@ -7006,30 +7102,36 @@ static void harm_emit_off(const harm_t *h, uint32_t note)
 }
 
 /* a root let go: the notes no other held root sounds end */
-static void harm_root_off(harm_t *h, uint32_t key)
+static void harm_root_off(harm_t *h, uint32_t key, int release)
 {
+    harm_voice_t *hv = harm_voice(h);
     uint32_t i, j;
-    for (i = 0; i < h->nroots && h->root[i] != key; i++)
+    for (i = 0; i < hv->nroots && hv->root[i] != key; i++)
         ;
-    if (i >= h->nroots)
+    if (i >= hv->nroots) {
+        /* A key begun in bypass has no root record. Its release must still reach a downstream ARP or Steps,
+         * unless that pitch now belongs to a chord. Don't synthesize an off on a new press. */
+        if (release && !hv->count[key]) harm_emit_off(h, key);
         return;
-    for (j = 0; j < h->nnote[i]; j++)
-        if (h->count[h->note[i][j]] && --h->count[h->note[i][j]] == 0u)
-            harm_emit_off(h, h->note[i][j]);
-    for (h->nroots--; i < h->nroots; i++) {
-        h->root[i] = h->root[i + 1u];
-        h->nnote[i] = h->nnote[i + 1u];
-        h->vel[i] = h->vel[i + 1u];
+    }
+    for (j = 0; j < hv->nnote[i]; j++)
+        if (hv->count[hv->note[i][j]] && --hv->count[hv->note[i][j]] == 0u)
+            harm_emit_off(h, hv->note[i][j]);
+    for (hv->nroots--; i < hv->nroots; i++) {
+        hv->root[i] = hv->root[i + 1u];
+        hv->nnote[i] = hv->nnote[i + 1u];
+        hv->vel[i] = hv->vel[i + 1u];
         for (j = 0; j < HARM_TONES; j++)
-            h->note[i][j] = h->note[i + 1u][j];
+            hv->note[i][j] = hv->note[i + 1u][j];
     }
 }
 
 static int harm_room(const harm_t *h, const uint8_t *notes, uint32_t n)
 {
+    const harm_voice_t *hv = harm_voice(h);
     uint32_t need = 0, m, j;
     for (m = 0; m < E.nmod; m++) if (E.node[m].type == T_STEPS && E.node[m].ksrc == h->node + 2u)
-        for (j = 0; j < n; j++) if (!h->count[notes[j]]) {
+        for (j = 0; j < n; j++) if (!hv->count[notes[j]]) {
             uint32_t held = (thru_down[E.node[m].trk][notes[j] >> 5] >> (notes[j] & 31u)) & 1u;
             need += held ? 1u : 2u;
         }
@@ -7040,21 +7142,22 @@ static int harm_room(const harm_t *h, const uint8_t *notes, uint32_t n)
  * already held plays again */
 static void harm_root_on_snapshot(harm_t *h, uint32_t key, int32_t vel, uint32_t snapshot)
 {
+    harm_voice_t *hv = harm_voice(h);
     uint32_t i, j;
-    harm_root_off(h, key);
-    if (h->nroots >= HARM_ROOTS)
+    harm_root_off(h, key, 0);
+    if (hv->nroots >= HARM_ROOTS)
         return;
     uint8_t notes[HARM_TONES];
     uint32_t n = harm_chord_snapshot(h, key, notes, snapshot);
     if (!harm_room(h, notes, n)) return;
-    i = h->nroots++;
-    h->root[i] = (uint8_t)key;
-    h->nnote[i] = (uint8_t)n;
-    h->vel[i] = vel;
-    for (j = 0; j < n; j++) h->note[i][j] = notes[j];
-    for (j = 0; j < h->nnote[i]; j++)
-        if (h->count[h->note[i][j]]++ == 0u)
-            harm_emit_on(h, h->note[i][j], vel, 0);
+    i = hv->nroots++;
+    hv->root[i] = (uint8_t)key;
+    hv->nnote[i] = (uint8_t)n;
+    hv->vel[i] = vel;
+    for (j = 0; j < n; j++) hv->note[i][j] = notes[j];
+    for (j = 0; j < hv->nnote[i]; j++)
+        if (hv->count[hv->note[i][j]]++ == 0u)
+            harm_emit_on(h, hv->note[i][j], vel, 0);
 }
 
 /* RETRIG (harmonizer.ts harmRetrig, the same steps): with the RETRIG row ALL or DIFF, when the chord a held root would get
@@ -7065,25 +7168,26 @@ static void harm_root_on_snapshot(harm_t *h, uint32_t key, int32_t vel, uint32_t
  * changes when harm_room refuses the notes that would start. Run at the start of every block, before the Arpeggiators */
 ENG_RARE ENG_SMALL void harm_retrig(harm_t *h)
 {
+    harm_voice_t *hv = harm_voice(h);
     int32_t mode = harm_par(h, HARM_P_RETRIG, 0, 2);
     uint8_t fresh[HARM_ROOTS][HARM_TONES], nf[HARM_ROOTS], starts[128], next[128];
     uint32_t was[4] = {0, 0, 0, 0}, seen[4] = {0, 0, 0, 0}, i, j, n, w, ns = 0, same = 1;
-    if (!mode || !h->nroots)
+    if (!mode || !hv->nroots)
         return;
-    for (i = 0; i < h->nroots; i++) {
-        nf[i] = (uint8_t)harm_chord(h, h->root[i], fresh[i]);
-        same &= nf[i] == h->nnote[i];
+    for (i = 0; i < hv->nroots; i++) {
+        nf[i] = (uint8_t)harm_chord(h, hv->root[i], fresh[i]);
+        same &= nf[i] == hv->nnote[i];
         for (j = 0; same && j < nf[i]; j++)
-            same &= fresh[i][j] == h->note[i][j];
+            same &= fresh[i][j] == hv->note[i][j];
     }
     if (same)
         return;
     for (n = 0; n < 128u; n++) {
         next[n] = 0;
-        if (h->count[n])
+        if (hv->count[n])
             was[n >> 5] |= 1u << (n & 31u);
     }
-    for (i = 0; i < h->nroots; i++)
+    for (i = 0; i < hv->nroots; i++)
         for (j = 0; j < nf[i]; j++) {
             n = fresh[i][j];
             next[n]++;
@@ -7096,25 +7200,25 @@ ENG_RARE ENG_SMALL void harm_retrig(harm_t *h)
     if (!harm_room(h, starts, ns))
         return;
     proc_drop = 1;
-    for (i = 0; i < h->nroots; i++)
-        for (j = 0; j < h->nnote[i]; j++)
-            if (h->count[n = h->note[i][j]] && (mode == 1 || !next[n])) {
-                h->count[n] = 0;
+    for (i = 0; i < hv->nroots; i++)
+        for (j = 0; j < hv->nnote[i]; j++)
+            if (hv->count[n = hv->note[i][j]] && (mode == 1 || !next[n])) {
+                hv->count[n] = 0;
                 harm_emit_off(h, n);
             }
     proc_drop = 0;
-    for (i = 0; i < h->nroots; i++)
-        for (j = 0; j < h->nnote[i]; j++)
-            h->count[h->note[i][j]] = 0;
-    for (i = 0; i < h->nroots; i++) {
-        h->nnote[i] = nf[i];
+    for (i = 0; i < hv->nroots; i++)
+        for (j = 0; j < hv->nnote[i]; j++)
+            hv->count[hv->note[i][j]] = 0;
+    for (i = 0; i < hv->nroots; i++) {
+        hv->nnote[i] = nf[i];
         for (j = 0; j < nf[i]; j++)
-            h->note[i][j] = fresh[i][j];
+            hv->note[i][j] = fresh[i][j];
         for (j = 0; j < nf[i]; j++) {
             n = fresh[i][j];
             w = was[n >> 5] >> (n & 31u) & 1u;
-            if (h->count[n]++ == 0u && (mode == 1 || !w))
-                harm_emit_on(h, n, h->vel[i], (int)w);
+            if (hv->count[n]++ == 0u && (mode == 1 || !w))
+                harm_emit_on(h, n, hv->vel[i], (int)w);
         }
     }
 }
@@ -7129,6 +7233,11 @@ static int32_t harm_button_of(const harm_t *h, uint32_t note)
     return b >= 0 && b < HARM_ZONE ? b : harm_par(h, HARM_P_INVKEYS, 0, 1) == 1 && i >= 0 && i < HARM_INV_KEYS ? HARM_ZONE + i : -1;
 }
 
+static uint32_t harm_held(const harm_t *h, uint32_t note)
+{
+    return (h->button_key[note >> 1] >> (4u * (note & 1u))) & 15u;
+}
+
 /* a key from Main: a button (harm_button_of; not from the FM-1's keys: harm_raw), else a root */
 static void harm_key(harm_t *h, uint32_t note, int32_t vel, int down)
 {
@@ -7136,10 +7245,10 @@ static void harm_key(harm_t *h, uint32_t note, int32_t vel, int down)
     uint32_t i, held;
     if (note >= 128u)
         return;
-    if (!harm_raw && (held = h->button_key[note]) != 0u) {
+    if (!harm_raw && (held = harm_held(h, note)) != 0u) {
         if (!down) {
-            h->button_key[note] = 0;
-            for (i = 0; i < 128u && h->button_key[i] != held; i++)
+            h->button_key[note >> 1] &= (uint8_t)~(15u << (4u * (note & 1u)));
+            for (i = 0; i < 128u && harm_held(h, i) != held; i++)
                 ;
             if (i == 128u)
                 harm_button(h, held - 1u, 0);
@@ -7147,13 +7256,13 @@ static void harm_key(harm_t *h, uint32_t note, int32_t vel, int down)
         return;
     }
     if (!down) {
-        harm_root_off(h, note);
+        harm_root_off(h, note, 1);
         return;
     }
     b = harm_raw ? -1 : harm_button_of(h, note);
     if (b >= 0) {
-        harm_root_off(h, note);
-        h->button_key[note] = (uint8_t)(b + 1);
+        harm_root_off(h, note, 0);
+        h->button_key[note >> 1] |= (uint8_t)((uint32_t)(b + 1) << (4u * (note & 1u)));
         harm_button(h, (uint32_t)b, 1);
     } else
         harm_root_on(h, note, vel);
@@ -7187,24 +7296,24 @@ static uint32_t key_sets(uint32_t src, eng_mset_t *maps, eng_mset_t *fed)
 /* The editor permits one of each processor in an acyclic path. Output pitches never become chord controls. vel: with the
  * key's channel (VEL_CH), which the processors' notes keep. proc_drop: a note off leaves an Arpeggiator's keys even when
  * latched (a Harmonizer's RETRIG, harm_retrig; engine.ts processorKeys). fed: the Steps modules src feeds (key_sets) */
-static void processor_keys_in(uint32_t src, uint32_t note, int32_t vel, uint32_t snapshot, const eng_mset_t *fed)
+static void processor_keys_in(uint32_t src, uint32_t note, int32_t vel, const uint16_t *snapshot, const eng_mset_t *fed)
 {
     uint32_t i, m, feed, bits;
     for (i = 0; i < E.narp; i++) {
-        m = E.arp[i].node;
+        m = ARP(i).node;
         feed = E.node[m].ksrc;
         if (feed >= 2u && key_src(feed - 1u) == src + 1u) {
-            if (vel) arp_note_on(&E.arp[i], note, vel);
-            else if (proc_drop) arp_key_drop(&E.arp[i], note);
-            else arp_note_off(&E.arp[i], note);
+            if (vel) arp_note_on(&ARP(i), note, vel);
+            else if (proc_drop) arp_key_drop(&ARP(i), note);
+            else arp_note_off(&ARP(i), note);
         }
     }
     for (i = 0; i < E.nharm; i++) {
-        m = E.harm[i].node;
+        m = HARM(i).node;
         feed = E.node[m].ksrc;
         if (!E.node[m].bypass && feed >= 2u && key_src(feed - 1u) == src + 1u) {
-            if (vel) harm_root_on_snapshot(&E.harm[i], note, vel, (snapshot >> (16u * i)) & 0xFFFFu);
-            else harm_root_off(&E.harm[i], note);
+            if (vel) harm_root_on_snapshot(&HARM(i), note, vel, snapshot ? snapshot[branch[i]] : 0u);
+            else harm_root_off(&HARM(i), note, 1);
         }
     }
     for (i = 0; i < ENG_MSET_WORDS; i++)
@@ -7213,20 +7322,21 @@ static void processor_keys_in(uint32_t src, uint32_t note, int32_t vel, uint32_t
             thru_put(m, note | (vel ? 0x80u : 0u), vel ? (uint32_t)clampi((int32_t)(((int64_t)VEL_Q(vel) * 127 + 32768) >> 16), 1, 127) | VEL_CH(vel) << 8 : 0u);
         }
 }
-static void processor_keys(uint32_t src, uint32_t note, int32_t vel, uint32_t snapshot)
+static void processor_keys(uint32_t src, uint32_t note, int32_t vel)
 {
     eng_mset_t maps, fed;
     key_sets(src + 2u, &maps, &fed);
-    processor_keys_in(src, note, vel, snapshot, &fed);
+    processor_keys_in(src, note, vel, 0, &fed);
 }
 
 /* its groups let go of every note, its roots too (the buttons and the latch stay; engine.ts harmDrop) */
 static void harm_drop(harm_t *h)
 {
     uint32_t g, v;
-    while (h->nroots) harm_root_off(h, h->root[0]);
-    for (v = 0; v < 128u; v++)
-        h->count[v] = 0;
+    if (E.node[h->node].trk) {
+        harm_voice_t *hv = harm_voice(h);
+        while (hv->nroots) harm_root_off(h, hv->root[0], 0);
+    }
     for (g = 1; g <= E.ngrp; g++) {
         if (E.grp[g].src != h->node + 1u)
             continue;
@@ -7243,18 +7353,18 @@ static void harm_drop(harm_t *h)
 /* everything let go, the latch too (harmonizer.ts harmClear) */
 static void harm_clear(harm_t *h)
 {
-    uint8_t node = h->node, *hz = (uint8_t *)h;
-    uint32_t j;
-    for (j = 0; j < sizeof *h; j++)
-        hz[j] = 0;
-    h->node = node;
+    uint8_t node = h->node;
+    if (E.node[node].trk) zero_words(harm_voice(h), sizeof(harm_voice_t));
+    /* The node is a byte. A uint32_t store through zero_words can alias
+     * it invisibly to the optimizer and lose the routing on all-notes-off. */
+    *h = (harm_t){ .node = node };
 }
 static void harm_switched(uint32_t m)
 {
     uint32_t k;
     for (k = 0; k < E.nharm; k++)
-        if (E.harm[k].node == m)
-            harm_drop(&E.harm[k]);
+        if (HARM(k).node == m)
+            harm_drop(&HARM(k));
 }
 
 void eng_harm_zone(int on) { harm_raw = (uint8_t)!on; }
@@ -7280,7 +7390,7 @@ static int harm_reachable(uint32_t m)
 int eng_steps_harm(uint32_t track)
 {
     for (uint32_t i = 0; i < E.nharm; i++) {
-        uint32_t h = E.harm[i].node;
+        uint32_t h = HARM(i).node;
         if (!E.node[h].bypass && (key_after(track, h) || key_after(h, track))) return (int)h;
     }
     return -1;
@@ -7289,16 +7399,22 @@ int eng_steps_harm(uint32_t track)
 uint32_t eng_steps_input_notes(uint32_t track, uint32_t root, uint8_t *out)
 {
     for (uint32_t i = 0; i < E.nharm; i++)
-        if (!E.node[E.harm[i].node].bypass && key_after(track, E.harm[i].node))
-            return harm_chord(&E.harm[i], root, out);
+        if (!E.node[HARM(i).node].bypass && key_after(track, HARM(i).node))
+            return harm_chord(&HARM(i), root, out);
     out[0] = (uint8_t)root;
     return 1u;
 }
 
 void eng_steps_chord_button(uint32_t track, uint32_t b, int down)
 {
-    int m = eng_steps_harm(track);
-    for (uint32_t i = 0; i < E.nharm; i++) if ((int)E.harm[i].node == m) harm_button(&E.harm[i], b, down);
+    /* The panel remembers the track at press time. Let its button up even if it was bypassed meanwhile. */
+    for (uint32_t i = 0; i < E.nharm; i++) {
+        uint32_t m = HARM(i).node;
+        if ((!down || !E.node[m].bypass) && (key_after(track, m) || key_after(m, track))) {
+            harm_button(&HARM(i), b, down);
+            if (down) break;
+        }
+    }
 }
 
 void eng_chord_button(uint32_t b, int down)
@@ -7307,8 +7423,8 @@ void eng_chord_button(uint32_t b, int down)
     if (!E.loaded)
         return;
     for (k = 0; k < E.nharm; k++)
-        if (harm_reachable(E.harm[k].node) && !E.node[E.harm[k].node].bypass)
-            harm_button(&E.harm[k], b, down);
+        if (harm_reachable(HARM(k).node) && (!down || !E.node[HARM(k).node].bypass))
+            harm_button(&HARM(k), b, down);
 }
 
 /* the Harmonizer the keys reach (engine.h): one that hears Main's keys, is not bypassed and plays a group; -1 none */
@@ -7318,7 +7434,7 @@ int eng_keys_harm(void)
     if (!E.loaded)
         return -1;
     for (k = 0; k < E.nharm; k++) {
-        uint32_t m = E.harm[k].node;
+        uint32_t m = HARM(k).node;
         if (!harm_reachable(m) || E.node[m].bypass)
             continue;
         for (g = 1; g <= E.ngrp; g++)
@@ -7347,9 +7463,9 @@ void eng_harm_name(uint32_t m, char *out)
     uint32_t k, n, i, has = 0, q3;
     char *q = out, ext[8];
     *out = 0;
-    for (k = 0; k < E.nharm && E.harm[k].node != m; k++)
+    for (k = 0; k < E.nharm && HARM(k).node != m; k++)
         ;
-    if (!E.loaded || k >= E.nharm || (n = harm_intervals(&E.harm[k], t)) < 2u)
+    if (!E.loaded || k >= E.nharm || (n = harm_intervals(&HARM(k), t)) < 2u)
         return;
     for (i = 0; i < n; i++)
         has |= 1u << t[i];
@@ -7377,7 +7493,7 @@ void eng_harm_name(uint32_t m, char *out)
         q = harm_put(q, out, q3 ? "ADD4" : "SUS4");
     if ((has >> 14 & 1u) && !(has >> 10 & 1u))
         q = harm_put(q, out, "ADD9");
-    if ((i = (uint32_t)harm_inversion(&E.harm[k])) != 0u) {
+    if ((i = (uint32_t)harm_inversion(&HARM(k))) != 0u) {
         q = harm_put(q, out, "INV");
         *q++ = (char)('0' + i);
     }
@@ -7496,7 +7612,7 @@ static void steps_keys(void)
         if (listeners & KEY_MAPS)
             dm_keys_in(&maps, E.kev[e][1], vel);
         if ((listeners & KEY_FED) || E.narp || E.nharm)
-            processor_keys_in(node, key, E.kev[e][1] & 0x80u ? VEL_WITH((vel << 16) / 127u, ch) : 0, (key_memory ? key_memory->event_snapshot[e] : 0u), &fed);
+            processor_keys_in(node, key, E.kev[e][1] & 0x80u ? VEL_WITH((vel << 16) / 127u, ch) : 0, key_memory ? key_snapshot(256u + e) : 0, &fed);
         for (uint32_t bits = groups; bits; bits &= bits - 1u) {
             g = (uint32_t)__builtin_ctz(bits);
             grp_t *gr = &E.grp[g];
@@ -7519,31 +7635,19 @@ static void steps_keys(void)
 
 /* step k of the keys (n of them) starts now: its note goes to the groups and Drum maps; the note is as late after its time
  * as `since` says (swing) */
-static void arp_fire(arp_t *a, inst_t *it, uint32_t k, const arp_key_t *keys, uint32_t n)
+static void arp_fire(arp_t *a, arp_clock_t *clock, uint32_t k, const arp_key_t *keys, uint32_t n)
 {
     int32_t vel = 0;
     int note;
     a->pos = k;
     note = arp_pick(a, keys, n, &vel);
     a->pos = k + 1u;
-    it->s.arp.pend = 0;
-    it->s.arp.late = a->since;
+    clock->pend = 0;
+    clock->late = a->since;
     if (note < 0)
         return;
     arp_emit_on(a, (uint32_t)note, vel);
     a->cur = (int16_t)note;
-}
-
-/* the pass's keys as arp_pick takes them, into k; their count */
-static uint32_t arp_cyc(const inst_t *it, arp_key_t *k)
-{
-    uint32_t i;
-    for (i = 0; i < it->s.arp.ncyc; i++) {
-        k[i].note = it->s.arp.cnote[i];
-        k[i].down = 1;
-        k[i].vel = it->s.arp.cvel[i];
-    }
-    return it->s.arp.ncyc;
 }
 
 /* One block (arpeggiator.ts arpBlock): clk edges take precedence, then continuous rate in Hz, then the rate on the clock:
@@ -7561,7 +7665,7 @@ ENG_RARE ENG_SMALL void arp_block(arp_t *a, uint32_t n, uint32_t bpm)
     int continuous = !clk && ((nd->conn >> ARP_I_RATE) & 1u), rate_edge = 0;
     int32_t swing = nd->par[ARP_P_SWING] - 50 * ENG_ONE;
     uint32_t period = 0;
-    arp_key_t ck[ARP_HELD];
+    arp_clock_t *clock = &E.clock_pool[nd->trk - 1u];
     if (!arp_latched(a)) {                       /* latch turned off: the keys let go meanwhile go */
         uint32_t k = 0;
         for (i = 0; i < a->n; i++)
@@ -7616,7 +7720,7 @@ ENG_RARE ENG_SMALL void arp_block(arp_t *a, uint32_t n, uint32_t bpm)
         const uint64_t whole = 60u * ENG_SR, C = (uint64_t)cyc_ticks * whole;
         uint64_t pos, due;
         uint64_t frac = E.tick_acc;              /* the part of the next tick gone by, of `whole`: the tempo's remainder, */
-        int fresh = !a->running || !it->s.arp.fit;   /* or with MIDI clock the samples since its tick over a measured tick */
+        int fresh = !a->running || !clock->fit;   /* or with MIDI clock the samples since its tick over a measured tick */
         if (clk_ext) {
             frac = E.ext_len ? (uint64_t)E.ext_since * whole / E.ext_len : 0u;
             if (frac > whole - 1u)
@@ -7625,53 +7729,50 @@ ENG_RARE ENG_SMALL void arp_block(arp_t *a, uint32_t n, uint32_t bpm)
         if (E.running) {                         /* the passes from the transport's start: on its bar lines */
             uint32_t t = E.ticks - E.run_ticks, k = t / cyc_ticks;
             pos = (uint64_t)(t - k * cyc_ticks) * whole + frac;
-            if (k != it->s.arp.cycle || !it->s.arp.fit_run)
+            if (k != clock->cycle || !clock->fit_run)
                 fresh = 1;
-            it->s.arp.cycle = k;
+            clock->cycle = k;
         } else {
             int64_t rel;
             if (fresh) {                         /* (stopped: from this key) */
-                it->s.arp.o_ticks = E.ticks;
-                it->s.arp.o_frac = (uint32_t)frac;
-            } else if (it->s.arp.fit_run) {      /* (the transport stopped: the pass goes on where it is) */
-                it->s.arp.o_ticks = E.run_ticks + it->s.arp.cycle * cyc_ticks;
-                it->s.arp.o_frac = 0;
+                clock->o_ticks = E.ticks;
+                clock->o_frac = (uint32_t)frac;
+            } else if (clock->fit_run) {      /* (the transport stopped: the pass goes on where it is) */
+                clock->o_ticks = E.run_ticks + clock->cycle * cyc_ticks;
+                clock->o_frac = 0;
             }
-            rel = (int64_t)((uint64_t)(E.ticks - it->s.arp.o_ticks) * whole) + (int64_t)frac - (int64_t)it->s.arp.o_frac;
+            rel = (int64_t)((uint64_t)(E.ticks - clock->o_ticks) * whole) + (int64_t)frac - (int64_t)clock->o_frac;
             pos = rel > 0 ? (uint64_t)rel : 0u;
             while (pos >= C) {
                 pos -= C;
-                it->s.arp.o_ticks += cyc_ticks;
+                clock->o_ticks += cyc_ticks;
                 fresh = 1;
             }
         }
         if (fresh) {                             /* a pass starts: its keys and steps */
-            for (i = 0; i < a->n; i++) {
-                it->s.arp.cnote[i] = a->held[i].note;
-                it->s.arp.cvel[i] = a->held[i].vel;
-            }
-            it->s.arp.ncyc = a->n;
-            it->s.arp.steps = arp_steps(a, a->held, a->n);
-            it->s.arp.j = 0;
+            for (i = 0; i < a->n; i++) clock->pass[i] = a->held[i];
+            clock->ncyc = a->n;
+            clock->steps = arp_steps(a, a->held, a->n);
+            clock->j = 0;
         }
-        due = pos * it->s.arp.steps / C;         /* the step whose share of the pass has come */
-        if (due > it->s.arp.steps - 1u)
-            due = it->s.arp.steps - 1u;
+        due = pos * clock->steps / C;         /* the step whose share of the pass has come */
+        if (due > clock->steps - 1u)
+            due = clock->steps - 1u;
         if (!a->running) {
             a->running = 1;
             a->since = 0;
-            it->s.arp.pend = 0;
+            clock->pend = 0;
         }
-        if (due >= it->s.arp.j) {
+        if (due >= clock->j) {
             step = 1;
             at = (uint32_t)due;
-            it->s.arp.j = (uint32_t)due + 1u;
+            clock->j = (uint32_t)due + 1u;
         }
-        a->interval = (uint32_t)((uint64_t)cyc_ticks * (uint32_t)E.tick_len / it->s.arp.steps);
-        it->s.arp.fit = 1;
-        it->s.arp.fit_run = E.running;
+        a->interval = (uint32_t)((uint64_t)cyc_ticks * (uint32_t)E.tick_len / clock->steps);
+        clock->fit = 1;
+        clock->fit_run = E.running;
     } else {
-        it->s.arp.fit = 0;
+        clock->fit = 0;
         if (!a->running) {
             a->running = 1;
             step = 1;
@@ -7681,7 +7782,7 @@ ENG_RARE ENG_SMALL void arp_block(arp_t *a, uint32_t n, uint32_t bpm)
             a->interval = continuous ? period : (uint32_t)((uint64_t)rate * 60u * ENG_SR / (24u * bpm));
             a->rate_phase = 0;
             a->since = 0;
-            it->s.arp.pend = 0;
+            clock->pend = 0;
         } else if (clk ? edge : continuous ? rate_edge : (int32_t)(E.ticks - a->next) >= 0) {
             step = 1;
             if (!clk && !continuous) {
@@ -7696,7 +7797,7 @@ ENG_RARE ENG_SMALL void arp_block(arp_t *a, uint32_t n, uint32_t bpm)
     if (step) {
         uint32_t d = 0;
         a->since = 0;
-        it->s.arp.late = 0;
+        clock->late = 0;
         if (a->cur >= 0)
             arp_emit_off(a, (uint32_t)a->cur);
         a->cur = -1;
@@ -7705,20 +7806,20 @@ ENG_RARE ENG_SMALL void arp_block(arp_t *a, uint32_t n, uint32_t bpm)
         if (!started && (at & 1u) && swing > 0 && sl > 0u)
             d = (uint32_t)((int64_t)swing * sl / (50 * ENG_ONE));
         if (d > 0u) {
-            it->s.arp.pend = 1;
-            it->s.arp.pend_pos = at;
-            it->s.arp.wait = d;
+            clock->pend = 1;
+            clock->pend_pos = at;
+            clock->wait = d;
         } else if (fit) {
-            arp_fire(a, it, at, ck, arp_cyc(it, ck));
+            arp_fire(a, clock, at, clock->pass, clock->ncyc);
         } else {
-            arp_fire(a, it, at, a->held, a->n);
+            arp_fire(a, clock, at, a->held, a->n);
         }
-    } else if (it->s.arp.pend && a->since >= it->s.arp.wait) {
+    } else if (clock->pend && a->since >= clock->wait) {
         if (fit)
-            arp_fire(a, it, it->s.arp.pend_pos, ck, arp_cyc(it, ck));
+            arp_fire(a, clock, clock->pend_pos, clock->pass, clock->ncyc);
         else
-            arp_fire(a, it, it->s.arp.pend_pos, a->held, a->n);
-    } else if (a->cur >= 0 && a->since >= it->s.arp.late + (uint32_t)(((uint64_t)a->interval * (uint32_t)nd->par[ARP_P_GATE]) >> 16)) {
+            arp_fire(a, clock, clock->pend_pos, a->held, a->n);
+    } else if (a->cur >= 0 && a->since >= clock->late + (uint32_t)(((uint64_t)a->interval * (uint32_t)nd->par[ARP_P_GATE]) >> 16)) {
         arp_emit_off(a, (uint32_t)a->cur);
         a->cur = -1;
     }
@@ -7764,11 +7865,13 @@ static void thru_put(uint32_t module, uint32_t kv, uint32_t vel)
     thru_ring[h % ENG_THRU][0] = (uint8_t)(t | (ch ? ch - 1u : 0u) << 4);
     thru_ring[h % ENG_THRU][1] = (uint8_t)kv;
     thru_ring[h % ENG_THRU][2] = (uint8_t)((vel & 0x7Fu) | (ch ? 0x80u : 0u));
-    if (key_memory) key_memory->thru_snapshot[h % ENG_THRU] = 0;
-    if (key_memory && (kv & 128u)) for (uint32_t i = 0; i < E.nharm; i++)
-        if (!E.node[E.harm[i].node].bypass && key_after(E.harm[i].node, module)) {
-            key_memory->thru_snapshot[h % ENG_THRU] |= harm_snapshot(&E.harm[i]) << (16u * i);
-        }
+    if (key_memory && (kv & 128u)) {
+        uint16_t *row = key_snapshot(h % ENG_THRU);
+        snap_copy(row, 0);
+        for (uint32_t i = 0; i < E.nharm; i++)
+            if (!E.node[HARM(i).node].bypass && key_after(HARM(i).node, module))
+                row[branch[i]] = (uint16_t)harm_snapshot(&HARM(i));
+    }
     thru_head = (uint16_t)(h + 1u);
 }
 
@@ -7801,11 +7904,11 @@ int eng_hears_keys(uint32_t m)
 static int steps_control(uint32_t track, uint32_t note, int down)
 {
     uint32_t i;
-    if (harm_raw) return 0;
+    if (harm_raw || note >= 128u) return 0;
     for (i = 0; i < E.nharm; i++) {
-        harm_t *h = &E.harm[i];
-        if (E.node[h->node].bypass || !key_after(h->node, track)) continue;
-        if (h->button_key[note] || (down && harm_button_of(h, note) >= 0)) {
+        harm_t *h = &HARM(i);
+        if (!key_after(h->node, track)) continue;
+        if (harm_held(h, note) || (down && !E.node[h->node].bypass && harm_button_of(h, note) >= 0)) {
             harm_key(h, note, 0, down);
             return 1;
         }
@@ -7830,11 +7933,11 @@ void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
             E.mpe ? group_on_mpe(&E.grp[g], note, vel_q16, mpe_ch(ch)) : group_on(&E.grp[g], note, vel_q16);
     if (dev_hears(ch)) {
         for (g = 0; g < E.nharm; g++)            /* (the Harmonizers' chords at once, before the arpeggiators: engine.ts noteOn) */
-            if (hears_main(E.harm[g].node) && !E.node[E.harm[g].node].bypass)
-                harm_key(&E.harm[g], note, VEL_WITH(vel_q16, kc), 1);
+            if (hears_main(HARM(g).node) && !E.node[HARM(g).node].bypass)
+                harm_key(&HARM(g), note, VEL_WITH(vel_q16, kc), 1);
         for (g = 0; g < E.narp; g++)
-            if (hears_main(E.arp[g].node))
-                arp_note_on(&E.arp[g], note, VEL_WITH(vel_q16, kc));
+            if (hears_main(ARP(g).node))
+                arp_note_on(&ARP(g), note, VEL_WITH(vel_q16, kc));
         dm_keys(1u, note | 0x80u, v);
         for (g = 0; g < E.ntrk; g++) {
             uint32_t m = E.trk_node[g];
@@ -7854,11 +7957,12 @@ void eng_note_off(uint32_t note, uint32_t ch)
             E.mpe ? group_off_mpe(&E.grp[g], note, mpe_ch(ch)) : group_off(&E.grp[g], note);
     if (dev_hears(ch)) {
         for (g = 0; g < E.nharm; g++)
-            if (hears_main(E.harm[g].node) && !E.node[E.harm[g].node].bypass)
-                harm_key(&E.harm[g], note, 0, 0);
+            if (hears_main(HARM(g).node) && (!E.node[HARM(g).node].bypass ||
+                (!harm_raw && note < 128u && harm_held(&HARM(g), note))))
+                harm_key(&HARM(g), note, 0, 0);
         for (g = 0; g < E.narp; g++)
-            if (hears_main(E.arp[g].node))
-                arp_note_off(&E.arp[g], note);
+            if (hears_main(ARP(g).node))
+                arp_note_off(&ARP(g), note);
         dm_keys(1u, note, 0u);
         for (g = 0; g < E.ntrk; g++) {
             uint32_t m = E.trk_node[g];
@@ -7881,13 +7985,13 @@ static void keys_off(void)
 {
     uint32_t g, v;
     for (g = 0; g < E.narp; g++) {
-        E.arp[g].n = 0;
-        E.arp[g].cur = -1;
-        E.arp[g].running = 0;
+        ARP(g).n = 0;
+        ARP(g).cur = -1;
+        ARP(g).running = 0;
     }
     for (g = 0; g < E.nharm; g++) {              /* (the Harmonizers' groups, their buttons and latch too) */
-        harm_drop(&E.harm[g]);
-        harm_clear(&E.harm[g]);
+        harm_drop(&HARM(g));
+        harm_clear(&HARM(g));
     }
     for (g = 0; g <= E.ngrp; g++) {
         if (E.grp[g].src && grp_src(g) != 0u)
@@ -7923,9 +8027,9 @@ static void arp_switched(uint32_t m)
 {
     uint32_t g, v;
     for (g = 0; g < E.narp; g++)
-        if (E.arp[g].node == m) {
-            E.arp[g].cur = -1;
-            E.arp[g].running = 0;
+        if (ARP(g).node == m) {
+            ARP(g).cur = -1;
+            ARP(g).running = 0;
         }
     for (g = 1; g <= E.ngrp; g++) {
         if (E.grp[g].src != m + 1u)
@@ -8044,10 +8148,10 @@ static int keys_maps(eng_mset_t *maps)
         if (!E.grp[g].src && hears_grp(g))
             return -1;
     for (g = 0; g < E.narp; g++)
-        if (hears_main(E.arp[g].node))   /* (one a track feeds hears the track: the track decides, below) */
+        if (hears_main(ARP(g).node))   /* (one a track feeds hears the track: the track decides, below) */
             return -1;
     for (g = 0; g < E.nharm; g++)            /* (a Harmonizer plays the keys as notes) */
-        if (hears_main(E.harm[g].node))
+        if (hears_main(HARM(g).node))
             return -1;
     for (m = 0; m < E.nmod; m++) {
         int d = -1;
@@ -8201,14 +8305,7 @@ void eng_buttons(uint32_t mask)
                     eng_fx_set(fx.run_eff[E.node[m].fxrun - 1u], !(mask >> b & 1u));
                     continue;
                 }
-                if (E.node[m].type != T_FM1 && E.node[m].type != T_OUTPUT) {
-                    uint8_t was = E.node[m].bypass;
-                    E.node[m].bypass = (uint8_t)(panel_buttons >> b & 1u);
-                    if (E.node[m].type == T_ARP && was != E.node[m].bypass)
-                        arp_switched(m);
-                    if (E.node[m].type == T_HARM && was != E.node[m].bypass)
-                        harm_switched(m);
-                }
+                set_bypass(m, (uint8_t)(panel_buttons >> b & 1u));
             }
     toggles_sync();
 }
@@ -10588,12 +10685,12 @@ void eng_all_notes_off(void)
         arm_apply(E.arm_pend);
     }
     for (i = 0; i < E.narp; i++) {
-        E.arp[i].n = 0;
-        E.arp[i].cur = -1;
-        E.arp[i].running = 0;
+        ARP(i).n = 0;
+        ARP(i).cur = -1;
+        ARP(i).running = 0;
     }
     for (i = 0; i < E.nharm; i++)
-        harm_clear(&E.harm[i]);
+        harm_clear(&HARM(i));
     for (i = 0; i <= E.ngrp; i++) {
         E.grp[i].nheld = 0;
         E.grp[i].down[0] = E.grp[i].down[1] = E.grp[i].down[2] = E.grp[i].down[3] = 0;
@@ -15984,7 +16081,7 @@ static __attribute__((noinline)) ENG_SMALL int steps_cancel(uint32_t t, uint32_t
         if (E.kev[k][1] & 128u) {
             for (; k + 1u < E.nkev; k++) {
                 for (uint32_t b = 0; b < 3u; b++) E.kev[k][b] = E.kev[k + 1u][b];
-                key_memory->event_snapshot[k] = key_memory->event_snapshot[k + 1u];
+                if (key_memory) snap_copy(key_snapshot(256u + k), key_snapshot(257u + k));
             }
             E.nkev--; return 1;
         }
@@ -16002,7 +16099,7 @@ static void steps_key(uint32_t node, uint32_t key, uint32_t vel)
     E.kev[E.nkev][0] = (uint8_t)(t | (ch ? ch - 1u : 0u) << 4);
     E.kev[E.nkev][1] = (uint8_t)key;
     E.kev[E.nkev][2] = (uint8_t)((vel & 0x7Fu) | (ch ? 0x80u : 0u));
-    if (key_memory) key_memory->event_snapshot[E.nkev] = key & 128u ? steps_emit_snapshot : 0;
+    if (key_memory && (key & 128u)) snap_copy(key_snapshot(256u + E.nkev), steps_emit_snapshot);
     E.nkev++;
 }
 
@@ -16171,7 +16268,7 @@ static __attribute__((noinline)) void steps_thru(const node_t *nd, inst_t *it, i
             x->mc = m == ENG_MICRO_KEEP ? 0u : (uint32_t)(m + 32);
         }
         was = steps_sounding(t);
-        steps_emit_snapshot = key_memory ? key_memory->block_snapshot[e] : 0;
+        steps_emit_snapshot = key_memory ? key_snapshot(128u + e) : 0;
         steps_start(t, node, (uint32_t)clampi((int32_t)note + semis, 0, 127),   /* (with the key's channel: steps_key) */
                     vel | (E.blk_thru[e][2] & 0x80u ? ((uint32_t)E.blk_thru[e][0] >> 4) + 1u : 0u) << 8, 0, 1);
         steps_emit_snapshot = 0;
@@ -21232,7 +21329,7 @@ ENG_RARE ENG_SMALL void thru_block(uint16_t q)
 {
     for (; q != thru_head && E.nthru < ENG_THRU; q++, E.nthru++) {
         E.blk_thru[E.nthru][0] = thru_ring[q % ENG_THRU][0];
-        if (key_memory) key_memory->block_snapshot[E.nthru] = key_memory->thru_snapshot[q % ENG_THRU];
+        if (key_memory) snap_copy(key_snapshot(128u + E.nthru), key_snapshot(q % ENG_THRU));
         E.blk_thru[E.nthru][1] = thru_ring[q % ENG_THRU][1];
         E.blk_thru[E.nthru][2] = thru_ring[q % ENG_THRU][2];
     }
@@ -21444,8 +21541,8 @@ static __attribute__((noinline)) ENG_SMALL void render_voice(int32_t *left, int3
             if (ENG_RARELY(E.nkev))
                 steps_keys();
             for (k = 0; ENG_RARELY(E.nharm) && k < E.nharm; k++)   /* RETRIG: the held chords follow what is set now */
-                if (!E.node[E.harm[k].node].bypass)            /* (engine.ts harmRetrigs, after the tracks' keys) */
-                    harm_retrig(&E.harm[k]);
+                if (!E.node[HARM(k).node].bypass)            /* (engine.ts harmRetrigs, after the tracks' keys) */
+                    harm_retrig(&HARM(k));
             {                                    /* the keys played into tracks since the last block (eng_note_on) */
                 uint16_t q = thru_tail;
                 E.blk_q0 = q;
@@ -21455,10 +21552,10 @@ static __attribute__((noinline)) ENG_SMALL void render_voice(int32_t *left, int3
             }
             if (ENG_RARELY(E.narp))
                 for (k = 0; k < E.narp; k++)
-                    if (!E.node[E.arp[k].node].bypass) { /* bypassed: its keys already went straight through */
-                        ENG_PROF(0, E.arp[k].node, 0);
-                        arp_block(&E.arp[k], n, bpm);
-                        ENG_PROF(3, E.arp[k].node, 0);     /* include note scheduling in this module's CPU cost */
+                    if (!E.node[ARP(k).node].bypass) { /* bypassed: its keys already went straight through */
+                        ENG_PROF(0, ARP(k).node, 0);
+                        arp_block(&ARP(k), n, bpm);
+                        ENG_PROF(3, ARP(k).node, 0);     /* include note scheduling in this module's CPU cost */
                     }
         }
         sw_at = -1;                                     /* the switch (#1899): where every track turns together this block */

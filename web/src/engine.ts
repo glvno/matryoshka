@@ -633,7 +633,7 @@ export class Engine {
             thru: thruInput(impl.def),
             paramsB: null,
             range: [{}, {}],
-            inst: Array.from({ length: ninst }, (_, v) => this.newInst(impl, instSeed(mi, v))),
+            inst: Array.from({ length: ninst }, (_, v) => this.newInst(impl, instSeed(m.seedIndex ?? mi, v))),
             flawParams: FLAW_KEYS3.flatMap((key) => (FLAW_TARGETS[key][m.type] ?? []).map((name) => ({ key, pd: impl.def.params.find((q) => q.name === name)! }))),
             lock: null,
             fx: null,
@@ -1734,10 +1734,11 @@ export class Engine {
         if (owners.get(node.id) !== null) continue;
         for (const { from, fromPort, rport, port } of node.sources) {
           if (!owners.get(from.id)) continue;
-          const direct = node.type === 'output' && (port === 'l' || port === 'r');
+          // An Attenuverter can feed either a bus's audio input or an unrelated control input.
+          const audioIn = node.impl.def.inputs.some((p) => p.name === port && p.kind === 'audio');
           for (const p of from.impl.def.outputs) {
             if (p.name !== fromPort && p.name !== rport) continue;
-            if (!direct && p.kind !== 'audio') continue;
+            if (!audioIn && p.kind !== 'audio') continue;
             let ports = exits.get(from);
             if (!ports) exits.set(from, ports = new Set());
             if (!ports.has(p.name)) { ports.add(p.name); changed = true; }

@@ -6129,9 +6129,9 @@ int main(void)
         eng_set_param((uint32_t)h, HARM_P_SPLIT, 61 * ENG_ONE);
         eng_note_on(55, ENG_ONE, 1);
         eng_note_off(54, 1);
-        check("moving SPLIT: the second key still holds the same chord button", E.harm[0].down == (1u << 1));
+        check("moving SPLIT: the second key still holds the same chord button", HARM(0).down == (1u << 1));
         eng_note_off(55, 1);
-        check("moving SPLIT: the last key releases its original chord button", E.harm[0].down == 0);
+        check("moving SPLIT: the last key releases its original chord button", HARM(0).down == 0);
         {   /* the inversion keys (#1311, owner 2026-11-25): with INVKEYS on, the three highest keys (F5 F#5 G5 at OCT 0) are
              * the 1st, 2nd and 3rd inversion, at any octave (I2), in place of VOICING (I3), lowest notes up an octave (I4),
              * the last pressed winning (I5), latched with the chord buttons (I6), the same as MIDI's F5..G5 over a C4 split
@@ -6141,7 +6141,7 @@ int main(void)
             eng_set_param((uint32_t)h, HARM_P_TYPE, 0);     /* (the card's chord none: a key alone plays itself) */
             octave = 0;
             panel_keys(I3);
-            check("INVKEYS off (as made, every older patch): G5 plays itself", !strcmp(harm_notes(h), "79") && E.harm[0].down == 0);
+            check("INVKEYS off (as made, every older patch): G5 plays itself", !strcmp(harm_notes(h), "79") && HARM(0).down == 0);
             panel_keys(0);
             eng_set_param((uint32_t)h, HARM_P_INVKEYS, ENG_ONE);
             mlen = 0;
@@ -6151,7 +6151,7 @@ int main(void)
             check("the owner's Cmin7, 3rd inversion: min + 7 + G5 + C4 plays Bb C Eb G (70 72 75 79), G5 sent as itself, no note of its own",
                   !strcmp(harm_notes(h), "70 72 75 79") && sent(m0, 0x90u, 79u, 100u));
             panel_keys(0);
-            check("all up: silent, G5's key let go out", !strcmp(harm_notes(h), "") && sent(m0, 0x80u, 79u, 0u) && E.harm[0].down == 0);
+            check("all up: silent, G5's key let go out", !strcmp(harm_notes(h), "") && sent(m0, 0x80u, 79u, 0u) && HARM(0).down == 0);
             panel_keys(MAJ | I3);                           /* (the buttons first: panel_keys takes the keys from the lowest up) */
             panel_keys(MAJ | I3 | C4);
             check("I4: a triad's 3rd inversion is root position an octave up (C major: 72 76 79)", !strcmp(harm_notes(h), "72 76 79"));
@@ -6229,7 +6229,7 @@ int main(void)
             panel_keys(0);
             panel_keys(I2);                                 /* (the 2nd inversion let go too) */
             panel_keys(0);
-            check("LOCK: nothing latched now", E.harm[0].locked == 0);
+            check("LOCK: nothing latched now", HARM(0).locked == 0);
             eng_set_param((uint32_t)h, HARM_P_TYPE, ENG_ONE);   /* the card's chord maj: it worked before, the latched chord kept now */
             panel_keys(MIN | SEV | I1);
             panel_keys(0);
@@ -6250,7 +6250,7 @@ int main(void)
             panel_keys(0);
             panel_keys(MAJ);
             panel_keys(0);
-            check("LOCK: nothing latched again", E.harm[0].locked == 0);
+            check("LOCK: nothing latched again", HARM(0).locked == 0);
             eng_set_param((uint32_t)h, HARM_P_TYPE, 0);
             eng_set_param((uint32_t)h, HARM_P_LOCK, 0);
             eng_midi_channel(0);
@@ -6261,10 +6261,10 @@ int main(void)
             eng_note_off(60, 1);
             eng_note_off(79, 1);
             eng_note_off(54, 1);
-            check("I7: their note-offs let the buttons go", E.harm[0].down == 0 && !strcmp(harm_notes(h), ""));
+            check("I7: their note-offs let the buttons go", HARM(0).down == 0 && !strcmp(harm_notes(h), ""));
             eng_set_param((uint32_t)h, HARM_P_INVKEYS, 0);
             eng_note_on(79, ENG_ONE, 1);
-            check("INVKEYS off: MIDI's G5 is a root again", !strcmp(harm_notes(h), "79") && E.harm[0].down == 0);
+            check("INVKEYS off: MIDI's G5 is a root again", !strcmp(harm_notes(h), "79") && HARM(0).down == 0);
             eng_note_off(79, 1);
             {   /* I1 / D-1041: a patch that leaves INVKEYS off keeps its format (this one 52, the Harmonizer's); its row
                  * turns on the FM-1 all the same. Only a binary eng_rec_grow cannot raise (a master FX bus before format
@@ -6342,7 +6342,7 @@ int main(void)
             int labels = 1, ok = load("MONOLITH D") == 0 && E.nharm;
             check("I1: the panel bank's Monolith D (a Harmonizer, no effect) loads", ok);
             if (ok) {
-                hn = E.harm[0].node;
+                hn = HARM(0).node;
                 was = pv_bin[1];
             }
             for (i = 0; i < ENG_PANEL_LABELS; i++)
@@ -6368,7 +6368,7 @@ int main(void)
             uint32_t d, g, k, i, hn = 0, was = 0, found = 0;
             int ok = load("MONOLITH D") == 0 && E.nharm;
             if (ok) {
-                hn = E.harm[0].node;
+                hn = HARM(0).node;
                 was = pv_bin[1];
             }
             pv_gen++;
@@ -6425,23 +6425,23 @@ int main(void)
     {   /* Dense sequencer output keeps only events that can sound, with all releases preserved. */
         check("dense Steps fixture loads", !load_fixture("build/panel-fixtures/route-dense-steps.m1p"));
         eng_transport(1); blocks(4);
-        uint32_t valid = E.harm[0].nroots == 8u;
-        for (uint32_t i = 0; i < E.harm[0].nroots; i++) valid &= E.harm[0].root[i] >= 120u;
+        uint32_t valid = harm_voice(&HARM(0))->nroots == 8u;
+        for (uint32_t i = 0; i < harm_voice(&HARM(0))->nroots; i++) valid &= harm_voice(&HARM(0))->root[i] >= 120u;
         check("all tracks deliver their final sounding roots", valid);
         blocks(150);
-        check("dense pattern releases every harmony root", E.harm[0].nroots == 0u);
+        check("dense pattern releases every harmony root", harm_voice(&HARM(0))->nroots == 0u);
         eng_transport(0);
         check("branched snapshot fixture loads", !load_fixture("build/panel-fixtures/route-branch-snapshot.m1p"));
         eng_note_on(60, ENG_ONE, 1); blocks(4);
-        check("each branch keeps its own chord snapshot", E.nharm == 2u && E.harm[0].count[64] && !E.harm[0].count[63]
-              && E.harm[1].count[63] && !E.harm[1].count[64]);
+        check("each branch keeps its own chord snapshot", E.nharm == 2u && harm_voice(&HARM(0))->count[64] && !harm_voice(&HARM(0))->count[63]
+              && harm_voice(&HARM(1))->count[63] && !harm_voice(&HARM(1))->count[64]);
         eng_note_off(60, 1); blocks(4);
-        check("both snapshot branches release", !E.harm[0].nroots && !E.harm[1].nroots);
+        check("both snapshot branches release", !harm_voice(&HARM(0))->nroots && !harm_voice(&HARM(1))->nroots);
         check("snapshot fixture loads", !load_fixture("build/panel-fixtures/route-root-snapshot.m1p"));
         eng_midi_channel(0); eng_chord_button(3, 1); eng_note_on(60, ENG_ONE, 1); eng_chord_button(3, 0); blocks(4);
-        check("live root keeps its minor chord through Steps delay", E.harm[0].count[63] && !E.harm[0].count[64]);
+        check("live root keeps its minor chord through Steps delay", harm_voice(&HARM(0))->count[63] && !harm_voice(&HARM(0))->count[64]);
         eng_note_off(60, 1); blocks(4);
-        check("snapshot root releases", E.harm[0].nroots == 0u);
+        check("snapshot root releases", harm_voice(&HARM(0))->nroots == 0u);
     }
     {   /* Approved cable-order capture and Side controls while step recording. */
         const char *fixtures[] = {"build/panel-fixtures/route-harm-steps.m1p", "build/panel-fixtures/route-steps-harm.m1p"};
@@ -6467,7 +6467,7 @@ int main(void)
              * 3rd inversion (72 75 79) into the track */
             panel_keys(0); sr_held = 0; sr_stop();
             check("inversion capture fixture loads", !load_fixture(fixtures[0]));
-            for (uint32_t i = 0; i < E.nharm; i++) eng_set_param(E.harm[i].node, HARM_P_INVKEYS, ENG_ONE);
+            for (uint32_t i = 0; i < E.nharm; i++) eng_set_param(HARM(i).node, HARM_P_INVKEYS, ENG_ONE);
             pv_gen++; pages_ensure(); seq_select(0); page = 0; page_set(PAGE_SEQ); later(1500); octave = 0; panel_held = 0; sb_on = 0;
             int mod = eng_steps_module(0);
             sr_empty(mod); sr_preview = 1; sr_start(0, -1);

@@ -1546,6 +1546,9 @@ export function toDef(p: Patch, a: AssemblyInst, base = false): AssemblyDef {
       if (kept.has(m.id)) m.bypass = true;
       else delete m.bypass;
     }
+    // Position and keyboard identity belong to the patch, not a pasted copy.
+    delete m.seedIndex;
+    delete m.trackKey;
     m.id = local.get(m.id)!;
     m.x -= x0;
     m.y -= y0;

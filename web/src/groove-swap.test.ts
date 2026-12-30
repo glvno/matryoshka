@@ -8,9 +8,10 @@ import { addSharedEffects, taps } from './groove-sends';
 import { swapInstrument, swapTracks } from './groove-swap';
 import { keyFeed } from './key-routing';
 import { DEFS } from './modules';
-import { addModule, connect, validatePatch, type Patch } from './patch';
+import { addModule, connect, usesInstanceSeed, validatePatch, type Patch } from './patch';
 import { readFromFm1 } from './patch-reader';
 import { encodePatch } from './patchbin';
+import { deviceView } from './poly';
 
 const choice = (name: string) => ({ name, minVoices: 1, keepFx: true });
 const pair = () => solveGroup([{ ...choice('Basic Poly'), harmony: true, arp: true }, choice('Mono Lead')]).patch!;
@@ -21,6 +22,11 @@ function swap(p: Patch, track: number, name: string, restore?: Patch) {
 }
 const mod = (p: Patch, id: number) => p.modules.find(m => m.id === id)!;
 const members = (p: Patch, card: number) => allModules(p, assemblyById(p, card)!).map(id => mod(p, id));
+const sound = (p: Patch, id: number) => {
+  const m = mod(p, id);
+  return usesInstanceSeed(m.type) ? { ...m, seedIndex: m.seedIndex ?? deviceView(p).patch.modules.indexOf(m) } : m;
+};
+const sounds = (p: Patch, card: number) => allModules(p, assemblyById(p, card)!).map(id => sound(p, id));
 
 describe('changing the instrument on a Steps track', () => {
   it('keeps both players, the mix and song, sends the new sound and reopens from the FM-1 binary', () => {
@@ -40,15 +46,15 @@ describe('changing the instrument on a Steps track', () => {
     const [after, other] = swapTracks(next);
     expect(after).toMatchObject({ track: a.track, name: 'Io 4', canonical: 'Io 4' });
     expect(other).toEqual(b);
-    expect(members(next, b.card)).toEqual(members(p, b.card));
+    expect(sounds(next, b.card)).toEqual(sounds(p, b.card));
     for (const m of [main, output, steps, mod(p, b.track), ...mixers, ...p.modules.filter(m => m.type === 'harm' || m.type === 'arp')])
-      expect(mod(next, m.id)).toEqual(m);
+      expect(sound(next, m.id)).toEqual(sound(p, m.id));
     const arp = next.modules.find(m => m.type === 'arp')!;
     const allocs = members(next, after.card).filter(m => m.type === 'alloc');
     expect(allocs.map(m => keyFeed(next, m)?.id)).toEqual([arp.id, arp.id]);
     expect(next.cables.some(c => c.to.module === arp.id && c.to.port === 'clk')).toBe(true);
     for (const bus of buses) {
-      expect(members(next, bus.id)).toEqual(members(p, bus.id));
+      expect(sounds(next, bus.id)).toEqual(sounds(p, bus.id));
       const mixer = bus.params[0].module;
       const feeds = (patch: Patch, port: string) => patch.cables.filter(c => c.to.module === mixer && c.to.port === port);
       expect(feeds(next, 'in2')).toEqual(feeds(p, 'in2'));
@@ -81,6 +87,7 @@ describe('changing the instrument on a Steps track', () => {
     const stock = solveGroup([choice('Silver Box')]).patch!;
     expect(effectsOf(next, drawerOf(next, changed.card)!).map(e => e.name)).toEqual(
       effectsOf(stock, drawerOf(stock, swapTracks(stock)[0].card)!).map(e => e.name));
+    addModule(next, DEFS.scope, 0, 0);
     const extra = addModule(next, DEFS.osc, 0, 0);
     extra.id = old.id;
     mod(next, a.track).notes = [{ at: 12, note: 45, len: 2, vel: 77 }];
@@ -93,7 +100,7 @@ describe('changing the instrument on a Steps track', () => {
     expect(mod(back, b.track).patterns?.[0]?.locks).toEqual([{ ...lock, module: restored.id, motion: 2 }]);
     expect(mod(back, a.track).notes).toEqual(mod(next, a.track).notes);
     expect(mod(back, b.track).params.gate).toBe(.36);
-    expect(mod(back, extra.id)).toEqual(extra);
+    expect(sound(back, extra.id)).toEqual(sound(next, extra.id));
     expect(p).toEqual(snapshot);
   });
 
@@ -121,7 +128,7 @@ describe('changing the instrument on a Steps track', () => {
     const [first, second, keys, kit] = swapTracks(p);
     const next = swap(p, second.track, 'Mono Lead');
     expect(swapTracks(next).map(t => t.canonical)).toEqual([first.canonical, 'Mono Lead', keys.canonical, kit.canonical]);
-    for (const t of [first, keys, kit]) expect(members(next, t.card)).toEqual(members(p, t.card));
+    for (const t of [first, keys, kit]) expect(sounds(next, t.card)).toEqual(sounds(p, t.card));
     expect(next.assemblies?.filter(a => a.params[0]?.head === 'sends').map(a => a.params[1].label)).toEqual(['Mono Lead', 'Mono Lead']);
   });
 

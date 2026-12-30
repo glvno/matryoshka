@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { BANK_BACKUP_KEY, KEPT_PATTERNS_KEY, keepBackup, keptJson, readKeptJson, readSlotsJson, restoreBankBackup, savedSlots, slotsJson, type RestoreLink, type SlotBackup } from './bank-backup';
 import { linksOf } from './bin-links';
+import { DEFS } from './modules';
+import { addModule } from './patch';
 import { planImport } from './migrate';
 import { encodePatch } from './patchbin';
 import { encodePayload, fnv, FNV0 } from './pattern-store';
@@ -101,6 +103,34 @@ describe('Restore FM-1 bank backup', () => {
     expect(linksOf(written.get(4)!)[0][1]).toBe(100);
   });
 
+  it('checks note pools before restoring linked patterns even without mixer metadata', async () => {
+    const s = memory(), patch = structuredClone(kit);
+    for (let i = 0; i < 3; i++) addModule(patch, DEFS.arp, 0, i * 100);
+    const binary = encodePatch(patch, true, 0, 0, 'assume');
+    s.setItem(BANK_BACKUP_KEY, slotsJson([{ ...onlyNew, binary }]));
+    const { link, written, puts } = fm1(48);
+    Object.assign(link.info!, { patchFormats: { min: 31, max: 83 }, maxPatchBytes: 7680, maxCables: 512, features27: 32 });
+    expect(await restoreBankBackup(link, () => true, s)).toContain('Update the FM-1');
+    expect(puts).toEqual([]);
+    expect(written.size).toBe(0);
+    link.info!.features27 = 16;
+    await restoreBankBackup(link, () => true, s);
+    expect(linksOf(written.get(onlyNew.slot)!)[0][1]).toBe(30);
+  });
+  it('checks track levels before restoring linked patterns to firmware that only knows wide cables', async () => {
+    const s = memory(), patch = structuredClone(kit);
+    patch.modules.find(m => m.type === 'steps')!.trackLevel = 0;
+    const binary = encodePatch(patch, true, 0, 0, 'assume');
+    s.setItem(BANK_BACKUP_KEY, slotsJson([{ ...onlyNew, binary }]));
+    const { link, written, puts } = fm1(48);
+    Object.assign(link.info!, { patchFormats: { min: 31, max: 83 }, maxPatchBytes: 7680, maxCables: 512, features27: 31 });
+    expect(await restoreBankBackup(link, () => true, s)).toContain('Update the FM-1');
+    expect(puts).toEqual([]);
+    expect(written.size).toBe(0);
+    link.info!.features27 |= 32;
+    await restoreBankBackup(link, () => true, s);
+    expect(written.has(onlyNew.slot)).toBe(true);
+  });
   it('does not put linked patterns or slot bytes onto a pre-83 FM-1 for either kind of larger patch', async () => {
     const s = memory();
     const many = stored.slice();

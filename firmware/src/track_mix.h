@@ -22,8 +22,8 @@ static unsigned mix_join(unsigned a, unsigned b)
     return a && b && a != b ? MIX_SHARED : a | b;
 }
 
-/* A utility output (Scale, Math) wired to L/R also carries audio. Elsewhere
- * leave key, gate and modulation signals out of the level control. */
+/* A utility output (Scale, Math) into a bus's audio input also carries
+ * sound. Keep its control connections out of the level control. */
 static unsigned mix_ports(unsigned c)
 {
     unsigned m = E.from_m[c], d = E.to_m[c];
@@ -31,7 +31,7 @@ static unsigned mix_ports(unsigned c)
     unsigned ports = (1u << E.from_p[c]) & 0xffffu;
     int r = cab_rport(c);
     if (r >= 0) ports |= 1u << r;
-    return E.node[d].type == T_OUTPUT && CAB_TP(c) <= OUTPUT_I_R ? ports : ports & DEF_AOUT[E.node[m].type];
+    return DEFS[E.node[d].type].audio_inputs & (1u << CAB_TP(c)) ? ports : ports & DEF_AOUT[E.node[m].type];
 }
 
 static void mix_init(const uint8_t *levels)

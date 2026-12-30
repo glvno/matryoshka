@@ -5,6 +5,7 @@ import { DEFS, PANEL_BUTTONS } from './modules';
 import { Engine } from './engine';
 import { addModule, connect, emptyPatch, removeModule, type ModuleInst, type Patch } from './patch';
 import { PRESETS } from './presets';
+import { withPatchCapacity } from './patchbin';
 
 describe('+ Add arpeggiator (#119)', () => {
   it('goes between Main\'s keys and the allocator, and ARP becomes its switching Toggle', () => {
@@ -135,11 +136,11 @@ describe('ARP with nothing on it: what a click does', () => {
     expect(p.modules).toHaveLength(n);
   });
 
-  it('two arpeggiators: pick one; a third is offered but off (the FM-1 runs two)', () => {
-    const { p } = base(2, 2);
-    const cs = arpChoices(p);
-    expect(cs.filter((c) => !c.disabled)).toHaveLength(2);
-    expect(cs.filter((c) => c.disabled)).toHaveLength(1);
+  it('offers a third arpeggiator for a straight route unless the connected FM-1 only runs two', () => {
+    const { p } = base(3, 2);
+    expect(enabled(p)).toHaveLength(5);
+    const old = withPatchCapacity(true, () => arpChoices(p), true, true, false);
+    expect(old.filter(c => c.disabled)).toHaveLength(1);
   });
 
   it('one group through an arpeggiator, one straight: reuse, add, or route it through', () => {

@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFS, DEVICE_SR, PANEL_BUTTONS } from './modules';
-import { addModule, connect, newPatch, validatePatch, type ModuleInst, type Patch } from './patch';
+import { addModule, connect, newPatch, removeModule, validatePatch, type ModuleInst, type Patch } from './patch';
+import { captureSeeds } from './poly';
 import { COUNTED, deviceBudget, encodePatch, FORMAT_CABLE16, Q, setPatchCapacity, SLIM, toQ16, VERSION, WRITE_FLOOR, withPatchCapacity } from './patchbin';
 import { linkedIds, parseBinary, sectionCuts, type BinPatch } from './bin-parse';
 import { linksOf, withLinkIds } from './bin-links';
@@ -88,6 +89,67 @@ describe('the FM-1 reader (D-1354)', () => {
     }
     first.trackLevel = second.trackLevel = 100;
     expect(encodePatch(p, true)).toEqual(plain);
+  });
+  it('ignores invalid black keys instead of wrapping them into other tracks on export', () => {
+    const p = newPatch(DEFS);
+    const track = addModule(p, DEFS.steps, 0, 0);
+    const plain = encodePatch(validatePatch(structuredClone(p), DEFS), true);
+    for (const key of [-1, 1.5, 11, 256]) {
+      track.trackKey = key;
+      expect(encodePatch(validatePatch(structuredClone(p), DEFS), true)).toEqual(plain);
+    }
+  });
+  it('keeps Random sample-identical after deleting a Scope, oscillators and unused Voicing and reloading from the FM-1', () => {
+    const p = make('Seeded', (add, wire) => {
+      add('fm1', 0, 0);
+      add('scope', 0, 50);
+      add('osc', 0, 100);
+      add('alloc', 0, 150);
+      add('osc', 0, 200);
+      const random = add('random', 200, 0);
+      const out = add('output', 400, 0);
+      wire(random, 'out', out, 'l');
+    });
+    const render = (patch: Patch, compile = false) => {
+      const e = new Engine(DEVICE_SR);
+      e.load(patch, compile);
+      const l = new Float32Array(512);
+      e.render(l, new Float32Array(512));
+      return l;
+    };
+    const reference = render(p);
+    expect(reference.some(v => v !== 0)).toBe(true);
+    const original = encodePatch(p, true);
+    const [, scope, osc, alloc, second] = p.modules;
+    for (const m of [scope, osc, alloc, second]) {
+      const keepSeeds = captureSeeds(p);
+      expect(removeModule(p, m.id)).toBe(true);
+      keepSeeds(p);
+      if (m === scope) expect(encodePatch(p, true)).toEqual(original);
+      expect(render(p)).toEqual(reference);
+      expect(render(p, true)).toEqual(reference);
+    }
+    const { read, bin, again } = roundTrip(p);
+    expect(again).toEqual(bin);
+    expect(render(read!.patch)).toEqual(reference);
+  });
+  it('keeps sparse black keys independent of names, mixer levels and seed indices', () => {
+    const p = newPatch(DEFS);
+    const first = addModule(p, DEFS.steps, 0, 0);
+    first.name = 'LONGLEAD';
+    first.trackKey = 10;
+    const second = addModule(p, DEFS.steps, 0, 0);
+    second.trackKey = 0;
+    expect(encodePatch(p, true)[1]).toBe(FORMAT_CABLE16);
+    second.seedIndex = 17;
+    second.trackLevel = 0;
+    second.att = [0.5, 1];
+    for (const force of [0, FORMAT_CABLE16]) {
+      const { bin, read, again } = roundTrip(p, force);
+      expect(read!.patch.modules.filter(m => m.type === 'steps').map(m => [m.name, m.trackKey, m.trackLevel, m.seedIndex]))
+        .toEqual([['LONGLEAD', 10, undefined, undefined], [undefined, 0, 0, 17]]);
+      expect(again).toEqual(bin);
+    }
   });
   /** the formats of the binaries read back below */
   const formats = new Set<number>();

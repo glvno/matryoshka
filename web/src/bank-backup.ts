@@ -15,8 +15,8 @@
 // that slot (SLOT), asking first; a slot past the FM-1's bank is reported, not written.
 import type { DeviceLink } from './device';
 import { fromHex, fnv, FNV0, hexBytes } from './pattern-store';
-import { withLinkIds } from './bin-links';
-import { slotLabel, widePatches, type StoredPatternEntry } from './protocol';
+import { missingSlotFeature, withLinkIds } from './bin-links';
+import { slotLabel, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS, widePatches, type StoredPatternEntry } from './protocol';
 import { FORMAT_CABLE16, PATCH_HALF } from './patch-limits';
 import { orderWrites } from './store-slot';
 import { LINK_ID_MAX } from './track';
@@ -116,6 +116,9 @@ async function restoreSlot(link: RestoreLink, s: SlotBackup): Promise<void> {
   if ((link.info?.patchFormats && bin[1] > link.info.patchFormats.max)
       || ((bin.length > PATCH_HALF || bin[1] >= FORMAT_CABLE16) && (!link.info || !widePatches(link.info))))
     throw new Error(`Update the FM-1 firmware to restore larger patches such as "${s.name}".`);
+  const missing = missingSlotFeature(bin, link.info);
+  if (missing === 'multitrack') throw new Error(UPDATE_FOR_MULTITRACK);
+  if (missing === 'notePools') throw new Error(UPDATE_FOR_NOTE_POOLS);
   if (s.patterns) {
     if (!link.patternsStored) throw new Error(`slot ${slotLabel(s.slot)} "${s.name}" goes back only onto an FM-1 with firmware 1.26 or later`);
     // A preceding slot write can free the last reference to a pattern (D-1029).

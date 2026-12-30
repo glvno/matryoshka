@@ -293,7 +293,8 @@
 //               PRESET extra bytes, bit1 drawer rebuild, bit2 palette tempo, bit3 EFFECTS / EFFECT, bit4 preset smoothing,
 //               bit5 SAVE on the FM-1 keeps presets, bit6 screen names], [byte27 features from 1.36 on (Info.features27):
 //               bit0 PRESET_LOAD, bit1 palette scenes, bit2 the controls layout (flags bit 4: the MODERN image, else the
-//               LEGACY one, #552, D-1962)], byte 28 one-core reason, bytes 29..32 patch size and cable limit (u16 LE each).
+//               LEGACY one, #552, D-1962), bit3 compact ports, bit4 note pools, bit5 track levels, keys and seeds], byte 28 one-core reason,
+//               bytes 29..32 patch size and cable limit (u16 LE each).
 //               Also unasked after a LIVE when MIDI OUT changed since the editor last heard
 //               (feature bit 8) and when EDITOR changed after a HELLO (feature bit 19)
 //   40 ACK      command, seq, status, aux            status 0 ok, 1 bad offset/size, 2 CRC, 3 load error (aux = code),
@@ -686,6 +687,16 @@ export const FEATURE27_LAYOUT = 4;
 export const FEATURE27_COMPACT_PORTS = 8;
 export const hasCompactPorts = (info: Info | null): boolean =>
   !!info && !!(info.features27 & FEATURE27_COMPACT_PORTS) && widePatches(info);
+/** INFO byte 27 bit 4: a separate Arpeggiator and Harmonizer for each of up to sixteen tracks. */
+export const FEATURE27_NOTE_POOLS = 16;
+export const hasNotePools = (info: Info | null): boolean =>
+  !info || (!!(info.features27 & FEATURE27_NOTE_POOLS) && widePatches(info));
+export const UPDATE_FOR_NOTE_POOLS = 'Update the FM-1 firmware to play patches with more than two Arpeggiators or more than two Harmonizers.';
+/** INFO bit 53: track levels (including PARAM 0xfe), track keys and module seeds. 1.46.1 reads format 83 without them. */
+export const FEATURE27_MULTITRACK = 32;
+export const hasMultitrack = (info: Info | null): boolean =>
+  !!info && !!(info.features27 & FEATURE27_MULTITRACK) && widePatches(info);
+export const UPDATE_FOR_MULTITRACK = 'Update the FM-1 firmware to play this patch with its track levels, track keys and random sequences intact.';
 /** INFO byte 25 bit 0 (#1202 K2, D-1062): a top-level card with a Steps track inside is that track's device (SEQ, the
  *  environment, P-locks, SEL); the editor sends a patch with such a card only to firmware with it (pages.ts holdsTrackCard) */
 export const FEATURE25_TRACK_CARD = 1;

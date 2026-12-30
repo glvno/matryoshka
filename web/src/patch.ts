@@ -304,7 +304,11 @@ export function cableScaleText(c: Cable): string {
   return [g !== 1 ? `×${g < 0 ? '−' : ''}${scaleNum(g)}` : '', o !== 0 ? `${o < 0 ? '−' : '+'}${scaleNum(o)}` : ''].filter(Boolean).join(' ');
 }
 
+export const usesInstanceSeed = (type: string): boolean => type === 'osc' || type === 'random' || type === 'shreg' || type === 'steps';
+
 export interface ModuleInst {
+  /** Original engine position when a graph edit moved a seeded module. */
+  seedIndex?: number;
   id: number;
   type: string;
   x: number;
@@ -348,6 +352,8 @@ export interface ModuleInst {
   name?: string;
   /** Steps only: the track's output level in percent. Absent means unity. */
   trackLevel?: number;
+  /** Steps only: saved black-key position (0..10); absent on tracks assigned by name or order. */
+  trackKey?: number;
   notes?: StepNote[];
   /** a Steps module only: its patterns 2..PATTERNS_MAX (track.ts Pattern; null: it has none of that number, which then
    * plays its pattern 1); absent while there are none */
@@ -429,6 +435,8 @@ export const moduleText = (s: unknown): string => String(s ?? '').replace(/[\u00
  * names, a DX7's voice (every value in the DX7's range), a Speak's phrases (as speak.ts reads them); other modules lose
  * those fields but their name (moduleText) */
 export function fixTrack(m: ModuleInst): void {
+  if (m.seedIndex !== undefined && (!usesInstanceSeed(m.type) || !Number.isInteger(m.seedIndex) || m.seedIndex < 0 || m.seedIndex >= 254))
+    delete m.seedIndex;
   if (m.type === 'drummap' && Array.isArray(m.names)) {
     const names = Array.from({ length: DRUM_ROWS }, (_, r) => trackName(m.names![r] ?? ''));
     if (names.some((n) => n)) m.names = names;
@@ -451,11 +459,14 @@ export function fixTrack(m: ModuleInst): void {
     delete m.patterns;
     delete m.swingNote;
     delete m.trackLevel;
+    delete m.trackKey;
     delete m.factoryPatterns;
     delete m.locks;
     return;
   }
   if (m.swingNote !== 8) delete m.swingNote;
+  if (typeof m.trackKey !== 'number' || !Number.isInteger(m.trackKey) || m.trackKey < 0 || m.trackKey > 10)
+    delete m.trackKey;
   if (typeof m.trackLevel !== 'number' || !Number.isInteger(m.trackLevel) || m.trackLevel < 0 || m.trackLevel >= 100)
     delete m.trackLevel;
   const origins = m.factoryPatterns?.version === 1 && Array.isArray(m.factoryPatterns.ids) ? m.factoryPatterns.ids.slice(0, 64).map((id) => typeof id === 'string' && /^[0-9a-f]{8}$/.test(id) && id !== '00000000' ? id : null) : [];

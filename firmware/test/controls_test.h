@@ -575,7 +575,7 @@ static void ct_inv_on(void)
 {
     uint32_t i;
     for (i = 0; i < E.nharm; i++)
-        eng_set_param(E.harm[i].node, HARM_P_INVKEYS, ENG_ONE);
+        eng_set_param(HARM(i).node, HARM_P_INVKEYS, ENG_ONE);
 }
 static int fx_fixture(const char *name);
 /* the FM-1 in state s, variant v (0..): 0 when there is no such variant */

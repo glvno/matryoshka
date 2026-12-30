@@ -131,6 +131,10 @@ static inline uint32_t eng_count_at(const uint8_t *p, uint32_t at, uint32_t *b)
 #define ENG_PRES_P1 4u
 #define ENG_PRES_P2 8u
 #define ENG_PRES_ALL 15u
+/* Format 83 with multitrack metadata: following the matrix, before type
+ * data, optional original seed index and optional Steps keyboard position. */
+#define ENG_PRES_SEED 16u
+#define ENG_PRES_KEY 32u
 #define ENG_FLAG_CABLES3 16u          /* p[7] bit 4 (flag bit 12, format 51, D-1002): every cable is 3 bytes, u8 from module, u8 to
                                        * module, u8 from output << 4 | to input; since ENG_SLIM (D-1025) the cables are grouped
                                        * by the module they go into instead (eng_cables_grouped), without it 4 bytes each */
@@ -145,6 +149,9 @@ static inline uint32_t eng_count_at(const uint8_t *p, uint32_t at, uint32_t *b)
  * device's member count then takes ENG_MEMBER_WIDE). A node takes ENG_NODE_BYTES of the arena (#649), and the order and
  * Output tables a byte per module there too, so a patch pays for its own modules */
 #define ENG_MAX_MODULES 254u
+#define ENG_MAX_TRACKS 16
+#define ENG_MAX_ARPS ENG_MAX_TRACKS
+#define ENG_MAX_HARMS ENG_MAX_TRACKS
 /* a set of modules (the armed ones, #191; what arming a device arms): bit m & 31 of w[m >> 5] = module m. The link carries
  * it as ENG_MSET_WORDS u32 LE (ARMS / ARMS_NOW: feature bit 36 all of them, bit 21 the first four, older firmware and
  * editors the first two). Keep in step with patch.ts ARM_WORDS */

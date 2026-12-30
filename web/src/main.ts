@@ -17,14 +17,14 @@ import { CandidateStore, idbBackend, legacySet, LEGACY_STORE, memoryBackend, SET
 import { armedFromMask, armMask } from './arm';
 import './factory-presets'; // the factory engines' presets (#193)
 import { assemblyOf, chainHelpers, rackOf } from './assembly';
-import { FEATURE_FX_PRESETS, FX_BYPASS_PARAM, oneCoreText, paramNowValue, TRACK_LEVEL_PARAM } from './protocol';
+import { FEATURE_FX_PRESETS, FX_BYPASS_PARAM, hasMultitrack, oneCoreText, paramNowValue, TRACK_LEVEL_PARAM, UPDATE_FOR_MULTITRACK } from './protocol';
 import { applyImport, backupFile, backupKeys, collectKeys, importSummary, receiveMigration } from './migrate';
 import { moveOffer, onPagesDev } from './move-offer';
 import { cardCosts, cardCostTitle, CPU, CPU_WARN, cpuSettings, velLevelUse } from './cpu';
 import { closeFloat, openFloat, setupPopoverPositioning } from './popover';
 import { AudioHost } from './audio';
 import type { HostMsg } from './worklet';
-import { chipState, DeviceLink, deviceIndex, deviceLayoutKey, IGNORED_NOW, liveSync, losesEditorPatch, sandboxChip, takesIndexed, storeFullText, syncLine, syncOnConnect, syncsWith, syncUpdateNotice, type ChipState, type DeviceEvent } from './device';
+import { chipState, DeviceLink, deviceIndex, deviceLayoutKey, IGNORED_NOW, liveSync, losesEditorPatch, MultitrackRefused, sandboxChip, takesIndexed, storeFullText, syncLine, syncOnConnect, syncsWith, syncUpdateNotice, type ChipState, type DeviceEvent } from './device';
 import { fm1Label } from './fm1-choice';
 import { chooseFm1 } from './fm1-pick';
 import { SITE_URL } from './site';
@@ -773,7 +773,7 @@ function fm1Event(e: DeviceEvent, from: 'device' | 'emu'): void {
     const m = deviceView(editor.patch, true).patch.modules[e.module];
     if (e.param === TRACK_LEVEL_PARAM) {
       if (from === 'emu' && fromDevice && exactKnobs()) return; // mirrored turn: wait for the FM-1's exact report
-      const supported = (device.info?.patchFormats?.max ?? 0) >= FORMAT_CABLE16;
+      const supported = hasMultitrack(device.info);
       if (from === 'device' && !supported) return;
       const track = m?.type === 'steps' && editor.patch.modules.find((x) => x.id === m.id);
       const percent = e.value;
@@ -790,7 +790,7 @@ function fm1Event(e: DeviceEvent, from: 'device' | 'emu'): void {
       host.send({ t: 'trackLevel', id: track.id, percent });
       queueSave(editor.patch);
       if (from === 'emu' && !fromDevice && live()) {
-        if (!supported) queueUpload();
+        if (!supported) sayUpdate(UPDATE_FOR_MULTITRACK);
         else if (indexedLiveReady()) { device.trackLevel(e.module, percent); liveEdited(); }
         else dirty = true;
       }
@@ -894,7 +894,8 @@ async function sendPatch(): Promise<boolean> {
       pendingRows.clear();
     } while (dirty);
   } catch (e) {
-    devStatus(`${(e as Error).message}`);
+    if (e instanceof MultitrackRefused) sayUpdate(e.message);
+    else devStatus(`${(e as Error).message}`);
     return false;
   } finally {
     uploading = false;
@@ -967,9 +968,10 @@ function setLive(on: boolean): void {
   if (fitsDevice) void sendPatch();   // (a sandbox patch is not sent: the FM-1 becomes its controller)
 }
 /** Incompatible patch formats: Live stays off, and the toast offers the matching update. */
-function sayUpdate(): void {
+function sayUpdate(message?: string): void {
   liveOn = false;
   const notice = syncUpdateNotice(device.info);
+  if (message) notice.message = message;
   devStatus(notice.message);
   showAction(notice.message, notice.label, notice.target === 'editor'
     ? () => { window.open(SITE_URL, '_blank', 'noopener'); } : openInstall, 12000);
@@ -4649,7 +4651,7 @@ $('dev-sync-btn').onclick = () => setLive(fm1State() === 'not synced');
 $('dev-store').onclick = async () => {
   try {
     if (!(await sendPatch())) return;
-    await device.store();
+    await device.store(editor.patch);
     linksStored();
     setBaseline();
     // (the slot the open patch came from now holds it as the editor sent it)

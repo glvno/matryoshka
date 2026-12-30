@@ -67,6 +67,36 @@ it('scales both halves of each send once before the shared stereo bus, leaving c
   block(full, full);
 });
 
+it('fades Attenuverters feeding a shared Mixer 4 but leaves a separate VCA control alone', () => {
+  function render(level: number, connected = true) {
+    const { a, b, out, add, wire, engine, play } = rig();
+    const bus = add('mixer'), cv = add('scale'), vca = add('vca');
+    a.trackLevel = level;
+    for (const t of [a, b]) {
+      const osc = add('osc'), scale = add('scale');
+      osc.params.level = 0.25;
+      wire(t, 'pitch', osc, 'pitch');
+      wire(osc, 'out', scale, 'in');
+      if (t === b || connected) wire(scale, 'out', bus, t === a ? 'in1' : 'in2');
+      if (t === b) wire(osc, 'out', vca, 'in');
+    }
+    wire(a, 'vel', cv, 'in');
+    wire(cv, 'out', vca, 'cv');
+    wire(bus, 'out', out, 'l');
+    wire(vca, 'out', out, 'r');
+    play();
+    const l = new Float32Array(BLOCK), r = new Float32Array(BLOCK);
+    engine.render(l, r);
+    return { l, r };
+  }
+  const full = render(100), muted = render(0), unplugged = render(100, false);
+  expect(muted.l).toEqual(unplugged.l);
+  expect(muted.l).not.toEqual(full.l);
+  expect(muted.r).toEqual(full.r);
+  expect(Math.max(...muted.l)).toBeGreaterThan(0);
+  expect(Math.max(...muted.r)).toBeGreaterThan(0);
+});
+
 it('fades a dry tap and its return once without fading the return’s offset', () => {
   const { a, out, add, wire, engine, play, block } = rig();
   const dry = add('mixer'), wet = add('mixer');

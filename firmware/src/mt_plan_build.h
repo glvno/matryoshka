@@ -68,8 +68,9 @@ static int mt_devices(mt_input_t *s)
         }
         for (unsigned d = p[at++]; d; d--, at += 3u) {
             unsigned first = p[at + 1u], end = first + p[at + 2u];
-            if (p[at] >= nd || end > ne)
-                return -1;
+            if (end > ne) return -1;
+            if (p[at] == ENG_RACK_OUTPUT) continue;
+            if (p[at] >= nd) return -1;
             for (unsigned i = first; i < end; i++)
                 mt_join(s->mm, s->dm[p[at]], track[i]);
         }
@@ -141,9 +142,40 @@ static int mt_map_part(mt_plan_t *q, mt_input_t *s, unsigned *main, unsigned *ou
     for (unsigned i = 0; i < nt; i++)
         if (steps[i] != player && mm[steps[i]] == drop)
             return -1;
+    if (!add && q->owner) {
+        /* The track owns these inserts. Leave their devices, settings,
+         * internal cables and returns in place when its voice changes. */
+        for (unsigned r = 0; r < eng_rack_count(); r++) {
+            if (eng_rack_owner(r) + 1u != q->owner) continue;
+            for (unsigned e = 0; e < eng_rack_len(r); e++) {
+                unsigned d = eng_fx_device(eng_rack_first(r) + e), end;
+                unsigned x = drw_extra_at(p, s->len, d, &end);
+                if (!x || mm[s->dm[d]] != drop) return -1;
+                for (unsigned k = drw_members(p, x, drw_ma); k; k--) mm[drw_ma[k - 1]] = 255;
+            }
+        }
+    }
+    if (q->add.len && (add || drop != 255)) {
+        unsigned rec = eng_records_at(p, s->len);
+        for (unsigned m = 0; m < p[2]; m++, rec += eng_rec_size(p, rec)) {
+            unsigned type = p[rec] & 127u;
+            if ((!add && mm[m] != drop) || (type != T_ARP && type != T_HARM)) continue;
+            unsigned k = type == T_HARM;
+            uint8_t *ids = add ? q->incoming : q->processor;
+            if (ids[k]) return -1;
+            ids[k] = (uint8_t)(m + 1u);
+        }
+    }
     for (int d = 0; d < nd; d++) {
         unsigned m = s->dm[d];
         s->dm[d] = mm[m] == drop || (add && (m == panel || m == out)) ? 255 : (uint8_t)q->ndev++;
+        if (add && q->owner && m != panel && m != out && m != player) {
+            unsigned end, x = drw_extra_at(p, s->len, d, &end);
+            if (x && rd32(p + x + 1u) && p[x] < ENG_KEYS_UNREACHED) {
+                if (q->replacement) return -1;
+                q->replacement = s->dm[d] + 1u;
+            }
+        }
     }
     for (unsigned m = 0; m < p[2]; m++) {
         if (add && (m == panel || m == out))
@@ -177,6 +209,7 @@ static int mt_plan_build(mt_plan_t *q)
         rc = mt_map_part(q, &q->add, &main, &output);
     if (rc)
         return rc;
+    if (q->owner && !q->replacement) return -1;
     if (q->silent) {
         if (q->steps == 255)
             q->out_steps = q->nmod++;

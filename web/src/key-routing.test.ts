@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch } from './patch';
-import { encodePatch, formatOf, lineBudget, KEY_ROUTING_BYTES } from './patchbin';
+import { encodePatch, formatOf, lineBudget, KEY_ROUTING_BYTES, withPatchCapacity } from './patchbin';
 import { keyRouteError } from './key-routing';
 import { insertArpeggiator } from './arp-button';
 
@@ -24,11 +24,14 @@ function blocks(e: Engine, count = 8): number {
 }
 
 describe('cable-order harmony', () => {
-  it('charges bounded routing scratch only to patches with new routes and Steps', () => {
-    for (const chain of [['harm'], ['steps'], ['harm', 'arp']]) expect(lineBudget(fixture(chain).p).keyBytes).toBe(0);
+  it('leaves room for all switches and charges snapshots only downstream of Steps', () => {
+    expect(lineBudget(fixture(['steps']).p).keyBytes).toBe(0);
+    expect(lineBudget(fixture(['harm', 'arp']).p).keyBytes).toBe(372);
     for (const chain of [['harm', 'steps'], ['steps', 'harm'], ['steps', 'harm', 'arp']]) {
-      const b = lineBudget(fixture(chain).p);
-      expect(b.keyBytes).toBe(KEY_ROUTING_BYTES);
+      const { p } = fixture(chain);
+      const b = lineBudget(p);
+      expect(b.keyBytes).toBe(5992 + 272 + (chain[0] === 'steps' ? 1024 : 0) + (chain.includes('arp') ? 100 : 0));
+      expect(withPatchCapacity(true, () => lineBudget(p).keyBytes, true, true, false)).toBe(KEY_ROUTING_BYTES);
       expect(b.used).toBe(b.copiesBytes + b.buffersBytes + b.paramsBytes + b.nodesBytes + b.tablesBytes + b.keyBytes + b.lines);
     }
   });
@@ -69,6 +72,7 @@ describe('cable-order harmony', () => {
       for (const [from, port, to, input] of [[get('steps').id,'keys',h.id,'keys'], [h.id,'keys',a.id,'keys'], [a.id,'pitch',o.id,'pitch'], [a.id,'gate',e.id,'gate'], [o.id,'out',v.id,'in'], [e.id,'env',v.id,'cv'], [v.id,'out',get('output').id,'r']] as const)
         expect(connect(p, DEFS, {module:from,port}, {module:to,port:input})).toBe(true);
     }
+    expect(lineBudget(p).keyBytes).toBe(5992 + 3 * (1024 + 272));
     const expected = new Map(p.modules.filter(m => m.type === 'harm').map(m => [m.id, m.params.type === 1 ? [60,64,67] : m.params.type === 2 ? [60,63,67] : [60,63,66]]));
     for (const compiled of [false, true]) for (const reorder of [false, true]) {
       const engine = new Engine(48000); engine.load(p, compiled); engine.noteOn(60);
