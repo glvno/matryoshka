@@ -1,0 +1,290 @@
+{
+  "schema": 1,
+  "version": "v1.47.0",
+  "firmware_product": "FM-1_7014700",
+  "source_commit": "bafd2acaf84dda1eba26c7f2ccc7c4756a2f4fad",
+  "source_tree": "a4c5acb266bbde30085e325a941835289ea16d7a",
+  "frozen_commit": "bafd2acaf84dda1eba26c7f2ccc7c4756a2f4fad",
+  "editor_commit": "bafd2acaf84dda1eba26c7f2ccc7c4756a2f4fad",
+  "status": "Approved for publication",
+  "build_manifest_sha256": "531145f83a4e346d71cb15b3d9b868f48258ab2f9bd7932e2b09c3aa11cdbb6b",
+  "build": {
+    "workflow": "release.yml",
+    "run": 52660369403,
+    "attempt": 1,
+    "artifact": "matryoshka-release-1.47.0",
+    "archive_sha256": "8a79fdd75420992b0e1ba16d5308bf0d0b95709e238f02e965eb37f51249bb2a",
+    "options": {
+      "ENG_AOT": 0,
+      "ENG_RAMCODE": 1,
+      "ENG_BUF_REUSE": 1,
+      "FELUCCA_SPEED": "-O2",
+      "defines": {
+        "FM1_LAYOUT": "1",
+        "ENG_AOT": "0",
+        "ENG_BUF_REUSE": "1"
+      },
+      "FELUCCA_USB_LAYOUT": null
+    },
+    "variant_defines": {
+      "modern": {
+        "normal": {
+          "M1_EMU_MIDI": "0"
+        },
+        "bridge": {
+          "M1_EMU_MIDI": "1"
+        }
+      },
+      "modern146": {
+        "normal": {
+          "M1_EMU_MIDI": "0"
+        },
+        "bridge": {
+          "M1_EMU_MIDI": "1"
+        }
+      },
+      "legacy": {
+        "normal": {
+          "M1_EMU_MIDI": "0"
+        },
+        "bridge": {
+          "M1_EMU_MIDI": "1"
+        }
+      }
+    }
+  },
+  "factory_content": {
+    "version": 36,
+    "set": "7af091"
+  },
+  "artifacts": {
+    "modern": {
+      "package": {
+        "name": "matryoshka-1.47.0.fwsc",
+        "size": 627147,
+        "sha256": "c38551753a16ca8e7949a343c7384d8d3d9b5c8e1299fa3a7bd30d38895a7928"
+      },
+      "app": {
+        "name": "matryoshka-1.47.0-app.bin",
+        "size": 595876,
+        "sha256": "6497f68085f8a8252ee5256f8c73e2d3843dd87bc159e7a3d0ffcbae2a907721"
+      },
+      "bridge": {
+        "name": "matryoshka-emu.bin",
+        "size": 595876,
+        "sha256": "cb13bb9330295f43617174754327d6b89733a0e31309dc2ff1e678b189ab4e5c"
+      },
+      "sidecar": {
+        "name": "matryoshka-1.47.0.json",
+        "size": 527,
+        "sha256": "aa4abce6acad43434274aff223f9a0f7ff5eba4943000b9f8b921b00d09670b2"
+      },
+      "bundled_sidecar_sha256": "9b1019b5860f7e1d0bfb8332facb86af1e495d085eef247ccf0872250dd3eb72",
+      "factory": {
+        "name": "matryoshka-factory.bin",
+        "sha256": "cd7faec6f60c6d96451fdccba87e103f62243762d1cd91c9c67787c15e913ca5"
+      },
+      "boot_free": 912,
+      "late_free": 2072
+    },
+    "modern146": {
+      "package": {
+        "name": "matryoshka-modern146-1.47.0.fwsc",
+        "size": 627147,
+        "sha256": "d04e59c9a1c9ba8db06cc07f10dd569f8519396e9a4fa93739a7835c05effd2b"
+      },
+      "app": {
+        "name": "matryoshka-modern146-1.47.0-app.bin",
+        "size": 595864,
+        "sha256": "f52f3d42f4456985f7cc3516b5629776b49b5f66fbc51d8dd76803d4c9bd90ee"
+      },
+      "bridge": {
+        "name": "matryoshka-modern146-emu.bin",
+        "size": 595864,
+        "sha256": "cc62ef8b941ad88dfe6046be747f87e0fa2af881381d553b6e05e906e2470d28"
+      },
+      "sidecar": {
+        "name": "matryoshka-modern146-1.47.0.json",
+        "size": 562,
+        "sha256": "c312aaf990f9525520231d34c859d7ab7218756398d2f7aec846b92ccc11b1aa"
+      },
+      "bundled_sidecar_sha256": "e94967b60473c51f764b86291db641f33517aeb69b5e12706977bbbe5afcdb7e",
+      "factory": {
+        "name": "matryoshka-factory-modern146.bin",
+        "sha256": "f80cef03f7aab519d18e40731cf12c76f7c888f54972c5409764893b0a39e720"
+      },
+      "boot_free": 612,
+      "late_free": 2084
+    },
+    "legacy": {
+      "package": {
+        "name": "matryoshka-legacy-1.47.0.fwsc",
+        "size": 627147,
+        "sha256": "bf5e628e19d41d9e8bb5cb3b5668d6ece5d9dd57d303cecab09b3019ea96a4f2"
+      },
+      "app": {
+        "name": "matryoshka-legacy-1.47.0-app.bin",
+        "size": 595780,
+        "sha256": "2d7e69f9cf204ef274d34ebf8f29fa4c25d77b627d2b50de6e077002f5b2e776"
+      },
+      "bridge": {
+        "name": "matryoshka-legacy-emu.bin",
+        "size": 595780,
+        "sha256": "7ceb6769637ad595fab30ac2d216287d765516389b6857a36e56e06e8ee3fe39"
+      },
+      "sidecar": {
+        "name": "matryoshka-legacy-1.47.0.json",
+        "size": 534,
+        "sha256": "9809499639d8f51883955ef1d4cb7997ec5dae0178d0badca29a683d27f36599"
+      },
+      "bundled_sidecar_sha256": "4d90a012bb13c4156bac0db65674b56eb49688bdcb79dbb413806bae02c7e4a2",
+      "factory": {
+        "name": "matryoshka-factory-legacy.bin",
+        "sha256": "078df4ba57c9942fa78e203be03ebb59c925dbdbd064c065d4ae7b7051a25ebc"
+      },
+      "boot_free": 45384,
+      "late_free": 2168
+    },
+    "font": {
+      "name": "matryoshka-1.47.0-font.bin",
+      "size": 24213,
+      "sha256": "8de5fdd75ed335351452f04381b482e8ca6cd60467135041595ad178d7bda3ac"
+    },
+    "checksums_sha256": "4a9e649b4bbf3244ababdc3b5a089ba2699a76abbfc93957c97e9d6f1517bc20",
+    "zip_sha256": "f9f9a751b14d41a96c2e1dbedb009e4bb5c672a6f14080303c167b2db585e772"
+  },
+  "host": "Full local host plan passed, 52 checks.",
+  "editor": {
+    "run": 52660785152,
+    "slow": "6 of 6 groups passed",
+    "coverage": "Hosted factory test timed out; exact frozen local coverage group passed. https://github.com/glvno/matryoshka/issues/2164#issuecomment-8208144582",
+    "tests_passed": 5084,
+    "tests_skipped": 5
+  },
+  "coverage": "release/coverage/v1.47.0",
+  "controls": {
+    "run": 52660788412,
+    "scope": "Bounded release checks and proof verification, not exhaustive."
+  },
+  "emulator": {
+    "initial": {
+      "modern": {
+        "boot_pass": 60,
+        "one_core_pass": 10,
+        "smoke_initial": "362 checks, 0 failed, 0 level warnings",
+        "smoke_initial_failed": 0,
+        "scenarios": "1181 of 1182 checks passed; failed: [4] drawer rebuild: PRESET left loads it again while the transport runs"
+      },
+      "modern146": {
+        "boot_pass": 60,
+        "one_core_pass": 10,
+        "smoke_initial": "362 checks, 3 failed, 0 level warnings",
+        "smoke_initial_failed": 3,
+        "scenarios": "1186 of 1186 checks passed"
+      },
+      "legacy": {
+        "boot_pass": 60,
+        "one_core_pass": 10,
+        "smoke_initial": "327 checks, 0 failed, 0 level warnings",
+        "smoke_initial_failed": 0,
+        "scenarios": "1128 of 1132 checks passed, 4 skipped (modernLock: a MODERN scenario: this firmware is the LEGACY image (D-1962); modernClear: a MODERN scenario: this firmware is the LEGACY image (D-1962); modernEnv: a MODERN scenario: this firmware is the LEGACY image (D-1962); modernSel: a MODERN scenario: this firmware is the LEGACY image (D-1962))"
+      }
+    },
+    "replays": {
+      "scenarios": "39cdb2c700c8ed95a6584e10376838431c822f65: MODERN drawerRebuild, checkStore, checkOldPattern and checkTeach passed 42/42. Both stored drawers confirmed while running. MODERN146 and LEGACY full scenarios used corrected runner.",
+      "smoke": "41cef3e05a1eaed94ef462171514491cb8c85d93: MODERN146 smoke used SEQ instead of PLAY on SONG. All three failures passed in seq replay, 93/93 on each MODERN image."
+    }
+  },
+  "checks": {
+    "modern": {
+      "initial": "56 of 59, 3 skipped; flash tested separately",
+      "flash": "14/14 with temporary free preset space; stored presets restored",
+      "skipped": "Three output mix checks covered on emulator I2S, not pre-mix USB audio."
+    },
+    "modern146": {
+      "initial": "56 of 59, 3 skipped; flash tested separately",
+      "flash": "14/14 with temporary free preset space; stored presets restored",
+      "skipped": "Three output mix checks covered on emulator I2S, not pre-mix USB audio."
+    },
+    "legacy": {
+      "initial": "62 of 66, 3 skipped; flash store full",
+      "flash": "14/14 with temporary free preset space; stored presets restored",
+      "skipped": "Three output mix checks covered on emulator I2S, not pre-mix USB audio."
+    }
+  },
+  "saved_state": "Verified 45 presets, 48 slots including 12 saved patches, two patterns and eight palette positions. MODERN146 flash rerun used its actual ENV bank gesture after a timeout with GLO.",
+  "hardware_stress": {
+    "rule": "a reading above the shown estimate (model + 2.5) calls for a re-survey and refit (owner 2026-11-29, relayed by Main)",
+    "rows": [
+      {
+        "name": "ORACLE V",
+        "stopped": 66.2,
+        "running": 67.0,
+        "estimate": 94.7,
+        "model": 92.2,
+        "headroom": 27.7,
+        "dropped": 0,
+        "over": false,
+        "above_model": false
+      },
+      {
+        "name": "EXPANDER S",
+        "stopped": 61.0,
+        "running": 61.8,
+        "estimate": 74.4,
+        "model": 71.9,
+        "headroom": 12.6,
+        "dropped": 0,
+        "over": false,
+        "above_model": false
+      },
+      {
+        "name": "ALGO FOUR",
+        "stopped": 56.0,
+        "running": 56.9,
+        "estimate": 74.2,
+        "model": 71.7,
+        "headroom": 17.3,
+        "dropped": 0,
+        "over": false,
+        "above_model": false
+      },
+      {
+        "name": "ELVIRA 2",
+        "stopped": 60.6,
+        "running": 61.8,
+        "estimate": 73,
+        "model": 70.5,
+        "headroom": 11.2,
+        "dropped": 0,
+        "over": false,
+        "above_model": false
+      },
+      {
+        "name": "MERIDIAN 8",
+        "stopped": 40.4,
+        "running": 47.9,
+        "estimate": 60.4,
+        "model": 57.9,
+        "headroom": 12.5,
+        "dropped": 0,
+        "over": false,
+        "above_model": false
+      },
+      {
+        "name": "CASSIA 1",
+        "stopped": 59.2,
+        "running": 60.0,
+        "estimate": 77.9,
+        "model": 75.4,
+        "headroom": 17.9,
+        "dropped": 0,
+        "over": false,
+        "above_model": false
+      }
+    ],
+    "above": [],
+    "above_model": []
+  },
+  "release_approval": "Owner approved 1.47.0 on 2026-12-30 after building the four-instrument combination on the test rig. No separate GAUZE, analog listening or power-cycle result claimed. The fifth-instrument module limit is known."
+}

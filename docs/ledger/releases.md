@@ -151,6 +151,7 @@ For 1.46.0 only, the owner accepts less free flash on MODERN ([D-1788](#D-1788))
 | <a id="D-1790"></a>D-1790 | For 1.46.0 only, the owner accepts the proof of MODERN's [**statechart**](vocabulary.md#statechart) with three controls held and the comparison against firmware with two held. The separate comparison against firmware with three held ([D-1966](device-ui.md#D-1966)) did not run on this candidate. Record the earlier nightly failures and keep issue #2172 open. | Decided | 2026-12-26 | michael glaviano, release approval in chat; issue #2172 |
 | <a id="D-1791"></a>D-1791 | Release 1.46.1 contains only the Row Preview fix from issue #2171 on top of 1.46.0. Check the setting across restarts on both layouts and verify the packages. This release does not require full qualification or a personal play check. | Decided | 2026-12-28 | michael glaviano, hotfix request in chat |
 | <a id="D-1792"></a>D-1792 | For 1.46.1 only, MODERN may keep approximately the same free flash as 1.46.0 ([D-1788](#D-1788)) instead of the usual 2,048 bytes ([D-1140](engine.md#D-1140)). | Decided | 2026-12-28 | michael glaviano, hotfix reserve exception in chat |
+| <a id="D-1793"></a>D-1793 | The owner approves 1.47.0 after trying MODERN on the test rig. For this release only, that check replaces a separate check on GAUZE ([D-1780](#D-1780)). The limit of 254 modules stays in this release. | Decided | 2026-12-30 | michael glaviano, “ship 1.47 now” after building the four-instrument patch on the rig, issue #2164 |
 
 ## Not yet settled
 
