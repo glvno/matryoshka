@@ -92,7 +92,7 @@ python3 tools/ci_checks.py local --area web
 ```
 
 Record the revision, commands and results. For the owner's pull requests, see [D-100](ledger/releases.md#D-100)
-and the 1.45 rule in [D-1784](ledger/releases.md#D-1784). A development build cannot qualify a release.
+and the exceptions in [D-1784](ledger/releases.md#D-1784). A development build cannot qualify a release.
 Run release checks locally on the frozen commit and the exact packages built by `release.yml`.
 
 ## Choosing checks
