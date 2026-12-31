@@ -22,7 +22,7 @@ import type { BufferAllocation } from './signal-buffers';
 import { PatchRefused, sameBinary, storeFullText, type DeviceLink } from './device';
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
-import { compactPorts, DEVICE, deviceBudget, layout, PATCH_HALF, VERSION, withPatchCapacity, type BudgetStore } from './patchbin';
+import { compactPorts, DEVICE, deviceBudget, elasticMemory, layout, PATCH_HALF, VERSION, withPatchCapacity, type BudgetStore } from './patchbin';
 import { orderWrites, roomFor, slotCost } from './store-slot';
 import { EXAMPLE_PRESETS, FM1_PRESETS, PRESETS } from './presets';
 import { BANK_SLOTS, holdsPatch, NAME_BYTES, SLOTS_MAX, slotLabel, usedSlots, type SlotInfo } from './protocol';
@@ -56,7 +56,7 @@ const STORE_OVER = 'matryoshka.bank-over';
  *  while to work out, and the Library rows ask again on every change) */
 const fitsKnown = new Map<string, boolean>();
 const fits = (p: Patch, allocation: BufferAllocation = 0, store: BudgetStore = 'assume'): boolean => {
-  const key = `${DEVICE.bytes}:${DEVICE.instances}:${DEVICE.arps}:${DEVICE.poly}:${compactPorts}:${allocation}${store}${JSON.stringify(p)}`;
+  const key = `${DEVICE.bytes}:${DEVICE.instances}:${DEVICE.arps}:${DEVICE.poly}:${compactPorts}:${elasticMemory}:${allocation}${store}${JSON.stringify(p)}`;
   let ok = fitsKnown.get(key);
   if (ok === undefined) {
     ok = deviceBudget(p, allocation, store).fits;

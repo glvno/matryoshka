@@ -9,3 +9,6 @@ static void mt_turn(int delta);
 static void mt_commit(void);
 static void mt_cancel(void);
 static void mt_delete(int key);
+#ifndef MT_EDITOR_ONLY
+static int line_notice(int m);
+#endif

@@ -5,11 +5,12 @@
 // assemblies. The editor as the owner used it, on Monolith D.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { allModules, assembliesOf, drawerOf, effectsOf, parentOf } from './assembly';
+import { allModules, assembliesOf, drawerOf, effectsOf, makeAssembly, parentOf } from './assembly';
 import { keptTarget, toggleChoices } from './button-editor';
 import { setKind, setTarget, toggleTargets } from './buttons';
 import { Editor, type EditorEvents } from './editor';
 import { closeFloat } from './popover';
+import { lengthMs, lengthReserved } from './elastic';
 import { addModule, connect, emptyPatch, type Patch } from './patch';
 import { DEFS } from './modules';
 import { PRESETS } from './presets';
@@ -37,6 +38,47 @@ const escape = (): void => { document.activeElement!.dispatchEvent(new KeyboardE
 const monolith = (): Patch => PRESETS['Monolith D']();
 
 afterEach(() => closeFloat());
+
+it('reserving Delay memory and returning it to Auto are undoable without changing the time', () => {
+  const p = emptyPatch('Long echo');
+  const d = addModule(p, DEFS.delay, 0, 0);
+  Object.assign(d.params, { length: 800, time: 375 });
+  const editor = open(p);
+  const delay = () => editor.patch.modules.find(m => m.id === d.id)!.params;
+  const toggle = (label: string) => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>('.parameter-routing button')].find(b => b.textContent === label);
+    b!.click();
+    expect(lengthMs(delay().length)).toBe(800);
+    expect(delay().time).toBe(375);
+  };
+  toggle('Reserve 800 ms');
+  expect(lengthReserved(delay().length)).toBe(true);
+  toggle('Share unused memory (Auto)');
+  expect(lengthReserved(delay().length)).toBe(false);
+  editor.undo();
+  expect(lengthReserved(delay().length)).toBe(true);
+  editor.undo();
+  expect(lengthReserved(delay().length)).toBe(false);
+});
+
+it('sets both lengths through a stereo card with only TIME exposed and undoes both together', () => {
+  const p = emptyPatch('Stereo');
+  const ids = [0, 1].map(() => addModule(p, DEFS.delay, 0, 0).id);
+  const card = makeAssembly(p, ids, 'Echo');
+  card.params = [{ module: ids[0], param: 'time', label: 'Time', also: [{ module: ids[1], param: 'time' }] }];
+  const editor = open(p);
+  const before = editor.patch.modules.map(m => m.params.length);
+  const input = document.querySelector<HTMLInputElement>('.parameter-routing input[type=number]')!;
+  input.value = '400';
+  input.dispatchEvent(new Event('input'));
+  [...document.querySelectorAll<HTMLButtonElement>('.parameter-routing button')].find(b => b.textContent === 'Reserve 400 ms')!.click();
+  for (const d of editor.patch.modules.filter(m => ids.includes(m.id))) {
+    expect(lengthReserved(d.params.length)).toBe(true);
+    expect(lengthMs(d.params.length)).toBe(400);
+  }
+  editor.undo();
+  expect(editor.patch.modules.map(m => m.params.length)).toEqual(before);
+});
 
 describe('the patch buttons’ editors (one at a time, and every way out)', () => {
   it('SEL, EDIT, ARP one after another: only the last stays open, alone', () => {

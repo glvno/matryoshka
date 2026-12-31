@@ -35,6 +35,7 @@ typedef struct {
     uint16_t since;                /* halves since the last late one (OVL_LATE_SPAN: none that counts) */
     uint16_t grace;                /* halves left whose lateness does not count */
     uint16_t cool;                 /* consecutive halves with headroom for a returning part */
+    uint16_t probes;               /* silent renders since the last emergency release */
 } ovl_guard_t;
 
 static inline void ovl_guard_reset(ovl_guard_t *g)
@@ -43,17 +44,23 @@ static inline void ovl_guard_reset(ovl_guard_t *g)
     g->since = OVL_LATE_SPAN;
     g->grace = OVL_GRACE;
     g->cool = 0;
+    g->probes = 0;
 }
 
 /* the mean ISR time in ticks */
 static inline uint32_t ovl_guard_mean(const ovl_guard_t *g) { return g->avg >> OVL_AVG_SHIFT; }
+
+static inline void ovl_average(ovl_guard_t *g, uint32_t ticks)
+{
+    g->avg = g->avg - ovl_guard_mean(g) + ticks;
+}
 
 /* one half: `ticks` its ISR time, `half` a half's length in ticks, `late` 1 when it was late. 1: drop a part now. */
 static inline int ovl_guard_step(ovl_guard_t *g, uint32_t ticks, uint32_t half, int late)
 {
     uint32_t lim = half / 100u * OVL_AVG_PCT;
     int again = 0;
-    g->avg = g->avg - (g->avg >> OVL_AVG_SHIFT) + ticks;
+    ovl_average(g, ticks);
     if (g->grace) {
         if (g->grace > OVL_GRACE - OVL_WARMUP)
             late = 0;

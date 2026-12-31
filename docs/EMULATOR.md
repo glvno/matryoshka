@@ -549,9 +549,10 @@ its feel, and every step across a power cycle ([D-139](ledger/releases.md#D-139)
   - `checkLiveDrone` (steps 3.5 to 3.7): step record's bar and hint on `T111 LIVE DRONE`, and FX + LFO there is a rest.
     A key held for 3 s in a live take becomes a drone that holds round the loop. The editor's roll draws it across the
     whole track. PLAY releases it, and leaving the page says PATTERN STAYS ARMED.
-  - `checkDelays` (steps 4.1 to 4.5, [D-375](ledger/engine.md#D-375), [D-376](ledger/engine.md#D-376)): on
+  - `checkDelays` (steps 4.1 to 4.5, [D-375](ledger/engine.md#D-375), [D-2084](ledger/device-ui.md#D-2084)): on
     `T111 TWO DELAYS`, one note gives an echo on the right at 300 ms and one on the left at 1200 ms. On the FM-1, LENGTH
-    says SET IN THE EDITOR and TIME stops at the length. The editor's budget shows one effect memory line with LONG its
+    says HOLD EDIT AND TURN IT in MODERN or SET IN THE EDITOR in LEGACY. TIME stops at the length.
+    The editor's budget shows one effect memory line with LONG its
     largest share and a line for SHORT, and a click on a line selects its card. A press reaches the slider anywhere on
     each of SHORT's slider rows and on the sidebar's Cable slack and Zoom: at its name (drawn over the thumb), its centre
     and its thumb. Dragging SHORT's length to its top stops past 1900 ms, at what the memory leaves, with the note that

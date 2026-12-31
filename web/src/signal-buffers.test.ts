@@ -5,6 +5,7 @@ import { bufferAllocation } from './signal-buffers';
 import { DEFS } from './modules';
 import { addModule, connect } from './patch';
 import { recoveredLines, tightDelays } from './test-buffer-budget';
+import { reserveLength } from './elastic';
 import { BUF_BYTES, deviceBudget, encodePatch, lineBudget, withPatchCapacity } from './patchbin';
 import { CMD, parseInfo } from './protocol';
 
@@ -28,14 +29,25 @@ describe('signal-buffer allocation rule', () => {
     }, true, true);
     expect(read()).toEqual(fixed);
   });
-  it('keeps a two-core plan for long delays, then falls back without losing the delays', () => {
+  it('borrows unused delay space to keep both cores, but honors a manual reservation', () => {
     const normal = deviceBudget(tightDelays(500), 1);
     const tight = deviceBudget(tightDelays(850), 1);
-    const split = deviceBudget(tightDelays(950), 1);
+    const p = tightDelays(950);
+    const auto = deviceBudget(p, 1);
+    for (const m of p.modules) if (m.type === 'delay') m.params.length = reserveLength(950);
+    const reserved = deviceBudget(p, 1);
     expect(normal.playbackLines.buffersBytes).toBeGreaterThan(tight.lines.arenaLeft + tight.lines.buffersBytes);
     expect(tight.playbackLines.buffersBytes).toBeLessThan(normal.playbackLines.buffersBytes);
     expect(tight.playbackLines.buffersBytes).toBeGreaterThan(tight.lines.buffersBytes);
     expect(tight.playbackLines.fits).toBe(true);
+    expect(auto.playbackLines.reclaimed).toBe(1);
+    expect(auto.playbackLines.buffersBytes).toBeGreaterThan(auto.lines.buffersBytes);
+    expect(reserved.lines.reclaimed).toBe(0);
+    expect(reserved.playbackLines.modules.find(m => m.type === 'reverb')?.parked).toBe(true);
+    for (const m of reserved.playbackLines.modules.filter(m => m.type === 'delay'))
+      expect(m).toMatchObject({ parked: false, effectiveMs: 950 });
+    for (const m of p.modules) if (m.type === 'reverb') m.bypass = false;
+    const split = deviceBudget(p, 1);
     expect(split.lines.fits).toBe(true);
     expect(split.playbackLines).toBe(split.lines);
   });
@@ -46,7 +58,11 @@ describe('signal-buffer allocation rule', () => {
     connect(p, DEFS, { module: wave.id, port: 'out' }, { module: output.id, port: 'l' });
     const budget = deviceBudget(p, 1);
     expect(budget.playbackLines.wtTablesBytes).toBeGreaterThan(0);
-    expect(budget.playbackLines).toBe(budget.lines);
+    expect(budget.playbackLines.reclaimed).toBe(1);
+    for (const m of p.modules) if (m.type === 'delay') m.params.length = reserveLength(850);
+    const reserved = deviceBudget(p, 1);
+    expect(reserved.playbackLines.wtTablesBytes).toBeGreaterThan(0);
+    expect(reserved.playbackLines).toBe(reserved.lines);
   });
   it('defaults missing and unknown INFO rules to conservative admission', () => {
     for (const rule of [undefined, 0, 2, 255]) {

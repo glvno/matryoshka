@@ -293,7 +293,13 @@ static void learn_bind(uint32_t src)
     char text[40], *p;
     uint8_t also[9];
     uint32_t i, na = 0, first = 9u;
+    const ppage_t *pg;
     ml.on = 0;
+    pg = row_find(ml.mod, ml.par, &i);
+    if (eng_delay_pins(ml.mod, ml.par, pg ? row_more(pg, i) : 0)) {
+        ui_msg(MSG_DELAY_MAX, 2000);
+        return;
+    }
     if (!m1_patch_map(src, ml.mod, ml.par, 0u, 255u, 1)) {
         ui_msg(MSG_LEARN_FULL, 2000);
         return;

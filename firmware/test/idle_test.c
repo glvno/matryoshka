@@ -55,6 +55,12 @@ static int elastic(const uint8_t *patch, uint32_t len)
         }
         if (eng_shed() || a->available != 1 || b->available != 1)
             return 1;
+        /* The last voices still play when overload mutes the output. Their releases
+         * must not keep the silent retry over budget or cost the next note a voice. */
+        overload_release();
+        eng_render(l, r, ENG_BLOCK);
+        if (cap_count() || a->available != 1 || b->available != 1)
+            return 1;
         for (unsigned u = 1; u <= 2; u++) {
             unison_switch(b, u);
             group_on(b, 120, ENG_ONE);

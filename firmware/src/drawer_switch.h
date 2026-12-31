@@ -152,7 +152,9 @@ static __attribute__((noinline)) void drw_poll(void)
 #ifdef MT_CONTROLS
     int solo_row = seq_solo_capture();
 #endif
-    rc = m1_engine_load(bank_buf, len) || E.ntrk != s->n;
+    rc = m1_engine_load(bank_buf, len);
+    if (!rc && E.ntrk != s->n) rc = -1;
+    if (!rc && eng_wt_short()) rc = -4;
     if (rc) {
         if (m1_engine_load(m1_cur, m1_cur_len) || E.ntrk != s->n) {
             pal_fade_st = PAL_FADE_IDLE;              /* no old patch to fade back in */
@@ -175,7 +177,7 @@ static __attribute__((noinline)) void drw_poll(void)
     else
         eng_resume();
     if (rc) {
-        ui_msg(MSG_DRAWER_KEPT, 1500);
+        ui_msg(rc == -4 ? "AUDIO MEMORY FULL" : MSG_DRAWER_KEPT, 1500);
         return;
     }
     m1_edited = 1;

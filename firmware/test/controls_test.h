@@ -209,6 +209,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
             && (b->dev != ct_pre_dev || b->devpage != ct_pre_pg);
     case CE_LIST_PAGE: return a->list_step != b->list_step || a->dev != b->dev || a->devpage != b->devpage;
     case CE_PRESET: case CE_PARAM: case CE_FINE: return a->params != b->params;
+    case CE_LINE_MAX: return a->params != b->params && a->page == b->page && a->dev == b->dev;   /* (a Delay's LENGTH, the
+                                                         * patch loaded again) */
     case CE_SWING_NOTE: return a->swing8 != b->swing8 && a->params == b->params && a->page == b->page;   /* (#1930: no row
                                                          * moved, SEL's release opened no SONG page) */
     case CE_STEP: return a->notes_n != b->notes_n;
@@ -804,12 +806,13 @@ static int ct_enter(uint32_t s, uint32_t v)
             tap(BTN_GLO);
             return page == PAGE_MENU && seq_rec;
         }
-        if (v > 4 || ct_load("<7PH"))
+        if (v > 5u + (uint32_t)ctl_modern || (v > 4 ? ct_load_factory("SILVER BOX") : ct_load("<7PH")))
             return 0;
         ct_focus_assembly();
         tap(BTN_GLO);
-        menu_pg = (uint8_t)(v == 1 ? MP_RECORD : v == 2 ? MP_UPDATE : v == 3 ? MP_INFO : v == 4 ? MP_GUIDE : MP_NOTES);   /* (v 0: MIDI >
-                                                         * NOTES, whose K1..K4 the suites after this leave as they were before) */
+        menu_pg = (uint8_t)(v == 1 ? MP_RECORD : v == 2 ? MP_UPDATE : v == 3 ? MP_INFO : v == 4 ? MP_GUIDE : v > 4 ? MP_MEMORY : MP_NOTES);   /* (v 0:
+                                                         * MIDI > NOTES, whose K1..K4 the suites after this leave as they were before) */
+        mem_at = 0;                                     /* Silver Box: the largest row is its drawer Delay */
         ui_dirty = 2;
         later(300);
         if (v == 2)
@@ -1108,6 +1111,15 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
  * (D-1577), so the step gets one */
 static void ct_prep(const ctl_row_t *r)
 {
+    if (r->effect == CE_LINE_MAX) {                     /* a Delay's TIME on K1 */
+        uint8_t m[LE_MAX];
+        for (uint32_t d = 0; d < pg_ndev; d++)
+            for (uint32_t g = 0; g < pg_dev[d].npg; g++)
+                if (line_row(&pg_page[pg_dev[d].pg0 + g], 0, m) && eng_type(m[0]) == T_DELAY) {
+                    pages_focus(d, g);
+                    return;
+                }
+    }
     if (ctl_modern && page == PAGE_SEQ && r->hold == BTN_HOME) {
         /* Start from the remembered instrument, so opening HOME alone cannot pass a SELECT or ALGO check.
          * For K1 choose a page with an editable parameter (not e.g. a poly setting during a take). */

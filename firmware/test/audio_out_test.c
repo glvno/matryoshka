@@ -34,7 +34,7 @@ static void isr_alnk0(void) {}
 static int can_shed = 1, playing, held;
 static int eng_shed(void) { return can_shed; }
 static void eng_transport(int on) { playing = on; }
-static void eng_all_notes_off(void) { held = 0; }
+static void overload_release(void) { held = 0; }
 static void eng_restore_part(void) {}
 static int32_t sig_l[128], sig_r[128];
 static void eng_render(int32_t *l, int32_t *r, uint32_t n) { memcpy(l, sig_l, n * 4u); memcpy(r, sig_r, n * 4u); }
@@ -512,6 +512,8 @@ int main(void)
         for (int k = 0; k < 100; k++)
             overload_watch(OVL_HALF_TICKS * 95u / 100u, 0);
         CHECK(eng_overload == 1 && !ovl_g.cool, "a patch still near overload stays muted");
+        CHECK(!eng_run && silent(usb) && silent(abuf), "persistent misses stop rendering for a fresh tail clear");
+        overload_retry();
         click_on = usb_fixed = 0;
         eng_halves = 1;
         for (int k = 0; k < 128; k++)
@@ -519,6 +521,12 @@ int main(void)
         CHECK(!eng_overload && eng_run && silent(usb) && silent(abuf), "64 clean probes rearm without playing the probe");
         fm1_alnk0_irq();
         CHECK(usb[0] >= 0 && usb[0] < usb[254] / 64 && abuf[0] == usb[0] && abuf[254] == usb[254], "first recovered half fades in on both outputs");
+        shed_req = 1;
+        fm1_alnk0_irq();
+        overload_retry();
+        for (int k = 1; k <= 64; k++)
+            overload_watch(OVL_HALF_TICKS / 100u * (k % 32 ? 82u : 94u), 0);
+        CHECK(!eng_overload && eng_run, "an on-time idle check every 32nd block does not strand a cool patch");
         eng_run = 0;
         eng_overload = 2;
         eng_resume();

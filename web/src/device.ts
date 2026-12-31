@@ -11,7 +11,7 @@ import { FNV0, fnv, PAYLOAD_MAX, PAYLOAD_MOTION, storePlan, withLinks } from './
 import { deviceView, type DeviceGroup } from './poly';
 import type { HostMsg } from './worklet';
 import { isEmulatorPort } from './input';
-import { hasMultitrack, hasVoicePool, paramNowValue, TRACK_LEVEL_PARAM, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS } from './protocol';
+import { hasElasticMemory, hasMultitrack, hasVoicePool, paramNowValue, TRACK_LEVEL_PARAM, UPDATE_FOR_MULTITRACK, UPDATE_FOR_NOTE_POOLS } from './protocol';
 import { copyError, missingSlotFeature, needsNotePools, voiceError } from './bin-links';
 import { bluetoothOnly, isBluetoothPort } from './flasher/fm1ota.js';
 
@@ -446,10 +446,10 @@ export class DeviceLink {
   private selected = false;
   private get packed(): boolean { return !this.info || (this.info.patchFormats?.max ?? 0) >= PACKED; }
   withCapacity<T>(read: () => T): T {
-    return withPatchCapacity(widePatches(this.info), read, this.packed, hasCompactPorts(this.info), hasNotePools(this.info), !this.info || hasVoicePool(this.info), moduleCapacity(this.info));
+    return withPatchCapacity(widePatches(this.info), read, this.packed, hasCompactPorts(this.info), hasNotePools(this.info), !this.info || hasVoicePool(this.info), moduleCapacity(this.info), hasElasticMemory(this.info));
   }
   private applyCapacity(): void {
-    setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info), hasVoicePool(this.info), moduleCapacity(this.info));
+    setPatchCapacity(widePatches(this.info), this.packed, hasCompactPorts(this.info), hasNotePools(this.info), hasVoicePool(this.info), moduleCapacity(this.info), hasElasticMemory(this.info));
   }
   /** asks the user which FM-1 to link when several answered and none is remembered (main.ts's chooser): the index chosen,
    *  or null for none. Without it Connect links none of them. `first`: the one to offer first */
@@ -875,11 +875,11 @@ export class DeviceLink {
     const error = voiceError(this.info, projected.groups.length, i => projected.groups[i].cfg.parts);
     if (error) throw new PatchRefused(error);
     if (!hasNotePools(this.info) && needsNotePools(projected.p.modules, m => m.type)) throw new PatchRefused(UPDATE_FOR_NOTE_POOLS);
-    if (projected.p.modules.length > MAX_MODULES) {
-      // Layout sizes the slot, but only the full budget checks high metadata references.
-      const { over } = this.withCapacity(() => deviceBudget(patch, this.bufferAllocation, this.budgetStore));
-      if (over.length) throw new PatchRefused(`Over the FM-1 budget: ${over.map(overText).join(', ')}`);
-    }
+    // Check audio memory before writing any linked patterns. An identical
+    // patch may fit the editor but not a device without elastic allocation.
+    const { over } = this.withCapacity(() => deviceBudget(patch, this.bufferAllocation, this.budgetStore));
+    const blocked = projected.p.modules.length > MAX_MODULES ? over : over.filter(i => i.key === 'memory');
+    if (blocked.length) throw new PatchRefused(`Over the FM-1 budget: ${blocked.map(overText).join(', ')}`);
     const plan = storePlan(patch, await this.readPatterns(), name, projected.one);
     const links = { ...plan.links };
     const inline: number[] = [];

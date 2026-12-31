@@ -67,7 +67,7 @@ export const MODERN: Layout = {
     { on: 'press SAVE', fire: 'fresh' },
     { on: 'release SAVE', fire: 'save', uses: 'unless', rows: ['save', 'menu-save'] },
     { on: `press ${PALETTE_BUTTON}`, fire: 'fresh' },
-    { on: 'pass', fire: 'patch_buttons', inside: ['glo', 'fx-open', 'menu-back'] },
+    { on: 'pass', fire: 'patch_buttons', inside: ['glo', 'fx-open', 'menu-back', 'menu-memory'] },
     { on: 'pass', fire: 'glo_hold', inside: ['menu-run', 'clear-all'] },
     { on: 'press HOME', fire: 'fresh' },
     { on: 'release HOME', pages: ['seq', 'song'], if: 'hand', fire: 'hand_drop', uses: 'unless' },
@@ -118,7 +118,7 @@ export const MODERN: Layout = {
     { on: 'turn K1-K4', pages: ['env'], fire: 'page_rows', uses: 'eat', rows: ['track-defaults', 'clear-all'] },
     { on: 'pass', pages: ['menu', 'seq', 'song', 'env', 'other'], if: '!menu_page', fire: 'none', uses: 'stop' },
     { on: 'pass', pages: ['device'], fire: 'device_focus', inside: ['devices', 'device-pages'] },
-    { on: 'pass', fire: 'page_rows', inside: ['adjust', 'rec-lock', 'fine', 'menu-set'] },
+    { on: 'pass', fire: 'page_rows', inside: ['adjust', 'rec-lock', 'fine', 'delay-max', 'menu-set'] },
   ],
   keys: [
     { on: 'up any', fire: 'key_up' },

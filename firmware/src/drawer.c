@@ -1584,6 +1584,9 @@ static void drw_commit(void)
     drw_dev = 0;
     pg_built_at = 0xFFFFFFFFu;                          /* (the pages read again, the focus kept) */
     pages_ensure();
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    line_notice(d == UINT32_MAX && drw_key ? (int)drw_key - 1 : eng_delay_trimmed());
+#endif
     if (d >= pg_ndev)
         return;
 #if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
@@ -1601,7 +1604,7 @@ static void drw_commit(void)
 /* a live preset's DRAWER section names this structure (the store keeps its definition: drw_fx_gc) */
 static int drw_fx_used(uint32_t structure)
 {
-    static uint8_t slots[PS_SLOTS] UI_POOL;
+    uint8_t slots[PS_SLOTS];
     uint32_t j, ns, w, st, nv;
     const int32_t *sec;
     char nm[PS_NAME + 1u];

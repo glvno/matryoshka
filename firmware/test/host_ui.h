@@ -35,7 +35,7 @@ static uint64_t bank_mask = 0x3FFFu;     /* slotstore.c: the occupied slots (the
 #define M1_PATCH_MAX 7680u                 /* (proto.c's) */
 static uint8_t pv_bin[M1_PATCH_MAX];       /* the previewed patch (proto.c's m1_cur) */
 static uint32_t pv_len;
-#define FELUCCA_VERSION "v1.47.0-DEV"
+#define FELUCCA_VERSION "v1.49.0-DEV"
 #define FM1_TICKS_PER_US 24u
 
 /* lcd.c's two line buffers (#377) and their rule: on the device the DMA reads the one just sent until the next transfer
@@ -304,15 +304,20 @@ static void drw_switch(uint32_t len)
     eng_mset_t arms = eng_arm_mask_get(), mapped = mset_none();
     for (unsigned i = 0; i < (unsigned)eng_nmodules(); i++)
         if (drw_mm[i] != DRW_GONE && mset_has(arms, i)) mset_put(&mapped, drw_mm[i]);
-    if (eng_load(host_drw_buf, len)) {
+    unsigned tracks = E.ntrk;
+    int rc = eng_load(host_drw_buf, len);
+    if (!rc && E.ntrk != tracks) rc = -1;
+    if (!rc && eng_wt_short()) rc = -4;
+    if (rc) {
         eng_load(pv_bin, pv_len);
         eng_arm_mask(arms);
-        ui_msg(MSG_DRAWER_KEPT, 1500);
+        ui_msg(rc == -4 ? "AUDIO MEMORY FULL" : MSG_DRAWER_KEPT, 1500);
         return;
     }
     memcpy(pv_bin, host_drw_buf, len);
     pv_len = len;
     host_drw_switches++;
+    m1_edited = 1;
     eng_arm_mask(mapped);
     drw_commit();
 }
@@ -567,7 +572,7 @@ static uint32_t host_patch_bytes(void)
 {
     uint32_t bytes = ENG_ARENA - arena_free();
     for (uint32_t m = 0; m < E.nmod; m++)
-        bytes += line_bytes(E.node[m].type, E.node[m].par) * E.node[m].ninst;
+        bytes += eng_line_bytes(m);
     return bytes;
 }
 static int host_poly_set(uint32_t mod, uint32_t field, int32_t v)

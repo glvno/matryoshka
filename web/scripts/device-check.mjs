@@ -586,7 +586,7 @@ export function checkScenarios(h) {
       await emu.waitOwnPage(3000);
     },
 
-    // ---- 4. effect memory and the Delay's length (D-375, D-376), steps 4.1..4.5
+    // ---- 4. effect memory and the Delay's length (D-375, D-2084), steps 4.1..4.5
     async checkDelays() {
       const p = FIXTURES.twoDelays();
       await page().evaluate((j) => window.__m1test.save(j), JSON.stringify(p));
@@ -614,9 +614,10 @@ export function checkScenarios(h) {
       const modern = (await T()).layout.fm1 === 'modern';
       for (const clicks of [3, -3]) {
         await emu.turn(ENC.k4, clicks);
-        const set = await waitMessage(modern, 'SET IN THE EDITOR', 1500);
+        const hint = modern ? 'HOLD EDIT AND TURN IT' : 'SET IN THE EDITOR';
+        const set = await waitMessage(modern, hint, 1500);
         const length = (await paramsOf('LONG')).length;
-        await check(`4.2 delays: LONG 2/2, K4 (LENGTH) ${clicks > 0 ? 'right' : 'left'}: SET IN THE EDITOR, the length stays 1200`,
+        await check(`4.2 delays: LONG 2/2, K4 (LENGTH) ${clicks > 0 ? 'right' : 'left'}: ${hint}, the length stays 1200`,
           found && pg && set && length === 1200, `LONG ${found}, its page 2 (LENGTH) ${pg}, the bar's message ${set}, length ${length}; ${(await emu.texts()).slice(0, 6).join(' | ')}`);
         await emu.elapse(1300); // Let the message expire before the next turn.
       }

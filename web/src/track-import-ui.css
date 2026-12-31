@@ -1,0 +1,4 @@
+/* Import patch as track (track-import-ui.ts): the sync-ask dialog with lists */
+.track-import .sync-ask-body { overflow-y: auto; }
+.track-import h3 { margin: 4px 0 0; font-size: 14px; }
+.track-import ul { margin: 0; padding-left: 18px; font-size: 14px; overflow-wrap: anywhere; }

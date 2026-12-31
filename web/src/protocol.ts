@@ -709,6 +709,10 @@ export const FEATURE27_MULTITRACK = 32;
 export const hasMultitrack = (info: Info | null): boolean =>
   !!info && !!(info.features27 & FEATURE27_MULTITRACK) && widePatches(info);
 export const UPDATE_FOR_MULTITRACK = 'Update the FM-1 firmware to play this patch with its track levels, track keys and random sequences intact.';
+/** INFO bit 55: the loader can borrow unused effect memory. */
+export const FEATURE27_ELASTIC = 128;
+export const hasElasticMemory = (info: Info | null): boolean =>
+  !info || (!!(info.features27 & FEATURE27_ELASTIC) && widePatches(info));
 /** INFO bit 54: the voice pool and group records allocated from the arena. Older firmware has four fixed groups. */
 export const FEATURE27_VOICE_POOL = 64;
 export const hasVoicePool = (info: Info | null): boolean =>
@@ -1279,7 +1283,7 @@ const GUIDE_BYTES_OLD = 14;
  *  EQ 3, INFO 4, GUIDE 5; bit 7 its second page, bit 6 with it the third, bit 5 with both the fourth): the menu page
  *  (firmware/src/ui.c MP_*) holding that page's first row. A newer FM-1 still sends the tab there for an older editor
  *  (help_ui.c MENU_TAB_OLD) and its page in byte 15, numbered append-only on the wire (help_ui.c MENU_PG_WIRE, D-481):
- *  0 TIME › TEMPO .. 14 SYSTEM › GUIDE as 1.42 numbered them, 15 LINK › BT SYNC from 1.43 */
+ *  0 TIME › TEMPO .. 14 SYSTEM › GUIDE as 1.42 numbered them, 15 LINK › BT SYNC from 1.43, 16 SOUND › MEMORY from 1.49 */
 const MENU_PAGE_OF_TAB: Readonly<Record<number, number>> = {
   0x00: 4, 0x80: 2, 0xc0: 5, 0xe0: 6,   // MIDI 1/4 NOTES, 2/4 SYNC IN, 3/4 LEARN, 4/4 PADS
   0x01: 0, 0x81: 11,                    // PANEL 1/2 TEMPO, 2/2 PANEL

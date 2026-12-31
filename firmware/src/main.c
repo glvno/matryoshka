@@ -439,6 +439,8 @@ static uint32_t diag_words(uint8_t *out, const uint32_t *v, uint32_t n)
 static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     const uint8_t *b = (const uint8_t *)&diag_prev;
+    const uint8_t *counters;
+    uint32_t v[8];
     uint32_t i, off = page * 32u, n = sizeof diag_prev > off ? sizeof diag_prev - off : 0u;
     if (page == 202u)                           /* #1196: the last palette switch (palette.c pal_diag) */
         return pal_diag(out);
@@ -458,7 +460,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
 #endif
 #if FELUCCA_UAC
     if (page == 125u || page == 126u) {
-        uint32_t v[8];
         if (page == 125u) {
             v[0] = (uint32_t)usb_uac_on | (uint32_t)(uac.alt != 0) << 1 | (uint32_t)uac.flowing << 2 |
                    (uint32_t)uac.go << 3 | (uint32_t)(usb.config != 0) << 4;
@@ -470,27 +471,20 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             v[6] = uac.fill_min;
             v[7] = usb.frame;
         } else {
-            v[0] = uac.underruns;
-            v[1] = uac.overruns;
-            v[2] = uac.missed;
-            v[3] = uac.stalls;
-            v[4] = uac.clamp_up;
-            v[5] = uac.clamp_down;
-            v[6] = uac.fill_lo;
-            v[7] = uac.fill_hi;
+            _Static_assert(__builtin_offsetof(__typeof__(uac), fill_hi) - __builtin_offsetof(__typeof__(uac), underruns)
+                           == 7u * sizeof(uint32_t), "DIAG 126: underruns through fill_hi");
+            counters = (const uint8_t *)&uac + __builtin_offsetof(__typeof__(uac), underruns);
+            goto snapshot;
         }
         return diag_words(out, v, 8);
     }
 #endif
 #if USB_LOG
     if (page >= 40u && page < 40u + USB_LOG_N / 2u) {    /* #535: the USB setup log's ring, two 16-byte entries a page */
-        const uint8_t *e = (const uint8_t *)&ul_ring[2u * (page - 40u)];
-        for (i = 0; i < 32u; i++)
-            out[i] = e[i];
+        memcpy(out, &ul_ring[2u * (page - 40u)], 32u);
         return 32u;
     }
     if (page >= 104u && page <= 107u) {         /* #535: the USB setup log's state (106 arms a one-shot capture, 107 wraps) */
-        uint32_t v[8];
         if (page == 106u || page == 107u) {
             fm1_irq_off();
             if (page == 106u)
@@ -500,14 +494,10 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
             fm1_irq_on();
         }
         if (page == 105u) {
-            v[0] = ul.unknown;
-            v[1] = ul.stalls;
-            v[2] = ul.stall_sent;
-            v[3] = ul.stall_setup;
-            v[4] = ul.setup_end;
-            v[5] = ul.status;
-            v[6] = ul.out_data;
-            v[7] = ul.sie_timeouts;
+            _Static_assert(__builtin_offsetof(__typeof__(ul), sie_timeouts) - __builtin_offsetof(__typeof__(ul), unknown)
+                           == 7u * sizeof(uint32_t), "DIAG 105: unknown through sie_timeouts");
+            counters = (const uint8_t *)&ul + __builtin_offsetof(__typeof__(ul), unknown);
+            goto snapshot;
         } else {
             v[0] = ul.n;
             v[1] = ul.base;
@@ -527,7 +517,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
                                                  * the bytes waiting for their time, the MIDI
                                                  * packets waiting in the USB ring, CLOCK OUT, TRANSPORT OUT (#596), MIDI
                                                  * clock in drives */
-        uint32_t v[8];
         v[0] = co_sent;
         v[1] = co_dropped;
         v[2] = co_w - co_r;
@@ -539,7 +528,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         return diag_words(out, v, 8);
     }
     if (page == 117u || page == 118u) {         /* #486: the editor link's counters (usb.c lk), since boot */
-        uint32_t v[8];
         if (page == 118u) {                     /* in */
             v[0] = usb.rx_pkts;
             v[1] = lk.rx_events;
@@ -571,7 +559,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
                                                  * (hal/fm1_cpu1.h; meaningful while page 114 says barred, until power-off):
                                                  * its why | 1 << 8 for the self-test's job (else a render lane's), the
                                                  * job's function and argument, fm1_ms and eng_halves when it was set */
-        uint32_t v[8];
         v[0] = c1_bad_xor;
         v[1] = c1_bad_seed;
         v[2] = c1_bad_out;
@@ -584,7 +571,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     }
     if (page >= 110u && page <= 114u) {         /* #271: the second core (113 first arms one wrong check word: the fallback;
                                                  * 110 / 111 turn the render's split off / on, 112 reads) */
-        uint32_t v[8];
         if (page == 113u)
             c1_inject = 1;
         if (page == 110u || page == 111u)
@@ -603,7 +589,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         return diag_words(out, v, 8);
     }
     if (page == 124u) {                         /* #273: .lowram and the stacks */
-        uint32_t v[8];
         v[0] = lowram_state;
         v[1] = (uint32_t)((uintptr_t)_lr_end - (uintptr_t)_lr_start);
         v[2] = (uint32_t)((uintptr_t)_lr_limit - (uintptr_t)_lr_end);
@@ -617,7 +602,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     if (page >= 120u && page <= 123u)                    /* the draw times (ui.c ui_time_diag) */
         return ui_time_diag(page, out);
     if (page == 119u) {                         /* the overload guard's view (audio.c), the run, gap and min since the last read */
-        uint32_t v[8];
         v[0] = eng_halves;
         v[1] = ovl_hot;
         v[2] = ovl_late;
@@ -636,21 +620,13 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
                                                  * steps the interrupts ran in, writes without steps, suspends not taken; us);
                                                  * 129 first writes the settings record (a test: it does not wait for silence
                                                  * as D-921's does) */
-        uint32_t v[8];
         if (page == 129u)
             settings_store();
-        v[0] = st_stat.erases;
-        v[1] = st_stat.progs;
-        v[2] = st_stat.off_max;
-        v[3] = st_stat.erase_max;
-        v[4] = st_stat.prog_max;
-        v[5] = st_stat.steps;
-        v[6] = st_stat.unserved;
-        v[7] = st_stat.sus_fail;
-        return diag_words(out, v, 8);
+        _Static_assert(sizeof st_stat == sizeof v, "DIAG 128/129: erases through sus_fail");
+        counters = (const uint8_t *)&st_stat;
+        goto snapshot;
     }
     if (page == 131u) {                         /* #735: the clock and the rails, read only (hal/fm1_clock.h fm1_clock_probe) */
-        uint32_t v[8];
         fm1_clock_probe(v);
         v[6] = fm1_power_report();
         v[7] = fm1_power_before;
@@ -661,7 +637,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
                                                  * fm1_ms it ended at; the store's longest read window and write step with
                                                  * the interrupts off (us, storage_hw.c st_off) and the fm1_ms each ended
                                                  * at; the fm1_ms the last store write ended; fm1_ms now */
-        uint32_t v[8];
         fm1_irq_off();
         v[0] = t5_gap_max / FM1_TICKS_PER_US;
         v[1] = t5_gap_at;
@@ -681,7 +656,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
 #endif
     if ((page >= 144u && page <= 176u) || (page >= 203u && page <= 209u) || page >= 231u ||
         (page >= 48u && page <= 63u)) {
-        uint32_t v[8], k;
+        uint32_t k;
         if (page == 144u) {
             if (!mt_on) {
                 memset(&mt_lane0, 0, sizeof mt_lane0);
@@ -705,7 +680,7 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         return diag_words(out, v, 8);
     }
     if (page >= 132u && page <= 139u) {         /* #802, #803: the block's time (blk_time.h) */
-        uint32_t v[8], k;
+        uint32_t k;
         const bt_acc_t *w = &bt_last;
         if (page == 132u) {
             uint32_t ms = fm1_ms;
@@ -744,18 +719,17 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
 #if FELUCCA_UAC_RETURN
     if (page == 143u) {                       /* USB return: stream flags, positions, losses, fill servo, level (bits 0..7)
                                                * and the MASTER the last mix applied (bits 8.., Q12, D-930), epoch */
-        uint32_t v[8], key=fm1__lock();
+        uint32_t key=fm1__lock();
         v[0]=(uint32_t)ur_alt | (uint32_t)ur_playing<<8;
         v[1]=ur_w; v[2]=ur_r; v[3]=ur_underruns; v[4]=ur_overruns;
         v[5]=(uint32_t)ur_fill_q8; v[6]=di_level | ur_master<<8; v[7]=ur_epoch;
         fm1__unlock(key);
-        for (i=0;i<sizeof v;i++) out[i]=(uint8_t)(v[i/4]>>(8*(i%4)));
-        return sizeof v;
+        return diag_words(out, v, 8);
     }
     if (page == 102u || page == 103u) {       /* #1702: what the host sent on the USB return since boot (usb_return.h urd,
                                                * never reset): 102 the frames and the packets by size and drop, 103 the
                                                * frames with none, the longest run of them, the feedback taken and skipped */
-        uint32_t v[8], key = fm1__lock(), pk = urd.n_lt44 + urd.n_44 + urd.n_45, bad = urd.big + urd.odd;
+        uint32_t key = fm1__lock(), pk = urd.n_lt44 + urd.n_44 + urd.n_45, bad = urd.big + urd.odd;
         if (page == 102u) {
             v[0] = urd.frames; v[1] = urd.n_lt44; v[2] = urd.n_44; v[3] = urd.n_45;
             v[4] = bad; v[5] = urd.err; v[6] = urd.big; v[7] = urd.odd;
@@ -770,7 +744,6 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     }
 #endif
     if (page == 127u) {
-        uint32_t v[8];
         v[0] = cpu_pct;
         v[1] = diag_us_peak > eng_us_max ? diag_us_peak : eng_us_max;
         v[2] = 2902u;
@@ -783,9 +756,15 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
         return diag_words(out, v, 8);
     }
     n = n > 32u ? 32u : n;
-    for (i = 0; i < n; i++)
-        out[i] = b[off + i];
+    if (n)
+        memcpy(out, b + off, n);
     return n;
+
+snapshot:
+    /* Eight consecutive uint32_t fields in page order. Load each once, not a byte at a time across an interrupt. */
+    for (i = 0; i < 8u; i++)
+        v[i] = fm1_irq_counter(counters, i);
+    return diag_words(out, v, 8);
 }
 /* the editor's TRANSPORT command (PLAY) */
 static void m1_transport(int run)

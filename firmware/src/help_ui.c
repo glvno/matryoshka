@@ -94,7 +94,8 @@ static int hc_roll(void) { return seq_module() >= 0 && seq_map() < 0; }
 static int hc_roll_preview(void) { return hc_roll() && sr_preview; }
 static int hc_roll_silent(void) { return hc_roll() && !sr_preview; }
 static int hc_tracks(void) { return eng_steps_count() > 0; }
-static int hc_menu_guide(void) { return menu_pg == MP_GUIDE; }
+static int hc_menu_guide(void) { return menu_pg == MP_GUIDE || menu_pg == MP_MEMORY; }   /* (the pages K1..K4 move through) */
+static int hc_menu_memory(void) { return menu_pg == MP_MEMORY; }
 static int hc_menu_page(void) { return menu_page() != 0; }
 static int hc_menu_run(void) { return menu_pg == MP_UPDATE || menu_pg == MP_PADS; }   /* (the pages with a row GLO's hold runs:
                                                      * UPDATE MODE, FACTORY RESET; CLEAR ALL) */
@@ -807,12 +808,12 @@ static void seq_side_poll(int alone)
 /* byte 6 for an editor before the areas (#1861): the old tab holding the page's first row (MIDI 0, PANEL 1, SYSTEM 2, EQ 3,
  * INFO 4, GUIDE 5; bit 7 its second page, bit 6 with it the third, bit 5 with both the fourth), so its copy of the panel
  * logic shows the older menu's nearest page */
-static const uint8_t MENU_TAB_OLD[MP_COUNT] = {0x01, 0x81, 0x00, 0x00, 0x00, 0xC0, 0xE0, 0x02, 0x03, 0xC2, 0xC2, 0x81, 0x81,
+static const uint8_t MENU_TAB_OLD[MP_COUNT] = {0x01, 0x81, 0x00, 0x00, 0x00, 0xC0, 0xE0, 0x02, 0x03, 0xC2, 0xC2, 0xC2, 0x81, 0x81,
                                                0x02, 0x04, 0x05};
 /* byte 15: the menu's page as the wire numbers it (D-481): append-only, as module type indices, so an editor and an FM-1
  * of different releases agree on every page both know. 0 TIME › TEMPO .. 14 SYSTEM › GUIDE as 1.42 numbered them, then
- * 15 LINK › BT SYNC (1.43, #1836), whatever ui.c's MP_* order (the menu's own, by area) */
-static const uint8_t MENU_PG_WIRE[MP_COUNT] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 11, 12, 13, 14};
+ * 15 LINK › BT SYNC (1.43, #1836) and 16 SOUND › MEMORY (1.49), whatever ui.c's MP_* order (the menu's own, by area) */
+static const uint8_t MENU_PG_WIRE[MP_COUNT] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 10, 15, 11, 12, 13, 14};
 static void guide_state(uint8_t *p, int conds)
 {
     uint32_t c, hc = 0;

@@ -59,6 +59,12 @@
 #define MSG_STORE_WHERE_M "STORE PRESETS: ON DEVICES"  /* MODERN: SAVE held + a black key off a device page (D-2033) */
 #define MSG_STEP_WHERE_M "SELECT A STEP: HOLD SEL"     /* MODERN: a key held on the roll + K1..K4 or ARP: a note, not a step (D-2036) */
 #define MSG_OLD_ROW "OLD PATCH: SET IN EDITOR"         /* a row its format cannot hold (pages_ui.c row_old, D-1041) */
+#define MSG_SET_IN_EDITOR "SET IN THE EDITOR"          /* a row only a load sets (pages_ui.c row_fixed) */
+#define MSG_DELAY_MAX "DELAY MAX: SET IN EDITOR"       /* a turn or a preset past the time a Delay's line holds */
+#define MSG_DELAY_MAX_M "EDIT + TIME: LONGER MAX"      /* .. MODERN: how to make it longer (line_edit.h) */
+#define MSG_FIT "EDIT + TURN: FIT MEMORY"              /* MODERN: a Stereo utility's DL or DR past its lines */
+#define MSG_HOLD_EDIT "HOLD EDIT AND TURN IT"          /* MODERN: .. a Delay's length, set with EDIT held (line_edit.h) */
+#define MSG_FX_MEMORY "NOT ENOUGH MEMORY FOR FX"       /* an effect whose memory was given back while it was off */
 #define MSG_EFFECT_MISSING "EFFECT MISSING "            /* then its structure (8 hex digits): a drawer preset's effect the
                                                          * FM-1 has no definition of (drawer.c, fw-contract.md (b)) */
 #define MSG_DRAWER_KEPT "FX DRAWER NOT REBUILT"         /* a drawer preset whose drawer the patch cannot take (drawer.c) */

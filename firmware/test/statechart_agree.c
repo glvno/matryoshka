@@ -553,7 +553,7 @@ static const struct { const char *name; uint32_t hs, v; int locks, run, quick; }
     {"steprec-drum", HS_STEP, 1, 0, 0, 0},              /* .. on the 808 Kit's empty drum grid */
     {"steprec-quick", HS_STEP, 1, 0, 0, 1},
     {"steprec-live", HS_DRUM, 0, 0, 0, 0},              /* .. the 808 Kit, begun with the transport running (below) */
-    {"menu", HS_MENU, 0, 0, 0, 0},                      /* <7PH, the menu opened with GLO: TIME > TEMPO (below) */
+    {"menu", HS_MENU, 6, 0, 0, 0},                      /* Silver Box: a Delay to open from MEMORY. Other menu fixtures: <7PH. */
     {"menu-quick", HS_MENU, 0, 0, 0, 1},
     {"menu-run", HS_MENU, 0, 0, 1, 0},
     {"menu-update", HS_MENU, 0, 0, 0, 0},               /* .. on SYSTEM > UPDATE, nothing armed */
@@ -687,6 +687,8 @@ static void setup(const char *fixture)
     pages_ensure();
     uint32_t e = fx_target();
     printf("F fxTarget %d\n", e != UINT32_MAX && pages_dev_of(eng_fx_device(e)) < pg_ndev);
+    uint32_t md, mg;
+    printf("F memRow %d\n", mem_target(&md, &mg));
     printf("F tracks %d\n", eng_steps_count() > 1);
     printf("F steps %d\n", eng_steps_count() > 0);
     printf("F firstTrack %d\n", seq_trk == 0);

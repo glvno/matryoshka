@@ -118,6 +118,21 @@ MIN_SIZE = frozenset((
     "m_osc_ana", "osc_ana", "dly_glide", "m_lfo", "lfo_free", "m_dx7",
 ))
 
+# The MODERN images also need space for the track and memory controls. Preserve
+# the existing call boundaries: -Oz on these kernels and helpers, not on the
+# oscillator's FM loop, analog multiplies or the dual-core handshake.
+MODERN_AUDIO_SIZE = frozenset((
+    "ad_find", "ad_table", "adsr_rates", "ana_init", "apply_cv_new", "arp_block", "arp_note_on", "cap_count",
+    "ch_prepare", "ch_run_sweep", "ch_samples", "ctl_rate", "diode_run", "dx7_block", "dx7_core", "dx7_edge",
+    "dx7_env_advance", "dx7_kernel", "dx7_loop", "dx7_note_compute", "dx7_operator", "dx7_osc_freq", "dx7_run",
+    "env_rate_q8", "filter_one", "filter_run", "group_on_mpe", "group_on_t", "group_sum", "ladder_end", "ladder_run",
+    "m_adsr", "m_crush", "m_filter", "m_glide", "m_ladder", "m_pan", "m_pd", "m_pulse", "m_quant", "m_rateenv",
+    "m_select", "m_sh", "m_shape", "m_vowel", "meq_run", "meq_svf", "os_down", "os_up0", "os_up1", "osc_coast",
+    "osc_runs", "part_quiet", "rate_env_sample", "render_route", "render_voice", "reverb_diffuse", "reverb_kernel",
+    "reverb_samples", "shape_chain", "shape_run", "shape_still", "sig_points", "square_stack", "steps_key",
+    "sum_bus", "sum_weighted", "svf_stagef", "unheard", "voice_cap",
+))
+
 # Helpers that clang still folds into the main loop, patch loader and message handlers at
 # -Oz (#1904). Separate calls shorten live ranges and share function exits. Never impose these boundaries on an
 # interrupt or change the code built for speed. Check both layouts when changing the list.
@@ -135,22 +150,25 @@ MAIN_OUTLINE = frozenset((
     "ble_ad_parse", "ble_hw_conn_start", "ble_ll_hw_tx", "fm1_ble_rf_init", "lk_idle", "c1_sum", "smp_cmd_put",
     "arena_ports", "cab_index", "sch_copies", "eng_slim", "dx7_unpack", "fx_page_valid",
     "drw_remap", "drw_settings", "dp_more_set", "dp_user_listed", "fc_released", "sl_scan", "pal_capture",
-    "panel_encoders", "bind_if", "dx7_turn", "pages_turn", "pl_load_entry", "pl_row_more", "sandbox_knob", "sr_knob",
+    "panel_encoders", "bind_if", "dx7_turn", "pages_turn", "pl_load_entry", "m1_row_more", "sandbox_knob", "sr_knob",
     "eng_steps_time_set", "seq_lrec_poll", "seq_resize_press", "seq_value", "grid_row", "eff_now", "sb_head",
     "header_draw_now", "perf_key_label",
     "ann_later", "arena_nodes", "bs_time_of", "bu_run", "dp_pattern_payload", "drw_claim", "drw_rec_del",
     "ds_link_get", "fc_preset_tab", "ldr_rec_crc16", "lk_pal_frame", "ll_rx_ctrl", "m1_track_frame", "m1_unpack7",
     "out_read", "pal_now_payload", "pt_blank", "rest_type", "seq_grid_state", "seq_pattern_keep",
     "seq_row_step", "smp_begin", "song_poll", "undo_song_put", "vm_slot",
-    "gl_exits", "menu_knobs",
+    "gl_exits", "menu_knobs", "eng_steps_ht", "eng_steps_input_notes", "eng_harm_name", "map_bar",
 ))
 # Both MODERN layouts compile the track builder and its controls; LEGACY compiles neither.
+# cap_build and eng_set_range exist in all three, but outlining them grows LEGACY's patch loader and message handler.
 MODERN_OUTLINE = frozenset((
     "mt_buttons", "mt_cables", "mt_card_devices", "mt_cards", "mt_core", "mt_extra", "mt_groups", "mt_music",
     "mt_owners", "mt_page", "mt_processor_owner", "mt_project", "mt_rack", "mt_turn",
     "dev_key", "perf_draw", "perf_knobs", "song_copy_to", "song_knobs_m", "sr_jump", "vp_move",
     "eng_track_key", "help_tabs_row", "mt_plan_build", "song_cue_key", "song_leds",
-    "erase_key_down", "hand_take", "mt_partition", "vp_copy_to",
+    "erase_key_down", "hand_take", "mt_partition", "vp_copy_to", "cap_build", "eng_set_range",
+    "seq_pattern_load", "song_loop_key", "cpu_poll", "song_take_tap",
+    "bank_add", "pt_claim", "mem_how", "seq_leds", "help_quick_draw", "lk_ts_frame", "bind_match",
 ))
 # For these main-loop functions -Os emits less code than -Oz. Keep internal linkage and let the compiler
 # inline as usual; unlike OS_KEEP this does not change how their callees are compiled.
@@ -308,7 +326,12 @@ def main(src, dst, *keep_out):
     if [f for f in OS_KEEP if f not in body]:
         raise SystemExit(f"size_fns: OS_KEEP names a function the IR does not define: {', '.join(OS_KEEP)}")
     timing = speed_set(ir, OS_KEEP) | set(keep_out) | keep_callers
-    hot = speed | speed_set(ir, TIMING_ROOTS) | set(keep_out)
+    interrupts = speed_set(ir, TIMING_ROOTS)
+    hot = speed | interrupts | set(keep_out)
+    audio_size = MODERN_AUDIO_SIZE if "mt_build" in body else frozenset()
+    unexpected = audio_size - (speed - timing - interrupts - external)
+    if unexpected:
+        raise SystemExit(f"size_fns: not an eligible audio helper: {', '.join(sorted(unexpected))}")
     outline = MAIN_OUTLINE | MODERN_OUTLINE if "mt_build" in body else MAIN_OUTLINE
     main_os = MAIN_OS | {"mt_card_list"} if "mt_build" in body else MAIN_OS
     unexpected = (outline | main_os) - (body.keys() - hot - timing)
@@ -318,10 +341,10 @@ def main(src, dst, *keep_out):
     def mark(m):
         name = m.group(2)
         ramcode = any(f'section "{s}' in m.group(3) for s in KEEP_SIZE_SECTIONS)
-        if name in COLD or name in closure:
+        if name in COLD or name in closure or name in audio_size:
             sized.append(name)
             mode = " optsize"
-            if name in MIN_SIZE:
+            if name in MIN_SIZE or name in audio_size:
                 small.append(name)
                 mode += " minsize"
             if name in COLD:
@@ -348,9 +371,9 @@ def main(src, dst, *keep_out):
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")
     Path(dst).write_text(out)
-    print(f"size_fns: {len(speed) - len(ram) - len(COLD) - len(closure)} functions on the audio path built for speed, "
-          f"{len(sized)} for size ({len(COLD)} of them on the path, out of line: COLD; {len(closure)} helpers only they "
-          f"call)"
+    print(f"size_fns: {len(speed.difference(ram, sized))} functions on the audio path built for speed, "
+          f"{len(sized)} for size ({len(COLD)} out of line: COLD; {len(closure)} private helpers; "
+          f"{len(audio_size.difference(COLD, closure))} further audio functions)"
           + (f", {len(ram)} RAM ones on the path kept for size ({', '.join(sorted(ram))})" if ram else "")
           + f"; {len(small)} of those at -Oz (minsize), {len(local)} made internal")
     return 0

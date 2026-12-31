@@ -647,6 +647,13 @@ HOT int32_t ana_saw(uint32_t ph, uint32_t dt, const ana_t a, const ana_t *pa, ui
     return v;
 }
 
+/* Keep the plain saw loops inline. The shark, inverted saw and FM paths
+ * share one copy of the same transfer, without copying ana_t at each call. */
+static __attribute__((noinline)) int32_t ana_saw_at(uint32_t ph, uint32_t dt, const ana_t *a, uint32_t *rc)
+{
+    return ana_saw(ph, dt, *a, a, rc);
+}
+
 HOT int32_t ana_tri(uint32_t ph, const ana_t a)
 {
     return ph < a.pk ? (int32_t)(mulhu(ph, a.kup)) - ENG_ONE : ENG_ONE - (int32_t)(mulhu(ph - a.pk, a.kdn));
@@ -661,11 +668,11 @@ HOT int32_t ana_wave(int32_t kind, uint32_t ph, uint32_t dt, const ana_t a, cons
     case 1:
         return ana_tri(ph, a);
     case 2:
-        return ana_saw(ph, dt, a, pa, rc);
+        return ana_saw_at(ph, dt, pa, rc);
     case 4:
-        return (ana_tri(ph, a) + ana_saw(ph, dt, a, pa, rc)) >> 1;
+        return (ana_tri(ph, a) + ana_saw_at(ph, dt, pa, rc)) >> 1;
     case 5:
-        return -ana_saw(ph, dt, a, pa, rc);
+        return -ana_saw_at(ph, dt, pa, rc);
     default:
         return wave_square(ph, dt, a.pw, rc);
     }
@@ -871,6 +878,8 @@ typedef struct {
     uint8_t morph : 1;               /* this module has a B side; legacy binaries morph every module */
     uint8_t cvp : 2;                 /* parameter inputs with a cable and a matrix destination */
     uint8_t locked : 1;              /* a P-lock can set one of its parameters */
+    uint8_t parked : 1;              /* bypassed, and its line left out at load (line_lay): it cannot be switched on */
+    uint8_t mapped : 1;              /* a Delay: a MIDI map of the patch moves its reach (DLY_REACH) */
     uint8_t special : 1;             /* all copies need the FX, disabled-input or oscillator dispatch checks */
     uint8_t bypass;                  /* 1: process() is skipped, the outputs copy the through input (DEFS[].thru) or are silent */
     uint16_t inst0 : 9, ninst : 4;   /* its instances in inst_pool[]: one per part of its poly group, else one */
@@ -1615,9 +1624,12 @@ static int arena_ports(const node_t *nd, const def_t *d)
 /* a Delay's line, samples, from its length (Q16 ms, rounded to whole ms, 10..1900): the length's samples rounded up to an
  * even count (ping-pong halves it) and 60 more, so a time of the whole length fits; 700 ms: DELAY_LEN (modules.ts
  * delayLine) */
-static uint32_t dly_samples(int32_t length_q16)
+static uint32_t dly_ms(int32_t length_q16)
 {
-    uint32_t ms = (uint32_t)clampi((length_q16 + 32768) >> 16, DELAY_LENGTH_MIN, DELAY_LENGTH_MAX);
+    return (uint32_t)clampi((length_q16 + 32768) >> 16, DELAY_LENGTH_MIN, DELAY_LENGTH_MAX);
+}
+static uint32_t dly_samples(uint32_t ms)
+{
     return 2u * ((ms * ENG_SR + 1999u) / 2000u) + 60u;
 }
 /* a Stereo utility's delay (Q16 ms) in Q16 samples (modules.ts stutil: the same integer steps) */
@@ -1641,7 +1653,7 @@ static uint32_t stu_len(const int32_t *par)
 static uint32_t line_bytes(uint32_t t, const int32_t *par)
 {
     switch (t) {
-    case T_DELAY: return LINE_BYTES(2u * dly_samples(par[DELAY_P_LENGTH]));
+    case T_DELAY: return LINE_BYTES(2u * dly_samples(dly_ms(par[DELAY_P_LENGTH])));
     case T_STRING: case T_COMB: return LINE_BYTES(2u * STR_LEN);   /* (the comb uses a string line, it->s.str) */
     case T_GRAIN: return LINE_BYTES(sizeof(grain_line_t));
     case T_REVERB: return LINE_BYTES(2u * RV_MEM);
@@ -1675,7 +1687,8 @@ static int32_t *par_take(uint32_t n)        /* n zeroed values, 0 if they do not
     return q;
 }
 
-static const esig_t zero_buf[ENG_BLOCK];
+/* The boot clear supplies silence, not 512 bytes of flash. */
+static esig_t zero_buf[ENG_BLOCK] ENG_POOL;
 
 /* ------------------------------------------------------------------ patch loading */
 
@@ -4394,6 +4407,274 @@ static void sparse_build(uint16_t *pos)
     }
 }
 #endif
+/* ---- fitting the lines (1.49): a patch whose lines do not fit as saved gets them smaller, for this load only (the saved
+ * LENGTH is what is asked for; web/src/elastic.ts does the same). A level lv, each step freeing as much or more:
+ *   1..380: the bypassed Delays' lines at most 3800 - 10 lv ms; ..760: the playing ones' the same way; neither under what
+ *   the Delay's settings can reach (dly_need), nor when its LENGTH is set by hand (delay_reserved). Every target of an
+ *   effect keeps the longest of their floors, so both sides of a stereo Delay stay alike;
+ *   above: bypassed modules without a line (parked), from the patch's last module back, an effect's targets together. Not
+ *   a Delay (or its effect) with its LENGTH set by hand, nor a DX7 or Speak: their line is their
+ *   voice, which edits reach while they are bypassed. */
+#define LINE_CUTS (DELAY_LENGTH_MAX / 10u)
+#define DLY_REACH (1u << DELAY_P_TIME | 1u << DELAY_P_SYNC | 1u << DELAY_P_NOTE | 1u << DELAY_P_PINGPONG | 1u << DELAY_P_RATE | 1u << DELAY_P_TAPE)
+static uint32_t line_used;                  /* the lines' bytes */
+
+/* the shortest length, ms, on which Delay m with the values p plays uncut; the longest when something moves its reach
+ * (a clock, Tape's heads, a cable, a route, a P-lock, a MIDI map, the morph) */
+ENG_RARE uint32_t dly_need(uint32_t m, const int32_t *p)
+{
+    const node_t *nd = &E.node[m];
+    uint32_t i, k, sh, moved = (nd->cvp & 1u ? nd->map[0] : 0u) | (nd->cvp & 2u ? nd->map[1] : 0u);
+    for (i = 0; i < MAX_IN; i++)
+        moved |= nd->input_map[i];
+    for (i = 0; i < E.nlt; i++)
+        for (k = 0; k < E.lt[i].n; k++)
+            if (E.lt[i].mod[k] == m)
+                moved |= 1u << E.lt[i].par[k];
+    if (nd->mapped || nd->morph || (moved & DLY_REACH) || p[DELAY_P_SYNC] >= 32768 || p[DELAY_P_TAPE] >= 32768)
+        return DELAY_LENGTH_MAX;
+    sh = (uint32_t)clampi((p[DELAY_P_RATE] + 32768) >> 16, 0, DELAY_NRATE - 1);
+    k = (uint32_t)(p[DELAY_P_TIME] + 65535) >> 16 << (p[DELAY_P_PINGPONG] >= 32768);
+    return (k + (10u << sh) - 1u) / (10u << sh) * 10u;
+}
+/* every line sized at level lv, their bytes */
+ENG_RARE uint32_t line_lay(uint32_t lv)
+{
+    uint32_t i, k, total = 0;
+    for (i = 0; i < E.nmod; i++) {
+        node_t *nd = &E.node[i];
+        uint32_t b = 0, last = i, floor = 0, m = i, r = 0, end = 0;
+        if (nd->type != T_DELAY) {
+            b = line_bytes(nd->type, nd->par);
+            if (!b)
+                continue;
+        }
+        if (nd->fxrun) {
+            r = fx.first[fx.run_eff[nd->fxrun - 1u]];
+            end = r + fx.n[fx.run_eff[nd->fxrun - 1u]];
+        }
+        for (; lv; m = fx.run_mod[r++]) {        /* the module, then its effect's targets */
+            const int32_t *p = E.node[m].par;
+            if (m > last)
+                last = m;
+            if (E.node[m].type == T_DELAY) {
+                if (delay_reserved(p[DELAY_P_LENGTH])) {
+                    floor = ~0u;                 /* reserved: neither shorten nor park */
+                    break;
+                }
+                k = dly_need(m, p);
+                if (k > floor)
+                    floor = k;
+            }
+            if (r == end)
+                break;
+        }
+        nd->parked = nd->bypass && floor != ~0u && last + lv >= E.nmod + 2u * LINE_CUTS && nd->type != T_DX7 && nd->type != T_SPEAK;
+        if (nd->parked)
+            b = 0;
+        else if (nd->type == T_DELAY) {
+            k = nd->bypass ? LINE_CUTS : 2u * LINE_CUTS;
+            k = lv < k ? 10u * (k - lv) : 0u;   /* capped at the saved length below */
+            if (k < floor)
+                k = floor;
+            m = dly_ms(nd->par[DELAY_P_LENGTH]);
+            b = 2u * dly_samples(k < m ? k : m);   /* an even number of int16 samples */
+        }
+        for (k = 0; k < nd->ninst; k++) {
+            inst_t *it = &inst_pool[nd->inst0 + k];
+            if (nd->type == T_DELAY)
+                it->s.dly.len = b / 2u;
+            else if (nd->type == T_STUTIL)
+                it->s.stu.len = b / 8u;           /* two int32 lines */
+        }
+        total += b * nd->ninst;
+    }
+    return total;
+}
+/* the lines sized for what the buffers left: as saved, else (mode 1) at the first level that fits up to every Delay's
+ * floor, else (mode 2) up to every bypassed one parked; the Wavetable's tables (wt bytes) keep their room. Lines that fit
+ * as saved stay so when no trim makes the tables fit too. reserve: the last schedule's, with the lines as saved */
+ENG_RARE int line_fit(uint32_t mode, uint32_t reserve, uint32_t wt)
+{
+    uint32_t free = arena_free(), lv = 0, top, step;
+    line_used = line_lay(0);
+    if (line_used + wt <= free)
+        return 1;
+    /* The voice split starts from the saved settings, not the last plan's
+     * parked lines. Preserve its existing wavetable fallback. */
+    if (!sch.on)
+        mode = line_used <= free ? 0u : 2u;
+    else if (!mode && line_used + reserve > free)
+        return 0;
+    top = 2u * LINE_CUTS + (mode > 1u ? E.nmod : 0u);
+    for (step = 1024; step; step >>= 1)
+        if (lv + step <= top && line_lay(lv + step - 1u) + wt > free)
+            lv += step;
+    line_used = line_lay(lv);
+    if (line_used + wt <= free)
+        return 1;
+    line_used = line_lay(0);
+    return !mode;
+}
+/* one copy's line of module m as the load sized it */
+static uint32_t line_size(uint32_t m)
+{
+    const node_t *nd = &E.node[m];
+    const inst_t *it = &inst_pool[nd->inst0];
+    return nd->parked ? 0u : nd->type == T_DELAY ? 2u * it->s.dly.len : nd->type == T_STUTIL ? 8u * it->s.stu.len
+         : line_bytes(nd->type, nd->par);
+}
+static const node_t *line_node(unsigned m) { return E.loaded && m < E.nmod ? &E.node[m] : 0; }
+unsigned eng_copies(unsigned m)
+{
+    const node_t *nd = line_node(m);
+    return nd ? nd->ninst : 0u;
+}
+unsigned eng_line_bytes(unsigned m)
+{
+    unsigned n = eng_copies(m);
+    return n ? n * line_size(m) : 0u;
+}
+unsigned eng_line_free(void)
+{
+    uint32_t used = line_used + (eng_wt ? WT_BYTES : 0u), free = arena_free();
+    return E.loaded && free > used ? free - used : 0u;
+}
+unsigned eng_line_need(unsigned m, int ms)
+{
+    const node_t *nd = line_node(m);
+    if (!nd)
+        return 0;
+    return nd->ninst * (nd->type == T_DELAY && ms > 0 ? 2u * dly_samples((uint32_t)clampi(ms, DELAY_LENGTH_MIN, DELAY_LENGTH_MAX))
+                                                      : line_bytes(nd->type, nd->par));
+}
+int eng_line_parked(unsigned m)
+{
+    const node_t *nd = line_node(m);
+    return nd && nd->parked;
+}
+static const node_t *delay_node(unsigned m)
+{
+    const node_t *nd = line_node(m);
+    return nd && nd->type == T_DELAY ? nd : 0;
+}
+int eng_delay_max(unsigned m)
+{
+    uint32_t bytes = delay_node(m) ? line_size(m) : 0u;
+    return bytes ? (int)((bytes / 2u - 60u) * 1000u / ENG_SR) : 0;
+}
+int eng_delay_floor(unsigned m)
+{
+    uint32_t n, saved;
+    const node_t *nd = delay_node(m);
+    if (!nd)
+        return 0;
+    n = dly_need(m, nd->par);
+    saved = dly_ms(nd->par[DELAY_P_LENGTH]);
+    return (int)(n < saved ? n : saved);
+}
+int eng_delay_short(unsigned m)
+{
+    uint32_t ms = (uint32_t)eng_delay_max(m);
+    return ms && ms < dly_ms(E.node[m].par[DELAY_P_LENGTH]);
+}
+/* line_lay takes the greatest reach across the effect. A full, shorter
+ * side therefore still cannot switch to SYNC if its partner was trimmed. */
+ENG_RARE uint32_t dly_limit(unsigned m)
+{
+    if (!delay_node(m)) return 0;
+    unsigned run = E.node[m].fxrun;
+    if (run) {
+        const uint8_t *targets;
+        unsigned n = eng_fx_targets(fx.run_eff[run - 1u], &targets);
+        while (n) {
+            unsigned t = targets[--n];
+            if (eng_delay_short(t)) return eng_delay_max(t);
+        }
+        return 0;
+    }
+    return eng_delay_short(m) ? eng_delay_max(m) : 0;
+}
+int eng_delay_trimmed(void)
+{
+    uint32_t m;
+    for (m = 0; E.loaded && m < E.nmod; m++)
+        if (E.node[m].parked || eng_delay_short(m))
+            return (int)m;
+    return -1;
+}
+int eng_delay_fits(unsigned m, const int32_t *par)
+{
+    uint32_t limit = dly_limit(m);
+    return !limit || dly_need(m, par) <= limit;
+}
+/* MIDI moves every target of a page row (pages_map_move), even across FX groups. */
+static void map_reach(uint32_t m, uint32_t j)
+{
+    if (m < E.nmod && E.node[m].type == T_DELAY && j < DELAY_NPAR && (DLY_REACH >> j & 1u))
+        E.node[m].mapped = 1;
+}
+static void map_tied(const uint8_t *maps, const uint8_t *row, const uint8_t *also)
+{
+    uint32_t n = *maps++;
+    for (; n; n--, maps += ENG_MAP_BYTES)
+        if (maps[1] == row[0] && maps[2] == (row[1] & ~ENG_ROW_MORE)) {
+            for (uint32_t i = 0; i < *also; i++)
+                map_reach(also[1u + 2u * i], also[2u + 2u * i]);
+            break;
+        }
+}
+static int dly_affects(uint32_t par) { return par < DELAY_NPAR && (DLY_REACH >> par & 1u); }
+static int dly_moves(uint32_t m, uint32_t par) { return dly_affects(par) && delay_node(m); }
+static uint32_t dly_pin(uint32_t m, uint32_t par) { return dly_affects(par) ? dly_limit(m) : 0u; }
+int eng_delay_pins(unsigned m, unsigned par, const uint8_t *also)
+{
+    uint32_t i;
+    for (i = 0; !dly_pin(m, par); i++) {
+        if (!also || i >= also[0])
+            return 0;
+        m = also[1u + 2u * i];
+        par = also[2u + 2u * i];
+    }
+    return 1;
+}
+/* Stereo Utility grows on the next load, not on the turn. Keep the
+ * running binary loadable, including other edits still waiting for FIT. */
+static int stu_delta(unsigned m, const int32_t *p)
+{
+    return (int)E.node[m].ninst * ((int)(8u * stu_len(p)) - (int)line_size(m));
+}
+static int stu_room(unsigned m, unsigned par, int32_t value)
+{
+    int room = (int)eng_line_free();
+    for (unsigned i = 0; i < E.nmod; i++) {
+        if (E.node[i].type != T_STUTIL || E.node[i].parked) continue;
+        const int32_t *p = E.node[i].par;
+        if (i == m) {
+            int32_t v[STUTIL_NPAR];
+            v[STUTIL_P_DL] = p[STUTIL_P_DL];
+            v[STUTIL_P_DR] = p[STUTIL_P_DR];
+            v[par] = value;
+            room -= stu_delta(i, v);
+        } else
+            room -= stu_delta(i, p);
+    }
+    return room >= 0;
+}
+int eng_delay_allows(unsigned m, unsigned par, int32_t value)
+{
+    int32_t v[DELAY_NPAR];
+    if ((par == STUTIL_P_DL || par == STUTIL_P_DR) && eng_type(m) == T_STUTIL)
+        return stu_room(m, par, value);
+    uint32_t j, limit = dly_pin(m, par);
+    if (!limit)
+        return 1;
+    for (j = 0; j < DELAY_NPAR; j++)
+        v[j] = E.node[m].par[j];
+    v[par] = value;
+    return dly_need(m, v) <= limit;
+}
+
 int eng_load(const uint8_t *p, uint32_t len)
 {
     uint32_t i, j, c, k, v, at, ncab, n0, nl, devices = 0;
@@ -4402,7 +4683,6 @@ int eng_load(const uint8_t *p, uint32_t len)
     uint16_t *const member = s.rd.member, *const st = s.rd.st;
     uint8_t *const held = s.rd.held;             /* held: the parameters each record
                                                   * holds (member and held until the morph set, st until the order) */
-    uint32_t line_total = 0;
     ENG_LMARK(LM_START);
     E.loaded = 0;
     eng_wt = 0;                                  /* (the arena is the new patch's from here) */
@@ -5137,6 +5417,14 @@ int eng_load(const uint8_t *p, uint32_t len)
         }
     }
     if (p[1] >= ENG_NMOD9 && !eng_maps_ok(p, len, at)) return -3;
+    {
+        const uint8_t *e = 0;
+        n0 = eng_maps(p, len, &e);
+        if (n0 && devices)
+            eng_devices_walk(p, len, devices, map_tied, e - 1);
+        for (; n0; n0--, e += ENG_MAP_BYTES)
+            map_reach(e[1], e[2]);
+    }
     ENG_LMARK(LM_SECTIONS);
     /* the instances (initialized with their records): effective values and which of the node's
      * inputs apply_cv reads (cvp, side: the cables, the matrix and the side routes are all known by now) */
@@ -5183,12 +5471,13 @@ int eng_load(const uint8_t *p, uint32_t len)
     sparse_build(st);                            /* (st: not needed past the order) */
     reader_build(st);
 #endif
+    uint32_t wt = 0;                             /* the Wavetable's tables: room to keep beside the lines */
     nl = 0;
     for (i = 0; i < E.nmod; i++) {
-        uint32_t b = line_bytes(E.node[i].type, E.node[i].par);
-        if (b && (nl += E.node[i].ninst) > ENG_MAX_LINES)
+        if (line_bytes(E.node[i].type, E.node[i].par) && (nl += E.node[i].ninst) > ENG_MAX_LINES)
             return -4;
-        line_total += b * E.node[i].ninst;
+        if (E.node[i].type == T_WAVETABLE)
+            wt = WT_BYTES;
     }
     if (E.nscab) {                               /* the scaled sums' words (#1475, scl_words), from the arena's top before the
                                                   * buffers and lines are placed (patchbin.ts poolUse counts them) */
@@ -5206,24 +5495,27 @@ int eng_load(const uint8_t *p, uint32_t len)
     uint32_t need = E.narp * (uint32_t)sizeof(arp_clock_t) + E.nharm * (uint32_t)sizeof(harm_voice_t);
     if (need > arena_free()) return -8;
     note_room = need;
-    /* the lanes (#802) and the buffers: a two-core schedule's while they and the lines fit, else the one-core allocation's
-     * (which the editor's budget counts) */
+    /* Try every two-core order at each level before giving up the schedule:
+     * as saved, unused Delay space, then parked effects. Only then split voices. */
     sched_build(&s, SCH_FAST);
     ENG_LMARK(LM_SCHED);
     {
-        uint32_t lo = ar_lo, reserve = 0;
+        uint32_t lo = ar_lo, reserve = 0, mode = sch.on ? 0u : 2u;
         int rescue = 0;
         for (;;) {
-            int rc;
-
-            rc = bufs_place(p, len, s.ln.pos, s.ln.seg_end);
-            if (!sch.on) {
-                if (rc)
-                    return rc;
-                break;
+            if (!sch.on && mode < 2u) {
+                mode++;
+                rescue = 0;
+                reserve = 0;
+                order_walk(st, member, s.rd.next);
+                sched_build(&s, SCH_FAST);
+                continue;
             }
-            if (!rc && line_total + reserve <= arena_free())
+            int rc = bufs_place(p, len, s.ln.pos, s.ln.seg_end);
+            if (!rc && line_fit(mode, reserve, wt))
                 break;
+            if (!sch.on)
+                return rc ? rc : -4;
             ar_lo = lo;                              /* give the planner its scratch back before retrying */
             if (sch.moved)
                 order_walk(st, member, s.rd.next);
@@ -5233,9 +5525,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                 sched_build(&s, SCH_PLAIN);
             else {                                   /* one last order, without taking the Wavetable's space */
                 rescue = 1;
-                for (i = 0; i < E.nmod; i++)
-                    if (E.node[i].type == T_WAVETABLE)
-                        reserve = WT_BYTES;
+                reserve = wt;
                 sched_build(&s, SCH_DEPTH);
             }
         }
@@ -5345,13 +5635,11 @@ int eng_load(const uint8_t *p, uint32_t len)
         }
     ENG_LMARK(LM_SUMS);
     /* Each line takes a word-aligned slice. The Wavetable and compiled assemblies follow the last one. */
-    if (line_total > arena_free())
-        return -4;
-    zero_words((uint8_t *)eng_arena + ar_lo, line_total);
+    zero_words((uint8_t *)eng_arena + ar_lo, line_used);
     c = 0;
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
-        uint32_t b = line_bytes(nd->type, nd->par);
+        uint32_t b = line_size(i);
         const uint8_t *vd = nd->type == T_DX7 ? rec_data(p, len, i, DX7_NDATA) : nd->type == T_SPEAK ? rec_data(p, len, i, SPEAK_NDATA) : 0;   /* (each copy starts with the module's voice / phrases) */
         for (k = 0; b && k < nd->ninst; k++) {
             inst_t *it = &inst_pool[nd->inst0 + k];
@@ -5361,7 +5649,6 @@ int eng_load(const uint8_t *p, uint32_t len)
                 it->s.rev.buf = (int16_t *)ln;
             else if (nd->type == T_DELAY) {
                 it->s.dly.buf = (int16_t *)ln;
-                it->s.dly.len = dly_samples(nd->par[DELAY_P_LENGTH]);
                 it->s.dly.beat = ENG_SR / 2u;             /* 120 bpm until a clock has come in */
                 it->s.dly.avg = (int32_t)(ENG_SR / 2u) * 256;
                 it->s.dly.na = 1;
@@ -5382,7 +5669,6 @@ int eng_load(const uint8_t *p, uint32_t len)
             } else if (nd->type == T_STUTIL) {
                 it->s.stu.buf = (esig_t *)ln;
                 it->s.stu.w = 0;
-                it->s.stu.len = stu_len(nd->par);
             }
         }
     }
@@ -5574,10 +5860,12 @@ uint32_t eng_fx_targets(uint32_t e, const uint8_t **targets)
     return e < eng_fx_count() ? fx.n[e] : 0u;
 }
 int eng_fx_on(uint32_t e) { return e < eng_fx_count() && (fx.on >> e & 1u); }
-void eng_fx_set(uint32_t e, int on)
+int eng_fx_set(uint32_t e, int on)
 {
     uint32_t k, r;
-    if (e >= eng_fx_count()) return;
+    if (e >= eng_fx_count()) return 0;
+    for (k = 0; on && k < fx.n[e]; k++)
+        if (E.node[fx.run_mod[fx.first[e] + k]].parked) return 0;
     if (on) fx.on |= 1u << e;
     else fx.on &= ~(1u << e);
     for (k = 0, r = fx.first[e]; k < fx.n[e]; k++, r++) {
@@ -5588,6 +5876,7 @@ void eng_fx_set(uint32_t e, int on)
         }
     }
     toggles_sync();
+    return 1;
 }
 uint32_t eng_rack_count(void) { return E.loaded ? fx.nrack : 0u; }
 uint32_t eng_rack_owner(uint32_t r) { return r < eng_rack_count() ? fx.rack[r][0] : UINT32_MAX; }
@@ -5605,15 +5894,14 @@ static void set_bypass(uint32_t m, uint8_t on)
     if (nd->type == T_ARP) arp_switched(m);
     if (processor && on) note_slot(nd, 0);
 }
-void eng_set_bypass(uint32_t module, int on)
+int eng_set_bypass(uint32_t module, int on)
 {
-    if (!E.loaded) return;
-    if (module < E.nmod && E.node[module].fxrun) {
-        eng_fx_set(fx.run_eff[E.node[module].fxrun - 1u], !on);
-        return;
-    }
-    if (module < E.nmod) set_bypass(module, (uint8_t)(on != 0));
+    if (!E.loaded || module >= E.nmod || (!on && E.node[module].parked)) return 0;
+    if (E.node[module].fxrun)
+        return eng_fx_set(fx.run_eff[E.node[module].fxrun - 1u], !on);
+    set_bypass(module, (uint8_t)(on != 0));
     toggles_sync();
+    return 1;
 }
 
 __attribute__((noinline)) uint32_t eng_button_kind(uint32_t b) { return b < ENG_PANEL_BUTTONS ? E.btn_kind[b] : ENG_BTN_NOTHING; }
@@ -5655,18 +5943,25 @@ static void tempo_follow(uint32_t module, uint32_t param, int32_t q16)
     }
 }
 
-void eng_set_param(uint32_t module, uint32_t param, int32_t q16)
+static void par_put(uint32_t module, uint32_t param, int32_t q16)
 {
-    if (param == 0xfeu && (uint32_t)q16 <= 100u && eng_type(module) == T_STEPS) {
-        mix_set(E.node[module].trk, (unsigned)q16);
-        return;
-    }
     if (module < E.nmod && param < DEFS[E.node[module].type].npar && !DEF_FIXED(E.node[module].type, param)) {   /* (a row set
                                                      * when the patch loads, a Delay's length: only a load changes it) */
         E.node[module].par[param] = q16 = par_fit(E.node[module].type, param, q16);   /* (D-1129) */
         par_moved(module);
         tempo_follow(module, param, q16);
     }
+}
+
+int eng_set_param(uint32_t module, uint32_t param, int32_t q16)
+{
+    if (param == 0xfeu && (uint32_t)q16 <= 100u && eng_type(module) == T_STEPS)
+        mix_set(E.node[module].trk, (unsigned)q16);
+    else if (!eng_delay_allows(module, param, q16))
+        return 0;
+    else
+        par_put(module, param, q16);
+    return 1;
 }
 
 /* #1453: does the running patch have module `module` with a parameter `param` an edit sets (not a row only a load sets),
@@ -5930,12 +6225,12 @@ HOT const int32_t *ramp_base(const node_t *nd, const int32_t *par, uint32_t npar
     return any ? ramp_buf[lane] : par;
 }
 
-void eng_knob_param(uint32_t knob, uint32_t module, uint32_t param, int32_t q16)
+int eng_knob_param(uint32_t knob, uint32_t module, uint32_t param, int32_t q16)
 {
     const def_t *d;
     int32_t was;
-    if (module >= E.nmod || param >= DEFS[E.node[module].type].npar)
-        return;
+    if (module >= E.nmod || param >= DEFS[E.node[module].type].npar || !eng_delay_allows(module, param, q16))
+        return 0;
     d = &DEFS[E.node[module].type];
     was = E.node[module].par[param];
     E.node[module].par[param] = q16 = par_fit(E.node[module].type, param, q16);   /* (as eng_set_param: at once, D-1129) */
@@ -5943,6 +6238,7 @@ void eng_knob_param(uint32_t knob, uint32_t module, uint32_t param, int32_t q16)
     tempo_follow(module, param, q16);
     if (knob < ENG_RAMPS && was != q16 && !(d->pchoice && d->pchoice[param]))
         ramp_start(knob, (int32_t)module, (int32_t)param, was, q16);
+    return 1;
 }
 
 /* a preset load (#1545, Q7; the rule above gl_t): begin, name the instrument's modules, its rows, end. area: ENG_GLIDE_BYTES
@@ -5980,7 +6276,7 @@ void eng_preset_param(uint32_t module, uint32_t param, int32_t q16)
     if (param >= d->npar || DEF_FIXED(t, param) || (was = E.node[module].par[param]) == q16)
         return;
     if (!gl.lock || (t == T_DELAY && (param == DELAY_P_TIME || param == DELAY_P_NOTE || param == DELAY_P_SYNC))) {
-        eng_set_param(module, param, q16);          /* (no load under way; a Delay's time: it glides there itself) */
+        par_put(module, param, q16);          /* (no load under way; a Delay's time: it glides there itself) */
         return;
     }
     if (!gl_stepped(d, param)) {
@@ -5996,7 +6292,7 @@ void eng_preset_param(uint32_t module, uint32_t param, int32_t q16)
             r->step = r->off / GL_BLOCKS;
             if (k == gl.n)
                 gl.n = (uint8_t)(k + 1u);
-            eng_set_param(module, param, q16);
+            par_put(module, param, q16);
             r->left = GL_BLOCKS;
             return;
         }
@@ -6004,7 +6300,7 @@ void eng_preset_param(uint32_t module, uint32_t param, int32_t q16)
     for (k = 0; k < gl.nh && (gl.a->h[k].mod != module || gl.a->h[k].par != param); k++)
         ;
     if (k == GL_HOLDS) {                            /* (no room: at once) */
-        eng_set_param(module, param, q16);
+        par_put(module, param, q16);
         return;
     }
     if (k == gl.nh) {                               /* (held already: it keeps the value it had before) */
@@ -6015,7 +6311,7 @@ void eng_preset_param(uint32_t module, uint32_t param, int32_t q16)
         gl.nh = (uint8_t)(k + 1u);
     }
     gl.held = 1;
-    eng_set_param(module, param, q16);
+    par_put(module, param, q16);
 }
 void eng_preset_end(void)
 {
@@ -8419,22 +8715,36 @@ ENG_RARE uint32_t fol_take(uint32_t off, uint32_t n, uint32_t got, int run, int3
     return tgt;
 }
 /* the buttons held / switched on: a Toggle whose state changes bypasses its modules (or brings them back) */
-void eng_buttons(uint32_t mask)
+int eng_buttons(uint32_t mask)
 {
     uint32_t b, k, was = panel_buttons;
+    int ok = 1;
     panel_buttons = (uint16_t)(mask & ((1u << ENG_PANEL_BUTTONS) - 1u));
-    if (!E.loaded) return;                       /* no button targets or note pools until the load succeeds */
+    if (!E.loaded) return 1;                     /* no button targets or note pools until the load succeeds */
     for (b = 0; b < ENG_PANEL_BUTTONS; b++)
-        if (E.btn_kind[b] == ENG_BTN_TOGGLE && ((was ^ panel_buttons) >> b & 1u))
+        if (E.btn_kind[b] == ENG_BTN_TOGGLE && ((was ^ panel_buttons) >> b & 1u)) {
+            uint32_t off = panel_buttons >> b & 1u;
+            for (k = 0; k < E.btn_n[b] && !off; k++) {   /* back on: all of them or, with one parked, none */
+                uint32_t m = E.btn_list[E.btn_first[b] + k], e = E.node[m].fxrun, r;
+                off = E.node[m].parked;
+                for (r = 0; e && r < fx.n[fx.run_eff[e - 1u]]; r++)
+                    off |= E.node[fx.run_mod[fx.first[fx.run_eff[e - 1u]] + r]].parked;
+            }
+            if (off && !(panel_buttons >> b & 1u)) {
+                panel_buttons |= (uint16_t)(1u << b);
+                ok = 0;
+                continue;
+            }
             for (k = 0; k < E.btn_n[b]; k++) {
                 uint32_t m = E.btn_list[E.btn_first[b] + k];
-                if (E.node[m].fxrun) {
-                    eng_fx_set(fx.run_eff[E.node[m].fxrun - 1u], !(mask >> b & 1u));
-                    continue;
-                }
-                set_bypass(m, (uint8_t)(panel_buttons >> b & 1u));
+                if (E.node[m].fxrun)
+                    eng_fx_set(fx.run_eff[E.node[m].fxrun - 1u], !off);
+                else
+                    set_bypass(m, (uint8_t)off);
             }
+        }
     toggles_sync();
+    return ok;
 }
 uint32_t eng_buttons_get(void) { return panel_buttons; }
 uint32_t eng_buttons_lit(void)
@@ -9721,6 +10031,8 @@ int (eng_lock_set)(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t
     if (!steps_inst(module) || p >= ENG_PATTERNS || k > 255u || phase > 7u
         || !lock_ok(m, j) || (k & ENG_MOTION ? DEF_FIXED(E.node[m].type, j) || ((k & ENG_JOIN) && eng_motion_stepped(m, j)) : k >= TRACK_STEPS))
         return -1;
+    if (on && eng_delay_pins(m, j, also))
+        return -1;
     t = E.node[module].trk;
     undo_touch(t, p);
     r = lock_row(t, m, j);
@@ -9947,6 +10259,21 @@ int eng_locks_list(uint32_t module, uint32_t p, uint8_t *out, uint32_t cap)
 }
 /* lock i is track t's and its pattern is not left out (pat_omit) */
 static int lock_kept(uint32_t i, uint32_t t) { return E.lk[i].trk == t && !(pat_omit >> E.lk[i].pat & 1u); }
+/* row r is track t's and written: a lock kept uses it, or, with patterns left out, it moves a Delay's reach: the load
+ * cannot see their locks, and must not trim that Delay (dly_need; web/src/patchbin.ts lockRecord does the same) */
+static int row_kept(uint32_t r, uint32_t t)
+{
+    uint32_t i;
+    if (E.lt[r].trk != t)
+        return 0;
+    for (i = 0; i < E.nlk; i++)
+        if (E.lk[i].row == r && lock_kept(i, t))
+            return 1;
+    for (i = 0; pat_omit && i < E.lt[r].n; i++)
+        if (dly_moves(E.lt[r].mod[i], E.lt[r].par[i]))
+            return 1;
+    return 0;
+}
 int eng_locks_record(uint8_t *out, uint32_t cap)
 {
     uint32_t t, r, i, k, p, n = 0, nt = 0, at, nr, np;
@@ -9955,28 +10282,23 @@ int eng_locks_record(uint8_t *out, uint32_t cap)
     if (!E.loaded)
         return 0;
     for (t = 0; t < E.ntrk; t++) {
-        for (i = 0; i < E.nlk && !lock_kept(i, t); i++)
+        for (r = 0; r < E.nlt && !row_kept(r, t); r++)
             ;
-        nt += i < E.nlk;
+        nt += r < E.nlt;
     }
     if (!nt)
         return 0;
     PUT(nt);
     for (t = 0; t < E.ntrk; t++) {
-        for (i = 0; i < E.nlk && !lock_kept(i, t); i++)
+        for (r = 0; r < E.nlt && !row_kept(r, t); r++)
             ;
-        if (i == E.nlk)
+        if (r == E.nlt)
             continue;
         PUT(eng_steps_module(t));
         at = n;
         PUT(0);                                  /* (the row count, below) */
-        for (r = nr = 0; r < E.nlt; r++) {       /* the track's rows that hold a lock, in order */
-            idx[r] = 0xFFu;
-            if (E.lt[r].trk != t)
-                continue;
-            for (i = 0; i < E.nlk && !(E.lk[i].row == r && lock_kept(i, t)); i++)
-                ;
-            if (i == E.nlk)
+        for (r = nr = 0; r < E.nlt; r++) {       /* the track's rows, in order */
+            if (!row_kept(r, t))
                 continue;
             idx[r] = (uint8_t)nr++;
             PUT(E.lt[r].n);
@@ -11169,7 +11491,7 @@ static __attribute__((noinline)) void osc_ana(const node_t *nd, inst_t *it, uint
     const ana_t A = *a;
 #define ANA_SAW(p, d, r) ana_saw(p, d, A, a, r)
 #define ANA_TRI(p, d, r) ((void)(r), ana_tri(p, A))
-#define ANA_SHARK(p, d, r) ((ana_tri(p, A) + ana_saw(p, d, A, a, r)) >> 1)
+#define ANA_SHARK(p, d, r) ((ana_tri(p, A) + ana_saw_at(p, d, a, r)) >> 1)
 #define ANA_SQR(p, d, r) wave_square(p, d, A.pw, r)
 #define ANA_SYNC                                                                        \
             if (synced) {                       /* a rising edge on sync restarts the phases */ \
@@ -11361,9 +11683,9 @@ static __attribute__((noinline)) void m_osc_ana(const node_t *nd, inst_t *it, ui
         }
         switch (kind) {
         case 1: ANA_FM(ana_tri(ph, A)) break;
-        case 2: ANA_FM(ana_saw(ph, dt, A, &a, frc)) break;
-        case 4: ANA_FM((ana_tri(ph, A) + ana_saw(ph, dt, A, &a, frc)) >> 1) break;
-        case 5: ANA_FM(-ana_saw(ph, dt, A, &a, frc)) break;
+        case 2: ANA_FM(ana_saw_at(ph, dt, &a, frc)) break;
+        case 4: ANA_FM((ana_tri(ph, A) + ana_saw_at(ph, dt, &a, frc)) >> 1) break;
+        case 5: ANA_FM(-ana_saw_at(ph, dt, &a, frc)) break;
         default: ANA_FM(wave_square(ph, dt, A.pw, frc)) break;
         }
 #undef ANA_FM
@@ -20140,6 +20462,19 @@ static void cap_build(void)
             cap_root[cap_nroot++] = E.node[nd->ksrc].trk;
     }
 }
+static __attribute__((noinline)) ENG_SMALL void envelope_cut(uint32_t type, inst_t *it)
+{
+    switch (type) {
+    case T_DX7:
+        it->s.dx7.s->gate = it->s.dx7.s->live = 0;
+        it->s.dx7.s->pos = DX7_N;
+        break;
+    case T_ADSR: it->s.adsr.v = 0, it->s.adsr.stage = it->s.adsr.prev = 0; break;
+    case T_ENV: it->s.env.v = 0, it->s.env.stage = it->s.env.prev = 0; break;
+    case T_ENV8: it->s.env8.v = 0, it->s.env8.stage = it->s.env8.prev = 0; break;
+    case T_RATEENV: it->s.rateenv.stage = 0, it->s.rateenv.att = 1023; break;
+    }
+}
 /* part v of group k lets go at once: from its next block it is idle. Its envelopes finish, and each output that leaves the
  * group goes in a line from its last sample to 0 over this block. Only emergency shedding can cut a DX7. */
 static int part_cut(uint32_t k, uint32_t v, uint32_t n, int emergency)
@@ -20151,18 +20486,7 @@ static int part_cut(uint32_t k, uint32_t v, uint32_t n, int emergency)
             return 0;
     for (j = ix->first_env[k]; j; j = inst_pool[E.node[j - 1u].inst0].rd) {
         const node_t *nd = &E.node[j - 1u];
-        inst_t *it = &inst_pool[nd->inst0 + v];
-        switch (nd->type) {
-        case T_DX7:
-            it->s.dx7.s->gate = it->s.dx7.s->live = 0;
-            it->s.dx7.s->pos = DX7_N;
-            break;
-        case T_ADSR: it->s.adsr.v = 0, it->s.adsr.stage = it->s.adsr.prev = 0; break;
-        case T_ENV: it->s.env.v = 0, it->s.env.stage = it->s.env.prev = 0; break;
-        case T_ENV8: it->s.env8.v = 0, it->s.env8.stage = it->s.env8.prev = 0; break;
-        case T_RATEENV: it->s.rateenv.stage = 0, it->s.rateenv.att = 1023; break;
-        default: break;
-        }
+        envelope_cut(nd->type, &inst_pool[nd->inst0 + v]);
     }
     for (j = ix->exit_end[k - 1u]; j < ix->exit_end[k]; j++) {
         uint32_t c = ix->exit_cab[j];
@@ -20189,6 +20513,27 @@ static int part_cut(uint32_t k, uint32_t v, uint32_t n, int emergency)
     E.pv[E.grp[k].pv0 + v].idle = 1;
     cap_cut |= 1u << part_slot(k, v);
     return 1;
+}
+/* Main loop, both outputs muted and rendering stopped. End the inaudible
+ * releases and echoes, not the patch or its edits. A previously excited
+ * reverb needs an actual clear before it can skip its empty network. */
+static inline void overload_release(void)
+{
+    eng_all_notes_off();
+    for (uint32_t m = 0; m < E.nmod; m++) {
+        const node_t *nd = &E.node[m];
+        if (nd->parked)   /* bypassed without a line to clear */
+            continue;
+        for (uint32_t v = 0; v < nd->ninst; v++) {
+            inst_t *it = &inst_pool[nd->inst0 + v];
+            if (nd->type == T_DELAY || nd->type == T_REVERB) {
+                fx_run_t run;
+                fx_end(nd, it, &run);
+                fx_clear(nd, it, &run, 1);
+            } else
+                envelope_cut(nd->type, it);
+        }
+    }
 }
 /* the voices that sound */
 static uint32_t cap_count(void)

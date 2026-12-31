@@ -767,8 +767,8 @@ static __attribute__((noinline)) uint32_t ble_diag(uint32_t page, uint8_t *out)
     if (page >= BSY_PAGE)
         return bsync_diag(page, out);
     if (page >= 217u && page <= 220u && blk.run.sync) {   /* (FM-1 LINK's table holds broadcast sync's state now) */
-        memset(v, 0, sizeof v);
-        return diag_words(out, v, 8);
+        memset(out, 0, sizeof v);
+        return sizeof v;
     }
     if (page == 210u) {
         v[0] = (uint32_t)ble_cal | (uint32_t)ble_up << 1 | (uint32_t)ble_on << 2 | (uint32_t)(ble_up && ble_connected()) << 3 |
@@ -797,17 +797,6 @@ static __attribute__((noinline)) uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[5] = fm1_rfc.us_total;
         v[6] = fm1_rfc.to_filter | fm1_rfc.to_dem << 16;
         v[7] = fm1_rfc.dem_reads | fm1_rfc.bbp_timeouts << 16;
-        return diag_words(out, v, 8);
-    }
-    if (page == 213u) {
-        v[0] = ble_ct.in_pushed;
-        v[1] = ble_ct.in_dropped;
-        v[2] = ble_ct.in_full;
-        v[3] = ble_ct.drained;
-        v[4] = ble_ct.out_queued;
-        v[5] = ble_ct.out_full;
-        v[6] = ble_ct.out_sent;
-        v[7] = ble_ct.links;
         return diag_words(out, v, 8);
     }
     if (page == 215u) {
@@ -845,12 +834,14 @@ static __attribute__((noinline)) uint32_t ble_diag(uint32_t page, uint8_t *out)
             while (k < BLE_NAME_MAX && nm[k])
                 k++;
             nm += k > 4u ? k - 4u : 0u;         /* (the name's last four characters: an FM-1's four hex digits) */
-            v[2u * i] = (uint32_t)e->used | (uint32_t)e->midi << 1 | (uint32_t)e->addr_rand << 2 | (uint32_t)(e->name_type != 0) << 3 |
-                        (uint32_t)e->addr[0] << 8 | (uint32_t)e->addr[1] << 16 | (uint32_t)e->hits << 24;
-            v[2u * i + 1u] = (uint32_t)(uint8_t)nm[0] | (uint32_t)(uint8_t)nm[1] << 8 | (uint32_t)(uint8_t)nm[2] << 16 |
-                             (uint32_t)(uint8_t)nm[3] << 24;
+            out[0] = e->used | e->midi << 1 | e->addr_rand << 2 | (e->name_type != 0) << 3;
+            out[1] = e->addr[0];
+            out[2] = e->addr[1];
+            out[3] = e->hits;
+            memcpy(out + 4, nm, 4);
+            out += 8;
         }
-        return diag_words(out, v, 8);
+        return sizeof v;
     }
     if (page == 219u) {
         uint32_t i;
@@ -860,16 +851,16 @@ static __attribute__((noinline)) uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[3] = (drv.sc_bad & 0xFFFFu) | drv.sc_bad_rsp << 16;
         v[4] = (uint32_t)drv.bo_upper | (uint32_t)drv.bo_max << 16;
         v[5] = (uint32_t)blk.found.rsp_found | (uint32_t)blk.found.rsp_unknown << 16;
-        v[6] = v[7] = 0;
+        diag_words(out, v, 6);
         for (i = 0; i < 4u; i++) {
-            v[6] |= (uint32_t)blk.found.e[i].req << 8u * i;
-            v[7] |= (uint32_t)blk.found.e[i].rsp << 8u * i;
+            out[24 + i] = blk.found.e[i].req;
+            out[28 + i] = blk.found.e[i].rsp;
         }
-        return diag_words(out, v, 8);
+        return sizeof v;
     }
     if (page == 220u) {
-        memcpy(v, blk.found.rsp_raw, sizeof blk.found.rsp_raw);
-        return diag_words(out, v, 3);
+        memcpy(out, blk.found.rsp_raw, sizeof blk.found.rsp_raw);
+        return sizeof blk.found.rsp_raw;
     }
     if (page == 221u) {
         v[0] = ble_central_code();
@@ -892,14 +883,17 @@ static __attribute__((noinline)) uint32_t ble_diag(uint32_t page, uint8_t *out)
         v[7] = (left < 0 ? 0xFFFFu : (uint32_t)left & 0xFFFFu) | (bars & 0xFFu) << 16 | (uint32_t)lks.up << 24;
         return diag_words(out, v, 8);
     }
-    v[0] = ble_hw_stat.events;
-    v[1] = ble_hw_stat.rx;
-    v[2] = ble_hw_stat.rx_repeat;
-    v[3] = ble_hw_stat.rx_error;
-    v[4] = ble_hw_stat.tx;
-    v[5] = ble_hw_stat.acked;
-    v[6] = ble_hw_stat.connects | ble_hw_stat.late_instant << 16;
-    v[7] = ble_hw_stat.isr_max_ticks;
-    ble_hw_stat.isr_max_ticks = 0;
+    /* 213 and 214 begin with consecutive uint32_t counters. Read each as one word across interrupts. */
+    _Static_assert(__builtin_offsetof(__typeof__(ble_ct), links) == 7u * sizeof(uint32_t), "DIAG 213: in_pushed through links");
+    _Static_assert(__builtin_offsetof(struct ble_hw_stats, acked) == 5u * sizeof(uint32_t), "DIAG 214: events through acked");
+    const uint8_t *counters = page == 213u ? (const uint8_t *)&ble_ct : (const uint8_t *)&ble_hw_stat;
+    uint32_t i, n = page == 213u ? 8u : 6u;
+    for (i = 0; i < n; i++)
+        v[i] = fm1_irq_counter(counters, i);
+    if (page != 213u) {
+        v[6] = ble_hw_stat.connects | ble_hw_stat.late_instant << 16;
+        v[7] = ble_hw_stat.isr_max_ticks;
+        ble_hw_stat.isr_max_ticks = 0;
+    }
     return diag_words(out, v, 8);
 }

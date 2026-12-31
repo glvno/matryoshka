@@ -22,6 +22,7 @@ import { askName, askNameAndCheck } from './name-prompt';
 import { cableLabel, cableScaleItems, cableTitle, parseScale, scaleEntryText } from './cable-scale';
 import { parameterInputs, connectParameter, setInputRoute } from './parameter-routing';
 import { parameterMenu } from './parameter-menu';
+import { lengthMs, lengthReserved, reserveLength } from './elastic';
 import { sliderJack, valueBesideThumb } from './slider-jack';
 import { devicesOf, findRow, fixFocus, groupStarts, isVoiceRow, moduleRows, NAME_MAX, pageLabel, pageTitle, PAGE_ROWS, type Device, type Page, type PageRow } from './pages';
 import { cableRole } from './cable-role';
@@ -875,7 +876,7 @@ export class Editor {
     if (!LINE_TYPES.includes(m.type)) return '';
     if (m.type === 'delay' && !lineBudget(this.patch, this.bufferAllocation).fits) {
       const room = delayRoom(this.patch, m.id, this.bufferAllocation);
-      if (room) {
+      if (room >= m.params.time) {
         m.params.length = room;
         return `This Delay's length is ${room} ms: the rest of the FM-1's memory is taken. Its length row sets it.`;
       }
@@ -1152,8 +1153,8 @@ export class Editor {
   // Only an untouched A → B → A may restore the entire snapshot, including module and cable order.
   private lastSwap?: { step: UndoStep; after: string };
 
-  /** Install an already checked graph with the same redraw and Live notification as Undo. */
-  changeInstrument(patch: Patch, instrument: InstrumentChange): boolean {
+  /** Install an already checked graph with the same redraw and Live notification as Undo. `instrument`: it swaps a track's sound. */
+  installPatch(patch: Patch, instrument?: InstrumentChange): boolean {
     if (this.chain || this.gesturePointer && this.gesture !== null) return false;
     const before = this.mark();
     const current = this.patch;
@@ -3527,7 +3528,7 @@ export class Editor {
     row.append(name, choice ? sel!.element : pd.toggle ? document.createElement('span') : val);
     // the ⋮ menu: modulation (a parameter that takes it), Mutate's lock, MIDI learn (#1067) and Rename… for a card row
     // (#1025: the name itself is part of the slider, so a press on it sets the value like the rest of the bar)
-    if (canPatch || o.rename || learnable) {
+    if (canPatch || o.rename || learnable || (m.type === 'delay' && pd.name === 'length')) {
       const key = `${m.id}:${pd.name}`;
       const lock = mutable ? { own: !!m.mutateLock?.includes(pd.name), card: isLocked(this.patch, { ...m, mutateLock: undefined }, pd.name), set: (on: boolean) => this.lockParam(m, pd.name, on) } : undefined;
       const at = { module: m.id, param: pd.name };
@@ -10564,12 +10565,17 @@ export class Editor {
    * delayRoom), and a note says so and what takes the memory; any other value: `v`. A patch whose lines are already past
    * the memory is a sandbox patch, with no FM-1 limits: its lengths go to the row's end */
   private lengthCap(m: ModuleInst, name: string, v: number): number {
-    const was = m.params.length ?? DEFS.delay.params.find((q) => q.name === 'length')!.default;
-    if (m.type !== 'delay' || name !== 'length' || v <= was || !lineBudget(this.patch, this.bufferAllocation).fits) return v;
-    const cap = Math.max(was, delayRoom(this.patch, m.id, this.bufferAllocation));
-    if (v <= cap) return v;
-    showToast(`${linesAdvice(this.patch, m.id, this.bufferAllocation)} This Delay stops at ${cap} ms.`, 6000);
-    return cap;
+    if (m.type !== 'delay' || name !== 'length') return v;
+    const was = lengthMs(m.params.length);
+    let ms = lengthMs(v);
+    if (ms > was && lineBudget(this.patch, this.bufferAllocation).fits) {
+      const cap = Math.max(was, delayRoom(this.patch, m.id, this.bufferAllocation));
+      if (ms > cap) {
+        showToast(`${linesAdvice(this.patch, m.id, this.bufferAllocation)} This Delay stops at ${cap} ms.`, 6000);
+        ms = cap;
+      }
+    }
+    return lengthReserved(m.params.length) ? reserveLength(ms) : ms;
   }
 
   setParam(id: number, name: string, v: number): void {

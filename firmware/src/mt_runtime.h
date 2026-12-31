@@ -204,7 +204,7 @@ static __attribute__((noinline)) int mt_prepare(unsigned target, int key, int sl
          * image available for rollback until the replacement has loaded. */
         if (len > 0) return len;
 #else
-        static const uint16_t none[ENG_PATTERNS];
+        const uint16_t none[ENG_PATTERNS] = {0};
         if (pl_relink(none)) len = mt_build(target, key, slot, remove, old);
 #endif
     }
@@ -215,9 +215,9 @@ static __attribute__((noinline)) int mt_prepare(unsigned target, int key, int sl
 }
 #endif
 
-static void mt_change(int key, int slot, int remove)
+static int mt_edit_ready(void)
 {
-    if (eng_transport_running()) { ui_msg("STOP BEFORE EDITING", 1200); return; }
+    if (eng_transport_running()) { ui_msg("STOP BEFORE EDITING", 1200); return 0; }
 #if defined(MT_EDITOR_ONLY)
     int busy = editor_live();
 #elif defined(UI_PREVIEW_LIB)
@@ -226,11 +226,90 @@ static void mt_change(int key, int slot, int remove)
     m1_slot_back();
     int busy = editor_live() || m1_up_got || fx_put_got || drw_len || pal_next != PAL_NONE;
 #endif
-    if (busy) {
-        ui_msg("FINISH OTHER EDIT", 1200);
+    if (busy) ui_msg("FINISH OTHER EDIT", 1200);
+    return !busy;
+}
+
+#ifndef MT_EDITOR_ONLY
+static int line_notice(int m)
+{
+    if (m < 0) return 0;
+    char text[40], *p = text;
+    int track = memory_track(m);
+    if (track) p = put(put_int(put(p, "T"), track), " ");
+    if (eng_line_parked(m))
+        put0(put(p, def_name(&DEFS[eng_type(m)])), " PARKED");
+    else
+        put0(put_int(put(p, "DELAY MAX "), dly_reach(m, eng_delay_max(m))), " MS");
+    ui_msg(text, 2200);
+    return 1;
+}
+
+/* Use the drawer transaction with an identity map. No device moves, and
+ * its normal rollback retains private patterns, playback state and arms. */
+static void line_apply(const uint8_t *mods, unsigned n, int ms, int enable)
+{
+    if (!mt_edit_ready()) return;
+    if (enable) {
+        /* Share only spare bytes across all copies. Never take an active
+         * echo's space or drop the two-core plan to bring back an effect. */
+        unsigned copies = 0;
+        ms = DELAY_LENGTH_MAX;
+        for (unsigned i = 0; i < n; i++) {
+            unsigned m = mods[i];
+            if (eng_type(m) != T_DELAY || !eng_line_parked(m)) {
+                ui_msg(MSG_FX_MEMORY, 1500);
+                return;
+            }
+            copies += eng_copies(m);
+            int saved = line_saved(m);
+            if (ms > saved) ms = saved;
+        }
+        unsigned bytes = eng_line_free() / copies;
+        if (bytes < 2u * dly_samples(DELAY_LENGTH_MIN)) {
+            ui_msg(MSG_FX_MEMORY, 1500);
+            return;
+        }
+        /* Invert dly_samples, including the guard and even sample count. */
+        int fit = (bytes / 4u - 30u) * 2000u / ENG_SR;
+        if (ms > fit) ms = fit;
+    }
+#ifdef UI_PREVIEW_LIB
+    if (!host_steps_sync()) return;
+#endif
+    unsigned cap, len = m1_cur_len;
+    uint8_t *p = drw_buf(&cap);
+    memcpy(p, m1_cur, len);
+    for (unsigned i = 0; i < n; i++) {
+        unsigned m = mods[i];
+        if (eng_type(m) != T_DELAY) continue;   /* Stereo Utility refits the saved DL and DR. */
+        int request = (eng_get_param(m, DELAY_P_LENGTH) + ENG_ONE / 2) >> 16;
+        /* A fitted maximum can still be lent out the next time this is off. */
+        int32_t v = enable ? ms * ENG_ONE : ms ? delay_reserve(ms) : (request > 700 ? request : 700) * ENG_ONE;
+        if (eng_rec_grow(p, &len, cap, m, DELAY_P_LENGTH + 1)
+            || eng_rec_put(p, &len, cap, eng_rec_at(p, len, m), DELAY_P_LENGTH, v)) {
+            ui_msg(MSG_OLD_ROW, 1500);
+            return;
+        }
+        if (enable) p[eng_rec_at(p, len, m)] &= 0x7Fu;
+    }
+    drw_claim();
+    for (int m = 0; m < eng_nmodules(); m++) drw_mm[m] = m;
+    for (unsigned d = 0; d < DRW_DEVS; d++) drw_dm[d] = d;
+    drw_dev = 0;
+    drw_key = enable ? mods[0] + 1u : 0;  /* no preset: report the delay just fitted */
+    drw_switch(len);
+}
+#endif
+
+static void mt_change(int key, int slot, int remove)
+{
+    if (!mt_edit_ready()) return;
+#ifndef MT_EDITOR_ONLY
+    if (!eng_can_raise(m1_cur)) {
+        ui_msg("OLD PATCH: OPEN IN EDITOR", 1800);
         return;
     }
-#ifndef MT_EDITOR_ONLY
 #ifndef UI_PREVIEW_LIB
     bank_claim();
     /* Never turn an unavailable linked phrase into an empty inline pattern. */
@@ -355,7 +434,8 @@ static void mt_change(int key, int slot, int remove)
     panel_patch_follow();
     if (t >= 0) mt_focus(t, !swap);
     ui_full = 1;
-    ui_msg(remove ? "TRACK DELETED" : slot < 0 ? MSG_INSTRUMENT_M : mt_name(slot), 1500);
+    if (!line_notice(eng_delay_trimmed()))
+        ui_msg(remove ? "TRACK DELETED" : slot < 0 ? MSG_INSTRUMENT_M : mt_name(slot), 1500);
 #endif
 }
 #ifdef UI_PREVIEW_LIB

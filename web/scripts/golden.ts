@@ -5760,6 +5760,14 @@ for (const [mode, retrig] of [['all', 1], ['diff', 2]] as const) {
 if (process.argv.includes('--panel-fixtures')) {
   const out = new URL('../../build/panel-fixtures/', import.meta.url);
   mkdirSync(out, { recursive: true });
+  {
+    const p = newPatch(DEFS);
+    const stereo = addModule(p, DEFS.stutil, 400, 0);
+    stereo.params.dl = 5;
+    if (!connect(p, DEFS, { module: stereo.id, port: 'out' }, { module: p.modules[1].id, port: 'l' }))
+      throw new Error('Stereo Utility panel fixture: output');
+    writeFileSync(new URL('stutil.m1p', out), encodePatch(p, false, 0, 1));
+  }
   // Two independent key chains: only the kit sends the kick, only the pad has Harmony and ducking.
   {
     const p = newPatch(DEFS);

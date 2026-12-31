@@ -217,8 +217,8 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #endif
 #define M1_FEATURES6 (127u | M1_FEATURES6_SAMPLES)           /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 (1.35) = loading a v2 drawer preset rebuilds the drawer (drawer.c, D-1685); bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 (1.35) = EFFECTS / EFFECT, the built-in effects and the effect store (D-1687); bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694); bit 47 = stored samples (D-1614: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET; smp_link.c, the Sampler, format 75) */
 /* INFO byte 27: PRESET_LOAD (48), palette scenes (49), controls layout (50), per-type port storage (51), note pools (52),
- * multitrack metadata and mixer PARAM (53), eleven groups sharing 32 voices (54). */
-#define M1_FEATURES7 127u
+ * multitrack metadata and mixer PARAM (53), eleven groups sharing 32 voices (54), elastic effect memory (55). */
+#define M1_FEATURES7 255u
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: GLO > MIDI > NOTES > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > LINK > CONNECTIONS > EDITOR is at IGNORE, the
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
@@ -240,6 +240,7 @@ static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len);   /* smp_l
 static uint8_t m1_up[M1_PATCH_MAX] ENG_LOWRAM __attribute__((aligned(4)));      /* also pl_copy's rollback words */
 static uint8_t m1_cur[M1_PATCH_MAX] ENG_LOWRAM;                                  /* the patch as it runs (parameter edits included) */
 static uint32_t m1_up_got, m1_up_total, m1_cur_len;
+#include "row_more.h"
 
 static uint16_t m1_crc16(const uint8_t *d, uint32_t n) { return (uint16_t)crc16_from(0xFFFFu, d, n); }   /* (crc16.h) */
 
@@ -569,8 +570,7 @@ static void m1_arms_now(eng_mset_t mask)
 }
 
 /* the long frames to the host, one at a time: m1_send queues a whole frame before it returns (usb.c ota_wire_send), so
- * every frame longer than m1_reply's 48 bytes is built in m1_tx, and the payloads the unasked LOCKS_NOW and SONG_NOW
- * gather go in m1_txp (both in the pool, not the RAM region) */
+ * every frame longer than m1_reply's 48 bytes is built in m1_tx. LOCKS_NOW and SONG_NOW gather their payloads locally. */
 #define M1_TRACK_WORDS ENG_NOTES_1_26    /* the most words a TRACK / TRACK_NOW frame carries (#1292): a pattern of more comes in
                                           * frames of at most this many, each but the last ending before a note, the ones
                                           * after the first with bit 7 of the pattern byte (these words go after the
@@ -580,7 +580,6 @@ static void m1_arms_now(eng_mset_t mask)
 static uint8_t m1_tx[M1_TX_LONG > M1_TX_TRACK ? M1_TX_LONG : M1_TX_TRACK] ENG_POOL;
 #define M1_TXP_LOCKS (3u + 7u * ENG_PAT_LOCKS)
 #define M1_TXP_SONG (2u + 2u * ENG_SONG_LEN)
-static uint8_t m1_txp[M1_TXP_LOCKS > M1_TXP_SONG ? M1_TXP_LOCKS : M1_TXP_SONG] ENG_POOL;
 
 /* one TRACK_NOW frame: module, n, the n words w, the pattern byte b */
 static void m1_track_frame(uint32_t mod, const uint32_t *w, uint32_t n, uint32_t b)
@@ -1199,7 +1198,7 @@ static void m1_pat_stored(uint32_t id, uint32_t status, uint32_t count)
  * (step, module, parameter, i32 LE value) */
 static void m1_locks_now(uint32_t mod, uint32_t pat)
 {
-    uint8_t *p = m1_txp;
+    uint8_t p[M1_TXP_LOCKS];
     int n = eng_locks_list(mod, pat, p + 3, 7u * ENG_PAT_LOCKS);
     if (n < 0)
         return;
@@ -1220,7 +1219,7 @@ static void m1_pattern_now(void)
 /* unasked: song s's entries after an edit on the SONG page: s, n, n (pattern, shift) */
 static void m1_song_now(uint32_t s)
 {
-    uint8_t *p = m1_txp;
+    uint8_t p[M1_TXP_SONG];
     uint32_t n = (uint32_t)eng_song_len(s), k;
     p[0] = (uint8_t)s;
     p[1] = (uint8_t)n;
@@ -1586,6 +1585,10 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             if (!eng_param_ok(d[0], d[1], v))                /* (#1453: a module, parameter or value the patch does not have
                                                               * goes neither to the engine nor into the binary STORE saves) */
                 break;
+            if (!eng_delay_allows(d[0], d[1], v)) {
+                m1_param_now(d[0], d[1], eng_get_param(d[0], d[1]));
+                break;
+            }
             eng_preset_param(d[0], d[1], v);                 /* (eng_set_param's, or between PRESET_LIVE's begin and end its
                                                               * glide or dip, #1545) */
             m1_patch_param(d[0], d[1], v);
@@ -1686,8 +1689,18 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         }
         break;
     case C_MAP:                                              /* count u8, then the mappings as the binary has them (#1067) */
-        if (len >= 1u && len >= 1u + ENG_MAP_BYTES * d[0] && eng_maps_set(m1_cur, &m1_cur_len, M1_PATCH_MAX, d + 1, d[0]))
-            m1_edited = 1;
+        if (len >= 1u && d[0] <= ENG_MAPS_MAX && len >= 1u + ENG_MAP_BYTES * d[0]) {
+            /* Check the entire replacement, including the other targets each row moves. */
+            for (uint32_t i = 0; i < d[0]; i++) {
+                const uint8_t *row = d + 2u + i * ENG_MAP_BYTES;
+                if (eng_delay_pins(row[0], row[1], m1_row_more(row[0], row[1]))) {
+                    m1_map_now(0, 0, 0);
+                    return 1;
+                }
+            }
+            if (eng_maps_set(m1_cur, &m1_cur_len, M1_PATCH_MAX, d + 1, d[0]))
+                m1_edited = 1;
+        }
         break;
     case C_PADS:                                             /* the global pad map (#1067): -> PADS_NOW */
         m1_pads(d, len);
@@ -2083,6 +2096,12 @@ static int m1_handle(const uint8_t *f, uint32_t n)
     case C_BYPASS:
         if (len >= 2u) {
             eng_set_bypass(d[0], d[1]);
+            if (!d[1] && eng_bypass(d[0])) {
+                /* A parked effect cannot be enabled by a live edit. Keep the editor
+                 * and the copy that SAVE writes in sync with the running effect. */
+                m1_param_now(d[0], 0xffu, ENG_ONE);
+                break;
+            }
             m1_patch_bypass(d[0], d[1]);
             m1_ui_changed();
         }

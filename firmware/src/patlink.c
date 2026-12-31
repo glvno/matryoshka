@@ -363,44 +363,7 @@ static int pl_check(const uint8_t *b, uint32_t len)
     return at == len ? 0 : -1;
 }
 
-/* the extras (ENG_ROW_MORE) of the running patch's first page row on module m's parameter j, 0 none: what a lock on it
- * also sets, as the SEQ page's lock entry takes them (seq_ui.c seq_lock_turn, pages_ui.c row_more) */
-static const uint8_t *pl_row_more(uint32_t m, uint32_t j)
-{
-    const uint8_t *b = m1_cur;
-    uint32_t len = m1_cur_len, at = (b[6] & 32u) ? eng_section_at(b, len, ENG_SEC_DEVICES) : 0u, n, d, g, np, r, nr;
-    if (!at || !eng_devices_end(b, len, at))
-        return 0;
-    at = eng_devs_first(b, at, &n);
-    for (d = 0; d < n; d++) {
-        if (b[at] != 1u) {                            /* (a plain module, named or not) */
-            at += b[at] == ENG_DEV_NAMED ? 2u + eng_text_size(b, at + 2u) : 2u;
-            continue;
-        }
-        at++;
-        at += eng_text_size(b, at);
-        np = b[at++];
-        for (g = 0; g < np; g++) {
-            at += eng_text_size(b, at);
-            nr = b[at + 3u];
-            at += 4u;
-            for (r = 0; r < nr; r++) {
-                uint32_t mod = b[at], par = b[at + 1u];
-                at += 2u + eng_text_size(b, at + 2u);   /* (the label) */
-                if (!(par & ENG_ROW_MORE))
-                    continue;
-                if (par & 0x80u) {                    /* (a poly row's top) */
-                    at++;
-                    continue;
-                }
-                if (mod == m && (par & ~ENG_ROW_MORE) == (j & 31u))
-                    return b + at;
-                at = eng_row_more_end(b, len, at, 0x80u);
-            }
-        }
-    }
-    return 0;
-}
+#include "row_more.h"
 
 /* the length a pattern loaded off the store plays on a track of trk steps (pattern-store.ts loadedLength, #1892): the
  * payload's len, else (an entry from before 1.43, len 0: it was on its track's length) the track's, made longer to the
@@ -488,7 +451,7 @@ static void pl_drop_locks(uint32_t m, uint32_t p, uint8_t *lk, uint32_t lo, uint
 /* A payload may need to recreate the row. A copy on the same track already has it. */
 static int pl_restore_lock(uint32_t m, uint32_t p, const uint8_t *x, uint32_t mod)
 {
-    return eng_lock_set(m, p, x[0], mod, x[2], pl_row_more(mod, x[2]), rd32(x + 3), 1);
+    return eng_lock_set(m, p, x[0], mod, x[2], m1_row_more(mod, x[2] & 31u), rd32(x + 3), 1);
 }
 static int pl_copy_lock(uint32_t m, uint32_t p, const uint8_t *x, uint32_t shift)
 {
@@ -570,6 +533,7 @@ static int pl_has(uint32_t p)
  * comes from the store (none there, no store, or not a user entry's id: it stays absent, the link stays); one with inline
  * content is an edited copy, dirty unless it equals the stored one. The user entries are found in one walk over the
  * store (pt_find_many) */
+static uint8_t pl_short;                     /* a linked pattern came without all its notes or locks (the store keeps them): panel.c says so */
 static void m1_pat_load(void)
 {
     uint16_t ids[ENG_PATTERNS];
@@ -594,7 +558,7 @@ static void m1_pat_load(void)
         }
         rc = id > PT_ID_MAX || at[k] < 0 ? -1 : pt_read_at((uint32_t)at[k], m1_up, sizeof m1_up, &in);
         if (!rc)
-            (void)pl_apply(p, m1_up, in.len);
+            pl_short |= pl_apply(p, m1_up, in.len) == -2;
         pl_hash[p] = pl_hash_of(p);                   /* (as this patch has it: clean until it is edited) */
     }
 }

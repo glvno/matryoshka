@@ -129,11 +129,12 @@ function instrumentCommit(a: Obs, b: Obs, event: string) {
 export function modernAgree(fixture: string, env: Record<string, boolean>, start: Record<string, string> = {}): AgreeSpec {
   return {
     fixture,
-    env: { edited: true, octBanks: true, steps: true, fxTarget: false, learnRow: true, firstTrack: true, ...env },
+    env: { edited: true, octBanks: true, steps: true, fxTarget: false, memRow: true, learnRow: true, firstTrack: true, ...env },
     start,
     settings: { askToSave: true },
     facts: {
       ...(start.page === 'DEVICE' || start.page === 'HOST' ? { fxTarget: [env.fxTarget ? 1 : 0] } : {}),
+      ...(start.page === 'MENU' ? { memRow: [env.memRow === false ? 0 : 1] } : {}),
       ...(start.page === 'STEPREC' || start.take ? { repeat: [env.repeat ? 1 : 0], firstTrack: [env.firstTrack === false ? 0 : 1] } : {}),
       tracks: [env.tracks ? 1 : 0], steps: [env.steps === false ? 0 : 1],
     },
@@ -449,12 +450,12 @@ export const FIXTURES: Record<string, { env: Record<string, boolean>; start?: Re
   'device-tracks': { env: { drum: false, ...SHARED, octBanks: false }, start: { page: 'DEVICE' } },
   'device-fx': { env: { drum: false, tracks: false, steps: false, octBanks: false, fxTarget: true }, start: { page: 'DEVICE' } },
   // (learn mode: once the focus moved, the row K2 picks is another page's, which the run does not know: not tested)
-  // (S7: <7PH, the menu opened from its first device page with GLO: TIME > TEMPO, as GLO opens it)
-  menu: { env: { drum: false, tracks: true }, start: { page: 'MENU' } },
-  'menu-quick': { env: { drum: false, tracks: true }, start: { page: 'MENU', help: 'quick' } },
-  'menu-run': { env: { drum: false, tracks: true }, start: { page: 'MENU', transport: 'running' } },
+  // S7: Silver Box has a Delay on MEMORY. The two-track <7PH has no effect to open.
+  menu: { env: { drum: false, tracks: false }, start: { page: 'MENU' } },
+  'menu-quick': { env: { drum: false, tracks: true, memRow: false }, start: { page: 'MENU', help: 'quick' } },
+  'menu-run': { env: { drum: false, tracks: true, memRow: false }, start: { page: 'MENU', transport: 'running' } },
   // (.. on SYSTEM > UPDATE: its rows that take a hold one turn away)
-  'menu-update': { env: { drum: false, tracks: true }, start: { page: 'MENU', mpg: 'UPDATE' } },
+  'menu-update': { env: { drum: false, tracks: true, memRow: false }, start: { page: 'MENU', mpg: 'UPDATE' } },
   // (S8: ORACLE V's device page as the palette's host; <7PH in sandbox mode, the editor's LIVE kept coming)
   cards: { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'HOST' } },
   'cards-quick': { env: { drum: false, tracks: false, octBanks: false }, start: { page: 'HOST', help: 'quick' } },
@@ -487,8 +488,8 @@ for (const g of Object.keys(GROUPS)) {
 }
 /** a chart's own limit on the configurations its runs test (else the fixture's). S7 with a group whose run is too big to
  *  test every page (over 5 million transitions): one page of each kind (an area's first and a later page of settings,
- *  LEARN, PADS and UPDATE with their rows, INFO, GUIDE); its core and `play` runs test all sixteen */
-const MENU_KINDS = new Set(['TEMPO', 'RECORD', 'LEARN', 'PADS', 'UPDATE', 'INFO', 'GUIDE']);
+ *  LEARN, PADS and UPDATE with their rows, MEMORY, INFO, GUIDE); its core and `play` runs test all seventeen */
+const MENU_KINDS = new Set(['TEMPO', 'RECORD', 'LEARN', 'PADS', 'MEMORY', 'UPDATE', 'INFO', 'GUIDE']);
 const CHART_TEST: Record<string, AgreeSpec['test']> = Object.fromEntries(['tempo', 'layers', 'keys', 'verbs', 'history'].map((g) => [`S7/${g}`,
   (c: Cfg, k: Compiled) => MENU_KINDS.has(stateOf(k, c, 'mpg'))]));
 export const specOf = (fixture: string, chart = ''): AgreeSpec => {

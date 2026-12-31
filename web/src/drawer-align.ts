@@ -23,6 +23,16 @@ function permutation(pairs: Map<number, number>, ids: readonly number[], top: nu
   return out;
 }
 
+/** Fresh ids for what comes into a patch, only where one is in use. They start above both sets, so a later id cannot
+ *  capture a reference */
+export function collisions(current: readonly { id: number }[], incoming: readonly { id: number }[]): Map<number, number> {
+  const taken = new Set(current.map(m => m.id));
+  let next = Math.max(0, ...taken, ...incoming.map(m => m.id));
+  const map = new Map<number, number>();
+  for (const { id } of incoming) if (taken.has(id)) map.set(id, ++next);
+  return map;
+}
+
 /** `p` (a copy, changed in place) with module ids through `mods` and assembly ids through `asms`: the modules and
  *  assemblies themselves and everything that refers to them (cables, the assemblies' members, children, ports, rows,
  *  headings, kept switches, chain helpers, drawer taps and send buses, MIDI learn, P-locks, the panel's Toggle targets and Page lists,

@@ -3618,7 +3618,10 @@ static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, 
         return;
     else {
         if (eng_lock_set((uint32_t)mod, (uint32_t)p, (uint32_t)seq_held, m, j, row_more(pg, k), v, 1) < 0) {
-            ui_msg("NO ROOM FOR MORE LOCKS", 1500);
+            if (eng_delay_pins(m, j, row_more(pg, k)))
+                delay_cut_msg();
+            else
+                ui_msg("NO ROOM FOR MORE LOCKS", 1500);
             return;
         }
         *lock_text(put(msg, "LOCK "), pg, k, v) = 0;
