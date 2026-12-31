@@ -102,6 +102,22 @@ describe('the Install panel with two FM-1s (D-965)', () => {
     for (const out of [rig.o, home.o]) expect(commands(out).every((c) => asks.has(c))).toBe(true);
   });
 
+  it.each(['Install Matryoshka firmware', 'Return to official V15'])('stops %s before upgrading a bank that may hold instrument projects', async (action) => {
+    const protectedFm1 = fakeFm1('h', { serial: HOME, identity: 'FM-1_7014800', features35: 1 });
+    const access = fakeAccess(rig, protectedFm1);
+    Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access, configurable: true });
+    vi.stubGlobal('fetch', async (url: string) => {
+      const data = readFileSync(join(process.cwd(), 'public', url.split('?')[0]));
+      return { ok: true, json: async () => JSON.parse(data.toString()), arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) };
+    });
+    const p = panel({ serial: HOME, inputId: 'h', label: 'FM-1 HOME', linked: true });
+    const install = p.button(action);
+    await vi.waitFor(() => expect(install.disabled).toBe(false));
+    install.click();
+    await vi.waitFor(() => expect(p.log()).toContain('instrument projects'), { timeout: 5000 });
+    expect(upgraded(protectedFm1.o) || upgraded(rig.o)).toBe(false);
+  });
+
   it('with one chosen the install goes to it, and the other FM-1 is only asked who it is', async () => {
     const p = panel({ serial: HOME, inputId: null, label: 'FM-1 HOME', linked: false });
     p.button('Return to official V15').click();

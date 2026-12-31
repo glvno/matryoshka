@@ -176,6 +176,17 @@ describe('the palette over the link (#1196)', () => {
     expect(fm1.entries[2]).toMatchObject({ slot: 5, name: 'My Pad' });
     expect(fm1.entries[3]).toEqual({ slot: 9, pattern: 0, name: '808 Kit', devices: [] });
   });
+  it('never adopts a protected namesake or a stale drag, even with the same binary length', async () => {
+    const { fm1, palette, link } = await linked();
+    const { p } = padPatch();
+    fm1.slots[0] = { slot: 0, used: true, length: binLength(p), name: 'PAD', protected: 'linked project' };
+    fm1.bins[0] = link.encodeFor(p);
+    expect(await palette.add('PAD', null, { pos: 2, slot: { slot: 0, name: 'PAD' } })).toBe(false);
+    expect(await palette.add('PAD', p, { pos: 3 })).toBe(true);
+    await fm1.quiet();
+    expect(fm1.entries[3]).toMatchObject({ slot: 1, name: 'PAD' });
+    expect(fm1.slots[0].protected).toBe('linked project');
+  });
   it('says so when the bank is full, and adds nothing', async () => {
     const { fm1, palette, said } = await linked();
     fm1.slots = fm1.slots.map((s) => ({ ...s, used: true, length: 1, name: `P${s.slot}` }));

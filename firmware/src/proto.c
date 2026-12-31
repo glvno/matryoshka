@@ -10,7 +10,8 @@
  *                                                               -2 = the slot holds a stored sample's piece
  *   static int  m1_slot_erase(uint32_t slot);
  *   static int  m1_slot_info(uint32_t slot, char *name, uint32_t *len, uint8_t *format);         1 = the slot holds a patch,
- *                                                               2 = a stored sample's piece (D-1601), 0 = empty
+ *                                                               2 = a stored sample's piece (D-1601), 3 = instrument,
+ *                                                               4 = linked project, 0 = empty
  *   static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len);   SLOT_GET: the slot's
  *                                                               patch binary (mode 0 as stored, mode 1 with every pattern
  *                                                               inside, borrowing the running patch), *len its bytes, else 0
@@ -240,6 +241,15 @@ static void m1_smp_cmd(uint32_t cmd, const uint8_t *d, uint32_t len);   /* smp_l
 static uint8_t m1_up[M1_PATCH_MAX] ENG_LOWRAM __attribute__((aligned(4)));      /* also pl_copy's rollback words */
 static uint8_t m1_cur[M1_PATCH_MAX] ENG_LOWRAM;                                  /* the patch as it runs (parameter edits included) */
 static uint32_t m1_up_got, m1_up_total, m1_cur_len;
+#if defined(M1_INSTRUMENTS)
+#define INS_REQUEST 0x0Fu
+#define INS_REPLY 0x6Fu
+static unsigned instrument_features(void);                    /* instrument_store.h: INFO byte 35 */
+static unsigned instrument_reply(const uint8_t *p, unsigned n, uint8_t *reply);   /* instrument_link.h */
+static int m1_ins_busy(void);                                 /* modular.c: transport, Live or a pending edit */
+static uint32_t fx_put_got ENG_POOL;                          /* main.c's EFFECTS PUT also gathers in m1_up */
+static unsigned ins_received;                                 /* slot_get.h drops this before a panel action */
+#endif
 #include "row_more.h"
 
 static uint16_t m1_crc16(const uint8_t *d, uint32_t n) { return (uint16_t)crc16_from(0xFFFFu, d, n); }   /* (crc16.h) */
@@ -329,7 +339,12 @@ static void m1_slot_now(uint32_t slot, const char *name)
  * Bytes 1 and 2 stay at the limits understood by editors with byte-sized indices. */
 static void m1_info(void)
 {
+#if defined(M1_INSTRUMENTS)
+    uint8_t p[36] = { 0 };
+    p[35] = (uint8_t)instrument_features();
+#else
     uint8_t p[35] = { 0 };
+#endif
     p[0] = M1_VERSION;
     p[1] = ENG_NMOD8_MAX;
     p[2] = 255;                              /* older editors read only this byte */
@@ -577,14 +592,29 @@ static void m1_arms_now(eng_mset_t mask)
                                           * frame before's) */
 #define M1_TX_TRACK (8u + (8u * (3u + 4u * M1_TRACK_WORDS) + 6u) / 7u)   /* TRACK: module, n, n u32, the pattern */
 #define M1_TX_LONG (8u + (8u * (21u + 4u * M1_PVALS) + 6u) / 7u)          /* PRESET_DATA, the longest payload */
-static uint8_t m1_tx[M1_TX_LONG > M1_TX_TRACK ? M1_TX_LONG : M1_TX_TRACK] ENG_POOL;
+/* Main-loop scratch. PRESET_GET2 copies its chunk out before sending; a preset load copies the
+ * values and pointers before TRACK_NOW / LOCKS_NOW / SONG_NOW. Neither the drawer builder nor
+ * the poly undo pass sends long frames while borrowing the record. SANDBOX copies its page
+ * synchronously and sends no reply. Invalidate the last read just as drw_claim does. */
+static union {
+    uint8_t tx[M1_TX_LONG > M1_TX_TRACK ? M1_TX_LONG : M1_TX_TRACK];
+    sb_page_t page;
+    int32_t record[M1_P2_WORDS];
+} m1_scratch ENG_POOL;
+static uint8_t ps_rv;                                   /* presetstore.c: layout of the last read, 0 if borrowed */
+#define m1_tx m1_scratch.tx
+static uint8_t *m1_tx_begin(void)
+{
+    ps_rv = 0;
+    return m1_tx;
+}
 #define M1_TXP_LOCKS (3u + 7u * ENG_PAT_LOCKS)
 #define M1_TXP_SONG (2u + 2u * ENG_SONG_LEN)
 
 /* one TRACK_NOW frame: module, n, the n words w, the pattern byte b */
 static void m1_track_frame(uint32_t mod, const uint32_t *w, uint32_t n, uint32_t b)
 {
-    uint8_t *f = m1_tx;
+    uint8_t *f = m1_tx_begin();
     uint32_t o = 0, k, len = 3u + 4u * n, acc = 0, nb = 0;
     f[o++] = 0xF0;
     f[o++] = 0x7D;
@@ -640,11 +670,12 @@ static uint8_t *m1_voice_at(uint32_t mod)
  * editor follows: unasked VOICE_NOW, module u8 and the DX7_NDATA bytes */
 static __attribute__((noinline)) void m1_voice_edited(uint32_t mod)   /* (not inlined: off panel_encoders' frame, #1452) */
 {
-    uint8_t p[1u + DX7_NDATA], *f = m1_tx;
+    uint8_t p[1u + DX7_NDATA], *f;
     const uint8_t *v = m1_voice_at(mod);
     uint32_t o = 5, i;
     if (!v)
         return;
+    f = m1_tx_begin();
     eng_set_voice(mod, v);
     m1_edited = 1;
     p[0] = (uint8_t)mod;
@@ -800,7 +831,7 @@ static uint32_t m1_pkey_get(const uint8_t *d, char *name)
 /* a long frame to the host (a preset's values) */
 static void m1_reply_long(uint32_t cmd, const uint8_t *payload, uint32_t n)
 {
-    uint8_t *f = m1_tx;
+    uint8_t *f = m1_tx_begin();
     uint32_t w = 0;
     f[w++] = 0xF0;
     f[w++] = 0x7D;
@@ -1444,16 +1475,41 @@ static __attribute__((noinline)) int m1_wait_refused(uint32_t cmd, const uint8_t
 }
 static int m1_handle(const uint8_t *f, uint32_t n)
 {
-    static uint8_t d[M1_RX_MAX] ENG_POOL;              /* (the largest frame: TRACK or PRESET_PUT; static, in the pool) */
+#if defined(FELUCCA_OTA) && FELUCCA_OTA
+    /* host_frame owns sx_frame until ota_frame_done; the USB ISR cannot refill it meanwhile.
+     * Unpack in place after the command: seven-bit decoding always reads ahead of the write. */
+    uint8_t *d = sx_frame + 4;
+    _Static_assert(4u + M1_RX_MAX <= sizeof sx_frame, "decoded payload and reply fit the received frame");
+#else
+    static uint8_t d[M1_RX_MAX] ENG_POOL;               /* standalone callers supply read-only frames */
+#endif
     static int32_t vals[M1_P2_WORDS] ENG_POOL;         /* a preset's values: PRESET_GET's and PRESET_PUT's; PRESET_PUT2's
                                                          * chunks gather here */
     static uint32_t p2_got;                             /* PRESET_PUT2: the bytes gathered (PRESET_GET and PRESET_PUT drop
                                                          * them, as they fill vals; other commands leave them, #1846) */
     uint32_t len;
-    if (n < 4u || f[0] != 0x7D || f[1] != 0x4D || f[2] != 0x31)
+    int ours = n >= 4u && f[0] == 0x7D && f[1] == 0x4D && f[2] == 0x31;
+#if defined(M1_INSTRUMENTS)
+    /* The prefix in m1_up belongs to one uninterrupted run of instrument frames. */
+    if (!ours || f[3] != INS_REQUEST)
+        ins_received = 0;
+#endif
+    if (!ours)
         return 0;
-    len = m1_unpack7(f + 4, n - 4u, d, sizeof d);
-    if (len > sizeof d)
+    len = m1_unpack7(f + 4, n - 4u, d, M1_RX_MAX);
+#if defined(M1_INSTRUMENTS)
+    if (f[3] == INS_REQUEST) {
+        /* A SLOT_GET borrow and an upload cannot overlap. Restore the former once, not between chunks.
+         * The receiver consumes d before replacing it with the reply; GET is larger than m1_reply's frame. */
+        if (!ins_received)
+            m1_slot_back();
+        unsigned size = instrument_reply(d, len <= M1_RX_MAX ? len : 0, d);
+        if (size)
+            m1_reply_long(INS_REPLY, d, size);
+        return 1;
+    }
+#endif
+    if (len > M1_RX_MAX)
         return 1;                                            /* more than any of our frames carries */
     if (f[3] != C_SLOT_GET)
         m1_slot_back();                                      /* (a mode 1 SLOT_GET cut off: the running patch back first) */
@@ -2045,9 +2101,9 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         m1_live(len >= 1u ? d[0] : 0u);
         break;
     case C_SANDBOX: {                                        /* the editor's page in sandbox mode (sandbox_msg.h): no reply */
-        static sb_page_t s;
-        if (!sb_parse(d, len, &s))
-            m1_sandbox(&s);
+        ps_rv = 0;
+        if (!sb_parse(d, len, &m1_scratch.page))
+            m1_sandbox(&m1_scratch.page);
         break;
     }
     case C_TEST_KEY:                                         /* #291: id u8, down u8 -> ACK */

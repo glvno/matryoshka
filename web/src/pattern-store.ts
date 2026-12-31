@@ -284,10 +284,16 @@ export const legacyFactoryStore = (): Map<number, number> => new Map(LEGACY_FACT
 /** the patch as it leaves the editor (G2, #1202: the editor's copy, patch files, share links, Community): every pattern
  *  inside it and no link, so whoever opens it has every pattern without this FM-1's store. A pattern held only as a link
  *  to a legacy factory pattern gets its payload (factory-store.json); a linked pattern keeps the content the patch holds.
- *  The patch itself when it links nothing */
-export function portablePatch(p: Patch): Patch {
-  if (!p.modules.some((m) => m.seq?.links)) return p;
-  return withoutLinks(withFactoryPatterns(structuredClone(p)));
+ *  Only project files carry the instruments needed to follow edits. Elsewhere the playable graph already holds the
+ *  current sound, so drop the library links but keep the track's music, including parked notes and locks. */
+export function portablePatch(p: Patch, format: 'patch' | 'project' = 'patch'): Patch {
+  if (p.modules.some(m => m.seq?.links)) p = withoutLinks(withFactoryPatterns(structuredClone(p)));
+  if (format === 'project' || !p.modules.some(m => m.instrumentLink)) return p;
+  return { ...p, modules: p.modules.map(m => {
+    if (!m.instrumentLink) return m;
+    const { instrumentLink: _, ...track } = m;
+    return track;
+  }) };
 }
 /** the patterns a patch links to legacy factory patterns but does not hold (a share link or a browser copy made before
  *  1.26 left them out, #923), back from factory-store.json (changed in place) */

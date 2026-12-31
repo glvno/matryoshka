@@ -90,7 +90,7 @@ static char *map_row_name(char *p, uint32_t m, uint32_t j)
         *p = 0;
         return p;
     }
-    caps(p, pg->lab[k], pg->llen[k], 12u);
+    row_caps(p, pg, k, 12u);
     return str_end(p);
 }
 
@@ -281,7 +281,7 @@ static void learn_row(uint32_t k)
     ml.at = fm1_ms;
     ml.on = 2;
     p = put(text, MSG_LEARN);
-    caps(p, pg->lab[k], pg->llen[k], 12u);
+    row_caps(p, pg, k, 12u);
     append(p, MSG_LEARN_MOVE);
     ui_msg(text, LEARN_MS);
 }

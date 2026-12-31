@@ -442,6 +442,12 @@ static char *put2(char *p, int32_t v)
     *p = 0;
     return p;
 }
+/* Pattern index to its panel label, P01..P64. */
+static __attribute__((noinline)) char *put_pattern(char *p, int32_t index)
+{
+    *p++ = 'P';
+    return put2(p, index + 1);
+}
 /* the pattern state as the SEQ bar shows it: the selected track's pattern playing, the one it takes at the end of its pass
  * and, while a song plays, its song and entry (one word, to see a change) */
 static uint32_t seq_pat_state(void)
@@ -2753,7 +2759,7 @@ static void seq_copy_to(int to)
         return;
     }
     if (!pl_has_notes((uint32_t)p)) {
-        put0(put2(put(m, "P"), p + 1), MSG_NOT_COPIED);
+        put0(put_pattern(m, p), MSG_NOT_COPIED);
         seq_msg_due = m;
         return;
     }
@@ -2774,7 +2780,7 @@ static void seq_copy_to(int to)
     if ((k = pl_link(q)))
         m1_pat_link_now(q, k, pl_hash[q]);
     m1_pattern_now();
-    put2(put_ab(put2(put(m, "P"), p + 1), MSG_COPIED_TO, "P"), (int32_t)q + 1);
+    put_pattern(put(put_pattern(m, p), MSG_COPIED_TO), (int32_t)q);
     seq_msg_due = m;
     ui_rows();
 }
@@ -2967,7 +2973,7 @@ static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine, int t
         if (tk == TK_SRC) {                      /* (a macro range sets it: the first page row of its source) */
             m = pg->mod[r];
             j = pg->par[r];
-            caps(t, pg->lab[r], pg->llen[r], 12u);
+            row_caps(t, pg, r, 12u);
         } else
             pg = row_find(m, j, &r);
         if (param_turn(k, m, j, clicks, fast, fine, &v, pg ? row_more(pg, r) : 0) < 0)
@@ -3048,6 +3054,9 @@ static void seq_swing_note(int32_t clicks) { seq_swing_note_on(seq_module(), cli
  * within 3 s, SEQ still held and nothing else pressed or turned meanwhile (seq_all_cancel) */
 static uint32_t seq_all_at;             /* fm1_ms | 1 of the press that asked, 0 none */
 static uint32_t seq_all_gen;            /* ... the patch then */
+#ifdef MT_USER_SOURCES
+static void mt_clear_parked(void);
+#endif
 static void seq_clear_all(int confirmed)
 {
     if (pal_refuse())                            /* (a palette switch waits: no clear, asked or answered) */
@@ -3061,6 +3070,9 @@ static void seq_clear_all(int confirmed)
         sr_stop();                               /* (the pattern it wrote is gone) */
         seq_held = -1;
         pl_clear_all();
+#ifdef MT_USER_SOURCES
+        mt_clear_parked();
+#endif
         m1_pattern_op_now(PATTERN_OP_CLEAR_ALL, 0, 0, 0);
         m1_pattern_now();
         seq_msg_due = MSG_ALL_CLEARED;
@@ -3577,7 +3589,7 @@ static __attribute__((noinline)) void hand_unlock(void)
 static char *lock_text(char *o, const ppage_t *pg, uint32_t k, int32_t v)
 {
     char num[16], unit[8];
-    caps(o, pg->lab[k], pg->llen[k], 12u);
+    row_caps(o, pg, k, 12u);
     value_parts(&DEFS[eng_type(pg->mod[k])], pg->par[k], v, num, unit);
     return put_ab(put(put(str_end(o), " "), num), unit[0] ? " " : "", unit);
 }
@@ -3610,7 +3622,7 @@ static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, 
     if (!had)
         cur = normal;
     (void)pages_lock_turn(pg, k, cur, clicks, fast, &v);
-    caps(t, pg->lab[k], pg->llen[k], 12u);
+    row_caps(t, pg, k, 12u);
     if (had && (v == normal || (cur > normal) != (v > normal))) {   /* back to the normal value, or past it: no lock */
         (void)eng_lock_set((uint32_t)mod, (uint32_t)p, (uint32_t)seq_held, m, j, 0, 0, 0);
         put_ab0(msg, t, ": NO LOCK");
@@ -3855,7 +3867,7 @@ static __attribute__((noinline)) int seq_lrec_turn(uint32_t k, int32_t clicks, i
         ui_rows();
         return erase ? 2 : 1;
     }
-    caps(t, pg->lab[k], pg->llen[k], 12u);
+    row_caps(t, pg, k, 12u);
     if (erase)
         put_ab0(put(msg, "ERASE "), t, " LOCKS");
     else
@@ -3881,7 +3893,7 @@ static void lrec_feedback(uint32_t rows, uint32_t steps, uint32_t cut, int ended
     if (!(rows & (rows - 1u))) {
         const ppage_t *pg = &pg_page[s->pg];
         k = (uint32_t)(s - seq_lrec);
-        caps(msg, pg->lab[k], pg->llen[k], 12u);
+        row_caps(msg, pg, k, 12u);
         fit(msg, &FONT_S, 58u);                   /* leave room for " 64/64:" on the first line */
     }
     q = put_int(append(msg, " "), (int32_t)steps);
@@ -4101,6 +4113,12 @@ static uint16_t seq_grid_empty(uint32_t s, uint32_t i)
            ? (seq_gk(i) == 2u ? C_CBAR : seq_gk(i) ? C_CBEAT : C_CROW)
            : seq_gk(i) == 2u ? C_BAR : seq_gk(i) ? C_BEAT : C_TRACK;
 }
+/* Four rows of 4, 3, 2, 1 px, against the left (condition) or right (lock) edge. */
+static void seq_grid_corner(uint32_t x, uint32_t y, int right, uint16_t col)
+{
+    for (uint32_t i = 0; i < 4u; i++)
+        lcd_fill(right ? x + GRID_CW - 4u + i : x, y + i, 4u - i, 1, col);
+}
 /* a cell painted as code s (was: as drawn); a tie also fills the gap to the cell before, which a cell no longer tied clears */
 static void seq_grid_paint(uint32_t r, uint32_t i, uint32_t s, uint32_t was)
 {
@@ -4122,20 +4140,12 @@ static void seq_grid_paint(uint32_t r, uint32_t i, uint32_t s, uint32_t was)
         lcd_fill(x, y, GRID_CW, GRID_CH - fill, empty);
     if (fill)
         lcd_fill(x, y + GRID_CH - fill, GRID_CW, fill, (s & 2u) ? C_ACC : C_FG);
-    if (s & GRID_COND) {                         /* a trig condition (#674): a corner of 4, 3, 2, 1 px */
-        lcd_fill(x, y, 4, 1, P_SKY);
-        lcd_fill(x, y + 1u, 3, 1, P_SKY);
-        lcd_fill(x, y + 2u, 2, 1, P_SKY);
-        lcd_fill(x, y + 3u, 1, 1, P_SKY);
-    }
+    if (s & GRID_COND)
+        seq_grid_corner(x, y, 0, P_SKY);
     if (s & GRID_DRONE)                          /* a drone (#384): tied round the loop onto its own step */
         lcd_fill(x, y + GRID_CH / 2u - 2u, 3, 5, C_DIM);
-    if (s & GRID_LOCK) {                         /* a step with P-locks (#519 Q11): a corner of 4, 3, 2, 1 px */
-        lcd_fill(x + GRID_CW - 4u, y, 4, 1, P_GOLD);
-        lcd_fill(x + GRID_CW - 3u, y + 1u, 3, 1, P_GOLD);
-        lcd_fill(x + GRID_CW - 2u, y + 2u, 2, 1, P_GOLD);
-        lcd_fill(x + GRID_CW - 1u, y + 3u, 1, 1, P_GOLD);
-    }
+    if (s & GRID_LOCK)
+        seq_grid_corner(x, y, 1, P_GOLD);
     if (s >> GRID_TIME_SHIFT) {                  /* a ratchet: thin cuts through the hit; micro timing: a foot of 3 x 2 px */
         uint32_t v = s >> GRID_TIME_SHIFT, rt = v / 3u + 1u, k;
         if (v == GRID_FLAM)                      /* (a flam: its grace hit a quarter of the cell) */
@@ -4167,6 +4177,18 @@ static void seq_grid_mark_paint(uint32_t i, int down, int on)
         uint32_t w = 2u + 2u * (down ? 2u - k : k);
         lcd_fill(x + 5u - w / 2u, y + k, w, 1, C_DIM);
     }
+}
+
+/* Both grids mark notes or entries outside their eight rows. After moving columns repaint even the empty markers. */
+static void seq_grid_marks(uint32_t mark, int force)
+{
+    uint32_t changed = force ? UINT32_MAX : mark ^ seq_grid_mark;
+    if (!changed)
+        return;
+    for (uint32_t i = 0; i < 32u; i++)
+        if (changed >> i & 1u)
+            seq_grid_mark_paint(i & 15u, i >= 16u, (int)(mark >> i & 1u));
+    seq_grid_mark = mark;
 }
 
 /* drum grid row r's feel offset (D-844) is not 0: a mark left of its name, in both layouts, so an offset is never out of
@@ -4284,6 +4306,8 @@ static void seq_grid_reframe(int nh, int nf)
 {
     int f[2] = {seq_grid_hf, seq_grid_ff};
     uint32_t k, fx, fy, w = GRID_CW + 2u, h, y;
+    if (nh == seq_grid_hf && nf == seq_grid_ff)
+        return;
     for (k = 0; k < 2u; k++) {
         if (f[k] < 0)
             continue;
@@ -4301,6 +4325,8 @@ static void seq_grid_reframe(int nh, int nf)
         seq_grid_frame(nf, 1, P_SKY);
     if (nh >= 0)
         seq_grid_frame(nh, 0, P_SKY);
+    seq_grid_hf = (int16_t)nh;
+    seq_grid_ff = (int16_t)nf;
 }
 
 /* row r's name at the left (a drum row muted, #1510: dim; a feel offset: the mark left of it) */
@@ -4360,6 +4386,26 @@ static void seq_grid_ground(void)
     lcd_fill(0, GRID_TICK_Y, 240, 240u - GRID_TICK_Y, C_BG);              /* the playhead, the track and hint lines */
 }
 
+static void seq_grid_cells(uint16_t code)
+{
+    for (uint32_t r = 0; r < ENG_DRUM_ROWS; r++)
+        for (uint32_t i = 0; i < 16u; i++)
+            seq_grid_cell[r][i] = code;
+}
+
+/* Invalidate the shared STEPS/SONG grid. A column move keeps the cursor tick if it did not move. */
+static void seq_grid_reset(int full, int moved)
+{
+    if (full)
+        seq_grid_ground();
+    seq_grid_cells(GRID_NONE);
+    seq_grid_hf = seq_grid_ff = -1;
+    seq_grid_tick = -2;
+    if (!moved)
+        seq_grid_cur = -2;
+    seq_grid_mark = 0;
+}
+
 static void seq_grid_draw(int full, int mod, int map, const char *info)
 {
     uint32_t cell[ENG_DRUM_ROWS][16], note[ENG_DRUM_ROWS], r, i, mark = 0, locked = 0, hit = 0;
@@ -4390,24 +4436,11 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
             lcd_fill(cx, GRID_CUR_Y, GRID_CW, 2, C_BG);
             seq_grid_cur = -2;
         }
-        for (r = 0; r < ENG_DRUM_ROWS; r++)
-            for (i = 0; i < 16u; i++)
-                seq_grid_cell[r][i] = GRID_NONE;
-        seq_grid_hf = seq_grid_ff = -1;
-        seq_grid_tick = -2;
-        seq_grid_mark = 0;
     }
+    if (moved || full || !seq_grid_ok)
+        seq_grid_reset(full, moved);
     if (full || !seq_grid_ok) {
-        if (full)
-            seq_grid_ground();
-        for (r = 0; r < ENG_DRUM_ROWS; r++)
-            for (i = 0; i < 16u; i++)
-                seq_grid_cell[r][i] = GRID_NONE;
         seq_grid_row = -1;
-        seq_grid_hf = seq_grid_ff = -1;
-        seq_grid_tick = -2;
-        seq_grid_cur = -2;
-        seq_grid_mark = 0;
         seq_grid_ok = 0;
     }
     for (r = 0; r < ENG_DRUM_ROWS; r++) {        /* the page's notes, by row, from one pass over the track's notes */
@@ -4459,9 +4492,7 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
             text_bc(&FONT_M, GRID_X, GRID_Y + 56u, "PRESS REC", C_DIM, C_BG, 240u - GRID_X, TA_CENTER);
             text_bc(&FONT_M, GRID_X, GRID_Y + 76u, "TO WRITE NOTES", C_DIM, C_BG, 240u - GRID_X, TA_CENTER);
         }
-        for (r = 0; r < ENG_DRUM_ROWS; r++)
-            for (i = 0; i < 16u; i++)
-                seq_grid_cell[r][i] = (uint16_t)(hush ? GRID_HUSH : GRID_NONE);
+        seq_grid_cells(hush ? GRID_HUSH : GRID_NONE);
     }
     for (r = 0; r < ENG_DRUM_ROWS; r++) {
         int tint = map < 0 && note[r] % 12u == 0u, rm = (map >= 0 && eng_steps_row_muted((uint32_t)mod, note[r]))
@@ -4496,20 +4527,11 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
             hk = map < 0 ? GRID_COLUMN + k - k0 : (int)seq_row * 16 + k - k0;
         if (ctl_modern && hk >= 0 && vp_from >= k0 && vp_from < k0 + 16 && vp_from != k)
             fk = (map < 0 && !vp_pitches() ? GRID_COLUMN : (int)seq_row * 16) + vp_from - k0;
-        if (hk != seq_grid_hf || fk != seq_grid_ff) {
-            seq_grid_reframe(hk, fk);
-            seq_grid_hf = (int16_t)hk;
-            seq_grid_ff = (int16_t)fk;
-        }
+        seq_grid_reframe(hk, fk);
     }
     seq_grid_row = (int8_t)seq_row;
     seq_grid_lo = (uint8_t)lo;
-    if (mark != seq_grid_mark || remark) {       /* the markers: only the columns that changed */
-        for (i = 0; i < 32u; i++)
-            if (((mark ^ seq_grid_mark) >> i & 1u) || remark)
-                seq_grid_mark_paint(i & 15u, i >= 16u, (int)(mark >> i & 1u));
-        seq_grid_mark = mark;
-    }
+    seq_grid_marks(mark, remark);
     tick = pos >= k0 && pos < k0 + 16 ? pos - k0 : -1;
     if (tick != seq_grid_tick) {                 /* the playhead's tick: off the old column, onto the new */
         if (seq_grid_tick >= 0)
@@ -5564,7 +5586,7 @@ static void song_caps(void)
         hv_at((uint32_t)t * 200u / (uint32_t)(song_len() > 1 ? song_len() - 1 : 1), 0);
         hv_put(0, 0, "ENTRY", v, 0);
     } else {
-        put2(put(v, "P"), (e & 63) + 1);
+        put_pattern(v, e & 63);
         hv_at((uint32_t)(e & 63) * 200u / 63u, 0);
         hv_put(0, 0, "PATTERN", v, 0);
     }
@@ -5617,14 +5639,7 @@ static __attribute__((noinline)) void song_grid(int full)
         full = 1;
     }
     if (full || !song_ok) {
-        if (full)
-            seq_grid_ground();
-        for (r = 0; r < ENG_DRUM_ROWS; r++)
-            for (i = 0; i < 16u; i++)
-                seq_grid_cell[r][i] = GRID_NONE;
-        seq_grid_hf = seq_grid_ff = -1;
-        seq_grid_tick = seq_grid_cur = -2;
-        seq_grid_mark = 0;
+        seq_grid_reset(full, 0);
         song_bank = 0xFFu;
         song_rows = 0xFFu;
         song_tw = 0xFFu;
@@ -5634,7 +5649,7 @@ static __attribute__((noinline)) void song_grid(int full)
         has |= (uint32_t)song_pattern_used(lo + r) << r;
     for (r = 0; r < ENG_DRUM_ROWS; r++)          /* the names: the selected row coral; a pattern no track has dim */
         if (lo != song_bank || (sel == r) != ((uint32_t)seq_grid_row == r) || ((has ^ song_has) >> r & 1u)) {
-            put2(put(name, "P"), (int32_t)(lo + r) + 1);
+            put_pattern(name, (int32_t)(lo + r));
             text_bc(&FONT_S, 4, GRID_Y + GRID_RH * r, name, sel == r ? C_BG : (has >> r & 1u) ? C_FG : C_DIM, sel == r ? C_ACC : C_BG,
                     GRID_NAME_W, TA_LEFT);
         }
@@ -5670,11 +5685,7 @@ static __attribute__((noinline)) void song_grid(int full)
             seq_grid_cell[r][i] = (uint16_t)s;
         }
     }
-    if (mark != seq_grid_mark)                   /* the roll's markers: an entry above or below the eight */
-        for (i = 0; i < 32u; i++)
-            if ((mark ^ seq_grid_mark) >> i & 1u)
-                seq_grid_mark_paint(i & 15u, i >= 16u, (int)(mark >> i & 1u));
-    seq_grid_mark = mark;
+    seq_grid_marks(mark, 0);
     tick = play >= k0 && play < k0 + 16 ? play - k0 : -1;
     tw = tick < 0 ? 0u : rec >= 0 ? GRID_CW + 1u : GRID_CW * (uint32_t)pass / ENG_SONG_REP((uint32_t)eng_song_get(song_sel, (uint32_t)play) & 0xFFu);
     if (tick != seq_grid_tick || tw != song_tw) {   /* the playhead's tick: as long as the passes begun, the rest dim; a
@@ -5702,12 +5713,7 @@ static __attribute__((noinline)) void song_grid(int full)
             }
     song_rows = (uint8_t)(rp | rq << 4);
     tick = cue >= k0 && cue < k0 + 16 ? GRID_COLUMN + cue - k0 : -1;
-    if (hk != seq_grid_hf || tick != seq_grid_ff) {   /* the entry in hand: STEPS' frame; the entry cued (running) or PLAY
-                                                  * starts from (stopped): its column's dotted one */
-        seq_grid_reframe(hk, tick);
-        seq_grid_hf = (int16_t)hk;
-        seq_grid_ff = (int16_t)tick;
-    }
+    seq_grid_reframe(hk, tick);                  /* solid: entry in hand; dotted: cued or PLAY's starting column */
     seq_grid_row = (int8_t)sel;
     song_bank = (uint8_t)lo;
     song_has = (uint8_t)has;
@@ -6001,10 +6007,8 @@ static int vp_k(void) { return sr_on && seq_held < 0 ? (int)sr_k : seq_held; }
 
 #define SR_ SETTING_ROW
 static const ppage_t VP_PG[2] = {
-    {"TRACKS", 8, 0, 2, 0, 4, {0}, {STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE}, {6, 4, 5, 4},
-     {"LENGTH", "RATE", "SWING", "GATE"}, {0}},
-    {"TRACKS", 8, 1, 2, 0, 4, {SR_, SR_, SR_, SR_}, {MR_SWING_NOTE, MR_COUNT, MR_COUNT, MR_CLEAR_ALL}, {10, 0, 0, 9},
-     {"SWING NOTE", "", "", "CLEAR ALL"}, {0}}};
+    {"TRACKS", 8, 0, 2, 0, 4, {0}, {STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE}, PG_TRACKS, {0}},
+    {"TRACKS", 8, 1, 2, 0, 4, {SR_, SR_, SR_, SR_}, {MR_SWING_NOTE, MR_COUNT, MR_COUNT, MR_CLEAR_ALL}, PG_TRACKS, {0}}};
 #undef SR_
 static const ppage_t *vp_page(void)
 {
@@ -6026,7 +6030,7 @@ static void vp_head(head_t *h)
     if (hl_showing(HL_SEQ) && !(page == PAGE_SONG && msg_until) && !sr_on && !song_rec && !seq_br_at && pal_next == PAL_NONE && seq_module() >= 0) {
         h->clear = h->ns = 1;
         if (page == PAGE_SONG) {
-            put2(put(h->a, "P"), song_row + 1);
+            put_pattern(h->a, song_row);
             h->nd = 8;
             h->cd = song_row & 7u;
             fmt_int(put(h->b, MSG_CLEAR "SONG "), song_sel + 1);
@@ -6096,9 +6100,7 @@ static void seq_head_b(head_t *h, char *name, uint32_t k, int from, int to)
 {
     char r[16], *q;
     int32_t room = 240 - 14 * 2 - 12 - 2 * (int32_t)LK_AD - (int32_t)text_w(&FONT_H, h->a, -1), w;
-    q = put(r, ": ");
-    fmt_int(q, from);
-    q += str_len(q);
+    q = put_int(put(r, ": "), from);
     *q++ = '-';
     fmt_int(q, to);
     put_ab0(h->b, name, ": 00-00");
@@ -6131,7 +6133,7 @@ static void seq_head(head_t *h)
             h->nd = (uint8_t)clampi(n - k0, 0, 16);
             h->cd = (uint8_t)(t >= k0 && t < k0 + 16 ? t - k0 : 0xFF);
         } else {
-            put2(put(h->a, "P"), song_row + 1);
+            put_pattern(h->a, song_row);
             h->nd = 8;
             h->cd = song_row & 7u;
         }
@@ -6168,7 +6170,7 @@ static void seq_head(head_t *h)
     if (home_view() || (mod >= 0 && !sr_on && seq_held >= 0 && hs_want())) {   /* HOME and the step lock view share the device header
                                                   * (D-1947): what SELECT picks (STEP: the step's own four; a device, a dash
                                                   * each) > the device's page group (a dash each, ALGO) > its parts */
-        uint32_t dg, dn, pi, pn, g0, np, i, gs = 0;
+        uint32_t dg, dn, pi, pn;
         int d;
         const ppage_t *pg;
         if (home_view()) {
@@ -6191,21 +6193,7 @@ static void seq_head(head_t *h)
             }
             return;
         }
-        g0 = pg_dev[d].pg0;
-        np = pg_dev[d].npg;
-        h->ns = 0;
-        for (i = 0; i < np; i++)                 /* (as pages_ui.c head_layout groups a device's pages) */
-            if (i == 0u || pg_page[g0 + i].part == 0u) {
-                if (i && i <= pi)
-                    h->cg++;
-                h->ng++;
-                if (i <= pi)
-                    gs = i;
-            }
-        for (i = gs; i < np && (i == gs || pg_page[g0 + i].part != 0u); i++)
-            h->ns++;
-        h->cs = (uint8_t)(pi - gs);
-        pg = &pg_page[g0 + gs];
+        pg = head_group(h, &pg_dev[d], pi);
         if (!home_view() && seq_map() < 0) {
             int bare = pages_unheaded(pg, &pg_dev[d]);
             put0(put2(put(h->a, "STEP "), seq_held + 1), " LOCKS");
@@ -6214,13 +6202,8 @@ static void seq_head(head_t *h)
                 caps(put(str_end(h->b), " "), pg->name, pg->nlen, 16);
             /* Shorten the device name before head_widths can cut the scope. */
             fit(h->b, &FONT_H, 240u - 2u * LK_AD - 40u - text_w(&FONT_H, h->a, -1));
-        } else {
-            caps(h->a, pg_dev[d].name, pg_dev[d].nlen, 16);
-            if (pages_unheaded(pg, &pg_dev[d]))
-                put0(h->b, "PAGE");
-            else
-                caps(h->b, pg->name, pg->nlen, 16);
-        }
+        } else
+            head_names(h, &pg_dev[d], pg);
         return;
     }
     if (mod < 0) {

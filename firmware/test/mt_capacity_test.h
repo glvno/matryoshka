@@ -393,7 +393,6 @@ static void mt_capacity_swap(void)
     }
     ct_pick_track(0);
     int arp = eng_find(T_ARP), harm = eng_find(T_HARM);
-    unsigned effects = eng_fx_count();
     eng_set_param(arp, ARP_P_MODE, ENG_ONE);
     m1_patch_param(arp, ARP_P_MODE, ENG_ONE);
     eng_set_bypass(harm, 0);
@@ -406,8 +405,8 @@ static void mt_capacity_swap(void)
     enc(6, 1);
     ct_up(BTN_ENV);
     int changed = mt_label(0) && !strcmp(mt_label(0), "ORACLE V");
-    check("Replacing Monolith with Oracle preserves the active insert and both player edits on reload",
-          changed && !eng_load(pv_bin, pv_len) && effects == eng_fx_count() && eng_fx_on(0)
+    check("Replacing Monolith with Oracle replaces the active insert and preserves both player edits on reload",
+          changed && !eng_load(pv_bin, pv_len) && !eng_fx_count()
           && eng_get_param(eng_find(T_ARP), ARP_P_MODE) == ENG_ONE && !eng_bypass(eng_find(T_HARM)));
 }
 

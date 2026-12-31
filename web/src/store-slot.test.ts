@@ -35,6 +35,19 @@ describe('Store to an FM-1 slot (#635)', () => {
     expect(() => orderWrites(b, [{ slot: 0, length: 10 }])).toThrow(/sample/);
   });
 
+  it('never offers a protected fallback or plans a write or erase over one', () => {
+    const slots = bank({ 0: 'BASS', 1: 'NIGHT', 2: 'PAD' }).slice(0, 4);
+    slots[0].protected = 'instrument';
+    slots[0].length = 3841;
+    slots[1].protected = 'linked project';
+    expect(firstFree(slots, 0)).toBe(2);
+    expect(slotText(slots[0])).toBe('01  INSTRUMENT: BASS (2 slots)');
+    expect(slotText(slots[1])).toBe('02  LINKED PROJECT: NIGHT');
+    expect(slotNote(slots[1], 'PAD')).toContain('protected linked project');
+    for (const slot of [0, 1]) for (const length of [0, 100])
+      expect(() => orderWrites(slots, [{ slot, length }])).toThrow(/protected/);
+  });
+
   it('lists each slot by its number and name, or EMPTY', () => {
     const b = bank({ 0: 'ORACLE V', 2: '' });
     expect(slotText(b[0])).toBe('01  ORACLE V');

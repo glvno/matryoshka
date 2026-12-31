@@ -221,6 +221,15 @@ export function userPresets(): Preset[] {
   return storedRaw().map(fixPreset).filter((p): p is Preset => !!p);
 }
 
+// A sound carries its presets, but a user edit in the existing preset library wins by name.
+let bundled: ((id: InstrumentId) => Preset[]) | undefined;
+export function setBundledPresets(read: (id: InstrumentId) => Preset[]): void { bundled = read; }
+function availablePresets(id: InstrumentId): Preset[] {
+  const users = userPresets();
+  if (!bundled || !id.startsWith('u:')) return users;
+  return [...bundled(id).filter(p => !users.some(u => u.instrument === id && sameName(u.name, p.name))), ...users];
+}
+
 /** a preset as the store keeps it */
 const storedForm = ({ structure, name, values, fx, unsent, forkCopy, instrument }: Preset): object =>
   ({ structure, name, values, ...(fx ? { fx } : {}), ...(unsent ? { unsent } : {}), ...(forkCopy ? { forkCopy } : {}), ...(instrument ? { instrument } : {}) });
@@ -363,7 +372,7 @@ function carriedFactory(id: InstrumentId, version: VersionId, drawer: boolean): 
  * listed by drawerPresetsFor.
  */
 export function presetsFor(id: InstrumentId, version: VersionId): ListedPreset[] {
-  const users = userPresets().filter((p) => !drawerPresetInfo(p) && ofInstrument(p, id));
+  const users = availablePresets(id).filter((p) => !drawerPresetInfo(p) && ofInstrument(p, id));
   const factory = identityOf(version) === id ? factoryFor(version) : [];
   const mine = unshadowed([...factory, ...users.filter((p) => p.structure === version).sort(byName)]);
   const older = users.filter((p) => p.structure !== version).flatMap((p) => listedOlder(p, id, version));
@@ -420,7 +429,7 @@ const boundedValues = (p: Patch, a: AssemblyInst, rows: { module: number; param:
  *  made on other versions, or holding effects made on older versions of theirs (a Drive from before its dc row, #1513)
  *  but those of structures `keep` (the drawer has them as they are), translated (D-1650) */
 function drawerPresetsFor(id: InstrumentId, base: VersionId, keep: ReadonlySet<VersionId> = new Set()): ListedPreset[] {
-  const users = userPresets().filter((p) => !!drawerPresetInfo(p) && ofInstrument(p, id)).map(withChainCopies);
+  const users = availablePresets(id).filter((p) => !!drawerPresetInfo(p) && ofInstrument(p, id)).map(withChainCopies);
   const factory = identityOf(base) === id ? factoryDrawerPresets(base) : [];
   const current = (p: Preset): boolean => presetVersion(p) === base && !olderEffects(p, keep);
   const mine = [...factory, ...users.filter(current).sort(byName)];

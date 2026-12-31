@@ -282,6 +282,9 @@ static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, cons
 #include "tempo_glo.h"            /* the global tempo (D-907): proto.c, menu.c, main.c */
 #include "pad_map.h"              /* the global pad map (#1067): proto.c's PADS, ui.c's FACTORY RESET, midi_learn.c, main.c */
 #define M1_SAMPLES 1           /* the stored samples' link commands (smp_link.c, D-1614) */
+#if FM1_LAYOUT
+#define M1_INSTRUMENTS 1
+#endif
 #include "proto.c"
 #if FELUCCA_OTA
 /* usb.c's frame holds the longest frame proto.c's m1_handle and ota.c's ota_take accept: (8 M + 7) / 7 wire bytes is the
@@ -299,6 +302,10 @@ _Static_assert(PT_MAX == M1_PATTERN_MAX, "PAT_PUT and the pattern store agree");
 #include "smp_link.c"          /* their link commands and the engine's table of them (D-1613, D-1614) */
 #include "patlink.c"           /* the pattern store's glue: the payloads, the running patch's links (#901) */
 #include "presetstore.c"
+#ifdef M1_INSTRUMENTS
+#include "instrument_store.h"
+#include "instrument_link.h"
+#endif
 #if M1_BENCH
 #include "bench.c"
 #endif
@@ -325,3 +332,10 @@ static uint32_t pages_gen(void) { return m1_gen; }
 #define M1_KEYS_NOW          /* panel.c reports its key edges to the editor (main.c m1_keys_now, #549) */
 #include "panel.c"
 #include "main.c"
+#ifdef M1_INSTRUMENTS
+static int m1_ins_busy(void)
+{
+    return !flash_ok || eng_transport_running() || seq_rec || song_rec || sr_on || editor_live() ||
+           drw_len || pal_next != PAL_NONE || mt_pending != -2 || fc_writing || smp_w_num;
+}
+#endif

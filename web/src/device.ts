@@ -48,6 +48,7 @@ import { drawerPresetStructure } from './structure';
 import { factoryInfo, installFactory } from './factory-content';
 import { installFont } from './font-content';
 import { deleteSample, FEATURE26_SAMPLES, listSamples, readSamplePieces, sendSample, type SampleInfo, type SampleTransport } from './sample-link';
+import { FEATURE35_BANK_CLEAR, FEATURE35_INSTRUMENTS, InstrumentRefused, readInstrumentArchive, readInstruments, removeInstrument, sendInstrument, type InstrumentRequest, type StoredInstrument } from './instrument-link';
 import { drawerPresetInfo, fxPresetInfo } from './fx-preset-format';
 import { autoPick, fm1Label, NOT_CHOSEN, readFm1Id, rememberedFm1, rememberFm1, suggested, type Fm1Choice, type Fm1Id } from './fm1-choice';
 
@@ -1039,6 +1040,49 @@ export class DeviceLink {
     const out: SlotInfo[] = [];
     for (let s = 0; s < this.bankSlots; s++) out.push(await this.readSlot(s));
     return out;
+  }
+
+  get takesInstruments(): boolean {
+    return this.connected && !!((this.info?.features35 ?? 0) & FEATURE35_INSTRUMENTS);
+  }
+
+  private instrumentTransfer<T>(run: (request: InstrumentRequest) => Promise<T>): Promise<T> {
+    if (!this.takesInstruments) return Promise.reject(new InstrumentRefused('unsupported'));
+    const output = this.out;
+    return this.serial(() => this.transfer(() => run((frame, match, timeout, most) => {
+      if (this.out !== output || !this.takesInstruments) return Promise.reject(new InstrumentRefused('interrupted'));
+      // A generic retry can outlive this port. Restart explicitly on the same connection instead.
+      return this.request(frame, match, timeout, most ?? 1);
+    })));
+  }
+
+  sendInstrument(bytes: Uint8Array): Promise<void> {
+    return this.instrumentTransfer(async request => {
+      // The final reply can be lost after flash commits. Don't rely on the old all-clear.
+      if (this.info?.features35) this.info.features35 &= ~FEATURE35_BANK_CLEAR;
+      await sendInstrument(request, bytes);
+    });
+  }
+
+  removeInstrument(record: StoredInstrument): Promise<void> {
+    return this.instrumentTransfer(async request => {
+      await removeInstrument(request, record);
+      // Only fresh INFO can tell whether any protected projects or instruments remain.
+      await request(helloFrame(), p => p?.cmd === CMD.info);
+    });
+  }
+
+  readInstruments(): Promise<StoredInstrument[]> {
+    return this.instrumentTransfer(async request => {
+      const records = await readInstruments(request);
+      // Recover the bank status after a refused upload or a lost REMOVE reply.
+      if (!records.length) await request(helloFrame(), p => p?.cmd === CMD.info);
+      return records;
+    });
+  }
+
+  readInstrumentArchive(): Promise<Uint8Array<ArrayBuffer>> {
+    return this.instrumentTransfer(readInstrumentArchive);
   }
 
   /** the FM-1 keeps stored samples for the Sampler (INFO byte 26 bit 7, D-1614) */

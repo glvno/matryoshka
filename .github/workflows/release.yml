@@ -29,7 +29,7 @@ jobs:
       ENG_AOT: '0'
       ENG_RAMCODE: '1'
       ENG_BUF_REUSE: '1'
-      FELUCCA_SPEED: '-O2'
+      # tools/build.py selects the same optimization for both transports of each layout.
       M1_EMU_MIDI: '0'
     steps:
       - uses: actions/checkout@v7

@@ -76,6 +76,7 @@ export function clearAllPatterns(patch: Patch): void {
     delete m.notes;
     delete m.patterns;
     delete m.locks;
+    delete m.parkedMusic;
     delete m.factoryPatterns;
   }
   const main = mainOf(patch);
@@ -255,6 +256,7 @@ export function rotatePattern(patch: Patch, p: number, id: number, d: number, no
 /** the patch has nothing clear all would clear */
 export function patternsEmpty(patch: Patch): boolean {
   const seq = mainOf(patch)?.seq;
-  return !tracks(patch).some((m) => m.notes?.length || m.patterns?.length || m.locks?.length)
+  return !tracks(patch).some((m) => m.notes?.length || m.patterns?.length || m.locks?.length
+    || m.parkedMusic?.notes.length || m.parkedMusic?.locks.length)
     && !seq?.songs?.some((s) => s.length) && !Object.keys(seq?.links ?? {}).length && !seq?.pattern && !seq?.song;
 }

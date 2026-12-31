@@ -243,6 +243,8 @@ const FRAME_HEAD = 30;
 export interface PresetGlide { asm: number; members: number[]; name: string; preset: Preset; before: Patch }
 
 export interface EditorEvents {
+  /** Temporary instrument workspace: only the sound is editable, not its audition rig. */
+  instrumentCanvas?: boolean;
   /** structure changed (modules or cables): the engine needs the whole patch; `glide`: a preset's load (#1545) */
   onStructure(p: Patch, glide?: PresetGlide): void;
   /** another patch was opened (setPatch), before its onStructure */
@@ -612,17 +614,18 @@ export class Editor {
   constructor(private canvas: HTMLElement, patch: Patch, private ev: EditorEvents, private dock: HTMLElement | null = null) {
     this.patch = patch;
     if (dock) ensureMain(this.patch, DEFS);
-    this.modulesEl = canvas.querySelector('#modules')!;
-    this.svg = canvas.querySelector('#cables')! as unknown as SVGSVGElement;
-    this.preview = canvas.querySelector('#patch-preview')! as unknown as SVGSVGElement;
-    this.glowLayer = canvas.querySelector('#cable-glow') as unknown as SVGSVGElement | null;
-    this.world = canvas.querySelector('#patch-world')!;
+    // The instrument canvas shares the editor but not the workspace's document IDs.
+    this.modulesEl = canvas.querySelector<HTMLElement>('#modules, .canvas-modules')!;
+    this.svg = canvas.querySelector<SVGSVGElement>('#cables, .canvas-cables')!;
+    this.preview = canvas.querySelector<SVGSVGElement>('#patch-preview, .patch-preview')!;
+    this.glowLayer = canvas.querySelector<SVGSVGElement>('#cable-glow, .cable-glow');
+    this.world = canvas.querySelector<HTMLElement>('#patch-world, .patch-world')!;
     // the cables' marks (#1141, #1475): their own layer over the cards, so a card never hides one
     this.markLayer = document.createElementNS(SVGNS, 'svg') as SVGSVGElement;
     this.markLayer.setAttribute('class', 'cables cable-marks');
     this.markLayer.setAttribute('aria-hidden', 'true');
     this.world.append(this.markLayer);
-    this.spaceEl = canvas.querySelector('#canvas-space')!;
+    this.spaceEl = canvas.querySelector<HTMLElement>('#canvas-space, .canvas-space')!;
     this.report(fixAssemblies(this.patch, DEFS));
     this.snaps = Snapshots.fresh(this.patch);
     new ResizeObserver(() => {
@@ -720,7 +723,7 @@ export class Editor {
 
   /** what the patch on screen started (cursor entry, the armed track and the roll belong to the patch they started in) ends */
   private leaveLoad(): void {
-    stopEntry();
+    if (!this.ev.instrumentCanvas) stopEntry();
     this.armTrack(null);
     this.stepsAt.clear();
     this.closeRoll();
@@ -1030,7 +1033,7 @@ export class Editor {
       return true;
     }
     try {
-      recordEdits(JSON.parse(before) as Patch, this.patch);
+      if (!this.ev.instrumentCanvas) recordEdits(JSON.parse(before) as Patch, this.patch);
     } catch {
       // (a patch the recording cannot read: its instruments' identities are found by their structure)
     }
@@ -1225,6 +1228,18 @@ export class Editor {
     try {
       const keepSeeds = captureSeeds(this.patch);
       fn();
+      if (this.ev.instrumentCanvas) {
+        // Engine insertion and automatic polyphony both normally wire a new player straight to Main.
+        // In the builder those keys come from the fixed Performance jack, including on the second layer.
+        const main = this.docked()!;
+        const steps = this.patch.modules.find((m) => m.type === 'steps');
+        if (!steps || !this.patch.cables.some((c) => c.to.module === steps.id && c.to.port === 'keys')) {
+          throw new Error('The Performance connection stays. Ungroup the kit to edit the modules inside.');
+        }
+        for (const c of this.patch.cables) {
+          if (c.from.module === main.id && c.from.port === 'keys' && c.to.module !== steps.id) c.from.module = steps.id;
+        }
+      }
       keepSeeds(this.patch);
     } catch (e) {
       this.patch = this.revive(before);
@@ -1339,8 +1354,9 @@ export class Editor {
     const docked = this.docked();
     this.wheelHost?.replaceChildren();
     this.dock?.replaceChildren(...(docked ? [this.dockPanel(docked)] : []));
+    const embeddedKeys = this.ev.instrumentCanvas && this.patch.modules.some((m) => m.type === 'steps' && assemblyOf(this.patch, m.id));
     for (const m of this.patch.modules) {
-      if (hidden.has(m.id) || m === docked) continue;
+      if (hidden.has(m.id) || (m === docked && !embeddedKeys)) continue;
       const a = assemblyOf(this.patch, m.id);
       this.modulesEl.append(this.card(m, DEFS[m.type], copies.get(m.id) ?? 0, a));
     }
@@ -1536,7 +1552,7 @@ export class Editor {
   dockPlay: HTMLElement | null = null;
 
   private docked(): ModuleInst | undefined {
-    return this.dock ? this.patch.modules.find((m) => m.type === 'fm1') : undefined;
+    return this.dock || this.ev.instrumentCanvas ? this.patch.modules.find((m) => m.type === 'fm1') : undefined;
   }
 
   /**
@@ -1680,6 +1696,29 @@ export class Editor {
     head.className = 'mhead';
     const title = document.createElement('span');
     title.className = 'lod-title';
+    if (this.ev.instrumentCanvas && (m.type === 'steps' || EXCLUDED_TYPES.has(m.type))) {
+      const embedded = open && m.type === 'steps';
+      const performance = m.type !== 'output' && !embedded;
+      el.classList.add('instrument-endpoint');
+      title.textContent = title.dataset.name = performance ? 'Performance' : embedded ? 'Kit keys' : 'Audio out';
+      head.append(title);
+      const body = document.createElement('div');
+      body.className = 'mbody';
+      const ins = def.inputs.filter((p) => embedded ? p.kind === 'keys' || isPin(p.name) : m.type === 'output').map((p) => ({
+        module: m.id, port: p.name, el: this.port(m, p, 'in', { label: embedded ? p.name : p.name === 'l' ? 'L / mono' : 'R' }),
+      }));
+      const outs = def.outputs.filter((p) => p.kind === 'keys').map((p) => this.port(m, p, 'out', { label: 'Keys' }));
+      if (performance) {
+        const main = this.docked()!;
+        for (const p of DEFS.fm1.outputs) {
+          if (['bend', 'mod', 'at', 'breath', 'sustain', 'foot'].includes(p.name) ||
+            (p.name !== 'keys' && this.patch.cables.some((c) => c.from.module === main.id && c.from.port === p.name))) outs.push(this.port(main, p, 'out'));
+        }
+      }
+      body.append(...this.edgeLayout(ins, outs, []));
+      el.append(head, body);
+      return el;
+    }
     title.dataset.name = m.name && def.type !== 'steps' ? m.name : moduleName(def.type, def.label);
     if (m.name && def.type !== 'steps') {
       // its own name (#518), its type small underneath
@@ -1703,7 +1742,7 @@ export class Editor {
     const tools = document.createElement('span');
     tools.className = 'tools';
     if (open) tools.append(this.outButton(open, () => this.takeOutModule(open, m)));
-    if (!open && def.type !== 'steps' && armable(this.patch, `m${m.id}`)) tools.append(this.armButton(`m${m.id}`, this.nameOf(m)));
+    if (!this.ev.instrumentCanvas && !open && def.type !== 'steps' && armable(this.patch, `m${m.id}`)) tools.append(this.armButton(`m${m.id}`, this.nameOf(m)));
     if (def.stereo) tools.append(this.stereoButton(m, def));
     if (def.type !== 'fm1' && def.type !== 'output' && !EDITOR_ONLY.has(def.type)) tools.append(this.bypassButton(m, def));
     const menu = (at: MenuAt): void => this.contextMenu(m, def, at);
@@ -4784,7 +4823,7 @@ export class Editor {
         : [{ text: a.fxMode ? `Use as an effect: ${CHAIN_MODE_LABELS[a.fxMode]}…` : 'Use as an effect…', run: () => this.effectModeMenu(a, at) }]),
       ...(!parentOf(this.patch, a.id) && !childrenOf(this.patch, a).some((c) => c.drawer) && typeof effectModes(this.patch, a) !== 'string' ? this.passFixItems(a) : []),
       ...(parentOf(this.patch, a.id) ? [] : this.presetItems(a)),
-      ...(parentOf(this.patch, a.id) || a.drawer || a.chain ? [] : [{ text: 'Save as new instrument…', run: () => void this.forkAs(a.id, at) }]),
+      ...(this.ev.instrumentCanvas || parentOf(this.patch, a.id) || a.drawer || a.chain ? [] : [{ text: 'Save as new instrument…', run: () => void this.forkAs(a.id, at) }]),
       { text: 'Ungroup', run: () => this.change(() => ungroup(this.patch, a.id)) },
       { text: 'Delete with its modules', danger: true, rule: true, run: () => this.change(() => deleteAssembly(this.patch, a.id)) },
     ], at);
@@ -6649,7 +6688,7 @@ export class Editor {
     const pw = this.button('⏻', `${a.label} on / off (bypass every module inside)`, () => this.switchAssembly(a), 'pw');
     pw.classList.toggle('on', !this.asmOffShown(a));
     pw.setAttribute('aria-pressed', String(!this.asmOffShown(a)));
-    const arm = parentOf(this.patch, a.id) ? [] : armable(this.patch, `a${a.id}`) ? [this.armButton(`a${a.id}`, a.label)] : noKeysReach(this.patch, `a${a.id}`) ? [this.noKeysButton(a.label)] : [];
+    const arm = this.ev.instrumentCanvas || parentOf(this.patch, a.id) ? [] : armable(this.patch, `a${a.id}`) ? [this.armButton(`a${a.id}`, a.label)] : noKeysReach(this.patch, `a${a.id}`) ? [this.noKeysButton(a.label)] : [];
     return [...arm, this.polyButton(a), pw, this.moreButton((at) => this.assemblyMenu(a, at))];
   }
 
@@ -9043,7 +9082,8 @@ export class Editor {
     const sel = assembliesOf(this.patch).filter((a) => this.selectedAsm.has(a.id));
     const asms = sel.filter((a) => !sel.some((b) => b !== a && descendants(this.patch, b).some((d) => d.id === a.id)));
     const covered = new Set(asms.flatMap((a) => allModules(this.patch, a)));
-    const mods = this.patch.modules.filter((m) => this.selected.has(m.id) && !covered.has(m.id));
+    const mods = this.patch.modules.filter((m) => this.selected.has(m.id) && !covered.has(m.id) &&
+      !(this.ev.instrumentCanvas && (m.type === 'steps' || EXCLUDED_TYPES.has(m.type))));
     return { mods, asms };
   }
 
@@ -9220,7 +9260,8 @@ export class Editor {
   selectAll(): boolean {
     const docked = this.docked();
     const inAsm = new Set(assembliesOf(this.patch).flatMap((a) => a.modules));
-    const mods = this.patch.modules.filter((m) => m !== docked && !inAsm.has(m.id)).map((m) => m.id);
+    const mods = this.patch.modules.filter((m) => m !== docked && !inAsm.has(m.id) &&
+      !(this.ev.instrumentCanvas && (m.type === 'steps' || m.type === 'output'))).map((m) => m.id);
     const asms = assembliesOf(this.patch).filter((a) => !parentOf(this.patch, a.id)).map((a) => a.id);
     const notes = (this.patch.comments ?? []).map((c) => c.id);
     if (!mods.length && !asms.length && !notes.length) return false;
@@ -9342,7 +9383,7 @@ export class Editor {
         const coveredMods = new Set(taken.flatMap((a) => allModules(this.patch, a)));
         const coveredAsm = new Set(taken.flatMap((a) => descendants(this.patch, a).map((d) => d.id)));
         for (const id of [...hitAsm]) if (coveredAsm.has(id)) hitAsm.splice(hitAsm.indexOf(id), 1);
-        for (const [id, c] of this.cards) if (!coveredMods.has(id) && touches(c)) hit.push(id);
+        for (const [id, c] of this.cards) if (!coveredMods.has(id) && touches(c) && !c.classList.contains('instrument-endpoint')) hit.push(id);
         for (const [id, c] of this.commentEls) if (touches(c)) hitNotes.push(id);
       }
       if (e.shiftKey) {
@@ -9437,7 +9478,7 @@ export class Editor {
       this.sideLayer = document.createElementNS(SVGNS, 'svg') as SVGSVGElement;
       this.sideLayer.setAttribute('class', 'cables slack-cable');
       this.sideLayer.setAttribute('aria-hidden', 'true');
-      document.body.append(this.sideLayer);
+      (this.canvas.closest('dialog') ?? document.body).append(this.sideLayer);
     }
     return this.sideLayer;
   }

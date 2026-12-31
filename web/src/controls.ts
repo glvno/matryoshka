@@ -639,7 +639,7 @@ const modernEdits = ({ earlier, TRACK_BUTTON, PALETTE_BUTTON, SONG_BUTTON }: Mod
   'env-presets-algo': false,
   'env-arm': false,
   'fx-open': { sheet: { device: 95 }, when: undefined,
-    help: 'tap FX to open the first effect of the instrument in view, otherwise of the armed instrument or Output. Tap again to return. With no effects the screen says so' },
+    help: 'tap FX to open the first effect of the instrument in view, otherwise of the armed instrument or Output. If both the instrument and Output have no effects, turn off Live and tap FX to open the instrument’s factory effects with their switches off. If none are available, the screen says NO FX IN THE RACK. Tap FX again to return' },
   'row-select': { help: 'the drum row the keys, a held step and the cursor edit, named at the header’s left (KICK, a dash per row); the grid follows, eight rows at a time, and the black keys’ bank with it' },
   'roll-keys': { does: 'play / edit step', plain: 'play notes, or tap to add or remove a pitch on a selected step',
     strip: 'play notes, or edit the selected step',

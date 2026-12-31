@@ -10,6 +10,9 @@ import { FACTORY } from './assemblies';
 import { insertAssembly } from './assembly';
 import { demoPatch } from './demo';
 import { emptyPatch, addModule, validatePatch } from './patch';
+import { stockPart } from './groove-pair';
+import { refreshLinked } from './instrument-project';
+import { portablePatch } from './pattern-store';
 
 const memoryKv = (): Kv & { size(): number; writes: number } => {
   const m = new Map<string, string>();
@@ -26,6 +29,35 @@ const tooMany = (async () =>
   Response.json({ error: 'the most new patches one address may store in an hour is 20' }, { status: 429, headers: { 'retry-after': '840' } })) as unknown as typeof fetch;
 
 describe('share links', () => {
+  it('shares the playable graph and parked music without requiring the sender’s instrument library', async () => {
+    const p = stockPart('Basic Poly', false)!;
+    const lane = p.modules.find(m => m.type === 'steps')!;
+    lane.instrumentLink = { id: 'u:glass', revision: 2, edits: [] };
+    lane.notes = [{ at: 0, note: 61, len: 2, vel: 90 }];
+    lane.parkedMusic = {
+      notes: [{ exact: 'kit', role: 'kick', pattern: 2, hit: { at: 1, note: 36, len: 1, vel: 99 } }],
+      locks: [{ exact: 'filter', role: 'tone', pattern: 0, lock: { at: 0, param: 'cutoff', value: 40 } }],
+    };
+    const expected = structuredClone(p);
+    delete expected.modules.find(m => m.id === lane.id)!.instrumentLink;
+    const share = await encodeShare(p);
+    expect(portablePatch(p)).toEqual(expected);
+    expect(refreshLinked(await decodeShare(share.store, DEFS), [])).toEqual(validatePatch(expected, DEFS));
+    const lean = await encodeShare(p, { layout: false });
+    const opened = refreshLinked((await openShareLink(lean.link, DEFS))!, []);
+    expect(opened.modules.find(m => m.id === lane.id)).toMatchObject({ notes: lane.notes, parkedMusic: lane.parkedMusic });
+    expect(opened.cables).toEqual(p.cables);
+    expect(portablePatch(p, 'project').modules.find(m => m.id === lane.id)!.instrumentLink?.id).toBe('u:glass');
+    expect(lane.instrumentLink.id).toBe('u:glass');
+  });
+
+  it('directs a linked project that needs sample audio to file export instead of sharing silent tracks', async () => {
+    const p = stockPart('Basic Poly', false)!;
+    p.modules.find(m => m.type === 'steps')!.instrumentLink = { id: 'u:glass', revision: 1, edits: [] };
+    addModule(p, DEFS.sampler, 0, 0);
+    await expect(encodeShare(p)).rejects.toThrow(/samples.*Save file/);
+  });
+
   it('round-trips factory and relocated community patches through share links', async () => {
     for (const make of Object.values({ ...PRESETS, ...relocatedPatches })) {
       const p = validatePatch(make(), DEFS);   // (as a patch opens: an old master FX bus is an FX drawer)

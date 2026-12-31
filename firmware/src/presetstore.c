@@ -71,8 +71,13 @@ enum { PS_CLEAN, PS_LIVE, PS_DEAD, PS_BLANK, PS_TAIL };  /* PS_BLANK: its header
 static uint8_t ps_state[PS_SLOTS];
 static uint8_t ps_link[PS_SLOTS];               /* a live record's next slot (first -> second -> ..), PS_NONE none */
 static uint32_t ps_seq = 1;
-static int32_t ps_vbuf[PS_MAXW] ENG_POOL;      /* the record read last, as stored (in the pool: RAM proper is short, #485) */
+#ifdef M1_P2_WORDS
+#define ps_vbuf m1_scratch.record              /* proto.c shares the last read with synchronous long replies and SANDBOX */
+_Static_assert(PS_MAXW == M1_P2_WORDS, "preset record fits protocol scratch");
+#else
+static int32_t ps_vbuf[PS_MAXW] ENG_POOL;      /* standalone store: the record read last, as stored */
 static uint8_t ps_rv;                           /* its layout: 1 or 2 (ps_vals, ps_section) */
+#endif
 static uint16_t ps_rw;                          /* its words */
 static uint8_t ps_scanned;                      /* ps_scan ran (it runs on the first use) */
 static void ps_scan(void);

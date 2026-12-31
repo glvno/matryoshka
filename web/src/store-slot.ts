@@ -3,7 +3,7 @@
 // before, protocol.ts slotCount), each with the name of the patch it holds or EMPTY (read with SLOT_INFO, as Library >
 // Patches reads the bank), and offers the first empty slot. A used slot is still replaced only after the caller asks (D-580).
 import { PATCH_HALF } from './patch-limits';
-import { slotLabel, usedSlots, type SlotInfo } from './protocol';
+import { patchSlot, slotLabel, slotSpace, usedSlots, type SlotInfo } from './protocol';
 
 /** A second sector has no slot number of its own. Zero length here means an erase. */
 export const slotCost = (length: number): number => length > PATCH_HALF ? 2 : length ? 1 : 0;
@@ -11,13 +11,13 @@ export const slotCost = (length: number): number => length > PATCH_HALF ? 2 : le
 /** The FM-1 writes a replacement before erasing the old copy. It has one spare sector in addition to the
  *  free slots, so even replacing a large patch with another large one needs one free slot. */
 export function roomFor(s: SlotInfo, free: number, length: number): boolean {
-  return !s.sample && slotCost(length) <= free + Number(s.used);
+  return patchSlot(s) && slotCost(length) <= free + Number(s.used);
 }
 
 /** Free space before consuming it, e.g. when two patches are swapping slots in a full bank. Reject a plan
  *  that cannot fit before any erase or write. `slots` is the complete SLOT_INFO list in slot order. */
 export function orderWrites<T extends { slot: number; length: number }>(slots: readonly SlotInfo[], writes: T[]): void {
-  const delta = (w: T): number => slotCost(w.length) - slotCost(slots[w.slot].length);
+  const delta = (w: T): number => slotCost(w.length) - slotSpace(slots[w.slot]);
   let free = slots.length - usedSlots(slots);
   // Keep trailing patches until the uploads finish when their space isn't needed. In particular, a failed
   // send of an ordinary one-slot bank must not erase the tail before writing the first patch.
@@ -27,7 +27,7 @@ export function orderWrites<T extends { slot: number; length: number }>(slots: r
   writes.sort((a, b) => priority(a) - priority(b));
   for (const w of writes) {
     const s = slots[w.slot];
-    if (s.sample) throw new Error(`Slot ${slotLabel(s.slot)} holds part of the sample "${s.name}".`);
+    if (!patchSlot(s)) throw new Error(slotNote(s, ''));
     if (!roomFor(s, free, w.length)) {
       const need = slotCost(w.length) - Number(s.used) - free;
       throw new Error(`Not enough room to write slot ${slotLabel(s.slot)}. Free ${need} more slot${need === 1 ? '' : 's'} on the FM-1 first.`);
@@ -46,11 +46,16 @@ export function firstFree(slots: readonly SlotInfo[], fallback?: number, length 
 }
 
 /** a slot as the list shows it: `03  VERONA 1`, `04  EMPTY` */
-export const slotText = (s: SlotInfo): string => `${slotLabel(s.slot)}  ${s.sample ? `SAMPLE: ${s.name || '(no name)'}` : s.used ? (s.name || '(no name)') + (s.length > PATCH_HALF ? ' (2 slots)' : '') : 'EMPTY'}`;
+export function slotText(s: SlotInfo): string {
+  const prefix = s.sample ? 'SAMPLE: ' : s.protected ? `${s.protected.toUpperCase()}: ` : '';
+  return `${slotLabel(s.slot)}  ${prefix}${s.used ? s.name || '(no name)' : 'EMPTY'}${slotSpace(s) === 2 ? ' (2 slots)' : ''}`;
+}
 
 /** the line under the list: what storing into slot `s` does */
 export const slotNote = (s: SlotInfo | undefined, name: string): string =>
-  !s ? '' : s.sample ? `Slot ${slotLabel(s.slot)} holds part of the stored sample "${s.name}": delete the sample in Library › Samples to free it.` : s.used ? `Slot ${slotLabel(s.slot)} holds "${s.name}": storing replaces it with "${name}".` : `Slot ${slotLabel(s.slot)} is empty.`;
+  !s ? '' : s.protected ? `Slot ${slotLabel(s.slot)} holds a protected ${s.protected} "${s.name}". Choose another slot.`
+    : s.sample ? `Slot ${slotLabel(s.slot)} holds part of the stored sample "${s.name}": delete the sample in Library › Samples to free it.`
+      : s.used ? `Slot ${slotLabel(s.slot)} holds "${s.name}": storing replaces it with "${name}".` : `Slot ${slotLabel(s.slot)} is empty.`;
 
 /** ask which slot to store `name` into; the slot's index, or null on Cancel. `dlg` is index.html's #store-slot */
 export function chooseSlot(dlg: HTMLDialogElement, slots: readonly SlotInfo[], name: string, fallback: number | undefined, length: number): Promise<number | null> {
@@ -66,10 +71,10 @@ export function chooseSlot(dlg: HTMLDialogElement, slots: readonly SlotInfo[], n
   const show = (): void => {
     const s = slots.find((x) => x.slot === Number(sel.value));
     go.disabled = !s || !roomFor(s, free, length);
-    note.textContent = !go.disabled || s?.sample ? slotNote(s, name)
+    note.textContent = !go.disabled || (s && !patchSlot(s)) ? slotNote(s, name)
       : length > PATCH_HALF && !free ? 'Free at least one slot first. The FM-1 keeps the old patch until the new one is saved.'
         : 'Not enough room. Choose a patch to replace or free a slot first.';
-    go.textContent = s?.used ? 'Replace' : 'Store';
+    go.textContent = s?.used && patchSlot(s) ? 'Replace' : 'Store';
   };
   sel.onchange = show;
   sel.ondblclick = () => { if (!go.disabled) dlg.close('store'); };

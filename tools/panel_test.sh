@@ -16,7 +16,7 @@ gcc -O1 -Wno-macro-redefined -DFM1_MODERN146=1 -o build/line_edit_test firmware/
 build/line_edit_test
 gcc -O1 -Ifirmware/src firmware/test/mt_voice_pool.c -pthread -lm -o build/mt_voice_pool
 build/mt_voice_pool
-for test in mt_music mt_cards mt_note_pool track_mix; do
+for test in mt_music mt_cards mt_note_pool track_mix mix_clip; do
     gcc -O1 -Wno-macro-redefined -o "build/${test}_test" "firmware/test/${test}_test.c"
     "build/${test}_test"
 done

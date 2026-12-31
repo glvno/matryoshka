@@ -71,21 +71,21 @@ const VEL_LEVEL = {
   survey: 'test rig 2026-11-28, #1419 CI runs 46208626627 and 46210665857 (docs/measurements/2026-11-28-rig-vel-level.md): Algo Four v8 (+fx) +3.2..+4.9 points, Oracle V v5 (+fx) -0.3..+1.2 stopped',
 };
 /** scripts/cpu-rig-fit.ts --current on both 2026-12-24 surveys. Keep that fit as a floor: with the later
- * kernel grids and schedule, covering the same steady peaks requires raising Canvas (0.83), Elvira 2 (0.86)
- * and Monolith D (0.68). These editor estimates are not a bound on first attacks. One factory voice
+ * kernel grids and schedule, covering the same steady peaks requires raising Canvas (0.83), Elvira 2 (0.86),
+ * Io 4 (0.27) and Monolith D (0.68). These editor estimates are not a bound on first attacks. One factory voice
  * count per instrument can't identify a new slope and intercept independently: retain November's blockUs,
  * FX factor and factors for engines outside the measured bank. */
 const RIG = {
   engines: {
     '8 Lire': 0.52, '808 kit': 0.62, '909 kit': 0.47, 'Algo Four': 0.45, 'Briefcase 3': 0.68,
     'Canvas': 0.86, 'Cassia 1': 0.48, 'Elvira 2': 0.88, 'Expander S': 0.47,
-    'Hera 4': 0.30, 'Io 4': 0.27, 'Meridian 8': 0.68, 'Monolith D': 0.69,
+    'Hera 4': 0.30, 'Io 4': 0.28, 'Meridian 8': 0.68, 'Monolith D': 0.69,
     'Oracle V': 0.46, 'Perun 4': 0.73, 'Sallen 20': 0.82, 'Scrounge': 0.60, 'Shush 101': 1.15,
     'Silver Box': 1.07, 'Spokes 6': 0.71, 'Vernon 100': 0.59, 'Verona Drum 1': 0.59,
     'Wanderer': 0.83, 'basic poly': 0.92, 'drift poly': 0.92, 'mono lead': 1.28,
     'supersaw stack': 0.88,
   } as Record<string, number>,
-  voices: { 'Algo Four': 0.45, 'Cassia 1': 0.48, 'Expander S': 0.47, 'Hera 4': 0.30, 'Io 4': 0.27, 'Oracle V': 0.46 } as Record<string, number>,
+  voices: { 'Algo Four': 0.45, 'Cassia 1': 0.48, 'Expander S': 0.47, 'Hera 4': 0.30, 'Io 4': 0.28, 'Oracle V': 0.46 } as Record<string, number>,
   blockUs: { 'Algo Four': 178.5, 'Cassia 1': 279, 'Expander S': 306, 'Hera 4': 330, 'Io 4': 484, 'Oracle V': 364 } as Record<string, number>,
   fx: 0.54,
   survey: 'docs/measurements/cpu-survey-2026-12-24-elastic.json and -run.json (rig A, MODERN app 48c611e2204f, 21 factory patches, 0/1/4/8 held keys, 2 seconds per phase). Block and effects terms from 2026-11-30.',

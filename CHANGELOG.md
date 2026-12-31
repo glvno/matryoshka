@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- In Library › Instruments, build and play a sound on its own or take one from a track or card. Try a layered sound or drum kit in the open patch without changing your saved patches. Choose which existing tracks to link to a shared sound.
+- In either MODERN layout, send an instrument and your choice of presets separately from the patch. Send any samples it needs first. The instrument uses patch slots. Sending it doesn’t change a track.
+- To switch sounds on the FM-1, stop playback and recording and turn off Live. Hold ENV in MODERN, or GLO in MODERN with 1.46.1 shortcuts. Press the track’s black key, turn PRESET and release the button. The sound and its effects change together. The track keeps its music, arpeggiator, harmonizer and mix.
+- Drum hits follow the sound, not the row number. The FM-1 counts hits and control changes it can’t play. They stay silent even after saving and reopening the patch. Switch back to the matching sound to hear them again.
+- An instrument export isn’t a full backup. It leaves out samples, ordinary patches and settings. The installer stops if it can’t protect shared instruments and the projects that use them. Older firmware can’t play these slots. Overwriting or erasing them, or resetting the bank, can lose the sounds and projects.
+
+- `MIX CLIP` means the tracks together are too loud, not that the processor is overloaded. In MODERN, turn SELECT to MIXER and lower the tracks until the warning clears.
+
 ## 1.49.0 — 2026-12-31
 
 ### More room for tracks

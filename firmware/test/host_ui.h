@@ -157,11 +157,32 @@ static void lcd_line_out_raw(uint32_t x, uint32_t y, uint32_t w)   /* lcd.c's */
 /* the preset store (presetstore.c, #194) over 7 sectors of RAM flash (all 0xFF until host_ps_init), the pattern store
  * (patstore.c, #901) over its 4 (until host_pt_init), and the factory region (factory_host.h, #915: today's image) */
 static uint8_t host_ps_flash[7u * 0x1000u], host_pt_flash[4u * 0x1000u];
+#ifdef M1_INSTRUMENT_STORE_TEST
+#define HOST_INSTRUMENT_RAM 1
+static uint8_t host_bank_flash[0xE0000u - 0x97000u];
+/* Fail this and all later operations after n erases or programmed bytes. */
+static int host_bank_budget = -1;
+static int host_bank_cut;
+static int host_bank_power(void)
+{
+    if (!host_bank_budget) {
+        host_bank_cut = 1;
+        return 0;
+    }
+    if (host_bank_budget > 0)
+        host_bank_budget--;
+    return 1;
+}
+#endif
 static void fm1_wdt_feed(void) {}
 static uint8_t *host_flash(uint32_t off, uint32_t n)   /* the RAM behind flash bytes off .. off + n, 0 none */
 {
     if (off >= 0x99000u && off + n <= 0x99000u + sizeof host_ps_flash)
         return host_ps_flash + off - 0x99000u;
+#ifdef M1_INSTRUMENT_STORE_TEST
+    if (off >= 0x97000u && off < 0xE0000u && n <= 0xE0000u - off)
+        return host_bank_flash + (off - 0x97000u);
+#endif
     if (off >= 0xDC000u && off + n <= 0xDC000u + sizeof host_pt_flash)
         return host_pt_flash + off - 0xDC000u;
     return host_fr(off, n);
@@ -182,6 +203,10 @@ static int st_erase(uint32_t off)
 {
     uint32_t i;
     uint8_t *f = host_flash(off, 0x1000u);
+#ifdef M1_INSTRUMENT_STORE_TEST
+    if ((off & 0xFFFu) || !host_bank_power())
+        return -9;
+#endif
     if (!f)
         return -8;
     for (i = 0; i < 0x1000u; i++)
@@ -194,8 +219,13 @@ static int st_prog(uint32_t off, const void *src, uint32_t n)
     uint8_t *f = host_flash(off, n);
     if (!f)
         return -8;
-    for (i = 0; i < n; i++)
+    for (i = 0; i < n; i++) {
+#ifdef M1_INSTRUMENT_STORE_TEST
+        if (!host_bank_power())
+            return -9;
+#endif
         f[i] &= ((const uint8_t *)src)[i];
+    }
     return 0;
 }
 static uint16_t m1_crc16(const uint8_t *p, uint32_t n)
@@ -224,12 +254,36 @@ static void host_ps_init(void)
 }
 /* the pattern store (#901): the bank's scratch and the record header patstore.c and patlink.c read (no bank here: no slot
  * links a stored pattern), then the store, off until host_pt_init turns it on (erased and formatted) */
-static uint8_t sl_buf[M1_PATCH_MAX] __attribute__((aligned(4)));   /* slotstore.c's (word aligned: dp_body, drawer.c drw_st) */
 static uint8_t m1_up[M1_PATCH_MAX] __attribute__((aligned(4)));   /* (proto.c's: also pl_copy's rollback words) */
+#ifdef M1_INSTRUMENT_STORE_TEST
+#include "../src/slotstore.c"
+#include "../src/instrument_store.h"
+#else
+static uint8_t sl_buf[M1_PATCH_MAX] __attribute__((aligned(4)));   /* slotstore.c's (word aligned: dp_body, drawer.c drw_st) */
 static uint32_t pt_nsec = 4u;              /* slotstore.c's: the store over its 4 sectors here (0xDC000 .. 0xDFFFF) */
 typedef struct { uint32_t magic, id, seq, len, crc; char name[20]; uint32_t rsv[2]; } sl_hdr_t;
 static int sl_head(uint32_t id, sl_hdr_t *h, int check) { (void)id; (void)h; (void)check; return -1; }
+#endif
 #include "../src/patstore.c"
+#ifdef M1_INSTRUMENT_STORE_TEST
+static void host_bank_boot(void)
+{
+    host_bank_budget = -1;
+    host_bank_cut = 0;
+    sl_next = 0;
+    sl_layout(0);
+    pt_on = pt_scanned = 0;
+    sl_scan();
+    pt_claim();
+    if (pt_on)
+        pt_scan();
+}
+static void host_bank_init(void)
+{
+    memset(host_bank_flash, 0xFF, sizeof host_bank_flash);
+    host_bank_boot();
+}
+#endif
 static void host_pt_init(void)
 {
     pt_on = 1;

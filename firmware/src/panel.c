@@ -2894,11 +2894,42 @@ static __attribute__((noinline)) void panel_draw(void)   /* (not inlined: off fm
     }
     batt_draw();                                    /* the battery's cell, LOW BATTERY, its menu row (menu.c) */
 }
+/* Sample after knobs_poll, while pg_row_dirty still records this turn. A hit holds for a second;
+ * repeated hits earn one explanation, not a redraw per audio block. */
+static void mix_clip_poll(void)
+{
+    static uint32_t seen, since, last;
+    uint32_t serial = mix_clip_serial, now = fm1_ms;
+    uint8_t phase = now - last >= 1000u ? CLIP_CLEAR : clip_phase;
+    if (serial != seen) {
+        seen = serial;
+        last = now;
+        if (!phase) {
+            since = now;
+            phase = CLIP_HIT;
+        } else if (!page && phase == CLIP_HIT && now - since >= 500u) {
+            since = now;
+            phase = CLIP_ADVICE;
+        }
+    }
+    if (phase == CLIP_ADVICE && (pg_row_dirty || now - since >= 1500u))
+        phase = CLIP_ADJUST;
+    if (eng_overload || load_err || sb_on)
+        phase = CLIP_CLEAR;
+    if (clip_phase != phase) {
+        clip_phase = phase;
+        if (!page)
+            ui_rows();
+    }
+}
+
 static uint8_t fill_lit;                            /* MODERN: FX's light shows a fill (ui.c panel_lights) */
 static uint32_t msg_sig;                            /* MODERN: the header under the message on show (head_sig, D-2042) */
 static void panel_draw_now(void)
 {
     int win;
+    if (ctl_modern)
+        mix_clip_poll();
     if (ctl_modern && (seq_fill != 0) != fill_lit) {   /* (a fill begun or ended: FX's light follows) */
         fill_lit ^= 1u;
         leds_panel();

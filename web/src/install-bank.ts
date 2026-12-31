@@ -12,14 +12,14 @@
 // of the bank read from the FM-1 itself (bankBackup: SLOT_GET and the kept copies, bank-backup.ts keeps it); firmware
 // without SLOT_GET (only builds before it) gets no backup; tools/fm1_install.py refuses unless --force.
 import { binLength, deviceName, knownCopy, type Candidate, type KnownCopy } from './bank';
-import type { KeptCopy, LinkedEntry, SlotBackup } from './bank-backup';
+import { bankBackupProblem, type KeptCopy, type LinkedEntry, type SlotBackup } from './bank-backup';
 import { linksOf } from './bin-links';
 import { runningVersion } from './fm1-version';
 import type { Patch } from './patch';
 import { encodePatch, FORMAT_CABLE16, MAX_PATCH_BYTES, PACKED, PATCH_HALF } from './patchbin';
 import { applyPayload, payloadHash, portablePatch, withLinks } from './pattern-store';
 import { BANK_SLOTS, FEATURE25_PATTERNS_STORED, FEATURE25_SLOT_GET, holdsPatch, SLOT_INLINE, SLOT_STORED, slotCount, slotLabel, type Info, type SlotInfo, type SlotRefusal, type StoredPatternEntry } from './protocol';
-import type { BufferAllocation } from './signal-buffers';
+import { bufferAllocation, type BufferAllocation } from './signal-buffers';
 
 /** a firmware package (its product, FM-1_7MMmmpp) whose bank has BANK_SLOTS slots: Matryoshka 1.26 or later, or a dev or CI
  *  build (built from the current source) */
@@ -39,12 +39,20 @@ export const storesEveryPattern = (info: Info): boolean => !!(info.features25 & 
  *  (before 1.26): its bank must be looked at before the install. A 1.26 FM-1 that kept 60 slots handles them itself */
 export const needsBankCheck = (info: Info): boolean => slotCount(info) > BANK_SLOTS && !storesEveryPattern(info);
 
+/** The bank can have changed after INFO. A patch-only backup or migration would omit these records. */
+function requirePatchBank(slots: readonly SlotInfo[]): void {
+  const s = slots.find(s => s.protected);
+  if (s) throw new Error(`Slot ${slotLabel(s.slot)} holds a protected ${s.protected}. A patch backup cannot save it.`);
+}
+
 /** The package's limit is from its checksum-matched sidecar only. The dev product id alone says nothing about
  *  support for two-sector patches or packed records. Firmware through 1.45 reads at most format 81.
  *  A format-82 build without SLOT_INFO's format byte cannot prove that an occupied slot is safe. */
 export async function checkWideBank(info: Info, patchBytes: number | undefined, read: () => Promise<SlotInfo[]>): Promise<void> {
   if (patchBytes === MAX_PATCH_BYTES || !(info.maxPatchBytes > PATCH_HALF || (info.patchFormats?.max ?? 0) >= PACKED)) return;
-  const atRisk = (await read()).filter((s) => holdsPatch(s) && (s.length > PATCH_HALF || !s.format || s.format >= PACKED));
+  const slots = await read();
+  requirePatchBank(slots);
+  const atRisk = slots.filter((s) => holdsPatch(s) && (s.length > PATCH_HALF || !s.format || s.format >= PACKED));
   if (atRisk.length) throw new Error(`Nothing was installed. This package may lose patches in ${slotList(atRisk)}. Install a bundled firmware that supports larger patches, or copy these patches to this browser in Library › Patches, check the copies, then erase those slots before installing.`);
 }
 
@@ -79,6 +87,7 @@ export class BackupHeld extends Error {
 export interface BankBackup { slots: SlotBackup[]; patches: Patch[]; kept: KeptCopy[]; onlyNew: SlotInfo[]; unreadable: SlotInfo[] }
 /** what a backup reads from the FM-1: a slot's binary (SLOT_GET), the store's list (PATS), an entry's payload (PAT_GET) */
 export interface BankReader {
+  info: Info;
   slot(slot: number, mode: number): Promise<Uint8Array | SlotRefusal>;
   list(): Promise<StoredPatternEntry[]>;
   pattern(id: number): Promise<Uint8Array | null>;
@@ -105,8 +114,12 @@ function copyOf(s: SlotInfo, stored: Uint8Array, candidates: Candidate[], alloca
 /** the bank of a 1.26 FM-1 with SLOT_GET (its slots as SLOT_INFO read them) read for a backup: each used slot with every
  *  pattern inside (SLOT_INLINE), or, too big for that, as stored with the patterns it links (PAT_GET); this browser's copy
  *  of each slot's patch with the FM-1's patterns inside (portablePatch); every kept copy. Throws BackupHeld when the FM-1
- *  cannot lend its running patch now. `allocation`: the FM-1's buffer allocation rule, for matching copies */
-export async function bankBackup(slots: readonly SlotInfo[], candidates: Candidate[], read: BankReader, allocation: BufferAllocation = 0, saved = Date.now()): Promise<BankBackup> {
+ *  cannot lend its running patch now. */
+export async function bankBackup(slots: readonly SlotInfo[], candidates: Candidate[], read: BankReader, saved = Date.now()): Promise<BankBackup> {
+  const problem = bankBackupProblem(read.info);
+  if (problem) throw new Error(problem);
+  requirePatchBank(slots);
+  const allocation = bufferAllocation(read.info.bufferAllocation);
   const entries = await read.list();
   const payload = async (id: number): Promise<Uint8Array> => {
     const p = await read.pattern(id);
@@ -151,6 +164,7 @@ export type BankPlan =
 
 /** the plan for a bank as SLOT_INFO read it */
 export function bankPlan(slots: readonly SlotInfo[], room = BANK_SLOTS): BankPlan {
+  requirePatchBank(slots);
   const used = slots.filter((s) => s.used);
   const moving = used.filter((s) => s.slot >= room);
   if (!moving.length) return { kind: 'install' };

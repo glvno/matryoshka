@@ -134,11 +134,9 @@ static __attribute__((noinline)) void hv_put(uint32_t k, const char *c, const ch
         *p++ = (char)(hv_bip + 1u);
         hv_fill = 0;
         hv_bip = 0;
-        p = put(p, a) + 1;
-        p[-1] = 0;
+        p = put0(p, a) + 1;
     } else {
-        p = put(p, c) + 1;
-        p[-1] = 0;
+        p = put0(p, c) + 1;
         p = put(p, a);
     }
     if (b)
@@ -146,8 +144,7 @@ static __attribute__((noinline)) void hv_put(uint32_t k, const char *c, const ch
     else {
         if (k & HV_24 && n > 0)
             *p++ = '+';
-        fmt_int(p, n);
-        p += str_len(p);
+        p = put_int(p, n);
         if (k & HV_24 && n)
             p = put(p, "/24");
     }
@@ -175,12 +172,12 @@ static __attribute__((noinline)) void hv_src(uint32_t k, const ppage_t *pg, uint
     const def_t *d = &DEFS[eng_type(m)];
     int32_t lv = eng_get_param(m, j), lo = def_pmin(d, j), hi = row_top(m, j, d);
     char lab[16], num[24], unit[8];
-    caps(lab, pg->lab[r], pg->llen[r], 12u);
+    row_caps(lab, pg, r, 12u);
     if (!row_name(pg, r, lv, num)) {
         value_parts(d, j, lv, num, unit);
         append(num, unit);
     }
-    hv_at(hi > lo ? (uint32_t)(((int64_t)clampi(lv, lo, hi) - lo) * 200 / (hi - lo)) : 0u, 0);
+    hv_at(hi > lo ? row_position(lv, lo, hi, 200u) : 0u, 0);
     hv_put(k, 0, lab, num, 0);
 }
 /* STEPS, nothing held: K1..K4 the track's LEN, RATE, SWING, GATE (the pattern's own where it has them; a row a macro range
@@ -203,8 +200,9 @@ static __attribute__((noinline)) void hv_def(int mod)
         else if (t == TK_SRC)
             hv_src(k, pg, r);
         else if (k == 0u) {
-            hv_par(&DEFS[T_STEPS], STEPS_P_LEN, seq_len(mod) << 16);
-            hv_put(0, 0, "LEN", 0, seq_len(mod));
+            int32_t len = seq_len(mod);
+            hv_par(&DEFS[T_STEPS], STEPS_P_LEN, len << 16);
+            hv_put(0, 0, "LEN", 0, len);
         } else if (k == 1u) {
             *put_param(v, &DEFS[T_STEPS], STEPS_P_RATE, rv) = 0;
             hv_par(&DEFS[T_STEPS], STEPS_P_RATE, rv);
@@ -279,7 +277,7 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
             char unit[8];
             uint32_t base, live, m = pg->mod[k], j = pg->par[k];
             const def_t *d = m != VOICE_ROW && !(j & POLY_ROW) ? &DEFS[eng_type(m)] : 0;
-            caps(num, pg->lab[k], pg->llen[k], 12u);
+            row_caps(num, pg, k, 12u);
             const char *hint = erase_hint(pg, k);
             if (hint) {
                 hv_put(k, 0, num, hint, 0);
@@ -317,11 +315,12 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
                 hv_locked |= (uint8_t)(1u << k);
             else
                 lv = eng_get_param(m, pg->par[k]);
-            caps(v, pg->lab[k], pg->llen[k], 12u);
+            row_caps(v, pg, k, 12u);
             if (!row_name(pg, k, lv, num)) {        /* (a choice by its name, no fill, as the device page's) */
-                value_parts(&DEFS[eng_type(m)], pg->par[k], lv, num, unit);
+                const def_t *d = &DEFS[eng_type(m)];
+                value_parts(d, pg->par[k], lv, num, unit);
                 append(num, unit);   /* (80.0ms: the unit right after the number) */
-                hv_par(&DEFS[eng_type(m)], pg->par[k], lv);
+                hv_par(d, pg->par[k], lv);
             }
             hv_put(k, 0, v, num[0] ? num : "-", 0);
         }
@@ -329,9 +328,7 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         const char *no = 0;
         w = vp_word(mod, st);                       /* show the same pitch the next turn edits */
         x = w ? eng_steps_time((uint32_t)mod, (uint32_t)st, (w >> 12) & 127u) : 0u;
-        q = put(hv_tag, "STEP ");
-        fmt_int(q, st + 1);
-        q += str_len(q);
+        q = put_int(put(hv_tag, "STEP "), st + 1);
         *q++ = ' ';
         if (map >= 0)
             seq_row_name(map, seq_row, q);
@@ -346,7 +343,8 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
                 hv_at((uint32_t)((x ? ENG_TIME_MICRO(x) : 0) + MICRO_MAX) * 200u / (2u * MICRO_MAX), 1);
             hv_put(0u | HV_24, 0, "MICRO", no, x ? ENG_TIME_MICRO(x) : 0);
         } else {
-            hv_at((uint32_t)st * 200u / (uint32_t)(seq_len(mod) > 1 ? seq_len(mod) - 1 : 1), 0);
+            int32_t len = seq_len(mod);
+            hv_at((uint32_t)st * 200u / (uint32_t)(len > 1 ? len - 1 : 1), 0);
             hv_put(0, 0, sr_on ? "MOVE" : "STEP", 0, st + 1);   /* (step record: the cursor follows the move) */
         }
         /* K2 and K3 start from the longest note when editing the whole chord (sr_step_knob). */
@@ -360,8 +358,7 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
         if ((w >> 26 & 31u) == ENG_NOTE_COND)
             seq_cond_name(v, eng_steps_cond((uint32_t)mod, (uint32_t)st, (w >> 12) & 127u))[0] = 0;
         else {
-            fmt_int(v, 100 - 5 * (int32_t)(w >> 26 & 31u));
-            put(v + str_len(v), "%")[0] = 0;
+            put0(put_int(v, 100 - 5 * (int32_t)(w >> 26 & 31u)), "%");
             if (w)
                 hv_at(200u - 10u * (w >> 26 & 31u), 0);
         }
@@ -781,7 +778,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
     if ((hl_b == HL_SEQ || hl_b == HL_SAVE) && (page == PAGE_SEQ || page == PAGE_ENV)) {
         if (k >= (int)ENG_PATTERNS)
             return KM_NONE;
-        put2(put(s, "P"), k + 1);
+        put_pattern(s, k);
         mod = seq_module();
         return mod < 0 ? KM_PLAIN : eng_pattern_playing((uint32_t)mod) == k ? KM_ON
                : k && !eng_pattern_has((uint32_t)mod, (uint32_t)k) ? KM_OFF : KM_PLAIN;
@@ -798,7 +795,7 @@ static uint32_t hl_label(const char *row, int key, int white, uint32_t i, char *
         uint32_t p = song_bank_now() + (uint32_t)k;
         if (p >= ENG_PATTERNS)
             return KM_NONE;
-        put2(put(s, "P"), (int32_t)p + 1);
+        put_pattern(s, (int32_t)p);
         return KM_PLAIN;
     }
     if (!page) {                                    /* FX, SEL and SAVE name devices */

@@ -5,13 +5,21 @@
 /* Engine ordinals are dense, keyboard positions need not be. A drawer rebuild
  * keeps the order; a different patch starts in its own Steps order. */
 static uint8_t mt_keys[ENG_MAX_TRACKS] ENG_POOL;
+_Static_assert(MT_TOTAL <= INT8_MAX, "instrument dial fits");
 static int8_t mt_slots[ENG_MAX_TRACKS] ENG_POOL;
 static int8_t mt_pending = -2;
 static uint32_t mt_gen;
+#ifdef MT_USER_SOURCES
+static void mt_companion_clear(void);
+static void mt_factory_ref(void);
+#endif
 static void mt_order(void)
 {
     if (mt_gen == pages_gen()) return;
     mt_gen = pages_gen();
+#ifdef MT_USER_SOURCES
+    mt_companion_clear();
+#endif
     unsigned used = 0, n = eng_steps_count();
     memset(mt_slots, -2, sizeof mt_slots);
     memset(mt_keys, 255, sizeof mt_keys);
@@ -48,6 +56,9 @@ static void mt_order(void)
         while (used & (1u << k)) k++;
         mt_keys[t] = k++;
     }
+#ifdef MT_USER_SOURCES
+    if (n == 1 && mt_keys[0] < 11) mt_factory_ref();
+#endif
 }
 static void mt_mix_set(unsigned ordinal, unsigned percent)
 {
@@ -92,7 +103,7 @@ static const char *mt_label(int key)
     static char label[M1_NAME + 1];
     int t = mt_ordinal(key);
     if (t < 0) return 0;
-    if (mt_slots[t] >= 0) return mt_name(mt_slots[t]);
+    if (mt_slots[t] >= 0 && mt_slots[t] < (int)MT_SOURCES) return mt_name(mt_slots[t]);
     unsigned track = pages_track_device(eng_steps_module(t));
     for (unsigned d = 0; d < pg_ndev; d++) {
         if (pg_dev[d].track != track || !pg_dev[d].structure || fx_drawer_at(pg_dev[d].bin) != UINT32_MAX) continue;
@@ -108,14 +119,20 @@ static const char *mt_label(int key)
 #include "mt_plan.h"
 #include "mt_plan_build.h"
 #include "mt_core.h"
-#include "mt_music.h"
 #include "mt_cards.h"
+#ifdef MT_USER_SOURCES
+#include "mt_validate.h"
+#endif
 #ifdef UI_PREVIEW_LIB
 #define m1_cur pv_bin
 #define m1_cur_len pv_len
 #define bank_buf host_drw_buf
 #define m1_engine_load eng_load
 #endif
+#ifdef MT_USER_SOURCES
+#include "mt_companion.h"
+#endif
+#include "mt_music.h"
 
 /* A factory slot stores its assembly once, inside its playable single-track
  * wrapper. Extract it into scratch, not into the running patch. Export checks
@@ -144,22 +161,14 @@ static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot
     mt_plan_t q = { .target = target, .remove = remove, .silent = !remove && slot < 0, .keys = mt_keys };
     mt_out_t out = { bank_buf, 0, M1_PATCH_MAX };
     if (slot >= 0) {
-        /* Read the existing chain before sl_buf holds the new assembly. */
-        int tone = mt_tone_device();
-        unsigned first, count;
-        if (tone >= 0 && dp_drawer(tone, &first, &count) && count) {
-            drw_def_t def;
-            drw_claim();
-            if (drw_own(m1_cur, m1_cur_len, eng_fx_device(first), &def)) return -MT_FACTORY;
-            q.taps = drw_ps.ji;
-            q.owner = pg_dev[tone].bin + 1u;
-        }
         int n = mt_source(slot, sl_buf, sizeof sl_buf);
-        if (n <= 0) return -MT_FACTORY;
+        if (n <= 0) return slot >= (int)MT_SOURCES ? -MT_USER : -MT_FACTORY;
         q.add.p = sl_buf;
         q.add.len = n;
         if (sl_buf[1] < ENG_WIDE && eng_raise(sl_buf, &q.add.len, sizeof sl_buf, ENG_WIDE)) return -MT_BYTES;
-        if (mt_instrument(&q.add)) return -MT_FACTORY;
+        /* Only a factory wrapper's optional, dry rack is compacted.
+         * A user drawer, including its bypassed stages, is part of the sound. */
+        if (slot < (int)MT_SOURCES && mt_instrument(&q.add)) return -MT_FACTORY;
     }
     q.old.p = m1_cur;
     q.old.len = m1_cur_len;
@@ -177,8 +186,13 @@ static __attribute__((noinline)) int mt_build(unsigned target, int key, int slot
     int rc = mt_plan_build(&q);
     if (!rc) rc = mt_core(&out, &q);
     if (!rc) {
+#ifdef MT_USER_SOURCES
+        mt_edit_key = key;
+        mt_edit_ref = slot < 0 ? (mt_ref_t){0} : mt_fetched;
+#endif
         rc = mt_music(&out, &q);
-        for (unsigned k = 0; k < 2; k++) if (q.processor[k]) q.old.mm[q.processor[k] - 1] = MT_NONE;
+        for (unsigned k = 0; k < 2; k++)
+            if (q.processor[k] && q.incoming[k]) q.old.mm[q.processor[k] - 1] = MT_NONE;
     }
     if (!rc) rc = mt_cards(&out, &q);
     if (!rc && q.silent && q.steps == MT_NONE) {
@@ -204,8 +218,7 @@ static __attribute__((noinline)) int mt_prepare(unsigned target, int key, int sl
          * image available for rollback until the replacement has loaded. */
         if (len > 0) return len;
 #else
-        const uint16_t none[ENG_PATTERNS] = {0};
-        if (pl_relink(none)) len = mt_build(target, key, slot, remove, old);
+        if (pl_relink(0)) len = mt_build(target, key, slot, remove, old);
 #endif
     }
     memcpy(m1_cur, m1_up, old);
@@ -331,18 +344,25 @@ static void mt_change(int key, int slot, int remove)
 #ifdef UI_PREVIEW_LIB
     unsigned old = pv_len;
 #endif
+#ifdef MT_USER_SOURCES
+    mt_parked = 0;
+#endif
     int len = mt_prepare(t, key, slot, remove);
 #ifndef UI_PREVIEW_LIB
     if (len > 0 && !m1_valid(bank_buf, len)) len = -MT_SEPARATE;
 #endif
     if (len <= 0) {
+#ifdef MT_USER_SOURCES
+        if (mt_parked) pages_build();
+#endif
         static const char *const why[] = {
             [MT_SEPARATE] = "CAN'T SEPARATE TRACK", [MT_BYTES] = "PATCH FULL",
             [MT_FACTORY] = "CHECK FACTORY SOUNDS", [MT_DEVICES] = "DEVICE LIMIT",
             [MT_TRACKS] = "TRACK LIMIT", [MT_GROUPS] = "VOICE GROUP LIMIT", [MT_VOICES] = "VOICE LIMIT",
             [MT_CABLES] = "CABLE LIMIT", [MT_PAGES] = "PAGE LIMIT",
             [MT_BUTTONS] = "BUTTON TARGET LIMIT", [MT_FX] = "FX LIMIT",
-            [MT_MAPS] = "MIDI MAP LIMIT", [MT_RANGES] = "RANGE LIMIT"
+            [MT_MAPS] = "MIDI MAP LIMIT", [MT_RANGES] = "RANGE LIMIT",
+            [MT_USER] = "CHECK USER INSTRUMENT", [MT_PARK] = "CAN'T PARK MUSIC"
         };
         if (-len > (int)ENG_MAX_MODULES) {
             int n = -len - (int)ENG_MAX_MODULES;
@@ -369,16 +389,20 @@ static void mt_change(int key, int slot, int remove)
     int wt_short = !load && eng_wt_short();
     int failed = load || wt_short || eng_steps_count() != n + (t == n) - remove;
     if (failed) {
-        if (m1_engine_load(m1_cur, m1_cur_len)) {
+        int rollback = m1_engine_load(m1_cur, m1_cur_len);
+#ifdef UI_PREVIEW_LIB
+        memcpy(pv_bin, m1_up, old);
+        pv_len = old;
+#endif
+#ifdef MT_USER_SOURCES
+        if (mt_parked) pages_build();
+#endif
+        if (rollback) {
 #ifndef UI_PREVIEW_LIB
             fallback_boot();
 #endif
             return;
         }
-#ifdef UI_PREVIEW_LIB
-        memcpy(pv_bin, m1_up, old);
-        pv_len = old;
-#endif
         m1_pat_load();
         pl_priv = priv;
         eng_arm_mask(arms);
@@ -393,6 +417,9 @@ static void mt_change(int key, int slot, int remove)
 #endif
         m1_edited = 1;
         mt_gen = pages_gen();
+#ifdef MT_USER_SOURCES
+        mt_companion_commit();
+#endif
         if (remove) {
             for (int i = t; i < n - 1; i++) {
                 mt_keys[i] = mt_keys[i + 1];
@@ -434,10 +461,26 @@ static void mt_change(int key, int slot, int remove)
     panel_patch_follow();
     if (t >= 0) mt_focus(t, !swap);
     ui_full = 1;
-    if (!line_notice(eng_delay_trimmed()))
-        ui_msg(remove ? "TRACK DELETED" : slot < 0 ? MSG_INSTRUMENT_M : mt_name(slot), 1500);
+    if (line_notice(eng_delay_trimmed())) return;
+#ifdef MT_USER_SOURCES
+    unsigned silent = 0;
+    for (const uint8_t *e = mt_live->event; e < mt_live->event + mt_live->n; e += MT_EVENT(e[2])) {
+        /* A note's condition and timing words have zero velocity. */
+        if (e[0] == key && (e[2] || NW_VEL(rd32(e + 16)))) silent++;
+    }
+    if (silent) {
+        char text[26];
+        put0(put_int(text, silent), silent == 1 ? " EVENT KEPT SILENT" : " EVENTS KEPT SILENT");
+        ui_msg(text, 2200);
+        return;
+    }
+#endif
+    ui_msg(remove ? "TRACK DELETED" : slot < 0 ? MSG_INSTRUMENT_M : mt_name(slot), 1500);
 #endif
 }
+#ifdef MT_USER_SOURCES
+#include "mt_project.h"
+#endif
 #ifdef UI_PREVIEW_LIB
 #undef m1_cur
 #undef m1_cur_len
@@ -471,10 +514,20 @@ static void mt_turn(int delta)
     for (; delta; delta -= step) {
         do {
             mt_pending += step;
-            if (mt_pending < -1) mt_pending = MT_SOURCES - 1;
-            if (mt_pending == (int)MT_SOURCES) mt_pending = -1;
+            if (mt_pending < -1) mt_pending = MT_TOTAL - 1;
+            if (mt_pending == (int)MT_TOTAL) mt_pending = -1;
         } while (mt_pending >= 0 && !mt_name(mt_pending));
     }
+#ifdef MT_USER_SOURCES
+    if (mt_pending >= (int)MT_SOURCES) {
+        char name[M1_NAME + 1];
+        if (mt_user_read(mt_pending, name, 0, 0, &mt_preview) < 0) {
+            mt_cancel();
+            ui_msg("CHECK USER INSTRUMENT", 1500);
+        } else ui_msg(name, 1500);
+        return;
+    }
+#endif
     ui_msg(mt_pending < 0 ? "None" : mt_name(mt_pending), 1500);
 }
 static void mt_commit(void)

@@ -2,7 +2,7 @@
 // The FM-1 bank backup (#1202 P2, G8): its lists in this browser and in a backup file (bank-backup.ts, migrate.ts), the
 // restore into an FM-1's slots (a 1.26-only slot's patterns into the store first, its links renamed), and SLOT_GET's frames.
 import { describe, expect, it } from 'vitest';
-import { BANK_BACKUP_KEY, KEPT_PATTERNS_KEY, keepBackup, keptJson, readKeptJson, readSlotsJson, restoreBankBackup, savedSlots, slotsJson, type RestoreLink, type SlotBackup } from './bank-backup';
+import { BANK_BACKUP_KEY, KEPT_PATTERNS_KEY, keepBackup, keptJson, readKeptJson, readSlotsJson, restoreBankBackup, restoreKept, savedSlots, slotsJson, type RestoreLink, type SlotBackup } from './bank-backup';
 import { linksOf } from './bin-links';
 import { DEFS } from './modules';
 import { addModule, connect, newPatch } from './patch';
@@ -77,6 +77,21 @@ describe('Restore FM-1 bank backup', () => {
     } as RestoreLink;
     return { link, written, puts };
   }
+
+  it('leaves instrument projects and the saved backup untouched, including linked and kept patterns', async () => {
+    const s = memory();
+    const kept = [{ name: 'K', payload: payloads[0] }];
+    keepBackup([inline, onlyNew], kept, s);
+    const { link, written, puts } = fm1(48);
+    link.info!.features35 = 1;
+    const asked: string[] = [];
+    expect(await restoreBankBackup(link, (q) => (asked.push(q), true), s)).toContain('instrument projects');
+    await expect(restoreKept(link, s)).rejects.toThrow(/instrument projects/);
+    expect(asked).toEqual([]);
+    expect(written.size).toBe(0);
+    expect(puts).toEqual([]);
+    expect(readKeptJson(s.getItem(KEPT_PATTERNS_KEY))).toEqual(kept);
+  });
 
   it('writes the newest backup of each slot, asking first; a 1.26-only slot’s patterns go into the store and its links name them', async () => {
     const s = memory();

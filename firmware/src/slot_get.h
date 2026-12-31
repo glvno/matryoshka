@@ -30,6 +30,10 @@ static uint16_t slot_bk_ms, slot_bk_len;        /* fm1_ms's low 16 bits at its l
 
 static void m1_slot_back(void)
 {
+#ifdef M1_INSTRUMENTS
+    /* A panel action or unrelated command can reuse m1_up. */
+    ins_received = 0;
+#endif
     uint32_t len = slot_bk_len;
     if (!slot_bk)
         return;
@@ -52,7 +56,6 @@ static void slot_bk_poll(void)
 
 static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len)
 {
-    uint16_t none[ENG_PATTERNS] = { 0 };
     char m[24];
     sl_hdr_t h;
     uint32_t i;
@@ -65,6 +68,13 @@ static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, ui
     *len = SLOT_NONE;
     if (!flash_ok || slot >= bank_slots || !slot_used(slot) || sl_head(slot, &h, 1))
         return 0;
+#ifdef M1_INSTRUMENTS
+    if (sl_project(h.magic)) return 0;       /* INS_RECORD, never a patch binary */
+    if (mode && mt_project_needed()) {
+        *len = SLOT_BUSY;                    /* borrowing the engine would detach the companion */
+        return 0;
+    }
+#endif
     if (!mode) {
         *len = h.len;
         return sl_buf;
@@ -91,7 +101,7 @@ static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, ui
         m1_slot_back();
         return 0;
     }
-    if ((m1_cur[7] & ENG_FLAG_LINKS) && !pl_relink(none)) {
+    if ((m1_cur[7] & ENG_FLAG_LINKS) && !pl_relink(0)) {
         m1_slot_back();
         *len = SLOT_TOO_BIG;
         return 0;

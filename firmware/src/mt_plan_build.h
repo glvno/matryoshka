@@ -109,10 +109,13 @@ static int mt_map_part(mt_plan_t *q, mt_input_t *s, unsigned *main, unsigned *ou
                 return -MT_TRACKS;
             steps[nt++] = (uint16_t)m;
         } else if (type == T_DRUMMAP && p[at - 1u] >= 2u) {
+            if (p[at - 1u] - 2u >= nm) return -1;
             mt_join(mm, m, p[at - 1u] - 2u);
         }
         if (g) {
+            if (g > eng_ngrp(p)) return -1;
             unsigned src = eng_group_at(p, s->len, g - 1u) + (eng_packed(p) ? 4u : ENG_GROUP_REC - 4u);
+            if (p[src] > nm) return -1;
             if (p[src])
                 mt_join(mm, m, p[src] - 1u);
         }
@@ -126,6 +129,7 @@ static int mt_map_part(mt_plan_t *q, mt_input_t *s, unsigned *main, unsigned *ou
     for (unsigned i = drw_ncab(p); i; i--) {
         uint16_t c[4];
         cab_next(&it, c);
+        if (c[0] >= nm || c[2] >= nm) return -1;
         if (c[0] != panel && c[2] != out)
             mt_join(mm, c[0], c[2]);
     }
@@ -149,41 +153,42 @@ static int mt_map_part(mt_plan_t *q, mt_input_t *s, unsigned *main, unsigned *ou
     for (unsigned i = 0; i < nt; i++)
         if (steps[i] != player && mm[steps[i]] == drop)
             return -1;
-    if (!add && q->owner) {
-        /* The track owns these inserts. Leave their devices, settings,
-         * internal cables and returns in place when its voice changes. */
-        for (unsigned r = 0; r < eng_rack_count(); r++) {
-            if (eng_rack_owner(r) + 1u != q->owner) continue;
-            for (unsigned e = 0; e < eng_rack_len(r); e++) {
-                unsigned d = eng_fx_device(eng_rack_first(r) + e), end;
-                unsigned x = drw_extra_at(p, s->len, d, &end);
-                if (!x || mm[member[d]] != drop) return -1;
-                unsigned n, run, from;
-                mt_device_members(p, x, &n, &run, &from);
-                for (unsigned k = 0; k < n; k++) mm[eng_member_id(p, from, run, k)] = MT_NONE;
-            }
-        }
-    }
-    if (q->add.len && (add || drop != MT_NONE)) {
+    if (q->add.len && !add && drop != MT_NONE) {
         unsigned rec = eng_records_at(p, s->len);
         for (unsigned m = 0; m < nm; m++, rec += eng_rec_size(p, rec)) {
             unsigned type = p[rec] & 127u;
-            if ((!add && mm[m] != drop) || (type != T_ARP && type != T_HARM)) continue;
+            if (mm[m] != drop || (type != T_ARP && type != T_HARM)) continue;
             unsigned k = type == T_HARM;
-            uint16_t *ids = add ? q->incoming : q->processor;
-            if (ids[k]) return -1;
-            ids[k] = (uint16_t)(m + 1u);
+            if (q->processor[k]) return -1;
+            q->processor[k] = (uint16_t)(m + 1u);
         }
     }
     for (int d = 0; d < nd; d++) {
         unsigned m = member[d];
         s->dm[d] = mm[m] == drop || (add && (m == panel || m == out)) ? 255 : (uint8_t)q->ndev++;
-        if (add && q->owner && m != panel && m != out && m != player) {
-            unsigned end, x = drw_extra_at(p, s->len, d, &end);
-            if (x && rd32(p + x + 1u) && p[x] < ENG_KEYS_UNREACHED) {
-                if (q->replacement) return -1;
-                q->replacement = s->dm[d] + 1u;
-            }
+        if (add && (q->processor[0] || q->processor[1])) {
+            unsigned end, n, run, first, at = drw_extra_at(p, s->len, d, &end);
+            if (!at) return -1;
+            mt_device_members(p, at, &n, &run, &first);
+            for (unsigned i = 0; i < n; i++)
+                if (eng_member_id(p, first, run, i) == player) q->step_device = s->dm[d];
+        }
+    }
+    /* A bare instrument has no players of its own. Keep the track's
+     * processors; give them their own pages beside the new Steps device. */
+    if (!add) {
+        for (unsigned k = 0; k < 2; k++)
+            if (q->processor[k] && !q->incoming[k])
+                mm[q->processor[k] - 1u] = MT_NONE;
+    }
+    const uint16_t *proc = add ? q->incoming : q->processor;
+    if (proc[1] && (!add || !q->processor[1])) {
+        cab_open(&it, p, at);
+        for (unsigned i = drw_ncab(p); i; i--) {
+            uint16_t c[4];
+            cab_next(&it, c);
+            if (c[0] + 1u == proc[1] && c[2] == player && c[3] == STEPS_I_KEYS)
+                q->pre_harm = 1;
         }
     }
     for (unsigned m = 0; m < nm; m++) {
@@ -213,12 +218,24 @@ static int mt_plan_build(mt_plan_t *q)
     q->nmod = q->ndev = 0;
     memset(q->old.dm, 255, sizeof q->old.dm);
     memset(q->add.dm, 255, sizeof q->add.dm);
+    if (q->add.len) {
+        const uint8_t *p = q->add.p;
+        unsigned at = eng_records_at(p, q->add.len);
+        for (unsigned m = 0; m < eng_nmod(p); m++, at += eng_rec_size(p, at)) {
+            unsigned type = p[at] & 127u;
+            if (type != T_ARP && type != T_HARM) continue;
+            unsigned k = type == T_HARM;
+            if (q->incoming[k]) return -1;
+            q->incoming[k] = (uint16_t)(m + 1u);
+        }
+    }
     int rc = mt_map_part(q, &q->old, &main, &output);
     if (!rc && q->add.len)
         rc = mt_map_part(q, &q->add, &main, &output);
     if (rc)
         return rc;
-    if (q->owner && !q->replacement) return -1;
+    for (unsigned k = 0; k < 2; k++)
+        q->ndev += q->processor[k] && !q->incoming[k];
     if (q->silent) {
         if (q->steps == MT_NONE)
             q->out_steps = q->nmod++;

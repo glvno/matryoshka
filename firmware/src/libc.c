@@ -2,9 +2,24 @@
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
 /* The few libc routines the compiler may call implicitly (struct copies,
  * zeroing). Freestanding: no other libc. */
+#if FM1_LAYOUT && defined(M1_FW_MAJOR) && !defined(__wasm__)
+/* The compact backend emits a counted byte loop even for the audio
+ * interrupt's block copies. Never read beyond n or assume word alignment. */
+typedef uint32_t copy_word_t __attribute__((may_alias));
+#define FM1_WORD_COPIES
+#endif
 void *memset(void *d, int c, unsigned n)
 {
     unsigned char *p = d;
+#ifdef FM1_WORD_COPIES
+    if (n >= 16 && !((uintptr_t)p & 3u)) {
+        copy_word_t v = (unsigned char)c * 0x01010101u;
+        for (; n >= 16; p += 16, n -= 16) {
+            copy_word_t *w = (copy_word_t *)p;
+            w[0] = w[1] = w[2] = w[3] = v;
+        }
+    }
+#endif
     while (n--)
         *p++ = (unsigned char)c;
     return d;
@@ -14,6 +29,17 @@ void *memcpy(void *d, const void *s, unsigned n)
 {
     unsigned char *p = d;
     const unsigned char *q = s;
+#ifdef FM1_WORD_COPIES
+    if (!(((uintptr_t)p | (uintptr_t)q) & 3u))
+        for (; n >= 16; p += 16, q += 16, n -= 16) {
+            copy_word_t *w = (copy_word_t *)p;
+            const copy_word_t *r = (const copy_word_t *)q;
+            w[0] = r[0];
+            w[1] = r[1];
+            w[2] = r[2];
+            w[3] = r[3];
+        }
+#endif
     while (n--)
         *p++ = *q++;
     return d;

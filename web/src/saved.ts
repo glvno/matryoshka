@@ -4,6 +4,7 @@
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
 import { tweakBody } from './snapshots';
+import { refreshLinked, snapshotLinked } from './instrument-project';
 
 const STORE = 'matryoshka.patches';
 
@@ -63,7 +64,7 @@ export function savePatch(p: Patch): { msg: string; ok: boolean; replaced: Saved
   const name = p.name.trim() || 'Untitled';
   const list = rawList();
   const i = list.findIndex((e) => e.name === name);
-  const entry = { name, patch: JSON.parse(JSON.stringify({ ...p, name })) as Patch, saved: Date.now() };
+  const entry = { name, patch: JSON.parse(JSON.stringify({ ...snapshotLinked(p), name })) as Patch, saved: Date.now() };
   const replaced = i >= 0 ? list[i] : null;
   if (i >= 0) list[i] = entry;
   else list.push(entry);
@@ -93,7 +94,7 @@ export function unsavedChanges(p: Patch, saved: SavedPatch[]): boolean {
   const copy = saved.find((e) => e.name === (p.name.trim() || 'Untitled'));
   if (!copy) return true;
   try {
-    return content(copy.patch) !== content(validatePatch(JSON.parse(JSON.stringify(p)), DEFS));
+    return content(refreshLinked(copy.patch)) !== content(validatePatch(JSON.parse(JSON.stringify(snapshotLinked(p))), DEFS));
   } catch {
     return true; // a patch this version cannot read back differs from any copy it could read
   }

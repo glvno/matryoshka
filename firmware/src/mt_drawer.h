@@ -4,6 +4,9 @@
  * Never take over a custom chain: match by structure, in factory order. */
 static const mt_recipe_t *mt_recipe(uint32_t d)
 {
+#ifdef MT_USER_SOURCES
+    if (mt_library_slot(d) != -1) return 0;
+#endif
     uint32_t first, n;
     if (!dp_drawer(d, &first, &n)) return 0;
     for (unsigned i = 0; i < sizeof MT_RECIPES / sizeof *MT_RECIPES; i++) {

@@ -223,8 +223,11 @@ export function importTrackMenu(host: ImportHost): void {
   } });
   const slots = (): void => show({ pending: 'Reading the FM-1’s slots…', load: async () => {
     try {
-      const held = (await device.readBank()).filter(holdsPatch);
-      if (!held.length) say('The FM-1 has no stored patches.');
+      const bank = await device.readBank();
+      const held = bank.filter(holdsPatch);
+      if (!held.length) say(bank.some(s => s.protected)
+        ? 'No patches to import. Instruments and linked projects are not patches.'
+        : 'The FM-1 has no stored patches.');
       return held.map((s): MenuItem => ({ text: s.name || '(no name)', key: slotLabel(s.slot), run: () => slot(s.slot, s.name) }));
     } catch (e) {
       say(`Could not read the FM-1’s slots: ${(e as Error).message}`);

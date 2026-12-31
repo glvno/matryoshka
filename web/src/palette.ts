@@ -252,6 +252,7 @@ export interface PalettePorts {
     orderPalette(from: readonly (number | null)[]): Promise<void>;
     goPalette(pos: number | null): Promise<Ack>;
     readBank(): Promise<SlotInfo[]>;
+    readSlot(slot: number): Promise<SlotInfo>;
     uploadSlot(slot: number, name: string, patch: Patch): Promise<unknown>;
     /** a slot's binary stored as it was read (Consolidate's Undo) */
     uploadSlotBin(slot: number, name: string, bin: Uint8Array): Promise<void>;
@@ -651,6 +652,11 @@ export class Palette {
     try {
       /** why the sound takes a patch of its own */
       let patchWhy = '', older = '';
+      if (o.slot) {
+        const s = await d.readSlot(o.slot.slot);
+        if (!holdsPatch(s) || s.name !== o.slot.name)
+          return { ok: false, line: `Slot ${s.slot + 1} no longer holds the patch "${o.slot.name}". Read the bank again.`, stored: false, sent: 0 };
+      }
       const bank = o.slot ? null : await d.readBank();
       if (patch && bank) {
         const fit = await this.presetPlace(patch, name, bank, o.presets);
@@ -678,7 +684,12 @@ export class Palette {
       if (where.store) {
         this.ports.say(`Storing "${name}" into FM-1 slot ${where.slot + 1}…`);
         await d.uploadSlot(where.slot, where.label, patch!);
-        undo.push(() => d.eraseSlot(where.slot).then(() => { erased = true; }));
+        undo.push(async () => {
+          const s = await d.readSlot(where.slot);
+          if (!holdsPatch(s) || s.name !== where.label) throw new Error(`Slot ${where.slot + 1} changed`);
+          await d.eraseSlot(where.slot);
+          erased = true;
+        });
         this.ports.banked?.();
       }
       const made: PaletteEntry = told ? this.held(entryOf(told, where.slot, where.label)) : { slot: where.slot, pattern: 0, name: where.label, devices: [] };
@@ -1640,7 +1651,7 @@ export class Palette {
     const drop: number[] = [];
     let offer: { r: WidenRecord; uses: number[] } | null = null;
     for (const r of records) {
-      const s = bank.find((x) => x.slot === r.slot && x.used && x.name === r.name);
+      const s = bank.find((x) => x.slot === r.slot && holdsPatch(x) && x.name === r.name);
       const narrow = fromB64(r.narrow), wide = fromB64(r.wide);
       if (s?.length === wide.length) continue;
       const now = s?.length === narrow.length ? await d.readSlotBin(r.slot).catch(() => null) : null;
@@ -1690,7 +1701,7 @@ export class Palette {
       const { step } = item, undo: (() => Promise<unknown>)[] = [];
       const at = `${step.pos + 1} · ${step.from.name}`;
       try {
-        let base = (await d.readBank()).find((s) => s.slot === step.to.slot && s.used && s.name === step.to.name);
+        let base = (await d.readBank()).find((s) => s.slot === step.to.slot && holdsPatch(s) && s.name === step.to.name);
         let fit: Placed | { why: string } | null = base ? null : { why: `slot ${step.to.slot + 1} no longer holds ${step.to.name}` };
         // (widening, #1406: the base slot written first, as planned; Undo stores its binary as read again)
         const widen = item.widen;
@@ -1702,12 +1713,14 @@ export class Palette {
             this.forget(slot);
             this.widened((list) => [...list.filter((x) => x.slot !== slot), { slot, name: label, narrow: toB64(widen.was), wide: toB64(widen.bin), adds: widen.adds }]);
             undo.push(async () => {
+              const s = await d.readSlot(slot);
+              if (!holdsPatch(s) || s.name !== label) throw new Error(`Slot ${slot + 1} changed`);
               await d.uploadSlotBin(slot, label, widen.was);
               this.forget(slot);
               this.widened((list) => list.filter((x) => x.slot !== slot));
             });
             this.ports.banked?.();
-            base = (await d.readBank()).find((s) => s.slot === slot && s.used && s.name === label);
+            base = (await d.readBank()).find((s) => s.slot === slot && holdsPatch(s) && s.name === label);
           } else if (!now || !sameBytes(now, widen.bin)) fit = { why: `slot ${base.slot + 1} · ${base.name} changed since it was read` };
         }
         if (!fit) fit = base ? await this.presetPlace(item.sound, step.from.name, [base], item.extra, item.bin) : { why: `slot ${step.to.slot + 1} no longer holds ${step.to.name}` };
@@ -1733,7 +1746,7 @@ export class Palette {
         for (const { item: { step, bin } } of done) {
           if (freed.some((f) => f.slot === step.from.slot)) continue;
           const s = bank.find((x) => x.slot === step.from.slot);
-          if (this.now?.positions.some((p) => p.state && p.slot === step.from.slot) || this.ports.inBank?.(step.from.name) || !s?.used || s.name !== step.from.name || s.length !== bin.length) continue;
+          if (this.now?.positions.some((p) => p.state && p.slot === step.from.slot) || this.ports.inBank?.(step.from.name) || !s || !holdsPatch(s) || s.name !== step.from.name || s.length !== bin.length) continue;
           await d.eraseSlot(step.from.slot);
           this.forget(step.from.slot);
           freed.push({ slot: step.from.slot, name: step.from.name, bin });
@@ -1750,6 +1763,7 @@ export class Palette {
     const undo = async (): Promise<string> => {
       try {
         for (const f of freed) {
+          if ((await d.readSlot(f.slot)).used) throw new Error(`Slot ${f.slot + 1} is no longer empty`);
           await d.uploadSlotBin(f.slot, f.name, f.bin);
           this.forget(f.slot);
         }
@@ -1970,6 +1984,8 @@ export class Palette {
           this.forget(r.slot);
           rewritten.add(r.slot);
           undo.push(async () => {
+            const s = await d.readSlot(r.slot);
+            if (!holdsPatch(s) || s.name !== r.label) throw new Error(`Slot ${r.slot + 1} changed`);
             await d.uploadSlotBin(r.slot, r.label, r.was);
             this.forget(r.slot);
             rewritten.delete(r.slot);

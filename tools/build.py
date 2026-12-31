@@ -65,7 +65,7 @@ APP_SWITCHES = ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_O
 LAYOUTS = {"modern": (1, "matryoshka", "matryoshka-factory.bin"),
            "modern146": (1, "matryoshka-modern146", "matryoshka-factory-modern146.bin"),
            "legacy": (0, "matryoshka-legacy", "matryoshka-factory-legacy.bin")}
-SPEED = "-O2"                       # the app's audio path (#798, tools/size_fns.py); FELUCCA_SPEED=0 builds it at -Os
+SPEED = "-O2"                       # LEGACY baseline; app_optimization selects MODERN's compact pipeline
 # what JieLi's AC79 SDK and FM1 Open compile with (#950, #979): the single-precision FPU (-mcpu=r3 -mfprev1), and every
 # float result rounded as written (no fused multiply-add)
 FPU_FLAGS = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
@@ -509,6 +509,11 @@ def app_image(boot, late):
     return boot.ljust(BOOT_SLOT, b"\xff") + late if late else boot
 
 
+def app_optimization(layout):
+    """Use the compact pipeline for MODERN only. Benchmarks may override both passes."""
+    return os.environ.get("FELUCCA_SPEED", "-Oz" if layout == "1" else SPEED)
+
+
 def build_app(stem, layout_defines):
     """Build one image using the same layout defines recorded in its sidecar."""
     for switch in ("ENG_AOT", "ENG_RAMCODE", "ENG_BUF_REUSE", "M1_BENCH"):
@@ -531,7 +536,7 @@ def build_app(stem, layout_defines):
     # every function the audio interrupt cannot reach 'optsize' (what -Os gives each function; the UI's 'minsize' too,
     # with internal linkage), then the IR is compiled at SPEED. FELUCCA_SPEED=0: -Os everywhere, compiled directly (the
     # build before #798). Each function and variable in a section of its own: the link drops those nothing uses
-    speed = os.environ.get("FELUCCA_SPEED", SPEED)
+    speed = app_optimization(layout_defines["FM1_LAYOUT"])
     size = speed != "0"
     flags.append("-fdata-sections")
     sflags = [f for f in flags if f != "-Os"] + [speed] if size else flags
@@ -997,7 +1002,7 @@ def main():
                            "build": {"ENG_AOT": int(os.environ.get("ENG_AOT", "0")),
                                      "ENG_RAMCODE": int(RAMCODE),
                                      "ENG_BUF_REUSE": int(os.environ.get("ENG_BUF_REUSE", "1")),
-                                     "FELUCCA_SPEED": os.environ.get("FELUCCA_SPEED", SPEED),
+                                     "FELUCCA_SPEED": app_optimization(layout_defines["FM1_LAYOUT"]),
                                      # Missing overrides use defaults in the recorded source commit.
                                      "defines": layout_defines | {k: os.environ[k] for k in APP_SWITCHES
                                                  if os.environ.get(k) in ("0", "1")},

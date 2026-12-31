@@ -25,8 +25,9 @@ class FakeFM1:
     """answers HELLO, SLOT_INFO and SLOT_ERASE as firmware/src/proto.c does, for a bank of `slots` (None: INFO without
     byte 15, firmware before the pattern store)"""
 
-    def __init__(self, slots, used=()):
+    def __init__(self, slots, used=(), instruments=False):
         self.slots, self.used, self.erased, self.named = slots, set(used), [], {}
+        self.instruments = instruments
 
     def bank(self):
         return self.slots or 64
@@ -35,6 +36,8 @@ class FakeFM1:
         cmd, d = msg.data[3], m1_link.unpack7(msg.data[4:])
         if cmd == 0x01:
             info = [5, 32, 64, 1, 2, 0, 0, 0, 0, 1, 17, 0, 0, 0, 0]
+            if self.instruments:
+                return info + [self.slots] + [0] * 19 + [1]
             return info + [self.slots] if self.slots else info
         if cmd == 0x15:
             if d[0] >= self.bank():
@@ -152,6 +155,21 @@ class Bank(unittest.TestCase):
         self.assertEqual(asked, [])
         self.assertEqual(len(fm1.erased), 60)
 
+    def test_instrument_bank_can_be_listed_but_not_changed(self):
+        from unittest.mock import patch
+        fm1 = FakeFM1(48, used=(0,), instruments=True)
+        out, _ = self.run_bank(fm1, "bank-info")
+        self.assertIn("1 of 48 slots used", out)
+        for args in (["bank"], ["bank-clear", "--yes"], ["store"]):
+            with self.subTest(args=args), patch.object(sys, "argv", ["m1_link", *args]), \
+                    patch.object(m1_link, "link_from_args", return_value=fm1), \
+                    self.assertRaisesRegex(SystemExit, "backs up and restores instruments"):
+                m1_link.main()
+        with self.assertRaisesRegex(SystemExit, "backs up and restores instruments"):
+            m1_link.factory_install(fm1, b"MFC1" + bytes(m1_link.FACTORY_HDR - 4))
+        self.assertEqual(fm1.erased, [])
+        self.assertEqual(fm1.named, {})
+
     def test_bank_writes_the_names_factory_reset_writes(self):
         # #1439: firmware/src/presets.h's PRESET_LIST names ("ORACLE V"), the ones factory.c's tier hands main.c
         # factory_bank, not the comments' ("Oracle V"): D-887 matches bank records by name
@@ -262,7 +280,9 @@ class BusyAfterCommit(unittest.TestCase):
 
         def send(self, msg):                    # (the output)
             cmd, d = msg.data[3], m1_link.unpack7(list(msg.data[4:]))
-            if cmd in (m1_link.C_FACT_BEGIN, m1_link.C_FACT_COMMIT):
+            if cmd == 0x01:
+                self.reply(0x41, [0] * 35)
+            elif cmd in (m1_link.C_FACT_BEGIN, m1_link.C_FACT_COMMIT):
                 self.reply(0x40, [cmd, 0, 0, 0])
             elif cmd == m1_link.C_FACT_SUM:     # (every sector already there)
                 s = m1_link.sector_sum(self.img, d[0])

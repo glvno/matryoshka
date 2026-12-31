@@ -1625,7 +1625,7 @@ static void lr_shot(char *out, uint32_t cap, int32_t *snd)
             for (k = 0; k < pg->nrows; k++) {
                 snprintf(t, sizeof t, "%u.%u", pg->mod[k], pg->par[k]);
                 LR_PUT(t);
-                caps(t, pg->lab[k], pg->llen[k], 16u);
+                row_caps(t, pg, k, 16u);
                 LR_PUT(t);
                 for (v = 1; v <= 8u; v++)
                     if (row_name(pg, k, (int32_t)(v << 16), t))
@@ -5933,7 +5933,7 @@ int main(void)
               && pg_page[pg_dev[dx].pg0 + pg_dev[dx].npg - 12u].par[0] == DXF_ALG && pg_page[pg_dev[dx].pg0 + pg_dev[dx].npg - 12u].nrows == 2u
               && pg_page[pg_dev[dx].pg0 + pg_dev[dx].npg - 1u].nlen == 5u && !memcmp(pg_page[pg_dev[dx].pg0 + pg_dev[dx].npg - 1u].name, "VOICE", 5));
         if (dx >= 0) {
-            m = pg_page[pg_dev[dx].pg0 + pg_dev[dx].npg - 12u].xo[0];
+            m = pg_page[pg_dev[dx].pg0 + pg_dev[dx].npg - 12u].voice;
             v = m1_voice_at(m);
             (void)pages_focus((uint32_t)dx, pg_dev[dx].npg - 12u);
             loop();

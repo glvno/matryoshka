@@ -30,7 +30,7 @@ import { chooseFm1 } from './fm1-pick';
 import { SITE_URL } from './site';
 import { sandboxKey, sandboxPage, sandboxStep, sandboxTempoTurn } from './sandbox-mode';
 import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type DevicePresetEntry, type FactoryInfo, type PadMap, type PaletteEntry, type PanelState, type SlotInfo } from './protocol';
-import { chooseSlot } from './store-slot';
+import { chooseSlot, slotNote } from './store-slot';
 import { Fm1View } from './fm1-view';
 import { panelPlay, EmuKeys } from './emu-keys';
 import { keysDrumRows, keysHarm, SandboxKeys } from './sandbox-keys';
@@ -78,6 +78,10 @@ import { popMenu, type MenuItem, type MenuList } from './menu';
 import type { CapabilityInspector } from './capability-inspector';
 import { initStatusline, offerStatus, pinStatus } from './statusline';
 import { buildAssembliesSection, setLibraryEffectMode, storeAssembly, storeTutorialAssembly } from './assemblies';
+import { buildInstrumentsSection } from './library-instruments';
+import { refreshLinked, snapshotLinked } from './instrument-project';
+import { exportProject } from './instrument-library';
+import { importLinkedProject } from './project-import';
 import { AssemblyBrowser } from './browser';
 import { keyOf, runFor, searchCommands, type Command } from './commands';
 import { loadBlueprints, type Catalog } from './quick-patch';
@@ -175,7 +179,7 @@ function loadSaved(): Patch | null {
  *  are, so a reload brings them back (D-972) */
 function save(p: Patch): void {
   try {
-    localStorage.setItem(STORE, JSON.stringify(p));
+    localStorage.setItem(STORE, JSON.stringify(snapshotLinked(p)));
     if (p === editor.patch) localStorage.setItem(SET_STORE, editor.snaps.id);
   } catch {
     /* private mode or storage blocked: the patch just isn't remembered */
@@ -1362,7 +1366,13 @@ let emuLoaded = '';
 let emuTimer = 0;
 /** the editor's notes as the emulated FM-1's keys while its view shows (emu-keys.ts) */
 const emuKeys = new EmuKeys(emu, index => deviceView(editor.patch, true).patch.modules[index]?.id ?? -1);
-const firstPatch = loadSaved() ?? starterPatch();
+const firstPatch = (() => {
+  const p = loadSaved() ?? starterPatch();
+  try { return refreshLinked(p); } catch (e) {
+    queueMicrotask(() => showToast(`Kept the previous sound: ${(e as Error).message}`));
+    return p;
+  }
+})();
 // once: the user's presets get their instrument identities, and the instruments of their patches that are no factory
 // version have their rows recorded (D-1655); nothing moves: presets of other versions are translated as they load (D-1654)
 // (storage full or blocked: nothing changed, it runs again next start, D-1655)
@@ -3274,6 +3284,7 @@ const commands = (): Command[] => {
     { kind: 'command', label: 'Save patch', keywords: 'keep store your patches preset', run: () => void saveCurrent() },
     { kind: 'command', label: 'Save patch as .json', keywords: 'export download file', run: savePatch },
     { kind: 'command', label: 'Load patch from .json', keywords: 'import open file', run: () => $('load-file').click() },
+    { kind: 'command', label: 'Browse instruments', keywords: 'create extract link track library', run: () => setLibrarySection('instruments') },
     { kind: 'command', label: 'Import patch as track', keywords: 'merge instrument slot file', run: () => void importAsTrack(list => popMenu(list, $('patch-menu-btn'))) },
     { kind: 'command', label: 'Export presets as .json', detail: 'your presets library', keywords: 'download file backup library device', run: () => {
       const a = document.createElement('a');
@@ -3408,7 +3419,12 @@ const commands = (): Command[] => {
  * place it (Editor.openPatch, D-972): nothing is thrown away. A load into another set over a patch with unsaved changes
  * offers Undo (#148).
  */
-const loadNamed = (p: Patch, o: { from?: string; once?: boolean; stay?: boolean; quiet?: boolean; palette?: boolean; fresh?: boolean } = {}): void => {
+const loadNamed = (p: Patch, o: { from?: string; once?: boolean; stay?: boolean; quiet?: boolean; palette?: boolean; fresh?: boolean } = {}): boolean => {
+  try { p = refreshLinked(p); } catch (e) {
+    status.textContent = `Could not open ${p.name}: ${(e as Error).message}`;
+    showToast(status.textContent);
+    return false;
+  }
   const fixed = [...loadClamps(p), ...clampPatch(p, DEFS)];   // (values outside their range, put back as it opens: said once below)
   const prev = structuredClone(editor.patch);
   const prevFrom = openedFrom;
@@ -3440,15 +3456,26 @@ const loadNamed = (p: Patch, o: { from?: string; once?: boolean; stay?: boolean;
   // a Voicing feeding plain modules: offered, never changed on its own (D-1270); the not-saved Undo below wins the one toast
   const voices = o.quiet || o.palette ? null : editor.voicesOffer();
   if (voices && (editor.snaps.id === prevSet || !(chained || losing))) showAction(voices.text, 'Make polyphonic', voices.run, 20000);
-  if (o.quiet || o.palette || editor.snaps.id === prevSet || !(chained || losing)) return;
+  if (!voices && !o.quiet && !o.palette && !losing && !chained && !offeredExtraction &&
+      p.modules.some(m => m.type === 'steps') && !p.modules.some(m => m.instrumentLink)) {
+    offeredExtraction = true;
+    inviteExtraction();
+  }
+  if (o.quiet || o.palette || editor.snaps.id === prevSet || !(chained || losing)) return true;
   const back = chained ?? { prev, prevFrom };
   const name = back.prev.name.trim() || 'Untitled';
   const open = showUndo(`Opened "${editor.patch.name}". "${name}" was not saved`, () => {
-    loadNamed(back.prev, { from: back.prevFrom, once: true, stay: o.stay, quiet: true });
-    status.textContent = `"${name}" is back`;
+    if (loadNamed(back.prev, { from: back.prevFrom, once: true, stay: o.stay, quiet: true })) status.textContent = `"${name}" is back`;
   });
   loadUndo = { prev: back.prev, prevFrom: back.prevFrom, loaded: lastLoad.patch, open };
+  return true;
 };
+let offeredExtraction = false;
+function inviteExtraction(): void {
+  showAction('Keep sounds from existing patches as instruments.', 'Review tracks', () => {
+    setLibrarySection('instruments');
+  }, 12000);
+}
 /** the Your patches name the open patch was opened from (or last saved as): saving over that copy offers no Undo (#148) */
 let openedFrom = unsavedChanges(editor.patch, savedPatches()) ? '' : editor.patch.name.trim();
 /** the last load that offered an Undo: the patch before it, and what it put in the editor. A load right after it (the
@@ -4254,9 +4281,9 @@ function toPatch(): void {
 // LIBRARY's sections (#218): Patches, Assemblies, Presets, Effects, Patterns, Community as tabs under the switch, the last one remembered per browser; one shows
 // at a time (bank.ts, assemblies.ts, library-presets.ts, library-effects.ts build them below). Entering one rereads it, and reads the FM-1
 // when one is connected
-type LibrarySection = 'patches' | 'palettes' | 'assemblies' | 'presets' | 'effects' | 'patterns' | 'samples' | 'community';
+type LibrarySection = 'patches' | 'palettes' | 'instruments' | 'assemblies' | 'presets' | 'effects' | 'patterns' | 'samples' | 'community';
 const LIBRARY_SECTION = 'matryoshka.library-section';
-const isSection = (v: unknown): v is LibrarySection => v === 'patches' || v === 'palettes' || v === 'assemblies' || v === 'presets' || v === 'effects' || v === 'patterns' || v === 'samples' || v === 'community';
+const isSection = (v: unknown): v is LibrarySection => v === 'patches' || v === 'palettes' || v === 'instruments' || v === 'assemblies' || v === 'presets' || v === 'effects' || v === 'patterns' || v === 'samples' || v === 'community';
 let librarySection: LibrarySection = (() => {
   try {
     const v = localStorage.getItem(LIBRARY_SECTION);
@@ -4266,7 +4293,7 @@ let librarySection: LibrarySection = (() => {
   }
 })();
 const sectionBtns = [...document.querySelectorAll<HTMLButtonElement>('#library-tabs [data-section]')];
-const sectionEls: Record<LibrarySection, HTMLElement> = { patches: $('lib-patches'), palettes: $('lib-palettes'), assemblies: $('lib-assemblies'), presets: $('lib-presets'), effects: $('lib-effects'), patterns: $('lib-patterns'), samples: $('lib-samples'), community: $('lib-community') };
+const sectionEls: Record<LibrarySection, HTMLElement> = { patches: $('lib-patches'), palettes: $('lib-palettes'), instruments: $('lib-instruments'), assemblies: $('lib-assemblies'), presets: $('lib-presets'), effects: $('lib-effects'), patterns: $('lib-patterns'), samples: $('lib-samples'), community: $('lib-community') };
 /** the sections' panes with an FM-1 column (set when they are built, below) */
 const libraryPanes: Partial<Record<LibrarySection, LibraryPane>> = {};
 function showLibrarySection(): void {
@@ -4675,6 +4702,7 @@ async function storePatch(link: DeviceLink, patch: Patch, fallback?: number): Pr
   // a used slot is overwritten only when the user says so (#148, D-580): the dialog's Replace said so for what it showed;
   // a slot that changed since asks again. Cancel sends nothing
   const was = await link.readSlot(slot);
+  if (was.protected || was.sample) throw new Error(slotNote(was, patch.name));
   const shown = slots.find((s) => s.slot === slot);
   if (was.used && !(shown?.used && shown.name === was.name) && !window.confirm(`FM-1 slot ${slotLabel(slot)} holds "${was.name}". Replace it with "${patch.name}"?`)) return null;
   const name = patch.name.toUpperCase().slice(0, 20);
@@ -4731,16 +4759,18 @@ const loadFromHash = (): void => {
       const kept = loadSaved();
       const losing = !!kept && losesWork(kept);
       suppressSave = true;
-      loadNamed(p, { once: true, stay: true, quiet: true });
-      suppressSave = false;
+      try {
+        if (!loadNamed(p, { once: true, stay: true, quiet: true })) return;
+      } finally {
+        suppressSave = false;
+      }
       status.textContent = `patch "${p.name}" from the link${p.notes ? `: ${p.notes}` : ''}`;
       // the remembered patch stays in storage until the first edit; with unsaved changes it is offered back at once (#148)
       if (p.notes && !(kept && losing)) showToast(`"${p.name}": ${p.notes}`);
       if (kept && losing) {
         const name = kept.name.trim() || 'Untitled';
         showUndo(`Opened "${p.name}" from the link. "${name}" was not saved`, () => {
-          loadNamed(kept, { once: true, quiet: true });
-          status.textContent = `"${name}" is back`;
+          if (loadNamed(kept, { once: true, quiet: true })) status.textContent = `"${name}" is back`;
         });
       }
       history.replaceState(null, '', location.pathname + location.search);
@@ -4767,13 +4797,18 @@ const saveCard = async (by?: string): Promise<void> => {
     status.textContent = `the card could not be saved: ${(e as Error).message}`;
   }
 };
-const savePatch = (): void => {
-  const blob = new Blob([JSON.stringify(portablePatch(editor.patch), null, 2)], { type: 'application/json' });   // (every pattern inside, no link: a link belongs to one FM-1, #1202)
+const savePatch = (): boolean => {
+  let json: string;
+  try {
+    json = editor.patch.modules.some(m => m.instrumentLink) ? exportProject(snapshotLinked(editor.patch)) : JSON.stringify(portablePatch(editor.patch), null, 2);
+  } catch (e) { showToast((e as Error).message); return false; }
+  const blob = new Blob([json], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `${fileStem(editor.patch)}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
+  return true;
 };
 $<HTMLInputElement>('load-file').onchange = async (e) => {
   const input = e.target as HTMLInputElement;
@@ -4781,7 +4816,13 @@ $<HTMLInputElement>('load-file').onchange = async (e) => {
   input.value = '';
   if (!f) return;
   try {
-    const raw = JSON.parse(await f.text()) as unknown;
+    const text = await f.text(), raw = JSON.parse(text) as unknown;
+    if ((raw as { format?: string } | null)?.format === 'matryoshka-project') {
+      if (editor.playing || editor.recOn || device.running || liveOn) throw new Error('Stop playback and recording, then turn Live off before importing a project.');
+      const p = importLinkedProject(text, [editor.patch, ...savedPatches().map(s => s.patch)]);
+      if (p) loadNamed(p, { fresh: true });
+      return;
+    }
     // the old address's "Download a backup" (deploy/github-pages-forward): the browser data, not a patch
     const backup = backupKeys(raw);
     const presets = backup ? null : importPresets(raw); // a preset library (#192)
@@ -5624,6 +5665,11 @@ libraryPanes.samples = buildSamplesSection($('lib-samples'), device, {
     host.setSample(num, pieces);
   },
 });
+libraryPanes.instruments = buildInstrumentsSection($('lib-instruments'), editor, device, {
+  live: () => liveOn, toPatch,
+  invite: inviteExtraction,
+  say: text => { status.textContent = text; showToast(text); },
+});
 refreshAssemblies = buildAssembliesSection($('lib-assemblies'), {
   status(msg) {
     status.textContent = msg;
@@ -5645,7 +5691,7 @@ $('about-btn').onclick = (e) => {
 const openFromAddress = (): void => {
   const h = location.hash.slice(1);
   if (h === 'patch') setView('patch');
-  if (h === 'library' || h === 'palettes' || h === 'presets' || h === 'patterns' || h === 'samples' || h === 'assemblies' || h === 'community') setLibrarySection(h === 'library' ? 'patches' : h);
+  if (h === 'library' || isSection(h)) setLibrarySection(h === 'library' ? 'patches' : h);
   if (h === 'emu' || h === 'fm1') setView('emu');
   if (h === 'flash') openInstall();
   if (h === 'about') void about.open();

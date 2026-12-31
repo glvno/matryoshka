@@ -72,46 +72,28 @@ static void menu_value(uint32_t row, char *out)
         }
         if (eng_clock_is_external()) {
             p = put(p, "EXT");
-        } else {
-            fmt_int(p, m >= 0 ? (eng_get_param((uint32_t)m, FM1_P_TEMPO) + 32768) >> 16 : 120);
-            p += str_len(p);
-        }
+        } else
+            p = put_int(p, m >= 0 ? (eng_get_param((uint32_t)m, FM1_P_TEMPO) + 32768) >> 16 : 120);
         break;
     }
     case MR_CPU:
-        fmt_int(p, (int32_t)cpu_pct);
-        p += str_len(p);
+    case MR_PEAK:
+        p = put_int(p, (int32_t)(row == MR_CPU ? cpu_pct : cpu_peak));
         *p++ = '%';
         break;
     case MR_SLOTS: {                             /* the occupied slots of the bank */
-        uint64_t b = bank_mask;
-        uint32_t n = 0;
-        for (; b; b &= b - 1u)
-            n++;
-        fmt_int(p, (int32_t)n);
-        p += str_len(p);
-        p = put(p, " OF 64");
+        int32_t at;
+        p = put(put_int(p, (int32_t)bank_filled(&at)), " OF 64");
         break;
     }
-    case MR_CH: {
-        uint32_t c = cfg.ch;
-        if (!c) {
-            p = put(p, "OMNI");
-        } else {
-            fmt_int(p, (int32_t)c);
-            p += str_len(p);
-        }
-        break;
-    }
+    case MR_CH: p = cfg.ch ? put_int(p, cfg.ch) : put(p, "OMNI"); break;
     case MR_CLOCK: p = put(p, ONOFF[cfg.clock_in]); break;
     case MR_MOUT: p = put(p, ONOFF[cfg.midi_out]); break;
     case MR_CLKOUT: p = put(p, ONOFF[cfg.clock_out]); break;
     case MR_TIN: p = put(p, ONOFF[cfg.transport_in]); break;
     case MR_TOUT: p = put(p, ONOFF[cfg.transport_out]); break;
     case MR_CLK_DELAY:                           /* CLOCK IN DELAY (#870): 0 MS .. 200 MS */
-        fmt_int(p, cfg.clock_delay);
-        p += str_len(p);
-        p = put(p, " MS");
+        p = put(put_int(p, cfg.clock_delay), " MS");
         break;
     case MR_MPE:                                 /* MPE (#1404): OFF; AUTO alone while no zone (no RPN 6 yet, or RPN 6 = 0);
                                                   * else AUTO or ON and the zone now, its member channels (2-16, CH 2), or NONE
@@ -130,10 +112,8 @@ static void menu_value(uint32_t row, char *out)
             p = put(p, "NONE");
         } else {
             p = put(p, mpe_zone_n == 1u ? "CH 2" : "2-");
-            if (mpe_zone_n > 1u) {
-                fmt_int(p, 1 + (int32_t)mpe_zone_n);
-                p += str_len(p);
-            }
+            if (mpe_zone_n > 1u)
+                p = put_int(p, 1 + (int32_t)mpe_zone_n);
         }
         break;
     case MR_VEL_LEVEL:                           /* VEL TO LEVEL (D-1460): OFF, 5% .. 100% */
@@ -141,8 +121,7 @@ static void menu_value(uint32_t row, char *out)
             p = put(p, ONOFF[0]);
             break;
         }
-        fmt_int(p, cfg.vel_level);
-        p += str_len(p);
+        p = put_int(p, cfg.vel_level);
         *p++ = '%';
         break;
     case MR_QUANT: p = put(p, cfg.quantize == ENG_QUANT_OFF ? "OFF" : cfg.quantize == ENG_QUANT_HALF ? "50%" : "100%"); break;   /* (D-843) */
@@ -152,8 +131,7 @@ static void menu_value(uint32_t row, char *out)
             break;
         }
         *p++ = '-';
-        fmt_int(p, 3 * cfg.limiter);
-        p = put(str_end(p), " DB");
+        p = put(put_int(p, 3 * cfg.limiter), " DB");
         break;
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
     case MR_BLUETOOTH: p = put(p, ble_row_text()); break;   /* (D-1389: OFF, or ON's state: WAITING, VISIBLE, CONNECTED ...) */
@@ -192,15 +170,14 @@ static void menu_value(uint32_t row, char *out)
     case MR_OUTPUT: p = put(p, out_mono == 2u ? "MONO L" : out_mono ? "MONO" : "STEREO"); break;
     case MR_EDITOR: p = put(p, cfg.editor_ignore ? "IGNORE" : "ALLOW"); break;
     case MR_OUT35: p = put(p, ONOFF[!out_off]); break;
-    case MR_USB_RETURN: fmt_int(p, di_level); p += str_len(p); *p++='%'; break;
+    case MR_USB_RETURN: p = put_int(p, di_level); *p++ = '%'; break;
     case MR_EQ_LOW:                              /* the master EQ's gains (#1107): 0 DB, +1.5 DB, -12.0 DB */
     case MR_EQ_MID:
     case MR_EQ_HIGH: {
         int32_t g = (int8_t)(row == MR_EQ_LOW ? meq_low : row == MR_EQ_MID ? meq_mid : meq_high), a = g < 0 ? -g : g;
         if (g)
             *p++ = g < 0 ? '-' : '+';
-        fmt_int(p, a / 2);
-        p += str_len(p);
+        p = put_int(p, a / 2);
         if (g) {
             *p++ = '.';
             *p++ = a & 1 ? '5' : '0';
@@ -211,13 +188,10 @@ static void menu_value(uint32_t row, char *out)
     case MR_EQ_FREQ: {                           /* 100 HZ .. 890 HZ, 1.0 KHZ .. 8.1 KHZ */
         int32_t hz = (int32_t)(meq_hz(meq_freq) + 0.5f);
         if (hz < 1000) {
-            fmt_int(p, hz);
-            p += str_len(p);
-            p = put(p, " HZ");
+            p = put(put_int(p, hz), " HZ");
         } else {
             hz = (hz + 50) / 100;
-            fmt_int(p, hz / 10);
-            p += str_len(p);
+            p = put_int(p, hz / 10);
             *p++ = '.';
             *p++ = (char)('0' + hz % 10);
             p = put(p, " KHZ");
@@ -233,9 +207,7 @@ static void menu_value(uint32_t row, char *out)
             p = put(p, "-");
             break;
         }
-        fmt_int(p, batt_raw());
-        p += str_len(p);
-        p = put(p, "  ");
+        p = put(put_int(p, batt_raw()), "  ");
         if (s == BATT_USB) {
             p = put(p, "USB");
         } else {
@@ -245,11 +217,6 @@ static void menu_value(uint32_t row, char *out)
         break;
     }
     case MR_SWING_NOTE: p = vp_value(row, p); break;   /* (MODERN's DEFAULTS 2/2: seq_ui.c) */
-    case MR_PEAK:
-        fmt_int(p, (int32_t)cpu_peak);
-        p += str_len(p);
-        *p++ = '%';
-        break;
     case MR_LEARN: case MR_MAPS: case MR_MAP_CLEAR:
     case MR_PADS_ON: case MR_PAD_ROW: case MR_PAD_CLEAR: map_value(row, out); return;   /* (MIDI learn, the pad map: midi_learn.c) */
     case MR_COUNT: break;                       /* (an empty row: MODERN's TRACKS, K2 and K3 of the second four) */
@@ -415,59 +382,46 @@ static __attribute__((noinline)) int menu_fire(void)
     return 1;
 }
 
+/* A bounded byte setting, one step per turn or per click as chosen by the caller. */
+static __attribute__((noinline)) uint8_t setting_next(int32_t value, int32_t delta, int32_t max)
+{
+    return (uint8_t)clampi(value + delta, 0, max);
+}
+
 static void setting_step(uint32_t row, int32_t s)       /* a setting's next / previous value (the menu's and GLO's rows) */
 {
     int up = s > 0;
     int32_t d = s > 0 ? 1 : -1;
     switch (row) {
-    case MR_LEDS: {
-        int32_t v = (int32_t)cfg.leds + d;
-        cfg.leds = (uint8_t)(v < 0 ? 0 : v > 2 ? 2 : v);
+    case MR_LEDS:
+        cfg.leds = setting_next(cfg.leds, d, 2);
         leds_avail();
         break;
-    }
     case MR_ACCEL: cfg.accel = (uint8_t)up; break;
-    case MR_CIN: {                                      /* REC's count-in (#414): OFF, 1 BAR, 2 BARS */
-        int32_t v = (int32_t)cfg.count_in + d;
-        cfg.count_in = (uint8_t)(v < 0 ? 0 : v > 2 ? 2 : v);
-        break;
-    }
-    case MR_CH: {
-        int32_t v = (int32_t)cfg.ch + d;
-        cfg.ch = (uint8_t)(v < 0 ? 0 : v > 16 ? 16 : v);
-        break;
-    }
+    case MR_CIN: cfg.count_in = setting_next(cfg.count_in, d, 2); break;   /* REC's count-in (#414): OFF, 1 BAR, 2 BARS */
+    case MR_CH: cfg.ch = setting_next(cfg.ch, d, 16); break;
     case MR_CLOCK: cfg.clock_in = (uint8_t)up; break;
     case MR_MOUT: cfg.midi_out = (uint8_t)up; break;
     case MR_CLKOUT: cfg.clock_out = (uint8_t)up; break;  /* MIDI clock out (#473; without MIDI OUT too, #596) */
     case MR_TIN: cfg.transport_in = (uint8_t)up; break;  /* MIDI Start / Continue / Stop / Song Position in (#596) */
     case MR_TOUT: cfg.transport_out = (uint8_t)up; break;   /* PLAY's Start / Continue / Stop / Song Position out (#596) */
-    case MR_CLK_DELAY: {                                /* CLOCK IN DELAY (#870, clock_in.h): a millisecond a click */
-        int32_t v = (int32_t)cfg.clock_delay + s;
-        cfg.clock_delay = (uint8_t)(v < 0 ? 0 : v > (int32_t)CIN_DELAY_MAX ? (int32_t)CIN_DELAY_MAX : v);
+    case MR_CLK_DELAY:                                  /* CLOCK IN DELAY (#870, clock_in.h): a millisecond a click */
+        cfg.clock_delay = setting_next(cfg.clock_delay, s, CIN_DELAY_MAX);
         break;
-    }
-    case MR_MPE: {                                      /* MPE (#1404, experimental): OFF / AUTO / ON, midi_input.h takes the zone at its next drain */
-        int32_t v = (int32_t)cfg.mpe + d;
-        cfg.mpe = (uint8_t)(v < MPE_OFF ? MPE_OFF : v > MPE_ON ? MPE_ON : v);
+    case MR_MPE:                                        /* MPE (#1404, experimental): OFF / AUTO / ON, midi_input.h takes the zone at its next drain */
+        cfg.mpe = setting_next(cfg.mpe, d, MPE_ON);
         break;
-    }
-    case MR_VEL_LEVEL: {                                /* VEL TO LEVEL (D-1460): VEL_LEVEL_STEP % a click, to the engine now */
-        int32_t v = (int32_t)cfg.vel_level + s * (int32_t)VEL_LEVEL_STEP;
-        cfg.vel_level = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
+    case MR_VEL_LEVEL:                                  /* VEL TO LEVEL (D-1460): VEL_LEVEL_STEP % a click, to the engine now */
+        cfg.vel_level = setting_next(cfg.vel_level, s * (int32_t)VEL_LEVEL_STEP, 100);
         vel_level_apply();
         break;
-    }
-    case MR_QUANT: {                                    /* QUANTIZE (D-843): 100% / 50% / OFF, to the engine now */
-        int32_t v = (int32_t)cfg.quantize + d;
-        cfg.quantize = (uint8_t)(v < ENG_QUANT_FULL ? ENG_QUANT_FULL : v > ENG_QUANT_OFF ? ENG_QUANT_OFF : v);
+    case MR_QUANT:                                      /* QUANTIZE (D-843): 100% / 50% / OFF, to the engine now */
+        cfg.quantize = setting_next(cfg.quantize, d, ENG_QUANT_OFF);
         quantize_apply();
         break;
-    }
     case MR_LIMITER: {                                  /* LIMITER (D-1128): OFF, -3, -6, -9, -12 dB, to the engine now; kept 5 s
                                                          * later without SAVE, as the master EQ (tempo_glo.h gt_changed) */
-        int32_t v = (int32_t)cfg.limiter + d;
-        v = v < 0 ? 0 : v > 4 ? 4 : v;
+        uint8_t v = setting_next(cfg.limiter, d, 4);
         if ((uint32_t)v != cfg.limiter) {
             cfg.limiter = (uint8_t)v;
             limiter_apply();
@@ -509,8 +463,7 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         break;
     }
     case MR_SYNC_GROUP: {                               /* GROUP (#1836): A .. H, the leader's and its followers' */
-        int32_t g = (int32_t)(link_sync >> 2 & 7u) + d;
-        g = g < 0 ? 0 : g > 7 ? 7 : g;
+        uint8_t g = setting_next(link_sync >> 2 & 7u, d, 7);
         if ((uint32_t)g != (link_sync >> 2 & 7u)) {
             link_sync = (uint8_t)((link_sync & ~0x1Cu) | (uint32_t)g << 2);
             gt_changed(fm1_ms);
@@ -570,8 +523,7 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         break;
     case MR_CLICK: {                                    /* CLICK: OFF, COUNT-IN, ALWAYS (engine.h eng_click_mode), to the engine
                                                          * now; kept 5 s later without SAVE, as LIMITER */
-        int32_t v = (int32_t)eng_click_get() + d;
-        v = v < (int32_t)ENG_CLICK_OFF ? (int32_t)ENG_CLICK_OFF : v > (int32_t)ENG_CLICK_ALWAYS ? (int32_t)ENG_CLICK_ALWAYS : v;
+        uint8_t v = setting_next((int32_t)eng_click_get(), d, ENG_CLICK_ALWAYS);
         if ((uint32_t)v != eng_click_get()) {
             eng_click_mode((uint32_t)v);
             gt_changed(fm1_ms);
@@ -580,11 +532,9 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
     }
     case MR_QUICK: cfg.quick = (uint8_t)up; break;  /* the quick start after power-on (D-240, D-247) */
     case MR_BPM: tempo_change(s, 1); break;             /* (MODERN's TIME > TEMPO K1, as PLAY held + PRESET turns it) */
-    case MR_OUTPUT: {                                   /* STEREO, MONO (the sum on both sides), MONO L (on the left only), #612 */
-        int32_t v = (int32_t)out_mono + d;
-        out_mono = (uint8_t)(v < 0 ? 0 : v > 2 ? 2 : v);
+    case MR_OUTPUT:                                     /* STEREO, MONO (the sum on both sides), MONO L (on the left only), #612 */
+        out_mono = setting_next(out_mono, d, 2);
         break;
-    }
     case MR_EDITOR:                                     /* ALLOW, IGNORE (#702): a linked editor hears it at once (INFO's
                                                          * flags) and lets go; the firmware itself refuses nothing */
         if ((uint32_t)up != cfg.editor_ignore) {
@@ -592,7 +542,7 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
             editor_info_due = 1;                        /* (main.c editor_poll: INFO, once the editor said HELLO) */
         }
         break;
-    case MR_USB_RETURN: { int32_t v=(int32_t)di_level+d; di_level=(uint8_t)(v<0 ? 0 : v>100 ? 100 : v); break; }
+    case MR_USB_RETURN: di_level = setting_next(di_level, d, 100); break;
     case MR_OUT35: out_off = (uint8_t)!up; break;      /* ON, OFF (#631, D-925): the speaker and the jack; USB audio plays on */
     case MR_TEMPO:                                      /* GLOBAL, PATCH (D-907): kept 5 s later, without SAVE */
         if ((uint32_t)up != gt_patch) {
@@ -601,8 +551,7 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         }
         break;
     case MR_METER: {                                    /* TIME SIG (#1011): one meter a click, no wrap; kept 5 s later, without SAVE */
-        int32_t v = (int32_t)gt_meter + d;
-        v = v < 0 ? 0 : v > (int32_t)METER_N - 1 ? (int32_t)METER_N - 1 : v;
+        uint8_t v = setting_next(gt_meter, d, METER_N - 1);
         if ((uint32_t)v != gt_meter) {
             gt_set_meter((uint32_t)v, fm1_ms);
             m1_tempo_now();
@@ -621,8 +570,7 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         break;
     }
     case MR_EQ_FREQ: {                                  /* MID FREQ: a sixth of an octave a click */
-        int32_t v = (int32_t)meq_freq + s;
-        v = v < 0 ? 0 : v > (int32_t)MEQ_FREQS - 1 ? (int32_t)MEQ_FREQS - 1 : v;
+        uint8_t v = setting_next(meq_freq, s, MEQ_FREQS - 1);
         if ((uint32_t)v != meq_freq) {
             meq_freq = (uint8_t)v;
             gt_changed(fm1_ms);

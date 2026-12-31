@@ -23,9 +23,9 @@ import { PatchRefused, sameBinary, storeFullText, type DeviceLink } from './devi
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
 import { compactPorts, DEVICE, deviceBudget, elasticMemory, layout, PATCH_HALF, VERSION, withPatchCapacity, type BudgetStore } from './patchbin';
-import { orderWrites, roomFor, slotCost } from './store-slot';
+import { orderWrites, roomFor, slotCost, slotNote } from './store-slot';
 import { EXAMPLE_PRESETS, FM1_PRESETS, PRESETS } from './presets';
-import { BANK_SLOTS, holdsPatch, NAME_BYTES, SLOTS_MAX, slotLabel, usedSlots, type SlotInfo } from './protocol';
+import { BANK_SLOTS, holdsPatch, NAME_BYTES, patchSlot, SLOTS_MAX, slotLabel, slotSpace, usedSlots, type SlotInfo } from './protocol';
 import { restoreBankBackup, savedSlots } from './bank-backup';
 import { renamedKey } from './storage-key';
 import { addCommunity, addedCommunity, onAddedChange, openCommunity, removeCommunity } from './community';
@@ -189,7 +189,7 @@ export const deviceName = (name: string): string =>
  *  is not in the list (overwritten). Upload asks before it writes when there are any (#148) */
 export function uploadLoses(have: SlotInfo[], names: string[]): SlotInfo[] {
   const kept = new Set(names.map(deviceName));
-  return have.filter((s) => !s.sample).filter((s, i) => s.used && (i >= names.length || !kept.has(s.name)));
+  return have.filter(patchSlot).filter((s, i) => s.used && (i >= names.length || !kept.has(s.name)));
 }
 
 /** the slot a patch named `name` goes to on the FM-1: the used slot of that name (it replaces it: asked first), else the
@@ -201,9 +201,9 @@ export function slotFor(have: SlotInfo[], name: string, length = 1): { slot: num
   return to && roomFor(to, have.length - usedSlots(have), length) ? { slot: to.slot, replaces: same ?? null } : null;
 }
 
-/** The offline copy in order from the start, passing over slots reserved for samples. */
+/** The offline copy in order from the start, passing over slots reserved for other records. */
 export function bankMatches(have: SlotInfo[], copy: { name: string; length: number }[]): boolean {
-  const slots = have.filter((s) => !s.sample);
+  const slots = have.filter(patchSlot);
   return slots.filter(holdsPatch).length === copy.length
     && copy.every((e, i) => slots[i]?.used && slots[i].name === deviceName(e.name) && slots[i].length === e.length);
 }
@@ -275,7 +275,7 @@ export type SlotWriter = Pick<DeviceLink, 'readSlotBin' | 'getPattern' | 'upload
  * this wrote (null when no slot was written). `step` before each slot is read
  */
 export async function updateFm1Drawers(d: SlotWriter, slots: readonly SlotInfo[], step?: (i: number, n: number, s: SlotInfo) => void): Promise<{ line: string; undo: (() => Promise<string>) | null }> {
-  const used = slots.filter((s) => s.used);
+  const used = slots.filter(holdsPatch);
   const done: { s: SlotInfo; was: Uint8Array; bin: Uint8Array; updated: DrawerUpdate[] }[] = [];
   const failed: string[] = [];
   for (const [i, s] of used.entries()) {
@@ -331,17 +331,17 @@ export const bankCandidates = (list: Entry[] = load()): Candidate[] => [
 ];
 
 /** where Send bank moves each patch (#1196, the palette follows it): old slot → new slot of each used slot whose patch
- *  (its name and binary length) the sent list holds, skipping sample slots; a patch the list does not hold is left out */
-export function slotMoves(have: SlotInfo[], sent: { name: string; length: number }[]): Map<number, number> {
+ *  (its name and binary length) the sent list holds. After a reread use actual slot numbers, including gaps. */
+export function slotMoves(have: SlotInfo[], sent: { name: string; length: number; slot?: number }[]): Map<number, number> {
   const moves = new Map<number, number>();
   const taken = new Set<number>();
-  const targets = have.filter((s) => !s.sample);
+  const targets = have.filter(patchSlot);
   for (const s of have) {
     if (!holdsPatch(s)) continue;
     const i = sent.findIndex((e, k) => !taken.has(k) && deviceName(e.name) === s.name && e.length === s.length);
     if (i < 0) continue;
     taken.add(i);
-    moves.set(s.slot, targets[i].slot);
+    moves.set(s.slot, sent[i].slot ?? targets[i].slot);
   }
   return moves;
 }
@@ -400,7 +400,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
   const factorySel = el('select', { className: 'lib-factory', title: 'The factory patches: read-only, a source for the FM-1 column' });
   factorySel.setAttribute('aria-label', 'Add a factory patch to the FM-1 column');
   const stateEl = el('span', { class: 'lib-state' });
-  const saveAs = el('button', { className: 'lib-saveas', textContent: 'Save as bank…', title: 'Keep what the FM-1 holds as the bank in this browser (it replaces the offline copy; asks first)' });
+  const saveAs = el('button', { className: 'lib-saveas', textContent: 'Save as bank…' });
   const bankEl = el('div', { class: 'bank-list' });
   const countEl = el('p', { class: 'muted lib-count' });
   const status = el('p', { class: 'muted lib-status' });
@@ -449,7 +449,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
   bar.hidden = true;
   const send = el('button', { class: 'primary', textContent: 'Send bank to FM-1' });
   const readBtn = el('button', { textContent: 'Read again', title: 'Read the FM-1’s slots again' });
-  const erase = el('button', { textContent: 'Empty the FM-1 bank', title: 'Erase every slot on the FM-1 (asks first)' });
+  const erase = el('button', { title: 'Erase every patch on the FM-1 (asks first)' });
   const resetList = el('button', { textContent: 'All factory patches', title: 'Make the offline copy the factory patches' });
   const emptyList = el('button', { textContent: 'Empty the list', title: 'Empty the offline copy' });
   const restoreBackup = el('button', { textContent: 'Restore FM-1 bank backup', title: 'Write the bank backup this browser keeps (the Flash tab makes one before installing older firmware) into the FM-1’s slots (asks first)' });
@@ -487,7 +487,14 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     status.textContent = '';
   });
 
-  /** a patch into the FM-1 column: the offline copy without a device, the FM-1's slots with one */
+  /** A library row can outlive its slot, for example after installing an instrument. */
+  const checkTarget = async (shown: SlotInfo): Promise<void> => {
+    const now = await device.readSlot(shown.slot);
+    slots![shown.slot] = now;
+    if (!patchSlot(now)) throw new Error(slotNote(now, ''));
+    if (now.used !== shown.used || now.name !== shown.name || now.length !== shown.length)
+      throw new Error(`Slot ${slotLabel(shown.slot)} changed. Check the bank and try again.`);
+  };
   /** a result of → or Add from factory: in the column's status line and in a toast (the status line can be below the fold) */
   const say = (msg: string): void => {
     status.textContent = msg;
@@ -521,6 +528,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
       status.textContent = `Sending "${name}" to slot ${slotLabel(to.slot)}…`;
       let full = '';
       try {
+        await checkTarget(slots![to.slot]);
         const sent = await device.uploadSlot(to.slot, name.toUpperCase(), patch);
         if (sent.inline.length) full = ` ${storeFullText(name, sent.inline)}`;
         slots![to.slot] = await device.readSlot(to.slot);
@@ -616,26 +624,36 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     // FM-1: the device's slots, or the offline copy
     const onDevice = live() && !!slots;
     const same = onDevice && matches();
-    stateEl.textContent = !live() ? 'Not connected · offline copy' : !slots ? 'Connected · reading…' : same ? `On the FM-1 · ${BANK_NAME}` : 'On the FM-1 · Unsaved bank';
-    stateEl.className = `lib-state${!onDevice ? '' : same ? ' live' : ' unsaved'}`;
+    const protectedBank = !!slots?.some((s) => s.protected);
+    const onlyProtected = protectedBank && !slots!.some(holdsPatch);
+    stateEl.textContent = !live() ? 'Not connected · offline copy' : !slots ? 'Connected · reading…' : onlyProtected ? 'On the FM-1 · No patches' : same ? `On the FM-1 · ${BANK_NAME}` : 'On the FM-1 · Unsaved bank';
+    stateEl.className = `lib-state${!onDevice || onlyProtected ? '' : same ? ' live' : ' unsaved'}`;
     saveAs.hidden = !onDevice || same;
-    saveAs.disabled = busy;
+    saveAs.disabled = busy || onlyProtected;
+    saveAs.title = protectedBank ? 'Save patches only. Instruments and linked projects stay on the FM-1.' : 'Keep the FM-1’s patches as the bank in this browser (it replaces the offline copy; asks first)';
     send.disabled = !ready || list.length === 0;
     send.title = live() ? `Write the ${BANK_NAME.toLowerCase()} kept in this browser into the FM-1's slots, replacing what they hold (asks first when it would lose a patch)` : 'Connect an FM-1 first';
     readBtn.hidden = erase.hidden = !live();
-    readBtn.disabled = erase.disabled = !ready;
+    readBtn.disabled = !ready;
+    erase.textContent = protectedBank ? 'Erase all patches' : 'Empty the FM-1 bank';
+    erase.disabled = !ready || onlyProtected;
     updateFm1.hidden = !live() || !device.readsSlots;
-    updateFm1.disabled = !ready;
+    updateFm1.disabled = !ready || onlyProtected;
     restoreBackup.hidden = !live() || !savedSlots().length;
     restoreBackup.disabled = !ready;
     resetList.hidden = emptyList.hidden = live();
     resetList.disabled = emptyList.disabled = busy;
     if (onDevice) {
-      const used = slots!.filter(holdsPatch);
+      const used = slots!.filter((s) => s.used && !s.sample);
       const known = candidates();
       // (firmware 1.26 or later sends a slot back: one this browser has no copy of is read from the FM-1, readFm1Slot)
       const reads = device.readsSlots;
       bankEl.replaceChildren(...(used.length ? used.map((s) => {
+        if (s.protected) return libRow('', [
+          el('span', { class: 'slot', textContent: slotLabel(s.slot) }),
+          el('span', { class: 'grow', textContent: s.name || '(no name)' }),
+          el('span', { class: 'muted', textContent: `Protected ${s.protected}${slotSpace(s) === 2 ? ' · 2 slots' : ''}` }),
+        ], []);
         const copy = knownCopy(s, known, lengthIn);
         return libRow('', [
           el('span', { class: 'slot', textContent: slotLabel(s.slot) }),
@@ -645,6 +663,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
           el('button', { class: 'delete', textContent: '×', title: 'Erase this slot on the FM-1 (asks first)', ariaLabel: `erase slot ${slotLabel(s.slot)} on the FM-1`, disabled: busy, onclick: () => {
             if (!window.confirm(`Erase FM-1 slot ${slotLabel(s.slot)} ("${s.name}")? ${copy ? 'This browser keeps its copy.' : reads ? 'This browser has no copy of it (← reads it from the FM-1 into Your patches first), so it is gone for good.' : 'This browser has no copy of it, so it is gone for good.'}`)) return;
             void run('Erasing', async () => {
+              await checkTarget(s);
               await device.eraseSlot(s.slot);
               slots![s.slot] = await device.readSlot(s.slot);
               status.textContent = `slot ${slotLabel(s.slot)} is empty`;
@@ -707,7 +726,8 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     const which = `${missing.length} of them (${missing.slice(0, 6).map((s) => `${slotLabel(s.slot)} ${s.name}`).join(', ')}${missing.length > 6 ? ', …' : ''})`;
     const lose = !missing.length ? '' : reads ? ` This browser has no copy of ${which}: they are read from the FM-1, their assemblies rebuilt from the ones this browser knows.`
       : ` This browser has no copy of ${which}: they are left out, since the FM-1 cannot send a patch back before firmware 1.26.`;
-    if (!window.confirm(`Keep the ${used.length} patches on the FM-1 as the ${BANK_NAME.toLowerCase()} in this browser? This replaces its offline copy (${list.length} patches).${lose}`)) return;
+    const excluded = slots.some((s) => s.protected) ? ' Instruments and linked projects stay on the FM-1 and are not copied.' : '';
+    if (!window.confirm(`Keep the ${used.length} patches on the FM-1 as the ${BANK_NAME.toLowerCase()} in this browser? This replaces its offline copy (${list.length} patches).${excluded}${lose}`)) return;
     void run('Saving as bank', async () => {
       if (missing.length && reads) status.textContent = `Reading ${missing.length} patch${missing.length === 1 ? '' : 'es'} from the FM-1…`;
       const next: Entry[] = [];
@@ -721,18 +741,19 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
       list = next;
       changed();
       const notes = [...(read ? [`${read} read from the FM-1`] : []), ...(left ? [`less ${left} this browser has no copy of`] : [])];
-      status.textContent = `the ${BANK_NAME.toLowerCase()} is what the FM-1 holds${notes.length ? `, ${notes.join(', ')}` : ''}`;
+      status.textContent = `Saved ${next.length} patches as the ${BANK_NAME.toLowerCase()}${notes.length ? `, ${notes.join(', ')}` : ''}.${excluded}`;
     });
   };
   send.onclick = () => void run('Sending the bank', async () => {
     status.textContent = 'Reading the bank on the FM-1…';
     const have = await device.readBank();
     slots = have;
-    const targets = have.filter((s) => !s.sample);
+    const targets = have.filter(patchSlot);
+    const room = have.length - usedSlots(have) + usedSlots(targets);
     const sizes = list.map(lengthOf);
-    const total = bankPrefix(sizes, targets.length);
+    const total = bankPrefix(sizes, room);
     if (!total) return say('Not enough room on the FM-1 for the first patch. Nothing was sent.');
-    if (total < list.length && !window.confirm(`This FM-1 has ${targets.length} slots for patches. A large patch takes two. The last ${list.length - total} ${list.length - total === 1 ? 'entry does' : 'entries do'} not fit (${list.slice(total, total + 6).map((e) => e.name).join(', ')}${list.length - total > 6 ? ', …' : ''}). Send the first ${total}?`)) {
+    if (total < list.length && !window.confirm(`This FM-1 has ${room} slots for patches. A large patch takes two. The last ${list.length - total} ${list.length - total === 1 ? 'entry does' : 'entries do'} not fit (${list.slice(total, total + 6).map((e) => e.name).join(', ')}${list.length - total > 6 ? ', …' : ''}). Send the first ${total}?`)) {
       status.textContent = 'Nothing was sent.';
       return;
     }
@@ -781,7 +802,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     }
     bar.value = 100;
     slots = await device.readBank();
-    ev.slotsMoved?.(slotMoves(have, slots.filter((s) => !s.sample)));
+    ev.slotsMoved?.(slotMoves(have, slots.filter(holdsPatch)));
     status.textContent = `Sent ${sentCount} of ${total} patches to the FM-1. Hold HOME and turn PRESET to step through them.${notes.length ? ` ${notes.join(' ')}` : ''}`;
     if (notes.length) showToast(notes.join(' '));
   });
@@ -791,12 +812,14 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     slots = await device.readBank();
   });
   erase.onclick = () => {
-    if (busy || !window.confirm('Erase every patch slot on the FM-1? HOME + PRESET then steps through the factory patches built into the firmware.')) return;
+    if (busy || !window.confirm(slots?.some((s) => s.protected)
+      ? 'Erase every patch on the FM-1? Instruments and linked projects stay on the FM-1.'
+      : 'Erase every patch slot on the FM-1? HOME + PRESET then steps through the factory patches built into the firmware.')) return;
     void run('Emptying the FM-1 bank', async () => {
       const have = await device.readBank();
       for (const s of have) if (holdsPatch(s)) await device.eraseSlot(s.slot);   // (a stored sample's pieces stay: D-1606)
       slots = await device.readBank();
-      status.textContent = 'The FM-1 bank is empty.';
+      status.textContent = slots.some((s) => s.used) ? 'Patches erased. Other slots were left unchanged.' : 'The FM-1 bank is empty.';
     });
   };
   resetList.onclick = () => { list = Object.keys(FM1_PRESETS).slice(0, BANK_SLOTS).map((name) => ({ name })); changed(); };

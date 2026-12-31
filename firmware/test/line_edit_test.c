@@ -152,15 +152,20 @@ static void lt_linked(void)
     row.nrows = 1;
     row.mod[0] = d[0];
     row.par[0] = DELAY_P_TIME;
-    row.xo[0] = (uint16_t)len;
+    row.kind = PG_CARD;
+    row.rows = (uint16_t)(len - pg_section);
     {
-        const uint8_t x[] = {4, d[1], DELAY_P_TIME, d[1], DELAY_P_LENGTH, d[0], DELAY_P_TIME, d[1], DELAY_P_FB, 0};
+        const uint8_t x[] = {d[0], DELAY_P_TIME | ENG_ROW_MORE, 0, 4, d[1], DELAY_P_TIME, d[1], DELAY_P_LENGTH,
+                             d[0], DELAY_P_TIME, d[1], DELAY_P_FB, 0};
         memcpy(pv_bin + len, x, sizeof x);
         pv_len = len + sizeof x;
     }
     check("a row's further delays, each once", line_row(&row, 0, m) == 2u && m[0] == d[0] && m[1] == d[1]);
     row.par[0] = DELAY_P_FB;
+    pv_bin[len + 1u] = DELAY_P_FB | ENG_ROW_MORE;
+    pg_detail.page = 0;
     check("  also when its own parameter sizes nothing", line_row(&row, 0, m) == 2u && m[0] == d[1] && m[1] == d[0]);
+    pg_detail.page = 0;
     pv_len = len;
 }
 
