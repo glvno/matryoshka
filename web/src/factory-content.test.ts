@@ -76,11 +76,19 @@ describe('the factory set offered (#915)', () => {
   it('matches the firmware’s track instruments even when two versions share the same HELP', () => {
     for (const current of manifest.sets.slice(0, 3)) {
       const helpSig = parseInt(current.help![0], 16);
-      const previous = manifest.sets.find(s => s.version === 36 && s.help?.includes(current.help![0]))!;
+      // 1.49 changed HELP as well as the graph. Exercise a matching HELP signature
+      // independently of whether the current release happens to share one.
+      const stem = current.file.replace('factory', 'factory-v36').slice(0, -4);
+      const archived = manifest.sets.find(s => s.version === 36 && s.file === `factory/${stem}-${s.set}.bin`)!;
+      const previous = { ...archived, help: current.help };
       const older = info({ tierVersion: 36, reads: 7, plays: 83, helpSig, helpOk: true,
         version: current.version, set: parseInt(current.set, 16) });
       const newer = { ...older, tierVersion: current.version, version: 36, set: parseInt(previous.set, 16) };
       for (const sets of [manifest.sets, [...manifest.sets].reverse()]) {
+        expect(pickSet(sets, { ...older, helpSig: parseInt(archived.help![0], 16) })).toBe(archived);
+        expect(pickSet(sets, newer)).toBe(current);
+      }
+      for (const sets of [[previous, current], [current, previous]]) {
         expect(pickSet(sets, older)).toBe(previous);
         expect(pickSet(sets, newer)).toBe(current);
       }
