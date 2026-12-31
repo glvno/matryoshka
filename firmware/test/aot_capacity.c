@@ -22,7 +22,7 @@ int main(int argc, char **argv)
     rc = eng_load(data, (uint32_t)n);
     if (rc) { fprintf(stderr, "eng_load failed: %d\n", rc); return 1; }
     for (uint32_t i = 0; i < E.nmod; i++) {
-        effect_bytes += line_bytes(E.node[i].type, E.node[i].par) * E.node[i].ninst;
+        effect_bytes += eng_line_bytes(i);
         if (E.node[i].type == T_STEPS) {
             if (solo >= 0) eng_steps_mute(i, track != (uint32_t)solo);
             track++;

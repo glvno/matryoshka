@@ -1230,6 +1230,38 @@ static int fx_test(const char *path)
     return 0;
 }
 
+/* MAP replaces the whole list. A row that also moves a shortened Delay's time must leave the old list in place. */
+static int tied_map_test(void)
+{
+    uint8_t p[96] = {0xA1, ENG_SIDES, 2, 0, 0, 0, 32};
+    static const uint8_t page[] = {
+        1, 1, 0, 1, 0, 0, 1, 0, 2,                     /* one card, one page, two rows */
+        1, DELAY_P_FB, 0,
+        1, DELAY_P_MIX | ENG_ROW_MORE, 0, 1, 1, DELAY_P_TIME, 0
+    };
+    static const uint8_t old[] = {1, 20, 1, DELAY_P_FB, 0, 255};
+    static const uint8_t next[] = {2, 21, 1, DELAY_P_FB, 0, 255, 22, 1, DELAY_P_MIX, 0, 255};
+    uint8_t back[sizeof old];
+    const uint8_t *maps;
+    uint32_t at = eng_records_at(p, sizeof p), r = nreplies;
+    p[at] = T_OUTPUT;
+    at += eng_rec_size(p, at);
+    p[at] = T_DELAY;
+    p[at + 1u] = ENG_REC_TEMPLATE;
+    at += eng_rec_size(p, at) + eng_side_width(p);
+    memcpy(p + at, page, sizeof page);
+    CHECK(!m1_set_current(p, at + sizeof page) && !eng_load(m1_cur, m1_cur_len));
+    arena_size -= arena_free() - line_used + 4u;
+    CHECK(!eng_load(m1_cur, m1_cur_len) && eng_delay_short(1));
+    arena_size = ENG_ARENA;
+    CHECK(send_frame(C_MAP, old, sizeof old) && nreplies == r);
+    CHECK(send_frame(C_MAP, next, sizeof next) && nreplies == r + 1u && replies[r][4] == R_MAP_NOW);
+    CHECK(m1_unpack7(replies[r] + 5, reply_len[r] - 6u, back, sizeof back) == sizeof old && !memcmp(back, old, sizeof old));
+    CHECK(eng_maps(m1_cur, m1_cur_len, &maps) == 1u && !memcmp(maps, old + 1, ENG_MAP_BYTES));
+    nreplies = r;
+    return 0;
+}
+
 /* proto_test --maps MAPS.m1p [OLD.m1p] (tools/golden.sh, the midi-learn kit; #1067): the MIDI mapping section after the
  * macro ranges. The kit's three mappings read back as written (patchbin.ts mapRecord) and the binary passes m1_valid. The
  * FM-1's edits of its copy keep the section last: a macro range added and removed (m1_patch_range) leaves the mappings
@@ -1305,6 +1337,7 @@ static int maps_test(int n, char **argv)
         free(old);
     }
     free(o);
+    CHECK(!tied_map_test());
     printf("MIDI mappings ok: read back, kept last through macro range edits, learned, replaced, dropped, capped at %u, MAP and MAP_NOW%s\n",
            ENG_MAPS_MAX, k ? ", kept through an older copy's upgrade" : "");
     return 0;

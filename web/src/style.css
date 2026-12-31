@@ -77,7 +77,10 @@ html { touch-action: pan-x pan-y; }
 .budget-head { margin-top: 4px; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .budget-item { display: grid; grid-template-columns: minmax(0, 1fr) 30px auto; align-items: center; gap: 6px; }
 .budget-item > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.budget-item > :last-child { min-width: 44px; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.budget-item > :nth-child(3) { min-width: 44px; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.budget-item.effect-memory { row-gap: 1px; padding-block: 2px; }
+.budget-item.effect-memory > :first-child { white-space: normal; overflow-wrap: anywhere; }
+.budget-item.effect-memory small { grid-column: 1 / -1; font-size: 11px; color: var(--muted); white-space: normal; }
 .budget-mini { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .budget-mini > span { display: block; height: 100%; background: var(--secondary); }
 .budget-item.near .budget-mini > span { background: var(--accent); }

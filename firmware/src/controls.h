@@ -31,19 +31,20 @@ static int hc_harm_inv(void);
 static int hc_live_rec(void);
 static int hc_song_runs(void);
 static int hc_taking(void);
-enum { HC_NONE, HC_LIST, HC_DEV_PRESETS, HC_DEV_STORE, HC_DEV_KEYS, HC_LONG_TRACK, HC_TRACKS, HC_MENU_GUIDE, HC_MENU_PAGE, HC_MENU_RUN, HC_ROLL, HC_HARM, HC_ROLL_PREVIEW, HC_ROLL_SILENT, HC_FX_RACK, HC_PATTERN_STORE, HC_OCT_BANKS, HC_DRUM_BANKS, HC_LEARNING, HC_FX_EFFECT, HC_HARM_INV, HC_LIVE_REC, HC_SONG_RUNS, HC_TAKING, HC_COUNT };
-static int (*const HC_FN[HC_COUNT])(void) = {0, hc_list, hc_dev_presets, hc_dev_store, hc_dev_keys, hc_long_track, hc_tracks, hc_menu_guide, hc_menu_page, hc_menu_run, hc_roll, hc_harm, hc_roll_preview, hc_roll_silent, hc_fx_rack, hc_pattern_store, hc_oct_banks, hc_drum_banks, hc_learning, hc_fx_effect, hc_harm_inv, hc_live_rec, hc_song_runs, hc_taking};
+static int hc_menu_memory(void);
+enum { HC_NONE, HC_LIST, HC_DEV_PRESETS, HC_DEV_STORE, HC_DEV_KEYS, HC_LONG_TRACK, HC_TRACKS, HC_MENU_GUIDE, HC_MENU_PAGE, HC_MENU_RUN, HC_ROLL, HC_HARM, HC_ROLL_PREVIEW, HC_ROLL_SILENT, HC_FX_RACK, HC_PATTERN_STORE, HC_OCT_BANKS, HC_DRUM_BANKS, HC_LEARNING, HC_FX_EFFECT, HC_HARM_INV, HC_LIVE_REC, HC_SONG_RUNS, HC_TAKING, HC_MENU_MEMORY, HC_COUNT };
+static int (*const HC_FN[HC_COUNT])(void) = {0, hc_list, hc_dev_presets, hc_dev_store, hc_dev_keys, hc_long_track, hc_tracks, hc_menu_guide, hc_menu_page, hc_menu_run, hc_roll, hc_harm, hc_roll_preview, hc_roll_silent, hc_fx_rack, hc_pattern_store, hc_oct_banks, hc_drum_banks, hc_learning, hc_fx_effect, hc_harm_inv, hc_live_rec, hc_song_runs, hc_taking, hc_menu_memory};
 
 /* the sheet's lines (help_ui.c help_lines): line i shows when HC_FN[CTL_COND[i] & 127]() is not CTL_COND[i] >> 7. Its
  * words (help_ui.c help_part's specs) and the lines of each tab are the factory region's HELP section (factory.c
  * fc_help_str, fc_help_tab; web/scripts/help-section.ts): string i, and tab t * HS_COUNT + state, CTL_END after the
  * last, at most CTL_TAB_MAX bytes with it. CTL_PATCH_LINE: the patch buttons go there (help_patch_rows) */
-#define CTL_NLINES 249u
-#define CTL_PATCH_LINE 248u
+#define CTL_NLINES 250u
+#define CTL_PATCH_LINE 249u
 #define CTL_PATCH 255u
 #define CTL_END 255u
 #define CTL_TAB_MAX 31u
-static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0, 0, 0, 0, 0, 3, 3, 6, 6, 6, 6, 6, 6, 6, 0, 1, 0, 1, 129, 2, 146, 21, 21, 21, 18, 146, 18, 0, 4, 19, 4, 11, 11, 20, 0, 0, 2, 2, 4, 14, 0, 0, 0, 0, 0, 0, 10, 5, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 10, 10, 10, 0, 138, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 7, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 6, 6, 6, 6, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 23, 21, 23, 0, 0, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t CTL_COND[CTL_NLINES] = {0, 0, 0, 0, 0, 0, 0, 0, 144, 16, 0, 0, 0, 0, 0, 3, 3, 6, 6, 6, 6, 6, 6, 6, 0, 1, 0, 1, 129, 2, 146, 21, 21, 21, 18, 146, 18, 0, 4, 19, 4, 11, 11, 20, 0, 0, 2, 2, 4, 14, 0, 0, 0, 0, 0, 0, 10, 5, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 10, 10, 10, 0, 138, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 7, 24, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 6, 6, 6, 6, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 23, 21, 23, 0, 0, 0, 0, 19, 0, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 /* the pages' hint lines, in the rows' words (controls.ts HINTS): the text and the field it fits, CLASSIC's and
  * MODERN's (_M, where MODERN draws the line); HINT(name): the layout's own (ui.c ctl_modern) */
@@ -629,18 +630,18 @@ static const uint8_t SIDE_TAB[HS_COUNT][15] = {
 
 #ifdef CTL_GESTURES
 /* each line's row (CTL_ROW; CTL_PATCH the patch buttons' place) and each tab's lines, as the HELP section has them */
-static const uint8_t CTL_LINE_ROW[CTL_NLINES] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 125, 126, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 150, 151, 152, 153, 154, 155, 156, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH};
+static const uint8_t CTL_LINE_ROW[CTL_NLINES] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 126, 127, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH, CTL_PATCH};
 static const uint8_t CTL_SHEET[CTL_NLAYOUTS][2][9][31] = {
   {
     {
-        {25, 27, 41, 42, 43, 30, 34, 31, 32, 33, 37, 35, 36, 38, 39, 40, 28, 29, 26, 15, 49, 248, CTL_END},   /* device */
+        {25, 27, 41, 42, 43, 30, 34, 31, 32, 33, 37, 35, 36, 38, 39, 40, 28, 29, 26, 15, 49, 249, CTL_END},   /* device */
         {44, 48, 46, 45, 16, 49, CTL_END},   /* env */
         {52, 51, 61, 64, 66, 60, 75, 76, 77, 78, 82, 83, 84, 79, 80, 81, 57, 58, 62, 63, 85, 67, 68, 69, 70, 71, 72, 59, 73, 74, CTL_END},   /* drum */
         {64, 65, 41, 42, 43, 50, 75, 76, 77, 78, 82, 83, 84, 54, 55, 56, 102, 85, 59, 60, 79, 80, 81, CTL_END},   /* roll */
         {101, 102, 54, 103, 59, 85, 60, CTL_END},   /* live */
         {104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, CTL_END},   /* song */
-        {121, 116, 117, 118, 119, 123, 120, CTL_END},   /* menu */
-        {124, 125, 126, 127, 128, CTL_END},   /* sandbox */
+        {122, 116, 117, 118, 119, 120, 124, 121, CTL_END},   /* menu */
+        {125, 126, 127, 128, 129, CTL_END},   /* sandbox */
         {100, 87, 41, 42, 43, 90, 88, 89, 91, 92, 93, 94, 95, 96, 97, 98, 8, 58, 99, CTL_END},   /* step */
     },
     {
@@ -657,26 +658,26 @@ static const uint8_t CTL_SHEET[CTL_NLAYOUTS][2][9][31] = {
   },
   {
     {
-        {41, 42, 43, 30, 34, 31, 185, 184, 36, 143, 144, 142, 136, 148, 226, 229, 232, 235, CTL_END},   /* device */
-        {204, 153, 206, 202, 190, 240, 184, 162, 163, 219, 221, 232, CTL_END},   /* env */
-        {130, 52, 150, 64, 203, 240, 241, 184, 186, 152, 206, 85, 157, 161, 195, 216, 219, 222, 225, 230, 233, 234, 237, 238, CTL_END},   /* drum */
-        {130, 64, 41, 42, 43, 149, 242, 243, 246, 203, 161, 196, 151, 152, 206, 102, 85, 240, 241, 216, 219, 222, 225, 230, 232, CTL_END},   /* roll */
-        {130, 101, 102, 184, 186, 85, 161, 216, 219, 221, 232, CTL_END},   /* live */
-        {203, 211, 212, 169, 205, 215, 175, 213, 162, 170, 247, 220, 227, 232, 237, CTL_END},   /* song */
-        {121, 116, 117, 118, 119, 184, 123, 232, CTL_END},   /* menu */
-        {124, 125, 126, 127, 128, CTL_END},   /* sandbox */
-        {100, 87, 41, 42, 43, 90, 91, 92, 167, 95, 96, 244, 245, 246, 161, 8, 99, 223, 224, 228, 231, 232, CTL_END},   /* step */
+        {41, 42, 43, 30, 34, 31, 185, 184, 36, 144, 145, 143, 137, 149, 191, 227, 230, 233, 236, CTL_END},   /* device */
+        {205, 154, 207, 203, 190, 241, 184, 162, 163, 220, 222, 233, CTL_END},   /* env */
+        {131, 52, 151, 64, 204, 241, 242, 184, 186, 153, 207, 85, 157, 161, 196, 217, 220, 223, 226, 231, 234, 235, 238, 239, CTL_END},   /* drum */
+        {131, 64, 41, 42, 43, 150, 243, 244, 247, 204, 161, 197, 152, 153, 207, 102, 85, 241, 242, 217, 220, 223, 226, 231, 233, CTL_END},   /* roll */
+        {131, 101, 102, 184, 186, 85, 161, 217, 220, 222, 233, CTL_END},   /* live */
+        {204, 212, 213, 169, 206, 216, 175, 214, 162, 170, 248, 221, 228, 233, 238, CTL_END},   /* song */
+        {122, 116, 117, 118, 119, 120, 184, 124, 233, CTL_END},   /* menu */
+        {125, 126, 127, 128, 129, CTL_END},   /* sandbox */
+        {100, 87, 41, 42, 43, 90, 91, 92, 167, 95, 96, 245, 246, 247, 161, 8, 99, 224, 225, 229, 232, 233, CTL_END},   /* step */
     },
     {
-        {129, 0, 1, 2, 4, 131, 8, 9, 133, 135, 208, 209, 210, 176, 177, 178, 179, 180, 140, 217, 218, 236, 239, CTL_END},   /* device */
-        {129, 0, 1, 2, 4, 131, 8, 9, 133, 135, 208, 209, 210, 176, 177, 178, 179, 180, 140, 217, 218, 236, 239, CTL_END},   /* env */
-        {0, 2, 4, 131, 133, 135, 208, 209, 210, 176, 177, 178, 179, 180, 140, 217, 218, 236, 239, CTL_END},   /* drum */
-        {0, 2, 4, 131, 8, 133, 135, 208, 209, 210, 176, 177, 178, 179, 180, 140, 217, 218, 236, 239, CTL_END},   /* roll */
-        {0, 1, 2, 4, 131, 8, 133, 135, 176, 177, 178, 179, 180, 140, 217, 236, 239, CTL_END},   /* live */
-        {129, 0, 2, 4, 131, 133, 135, 208, 209, 210, 176, 177, 178, 179, 180, 140, 217, 218, 236, 239, CTL_END},   /* song */
-        {129, 0, 1, 133, 217, 236, CTL_END},   /* menu */
+        {130, 0, 1, 2, 4, 132, 8, 9, 134, 136, 209, 210, 211, 176, 177, 178, 179, 180, 141, 218, 219, 237, 240, CTL_END},   /* device */
+        {130, 0, 1, 2, 4, 132, 8, 9, 134, 136, 209, 210, 211, 176, 177, 178, 179, 180, 141, 218, 219, 237, 240, CTL_END},   /* env */
+        {0, 2, 4, 132, 134, 136, 209, 210, 211, 176, 177, 178, 179, 180, 141, 218, 219, 237, 240, CTL_END},   /* drum */
+        {0, 2, 4, 132, 8, 134, 136, 209, 210, 211, 176, 177, 178, 179, 180, 141, 218, 219, 237, 240, CTL_END},   /* roll */
+        {0, 1, 2, 4, 132, 8, 134, 136, 176, 177, 178, 179, 180, 141, 218, 237, 240, CTL_END},   /* live */
+        {130, 0, 2, 4, 132, 134, 136, 209, 210, 211, 176, 177, 178, 179, 180, 141, 218, 219, 237, 240, CTL_END},   /* song */
+        {130, 0, 1, 134, 218, 237, CTL_END},   /* menu */
         {0, 4, 8, CTL_END},   /* sandbox */
-        {129, 0, 2, 4, 131, 133, 135, 176, 177, 178, 179, 180, 140, 217, 236, 239, CTL_END},   /* step */
+        {130, 0, 2, 4, 132, 134, 136, 176, 177, 178, 179, 180, 141, 218, 237, 240, CTL_END},   /* step */
     },
   },
 };
@@ -690,7 +691,7 @@ static const uint8_t CTL_UNLISTED[CTL_NLAYOUTS][2][9][29] = {
         {86, CTL_END},   /* roll */
         {86, CTL_END},   /* live */
         {115, CTL_END},   /* song */
-        {122, CTL_END},   /* menu */
+        {123, CTL_END},   /* menu */
         {CTL_END},   /* sandbox */
         {CTL_END},   /* step */
     },
@@ -708,31 +709,31 @@ static const uint8_t CTL_UNLISTED[CTL_NLAYOUTS][2][9][29] = {
   },
   {
     {
-        {145, 146, 147, 138, 139, CTL_END},   /* device */
-        {137, 201, 214, 138, 139, CTL_END},   /* env */
-        {187, 188, 189, 61, 137, 198, 154, 214, 165, 191, 166, 164, 192, 160, 159, 201, 193, 67, 194, 156, 197, 72, 138, 53, 139, 200, 158, 74, CTL_END},   /* drum */
-        {187, 188, 189, 137, 198, 154, 165, 191, 166, 164, 192, 160, 159, 197, 138, 139, 214, 201, CTL_END},   /* roll */
-        {187, 188, 189, 137, 214, 138, 139, CTL_END},   /* live */
-        {198, 193, 171, 172, 173, 174, 201, 138, 139, CTL_END},   /* song */
-        {122, 138, 139, CTL_END},   /* menu */
+        {146, 147, 148, 139, 140, CTL_END},   /* device */
+        {138, 202, 215, 139, 140, CTL_END},   /* env */
+        {187, 188, 189, 61, 138, 199, 155, 215, 165, 192, 166, 164, 193, 160, 159, 202, 194, 67, 195, 156, 198, 72, 139, 53, 140, 201, 158, 74, CTL_END},   /* drum */
+        {187, 188, 189, 138, 199, 155, 165, 192, 166, 164, 193, 160, 159, 198, 139, 140, 215, 202, CTL_END},   /* roll */
+        {187, 188, 189, 138, 215, 139, 140, CTL_END},   /* live */
+        {199, 194, 171, 172, 173, 174, 202, 139, 140, CTL_END},   /* song */
+        {123, 139, 140, CTL_END},   /* menu */
         {CTL_END},   /* sandbox */
-        {154, 199, 168, 137, 197, 138, 139, CTL_END},   /* step */
+        {155, 200, 168, 138, 198, 139, 140, CTL_END},   /* step */
     },
     {
-        {181, 132, 134, 207, 141, 182, 183, CTL_END},   /* device */
-        {181, 132, 134, 207, 141, 182, 183, CTL_END},   /* env */
-        {181, 132, 134, 207, 141, 182, 183, CTL_END},   /* drum */
-        {181, 132, 134, 207, 141, 182, 183, CTL_END},   /* roll */
-        {181, 132, 134, 141, 182, 183, CTL_END},   /* live */
-        {181, 132, 134, 207, 141, 182, 183, CTL_END},   /* song */
-        {181, 132, 141, 182, CTL_END},   /* menu */
+        {181, 133, 135, 208, 142, 182, 183, CTL_END},   /* device */
+        {181, 133, 135, 208, 142, 182, 183, CTL_END},   /* env */
+        {181, 133, 135, 208, 142, 182, 183, CTL_END},   /* drum */
+        {181, 133, 135, 208, 142, 182, 183, CTL_END},   /* roll */
+        {181, 133, 135, 142, 182, 183, CTL_END},   /* live */
+        {181, 133, 135, 208, 142, 182, 183, CTL_END},   /* song */
+        {181, 133, 142, 182, CTL_END},   /* menu */
         {CTL_END},   /* sandbox */
-        {181, 132, 134, 141, 182, 183, CTL_END},   /* step */
+        {181, 133, 135, 142, 182, 183, CTL_END},   /* step */
     },
   },
 };
 /* what each row does (firmware/test/controls_test.h checks it) */
-enum { CE_TRANSPORT, CE_PLAY_ONCE, CE_RECORD, CE_SAVE, CE_BACK, CE_MENU, CE_ENV, CE_SEQ, CE_OCTAVE, CE_TEMPO, CE_PATCH, CE_STORE, CE_ARM, CE_MUTE, CE_FOCUS, CE_DEVICE_PAGE, CE_LIST_BACK, CE_LIST_PAGE, CE_PRESET, CE_PARAM, CE_FINE, CE_STEP, CE_ROW, CE_ROLL_VIEW, CE_ROLL_PITCH, CE_JUMP, CE_TRACK, CE_PATTERN, CE_ACCENT, CE_TIE, CE_STEP_RECORD, CE_STEP_RECORD_AT, CE_VELOCITY, CE_CHANCE, CE_PITCH, CE_LOCK_PAGE, CE_LOCK, CE_SONG_PAGE, CE_CLEAR, CE_STEPS_PAGE, CE_KEYS_OCTAVE, CE_WRITE, CE_CHORD, CE_REST, CE_CURSOR, CE_BACK_CLEAR, CE_LIVE, CE_END, CE_TAKE, CE_TAKE_ACCENT, CE_DRONE, CE_PLAY_NOTES, CE_PREVIEW, CE_ENTRY, CE_ENTRY_PATTERN, CE_ADD_ENTRY, CE_DUP_ENTRY, CE_TRANSPOSE, CE_SONG_PLAY, CE_SONG, CE_DELETE_ENTRY, CE_BACK_STEPS, CE_MENU_AREA, CE_MENU_PAGE, CE_SCROLL, CE_SET, CE_SAVE_CLOSE, CE_RUN_ROW, CE_EDITOR, CE_ANALOG_OUT, CE_CHORD_BUTTON, CE_FX_OPEN, CE_PATTERN_NEW, CE_PATTERN_LOAD, CE_CONDITION, CE_FILL, CE_RATCHET, CE_MICRO, CE_DRUM_BANK, CE_LEARN_ROW, CE_LEARN_MODE, CE_LEARN_END, CE_PATTERN_COPY, CE_FILL_LATCH, CE_CLEAR_ALL, CE_PATTERN_BROWSE, CE_PATTERN_DOUBLE, CE_PALETTE_GO, CE_PALETTE_SAVE, CE_PATTERN_HALVE, CE_FX_SWITCH, CE_LIVE_LOCK, CE_LIVE_ERASE, CE_LIVE_ERASE_NOTES, CE_TAP_TEMPO, CE_SHIFT, CE_ROW_OFFSET, CE_REPEAT, CE_UNDO, CE_SONG_CUE, CE_STEP_NOTE, CE_LENGTH, CE_SWING_NOTE, CE_LOCK_LAYER, CE_ERASE_KEY, CE_REDO, CE_NOTE_MOVE, CE_NOTE_COPY, CE_STEP_VALUES, CE_KNOB_PAGE, CE_SEQ_SET, CE_HAND, CE_ENTRY_SWITCH, CE_SONG_TAKE, CE_ARP_TOGGLE, CE_ARP_PANEL, CE_ARP_INSTRUMENT, CE_ARP_SWITCH, CE_ARP_KNOBS, CE_TRACK_KEY, CE_TRACK_INSTRUMENT, CE_TRACK_DELETE, CE_MUSIC_CLEAR, CE_TONE, CE_COUNT };
+enum { CE_TRANSPORT, CE_PLAY_ONCE, CE_RECORD, CE_SAVE, CE_BACK, CE_MENU, CE_ENV, CE_SEQ, CE_OCTAVE, CE_TEMPO, CE_PATCH, CE_STORE, CE_ARM, CE_MUTE, CE_FOCUS, CE_DEVICE_PAGE, CE_LIST_BACK, CE_LIST_PAGE, CE_PRESET, CE_PARAM, CE_FINE, CE_STEP, CE_ROW, CE_ROLL_VIEW, CE_ROLL_PITCH, CE_JUMP, CE_TRACK, CE_PATTERN, CE_ACCENT, CE_TIE, CE_STEP_RECORD, CE_STEP_RECORD_AT, CE_VELOCITY, CE_CHANCE, CE_PITCH, CE_LOCK_PAGE, CE_LOCK, CE_SONG_PAGE, CE_CLEAR, CE_STEPS_PAGE, CE_KEYS_OCTAVE, CE_WRITE, CE_CHORD, CE_REST, CE_CURSOR, CE_BACK_CLEAR, CE_LIVE, CE_END, CE_TAKE, CE_TAKE_ACCENT, CE_DRONE, CE_PLAY_NOTES, CE_PREVIEW, CE_ENTRY, CE_ENTRY_PATTERN, CE_ADD_ENTRY, CE_DUP_ENTRY, CE_TRANSPOSE, CE_SONG_PLAY, CE_SONG, CE_DELETE_ENTRY, CE_BACK_STEPS, CE_MENU_AREA, CE_MENU_PAGE, CE_SCROLL, CE_SET, CE_SAVE_CLOSE, CE_RUN_ROW, CE_EDITOR, CE_ANALOG_OUT, CE_CHORD_BUTTON, CE_FX_OPEN, CE_PATTERN_NEW, CE_PATTERN_LOAD, CE_CONDITION, CE_FILL, CE_RATCHET, CE_MICRO, CE_DRUM_BANK, CE_LEARN_ROW, CE_LEARN_MODE, CE_LEARN_END, CE_PATTERN_COPY, CE_FILL_LATCH, CE_CLEAR_ALL, CE_PATTERN_BROWSE, CE_PATTERN_DOUBLE, CE_PALETTE_GO, CE_PALETTE_SAVE, CE_PATTERN_HALVE, CE_FX_SWITCH, CE_LIVE_LOCK, CE_LIVE_ERASE, CE_LIVE_ERASE_NOTES, CE_TAP_TEMPO, CE_SHIFT, CE_ROW_OFFSET, CE_REPEAT, CE_UNDO, CE_SONG_CUE, CE_STEP_NOTE, CE_LENGTH, CE_SWING_NOTE, CE_LOCK_LAYER, CE_ERASE_KEY, CE_REDO, CE_NOTE_MOVE, CE_NOTE_COPY, CE_STEP_VALUES, CE_KNOB_PAGE, CE_SEQ_SET, CE_HAND, CE_ENTRY_SWITCH, CE_SONG_TAKE, CE_ARP_TOGGLE, CE_ARP_PANEL, CE_ARP_INSTRUMENT, CE_ARP_SWITCH, CE_ARP_KNOBS, CE_TRACK_KEY, CE_TRACK_INSTRUMENT, CE_TRACK_DELETE, CE_MUSIC_CLEAR, CE_TONE, CE_LINE_MAX, CE_COUNT };
 /* a gesture part: a button (id: its matrix id), an encoder (id: panel_encoders' index), K1..K4 (id: a mask, bit 0 K1), a
  * white key, a black key (n: black key n, 0 any), any key, the keys played, keys together, the three highest keys */
 enum { CK_BUTTON, CK_ENCODER, CK_KNOBS, CK_WHITE, CK_BLACK, CK_ANY, CK_KEYS, CK_CHORD, CK_TOP };
@@ -749,7 +750,7 @@ typedef struct { uint8_t kind, id, n; } ctl_part_t;
  * layouts it is in (bit l) */
 enum { CX_ANY, CX_END, CX_CLEAR_ALL, CX_QUANTIZE };
 typedef struct { const char *id; uint8_t effect, first, hold, how, where, nalt, all, lays; ctl_part_t alt[5]; } ctl_row_t;
-#define CTL_NROWS 209
+#define CTL_NROWS 211
 static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"play", CE_TRANSPORT, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_BUTTON, 12, 0}}},
     {"rec", CE_RECORD, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_BUTTON, 13, 0}}},
@@ -868,6 +869,7 @@ static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"menu-areas", CE_MENU_AREA, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_ENCODER, 0, 0}}},
     {"menu-pages", CE_MENU_PAGE, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_ENCODER, 1, 0}}},
     {"menu-scroll", CE_SCROLL, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_KNOBS, 15, 0}}},
+    {"menu-memory", CE_FX_OPEN, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_BUTTON, 2, 0}}},
     {"menu-set", CE_SET, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_KNOBS, 15, 0}}},
     {"menu-patches", CE_PATCH, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 1, {{CK_ENCODER, 6, 0}}},
     {"menu-save", CE_SAVE_CLOSE, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 3, {{CK_BUTTON, 9, 0}}},
@@ -936,6 +938,7 @@ static const ctl_row_t CTL_ROW[CTL_NROWS] = {
     {"home-pages", CE_DEVICE_PAGE, CH_NONE, 8, CW_PRESS, 0, 1, 0, 2, {{CK_ENCODER, 1, 0}}},
     {"home-rows", CE_PARAM, CH_NONE, 8, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 15, 0}}},
     {"track-defaults", CE_PARAM, CH_NONE, CH_NONE, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 15, 0}}},
+    {"delay-max", CE_LINE_MAX, CH_NONE, 6, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 15, 0}}},
     {"shift-row", CE_SHIFT, CH_NONE, 6, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 2, 0}}},
     {"edit-page", CE_KNOB_PAGE, CH_NONE, 6, CW_PRESS, 0, 1, 0, 2, {{CK_ENCODER, 1, 0}}},
     {"held-move", CE_NOTE_MOVE, CH_NONE, CH_STEP, CW_PRESS, 0, 1, 0, 2, {{CK_KNOBS, 1, 0}}},

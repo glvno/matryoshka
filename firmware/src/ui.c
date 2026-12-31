@@ -28,8 +28,28 @@ static __attribute__((noinline)) uint32_t text_bc2(const font_t *f, uint32_t x, 
 {
     return text_bcn(f, x, y, s, -1, (uint16_t)fgbg, (uint16_t)(fgbg >> 16), field, align);
 }
+/* Fixed columns: pack x, field, alignment and font (S or M), low byte first. With y, text and the colours that's
+ * four register arguments. For variable columns the common small, left-aligned labels still need only one stack
+ * argument. Never narrow a variable or an out-of-range constant: text_bcn handles clipping and returns the width. */
+static __attribute__((noinline)) uint32_t text_box(uint32_t box, uint32_t y, const char *s, uint32_t fgbg)
+{
+    return text_bcn(box >> 24 ? &FONT_M : &FONT_S, (uint8_t)box, y, s, -1, (uint16_t)fgbg, (uint16_t)(fgbg >> 16),
+                    (uint8_t)(box >> 8), (uint8_t)(box >> 16));
+}
+static __attribute__((noinline)) uint32_t text_sl(uint32_t x, uint32_t y, const char *s, uint32_t fgbg, uint32_t field)
+{
+    return text_bcn(&FONT_S, x, y, s, -1, (uint16_t)fgbg, (uint16_t)(fgbg >> 16), field, TA_LEFT);
+}
+#define UI_BYTE(v) (__builtin_constant_p(v) && (uint32_t)(v) < 256u)
+#define UI_FONT(f, name) (__builtin_constant_p((f) == &(name)) && (f) == &(name))
+#define UI_PAIR(fg, bg) ((uint32_t)(uint16_t)(fg) | (uint32_t)(uint16_t)(bg) << 16)
 #define text_bc(f, x, y, s, fg, bg, field, align) \
-    text_bc2((f), (x), (y), (s), (uint32_t)(uint16_t)(fg) | (uint32_t)(uint16_t)(bg) << 16, (field), (align))
+    (UI_BYTE(x) && UI_BYTE(field) && UI_BYTE(align) && (UI_FONT(f, FONT_S) || UI_FONT(f, FONT_M)) \
+     ? text_box((uint32_t)(x) | (uint32_t)(field) << 8 | (uint32_t)(align) << 16 | (uint32_t)UI_FONT(f, FONT_M) << 24, \
+                (y), (s), UI_PAIR(fg, bg)) \
+     : UI_FONT(f, FONT_S) && __builtin_constant_p(align) && (align) == TA_LEFT \
+     ? text_sl((x), (y), (s), UI_PAIR(fg, bg), (field)) \
+     : text_bc2((f), (x), (y), (s), UI_PAIR(fg, bg), (field), (align)))
 
 #include "messages.h"                           /* the bar's, the toasts' and the footer's words */
 
@@ -65,11 +85,10 @@ enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, 
                                          * seq_ui.c vp_*) */
 /* the menu's areas and their pages (menu.c, #395, #1861): SELECT steps the areas, ALGO an area's pages (wrapping inside
  * it), as on device pages. TIME: TEMPO (D-936, D-1479), RECORD, SYNC IN, SYNC OUT; MIDI: NOTES, LEARN, PADS (#1067); SOUND:
- * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795); LINK: CONNECTIONS (D-1389, #595), BT SYNC (#1836, D-1485); SYSTEM:
- * PANEL, UPDATE, INFO (a list of
- * readings), GUIDE (a text, D-248). Every page but INFO and GUIDE is a page of settings on K1..K4 */
+ * OUTPUT, EQ (master_eq.h, #1107), TUNING (#1795), MEMORY (a list of what takes audio memory); LINK: CONNECTIONS (D-1389,
+ * #595), BT SYNC (#1836, D-1485); SYSTEM: PANEL, UPDATE, INFO (a list of readings), GUIDE (a text, D-248). Every page but MEMORY, INFO and GUIDE is a page of settings on K1..K4 */
 enum { MA_TIME, MA_MIDI, MA_SOUND, MA_LINK, MA_SYSTEM, MA_COUNT };
-enum { MP_TEMPO, MP_RECORD, MP_SYNC_IN, MP_SYNC_OUT, MP_NOTES, MP_LEARN, MP_PADS, MP_OUTPUT, MP_EQ, MP_TUNING, MP_CONNECTIONS,
+enum { MP_TEMPO, MP_RECORD, MP_SYNC_IN, MP_SYNC_OUT, MP_NOTES, MP_LEARN, MP_PADS, MP_OUTPUT, MP_EQ, MP_TUNING, MP_MEMORY, MP_CONNECTIONS,
        MP_BSYNC, MP_PANEL, MP_UPDATE, MP_INFO, MP_GUIDE, MP_COUNT };
 static const uint8_t MA_P0[MA_COUNT + 1u] = {MP_TEMPO, MP_NOTES, MP_OUTPUT, MP_CONNECTIONS, MP_PANEL, MP_COUNT};   /* each area's first page */
 static uint8_t menu_pg;                         /* the menu's page on show (MP_*) */
@@ -80,7 +99,7 @@ static uint32_t menu_area(void)                 /* its area */
         a++;
     return a;
 }
-static int menu_page(void) { return page == PAGE_MENU && menu_pg < MP_INFO; }   /* the menu on a page drawn as a device page */
+static int menu_page(void) { return page == PAGE_MENU && menu_pg < MP_INFO && menu_pg != MP_MEMORY; }   /* the menu on a page drawn as a device page */
 /* MPE (#1404, experimental): cfg.mpe in the MPE row's order, OFF / AUTO / ON (midi_input.h; settings_ext.h keeps its own
  * byte values) */
 enum { MPE_OFF, MPE_AUTO, MPE_ON };
@@ -829,7 +848,7 @@ static void view_draw(int full)                 /* whichever page is showing */
     if (!dev_like() || sb_on || (page == PAGE_MENU && !menu_page()))
         pg_plain = 0;
     if (page == PAGE_MENU && !menu_page())
-        menu_draw(full);                        /* (INFO, GUIDE; a page of settings is drawn as a device page) */
+        menu_draw(full);                        /* (MEMORY, INFO, GUIDE; a page of settings is drawn as a device page) */
     else if ((page == 8u && !seq_lv) || page == 11u) {
         if (page == 8u)
             seq_draw(full);                     /* (its lock view: the device page, below) */

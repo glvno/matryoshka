@@ -91,7 +91,7 @@ export function instrumentMenu(editor: Editor, device: DeviceLink, card: number 
         const next = choose(name);
         if ('refusal' in next) return say(next.refusal);
         if ((next.parked ?? 0) > (parked ?? 0)) return changed();
-        if (!editor.changeInstrument(next.patch, { track: track.track, from, to: name })) return changed();
+        if (!editor.installPatch(next.patch, { track: track.track, from, to: name })) return changed();
         const silent = next.parked ? ' · Unmatched hits kept silent' : '';
         say(`${trackLabel(next.patch, track.track)}: ${name}${silent}${next.cpu > 100 ? ` · CPU estimate ${next.cpu}%` : ''}`);
       } });

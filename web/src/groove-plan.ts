@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { canFitGroup, solveGroup, type PairResult, type PartChoice } from './groove-pair';
-import { compactPorts, DEVICE } from './patchbin';
+import { compactPorts, DEVICE, elasticMemory } from './patchbin';
 
 export const newPart = (name: string): PartChoice => ({ name, minVoices: 0, keepFx: false });
 export type Plan = { groups: number[][]; unmatched: number[] };
@@ -22,7 +22,7 @@ function assignments(count: number, units: number): number[][][] {
 
 const id = (group: number[]) => group.reduce((bits, i) => bits | (1 << i), 0);
 // Both feasibility and the best routing depend on the target firmware's patch capacity.
-const cacheKey = (choices: PartChoice[]) => `${DEVICE.bytes}:${DEVICE.arps}:${DEVICE.poly}:${compactPorts}:${JSON.stringify(choices)}`;
+const cacheKey = (choices: PartChoice[]) => `${DEVICE.bytes}:${DEVICE.arps}:${DEVICE.poly}:${compactPorts}:${elasticMemory}:${JSON.stringify(choices)}`;
 export const patchesFor = (plan: Plan, lineup: Lineup) => plan.groups.map(group => lineup.results[id(group)]);
 
 /** One worker per dialog. Keep boolean answers across edits, not hundreds of complete patches. */

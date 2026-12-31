@@ -133,7 +133,7 @@ static void eng_overload_clear(void)
 static void overload_retry(void)
 {
     eng_transport(0);
-    eng_all_notes_off();
+    overload_release();
     ovl_guard_reset(&ovl_g);
     ovl_g.grace = 0;
     eng_run = 1;
@@ -141,12 +141,19 @@ static void overload_retry(void)
 
 /* A stopped interrupt costs almost nothing: its time cannot tell us whether playback would fit. Run the
  * real graph into scratch buffers every other half, leaving the panel and watchdog time even if still too
- * heavy. Keep sending silence until 64 consecutive renders fit with headroom. */
+ * heavy. Require 64 on-time renders with the same mean headroom as playback.
+ * A single on-time idle check every 32 blocks must not veto every streak. */
 static __attribute__((noinline)) void overload_sample(uint32_t ticks, int late)
 {
-    if (late || ticks > OVL_HALF_TICKS / 100u * 90u)
+    /* Residual input (e.g. a chorus feeding reverb) can refill a cleared
+     * line. After 128 probes, let the main loop drain it again on a miss. */
+    ovl_g.probes++;
+    ovl_average(&ovl_g, ticks);
+    if (late || ticks >= OVL_HALF_TICKS || ovl_guard_mean(&ovl_g) > OVL_HALF_TICKS / 100u * OVL_AVG_PCT) {
         ovl_g.cool = 0;
-    else if (++ovl_g.cool == 64u) {
+        if (ovl_g.probes >= 128u)
+            eng_run = 0;
+    } else if (++ovl_g.cool == 64u) {
         ovl_g.cool = 0;
         mix_m = 0;                               /* fade up over the next half */
         eng_overload = 0;

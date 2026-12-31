@@ -130,7 +130,7 @@ import { inlineWordmarks } from './brand';
 import { clipText, parseClip, type Clip } from './clipboard';
 import { isGlobalTempo, patchTempo, readTempo, tempo, TEMPO_KEY, tempoNow } from './tempo';
 import { addableModules, assemblyShelves, openableByValue, openableGroups } from './catalog';
-import { binaryPage, DEVICE, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, FORMAT_1_41, FORMAT_CABLE16, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
+import { binaryPage, DEVICE, deviceBudget, editorPage, encodePatch, FORMAT_1_33, FORMAT_1_39, FORMAT_1_41, FORMAT_CABLE16, kb, lineAction, lineChanges, lineLocation, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
 import { LEGACY_CABLES, PATCH_HALF } from './patch-limits';
 import { WT_BUILTIN, WT_TABLE_BYTES } from './wt-custom';
 import { SCALE_ADAPT, SCALES_1_36 } from './scales';
@@ -325,6 +325,17 @@ let drawerPicks = 0;
 const uploadGate = new UploadGate();
 /** each Stereo utility's line bytes as the FM-1 last got them (onParam: a delay that needs another size sends the patch again) */
 const stuLines = new Map<number, number>();
+// Saved settings alone do not say whether a live switch can run. The same
+// patch may have a different set of parked effects or shorter delay buffers.
+let borrowed = '';
+function refitEffects(): boolean {
+  const before = borrowed, fit = fitsDevice;
+  showBudget();
+  if (fromDevice || !liveOn || !device.connected || (before === borrowed && fit === fitsDevice)) return false;
+  uploadGate.forget();
+  if (fitsDevice) queueUpload();
+  return true;
+}
 let installedLayout: string | null = null;
 /** Library > Patterns (#901), once built: it follows the patch's selected pattern and the FM-1's store */
 let patternsPane: LibraryPane | null = null;
@@ -1379,6 +1390,10 @@ async function changeInstrument(card: number | undefined, show: (items: MenuList
     showToast(text);
   });
 }
+async function importAsTrack(show: (items: MenuList) => void): Promise<void> {
+  const { importTrackMenu } = await import('./track-import-ui');
+  importTrackMenu({ editor, device, live, show, say: text => { status.textContent = text; showToast(text); } });
+}
 const editor = new Editor($('canvas'), firstPatch, {
   onChangeInstrument: grooveboxPreview ? changeInstrument : undefined,
   onStructure(p, glide) {
@@ -1387,10 +1402,11 @@ const editor = new Editor($('canvas'), firstPatch, {
     syncSides();
     host.setPatch(p, glide?.members);
     queueSave(p);
+    const previous = borrowed;
     showBudget();
     patternsPane?.refresh();
     if (fromDevice) uploadGate.changedThere();   // (from the FM-1: P-locks set there, #524; it has them, its bytes are not known)
-    else if (live() && !(glide && (presetLive(p, glide) || drawerPick(p, glide)))) structureChanged();
+    else if (live() && !(glide && previous === borrowed && (presetLive(p, glide) || drawerPick(p, glide)))) structureChanged();
     if (!fromEmu) queueEmu();
     showLearned();
     showPads();   // (the open kit names the rows)
@@ -1431,6 +1447,10 @@ const editor = new Editor($('canvas'), firstPatch, {
       const bytes = stutilBytes(mod.params);
       resized = stuLines.get(id) !== bytes;
       stuLines.set(id, bytes);
+    }
+    if ((borrowed || !fitsDevice) && mod?.type === 'delay' && !pd?.fixed && refitEffects()) {
+      queueEmu();
+      return;
     }
     if (pd?.fixed || resized) {
       showBudget();
@@ -1554,6 +1574,7 @@ const editor = new Editor($('canvas'), firstPatch, {
     queueEmu();
     tutorial.bypassed();
     queueSave(editor.patch);
+    if ((borrowed || !fitsDevice) && refitEffects()) return;
     if (live() && indexedLiveReady()) liveEdited(device.bypass(editor.patch, id, on));
     else if (live()) dirty = true;
   },
@@ -1942,6 +1963,7 @@ const patchMenu = (anchor: HTMLElement): MenuItem[] => {
     { text: 'Save as\u2026', run: () => void saveCurrentAs($('patch-menu-btn')) },
     { text: 'Save as .json', run: () => savePatch() },
     { text: 'Load .json\u2026', run: () => $('load-file').click() },
+    { text: 'Import patch as track\u2026', run: () => void importAsTrack(list => popMenu(list, anchor)) },
     { text: 'Store to an FM-1 slot\u2026', run: toastResult(() => storeToSlot()) },
     { text: 'Add to palette', run: () => addCurrentToPalette($('patch-menu-btn')) },
     { text: 'Add to palette ▸', run: () => popMenu(paletteChoiceItems($('patch-menu-btn')), $('patch-menu-btn')) },
@@ -2018,6 +2040,8 @@ function showBudget(): void {
   budgetStore = device.budgetStore;
   if (countChanged) fillPicker();
   const b = deviceBudget(editor.patch, device.bufferAllocation, budgetStore);
+  const changes = lineChanges(b.playbackLines);
+  borrowed = changes.map(u => `${u.id}:${u.bytes}`).join(',');
   const was = fitsDevice;
   fitsDevice = b.fits;
   syncChip();
@@ -2074,7 +2098,7 @@ function showBudget(): void {
   // the memory (#649): the total, then what takes it, largest first: the module copies, signal buffers and parameter
   // values, and each line-type module's lines (a click selects it)
   const lineLines = (): HTMLElement[] => {
-    const lb = b.lines;
+    const lb = b.playbackLines;
     const top = budgetLine('Memory', lb.fits ? lb.used / lb.max : Math.max(1.01, lb.used / lb.max), `${kb(lb.used)} / ${kb(lb.max)} KB`,
       lb.fits ? 'The FM-1\'s memory for a patch: its modules, their copies (one per voice in a poly assembly), signal buffers, parameter values, and the lines of the Delays, reverbs, choruses, strings, combs and the Granular. A Delay takes its length; ping-pong: half per side' : linesAdvice(editor.patch, undefined, device.bufferAllocation));
     const parts: { name: string; bytes: number; hint: string; id?: number }[] = [
@@ -2085,16 +2109,26 @@ function showBudget(): void {
       { name: `Parameter values ×${lb.pool.params}`, bytes: lb.paramsBytes, hint: 'Each module\'s values (twice with a morph B side), and each copy\'s' },
       ...lb.modules.map((u) => {
         const mod = editor.patch.modules.find((x) => x.id === u.id);
-        return { name: moduleName(u.type, DEFS[u.type].label) + (mod?.name ? ` ${mod.name}` : '') + (u.copies > 1 ? ` ×${u.copies}` : ''), bytes: u.bytes, hint: 'Select it', id: mod?.id };
+        const state = u.parked ? ' · parked' : u.effectiveMs !== undefined
+          ? ` · ${u.mode === 'manual' ? 'fixed' : 'auto'} ${u.effectiveMs} ms${u.savedMs !== u.effectiveMs ? ` of ${u.savedMs}` : ''}` : '';
+        const name = moduleName(u.type, DEFS[u.type].label) + (mod?.name ? ` ${mod.name}` : '') + (u.copies > 1 ? ` ×${u.copies}` : '');
+        const owner = lineLocation(editor.patch, u.id).slice(1).reverse();
+        const action = u.parked ? 'Free memory and reload to use it.' : lineAction(u.type, u.adjust);
+        const hint = owner.length ? `${owner.join(' › ')}: ${action}` : action;
+        return { name: name + state, bytes: u.bytes, hint, id: mod?.id };
       }),
       { name: 'Wavetable tables', bytes: lb.wtTablesBytes, hint: 'Built when the patch loads, after everything else: every Wavetable of the patch reads them' },
     ];
     // (D-1475: the FM-1 builds the Wavetable's tables in what the patch leaves; without room every frame plays a sine)
     const sine = lb.wtSine ? [budgetLine('Wavetable: a sine on the FM-1', 1.01, `${kb(lb.arenaLeft)} of ${kb(WT_TABLE_BYTES)} KB`, wtSineText(lb.arenaLeft), false)] : [];
-    return [top, ...sine, ...parts.filter((x) => x.bytes > 0).sort((x, y) => y.bytes - x.bytes).map((u) => {
+    const fit = changes.length ? [head('On load, the FM-1 borrows unused effect memory. Select an effect to edit it.')] : [];
+    return [top, ...sine, ...fit, ...parts.filter((x) => x.bytes > 0 || x.id !== undefined).sort((x, y) => y.bytes - x.bytes).map((u) => {
       const line = budgetLine(`\u2003${u.name}`, u.bytes / lb.max, `${kb(u.bytes)} KB`, u.hint, false);
       if (u.id !== undefined) {
-        line.classList.add('pick');
+        line.classList.add('pick', 'effect-memory');
+        const action = document.createElement('small');
+        action.textContent = u.hint;
+        line.append(action);
         line.addEventListener('click', () => editor.reveal(u.id!));
       }
       return line;
@@ -3240,6 +3274,7 @@ const commands = (): Command[] => {
     { kind: 'command', label: 'Save patch', keywords: 'keep store your patches preset', run: () => void saveCurrent() },
     { kind: 'command', label: 'Save patch as .json', keywords: 'export download file', run: savePatch },
     { kind: 'command', label: 'Load patch from .json', keywords: 'import open file', run: () => $('load-file').click() },
+    { kind: 'command', label: 'Import patch as track', keywords: 'merge instrument slot file', run: () => void importAsTrack(list => popMenu(list, $('patch-menu-btn'))) },
     { kind: 'command', label: 'Export presets as .json', detail: 'your presets library', keywords: 'download file backup library device', run: () => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(exportPresets(), null, 1)], { type: 'application/json' }));

@@ -190,7 +190,10 @@ static void panel_button_set(uint32_t b, int down)
     }
     if (mask == was || (((tog >> b) & 1u || eng_button_kind(b) == ENG_BTN_TOGGLE) && pal_refuse()))
         return;                                     /* (a palette switch waits: what SAVE keeps stays as it is) */
-    eng_buttons(mask);                              /* (a Toggle bypasses its modules, engine.c) */
+    if (!eng_buttons(mask)) {                       /* (a Toggle bypasses its modules, engine.c) */
+        ui_msg(MSG_FX_MEMORY, 1500);
+        return;
+    }
     mask = eng_buttons_get();
     if (eng_button_kind(b) == ENG_BTN_TOGGLE) {     /* ... in the running binary too: SAVE keeps a switched one */
         const uint8_t *t;
@@ -381,12 +384,13 @@ static void page_set(uint32_t p)
  * step on the trail; FX again from there goes back. A patch with an FX rack (an effect or a drawer, ui.c fx_rack) shadows
  * its own FX button job, as the master FX bus did; one with none keeps it (a Toggle, a Page button, a Gate with a cable),
  * and FX set to Nothing there, like a drawer with no effect for here, says NO FX IN THE RACK. The SEQ and SONG pages keep
- * FX's jobs there (D-946) */
+ * FX's jobs there (D-946). On GLO > SOUND > MEMORY it opens the row picked (memory_view.h) */
 static uint8_t fx_step;                             /* trail_n just after FX's step on the trail, 0 none */
 static int fx_takes(uint32_t b)
 {
-    return b == 0u && !sb_on && (page == 0u || (!ctl_modern && page == PAGE_ENV))
-        && (ctl_modern || fx_rack() || (eng_button_kind(0) == ENG_BTN_NOTHING && !panel_btn_job(0)));
+    int mem = page == PAGE_MENU && menu_pg == MP_MEMORY;
+    return b == 0u && !sb_on && (page == 0u || mem || (!ctl_modern && page == PAGE_ENV))
+        && (ctl_modern || mem || fx_rack() || (eng_button_kind(0) == ENG_BTN_NOTHING && !panel_btn_job(0)));
 }
 static int fx_button(uint32_t b, int down)
 {
@@ -396,6 +400,13 @@ static int fx_button(uint32_t b, int down)
     if (!down)
         return 1;
     pages_ensure();
+    if (page == PAGE_MENU) {
+        if (!mem_target(&d, &g)) {
+            ui_msg("NOT ON A PAGE", 1500);
+            return 1;
+        }
+        goto open;
+    }
     e = fx_target();
     if (e == UINT32_MAX || (d = pages_dev_of(eng_fx_device(e))) >= pg_ndev) {
 #if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
@@ -410,8 +421,9 @@ static int fx_button(uint32_t b, int down)
             screen_back();
         return 1;
     }
+open:
     trail_push();
-    fx_step = trail_n;
+    fx_step = page == PAGE_MENU ? 0u : trail_n;     /* (from MEMORY: FX there is no way back) */
     pg_list_btn = -1;                               /* (a Page button's list leaves, as SELECT leaves it) */
     pg_list_peek = 0;
     pg_strip_dirty = 1;
@@ -808,7 +820,7 @@ static void panel_encoders(int32_t *st)
 #endif
         hl_combo(HL_BAR);
         if (st[1] | st[2] | st[3] | st[4] | st[5])
-            hl_glo_knob();
+            hl_knob_bar(HL_GLO);
     }
     else if ((panel_held >> BTN_HOME & 1u) && (st[0] | st[1] | st[2] | st[3] | st[4] | st[5] | st[6]))
         pal_combo();                                /* CLASSIC: HOME held + a knob (fine K1..K4, PRESET's patches): the palette's
@@ -1824,9 +1836,7 @@ static __attribute__((noinline)) void bind_edges(uint32_t p, uint32_t rel, uint3
             uint32_t b;
             if (ctl_modern) {
                 if ((rel >> BTN_ACC & 1u) && !(oct_used & OU_FX)) {
-                    if (!page)
-                        fx_button(0, 1);
-                    else if (!sr_on && !hc_taking())
+                    if (!fx_button(0, 1) && page && !sr_on && !hc_taking())
                         ui_msg(MSG_FX_WHERE_M, NUDGE_MS);
                 }
                 if ((rel >> BTN_LFO & 1u) && !(oct_used & OU_LFO) && !sr_on && !hc_taking())
@@ -2248,6 +2258,13 @@ static __attribute__((noinline)) void bind_knobs(int32_t *st)
                 if (pages_edits(k) && pal_refuse()) /* (a palette switch waits: a row of the patch stays; a setting moves) */
                     continue;
                 fast = knob_fast(2u + k, c);        /* (once a turn: it keeps the knob's last click) */
+#ifdef MT_CONTROLS
+                /* Like fine turns, this depends on the row in focus. Dispatch each click only once. */
+                if (r->fire == BF_KNOBS_PAGE_ROWS && !page && (panel_held >> BTN_EDIT & 1u) && line_turn(k, c, fast)) {
+                    bind_mark(BTN_EDIT);
+                    continue;
+                }
+#endif
                 if ((rr = seq_lrec_turn(k, c, fast)) != 0) {   /* a device page while REC records: a P-lock on the step
                                                      * playing, not the row's normal value (#519 Q2); LFO or LEGACY SEQ erases */
                     if (rr == 2)
@@ -2956,6 +2973,10 @@ static void panel_draw_now(void)
     }
     if (ctl_modern && !help_on)
         toast_over();                               /* (PRESET's toast over STEPS and SONG, after their draw, D-1934) */
+    if (pl_short) {
+        pl_short = 0;
+        ui_msg("PATTERN PARTLY LOADED", 3000);
+    }
     if (msg_wt_sine) {                              /* (after the load's redraw, so the bar keeps it: D-1475) */
         msg_wt_sine = 0;
         ui_msg(MSG_WT_SINE, 3000);
@@ -2984,6 +3005,9 @@ static void panel_align(const uint8_t *g)
     panel_held = (panel_held & ~0x3FFFu) | held;
     if (ctl_modern) {
         hl_press(on);                               /* (as its press: its held layer may show) */
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+        le.k = 0;                                   /* (a copy applies nothing) */
+#endif
         hl_release(off);
     }
     if (off >> BTN_SEQ & 1u)
@@ -3004,11 +3028,12 @@ static void panel_align(const uint8_t *g)
         seq_select(g[5]);
     if (want == 0u && (g[3] != pg_cur_dev || g[4] != pg_cur_page) && pages_focus(g[3], g[4]))
         ui_dirty = 2;
-    if (want == PAGE_MENU && g[15] < MP_COUNT && g[15] != menu_pg) {
-        menu_pg = g[15];                            /* (the menu's page, #1861: byte 15; the editor fills it from an older
+    for (uint32_t k = 0; want == PAGE_MENU && k < MP_COUNT; k++)
+        if (MENU_PG_WIRE[k] == g[15] && k != menu_pg) {
+            menu_pg = (uint8_t)k;                   /* (the menu's page, #1861: byte 15; the editor fills it from an older
                                                      * FM-1's byte 6, protocol.ts parseGuideNow) */
-        ui_dirty = 2;
-    }
+            ui_dirty = 2;
+        }
     if (want != page) {
         if (want == PAGE_SONG)
             song_prep();

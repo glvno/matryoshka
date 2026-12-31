@@ -48,7 +48,7 @@ export const droneStored = () => basicPoly('T110 DRONE STORED', [{ ...step(0, NO
 /** T111 LIVE DRONE (D-819): Basic Poly, PATTERN with only C4 on steps 5 and 13 */
 export const liveDrone = () => basicPoly('T111 LIVE DRONE', [step(4, NOTE.C4), step(12, NOTE.C4)]);
 
-/** T111 TWO DELAYS (D-375, D-376): a saw pluck into two Delays, LONG (1200 ms, its line 1200 ms) to the left and SHORT
+/** T111 TWO DELAYS (D-375, D-2084): a saw pluck into two Delays, LONG (1200 ms, its line 1200 ms) to the left and SHORT
  *  (300 ms, its line 300 ms) to the right, each one echo (no feedback), half dry. Its lines: 129 KB of the FM-1's memory */
 export function twoDelays() {
   const p = basicPoly('T111 TWO DELAYS');

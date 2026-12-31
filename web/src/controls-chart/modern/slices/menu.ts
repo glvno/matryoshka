@@ -5,8 +5,8 @@
 // next page, wrapping; a page of settings' K1..K4 its rows, page_rows; SAVE saves and goes back). What the rows do not
 // say is the slice's:
 // - the page on show (menu_pg): HOME on a later page of an area goes to its first page (menu_home), on the first it goes
-//   back (home_tap: screen_back); INFO and GUIDE are no page of settings (BI_MENU_PAGE: their K1..K4 change nothing, the
-//   GUIDE's scroll);
+//   back (home_tap: screen_back); MEMORY, INFO and GUIDE are no page of settings (BI_MENU_PAGE: their K1..K4 change
+//   nothing, the GUIDE's scroll, MEMORY's pick a row); FX tapped on MEMORY opens the picked row's device page (fx_button);
 // - the armed rows (menu_armed, update_arm): a turn right of UPDATE MODE (K1 on SYSTEM > UPDATE), FACTORY RESET (K2
 //   there) or CLEAR ALL (K4 on MIDI > PADS) arms it for MENU_ARM_MS; GLO held 2 s meanwhile does it (BF_EDGES_GLO_HOLD:
 //   menu_fire). Another page, or the arm running out, disarms it. A turn of the row again arms it anew (its 5 s from
@@ -25,7 +25,7 @@ import type { Alphabet } from '../common.ts';
 import type { Slice } from '../compose.ts';
 
 /** the menu's areas, each its pages in order (ui.c MA_P0, MP_*) */
-const AREAS = [['TEMPO', 'RECORD', 'SYNC_IN', 'SYNC_OUT'], ['NOTES', 'LEARN', 'PADS'], ['OUTPUT', 'EQ', 'TUNING'], ['CONNECTIONS', 'BSYNC'],
+const AREAS = [['TEMPO', 'RECORD', 'SYNC_IN', 'SYNC_OUT'], ['NOTES', 'LEARN', 'PADS'], ['OUTPUT', 'EQ', 'TUNING', 'MEMORY'], ['CONNECTIONS', 'BSYNC'],
   ['PANEL', 'UPDATE', 'INFO', 'GUIDE']];
 export const MENU_PAGES = AREAS.flat();
 /** the armed rows: where, on which knob, and the row (ui.c MR_*: what the harness prints) */
@@ -67,6 +67,9 @@ export function menu(a: Alphabet): Slice {
       ...(knob('SELECT') ? AREAS.map((p, i): Transition => ({ on: 'turn SELECT', from: p, if: fires('knobs.menu_knobs', 'turn SELECT'), to: AREAS[(i + 1) % AREAS.length][0] })) : []),
       ...(knob('ALGO') ? AREAS.flatMap((p) => p.map((s, j): Transition => ({ on: 'turn ALGO', from: [s], if: fires('knobs.menu_knobs', 'turn ALGO'), to: p[(j + 1) % p.length] }))) : []),
       ...(has('HOME') ? AREAS.flatMap((p) => p.slice(1).map((s): Transition => ({ on: 'release HOME', from: [s], if: home, to: p[0] }))) : []),
+      // FX on MEMORY: the device page of the row picked (`memRow`: the list has one on a page); not in sandbox mode
+      ...(has('FX') ? [{ on: 'release FX', from: ['MEMORY'], if: and(ON, '@memRow', 'FX:down', 'msb:off', '#reaches:edges.patch_buttons@release FX'),
+        exit: { slice: 'S3', entry: 'page' }, do: ['memory_open'] } satisfies Transition] : []),
       // LEARN turned right: back, learn mode on there
       ...(knob('K3') ? learnWays.map((w): Transition => ({ on: 'turn K3', from: ['LEARN'], if: and(fires('knobs.page_rows', 'turn K3'), w.g), exit: w.exit, do: ['learn_on'], group: 'mpg.learn' })) : []),
     ],
@@ -104,8 +107,8 @@ export function menu(a: Alphabet): Slice {
     pages: [{ state: 'MENU', cls: 'menu' }],
     regions: [MPG, ARMED, BACK, SB],
     defs: {
-      // a page of settings (BI_MENU_PAGE: not INFO, not GUIDE)
-      'cond.menu_page': and(ON, '!mpg:INFO|GUIDE'),
+      // a page of settings (BI_MENU_PAGE: not MEMORY, INFO, GUIDE)
+      'cond.menu_page': and(ON, '!mpg:MEMORY|INFO|GUIDE'),
       // (EDIT + OCT undo and redo: a patch with a Steps track, BI_UNDO)
       'cond.undo': and(ON, '@steps'), 'sem.noSteps': and(ON, '!@steps'),
       // GLO tapped here goes back.
@@ -123,6 +126,7 @@ export function menu(a: Alphabet): Slice {
       { id: 'menu_reset', kind: 'job', destructive: { confirm: 'armed:rst|rst.2' }, doc: 'FACTORY RESET: the settings and the stores back to the factory\'s' },
       { id: 'menu_pads', kind: 'job', destructive: { confirm: 'armed:pads|pads.2' }, doc: 'CLEAR ALL: every pad of the pad map cleared' },
       { id: 'menu_close', kind: 'job', doc: 'GLO tapped in the menu: back (the machine\'s GLO region)' },
+      { id: 'memory_open', kind: 'job', doc: 'FX on SOUND > MEMORY: the device page of the row picked' },
       { id: 'learn_on', kind: 'side', doc: 'LEARN turned right: the menu goes back, learn mode waits for a knob' },
     ],
     exits: {
@@ -142,7 +146,7 @@ export function menu(a: Alphabet): Slice {
       fromSandbox: { page: 'MENU', mpg: 'TEMPO', armed: 'off', mback: 'device', msb: 'on' } },
     leave: { mpg: 'TEMPO', armed: 'off', mback: 'device', msb: 'off' },
     quiet: 'armed:off',
-    conds: ['steps'],
+    conds: ['steps', 'memRow'],
     // (sandbox mode begun by the editor's LIVE while the menu shows, opened from any page)
     starts: BACKS.map((b) => ({ page: 'MENU', mback: b, msb: 'on' })),
     // (back to a page whose HOME goes on home: the join check follows the chain)

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, type Patch } from './patch';
-import { ARENA, delayRoom, deviceBudget, lineBudget } from './patchbin';
+import { ARENA, delayRoom, deviceBudget, lineBudget, setPatchCapacity } from './patchbin';
 import { WT_TABLE_BYTES } from './wt-custom';
 
 /** a Wavetable drone, through Delays of these lengths (ms) in a row */
@@ -48,7 +48,9 @@ describe('the Wavetable\'s tables in the FM-1\'s memory', () => {
     expect(lb.used - lb.wtTablesBytes).toBeGreaterThan(0);
   });
 
-  it('go when the lines leave less than they need: the patch still fits, and plays the sine on the FM-1', () => {
+  it('go when the lines leave less than they need: the patch still fits, and plays the sine on the FM-1', ({ onTestFinished }) => {
+    setPatchCapacity(true, true, false, true, true, undefined, false);   // (every line as saved: elastic.test.ts has the FM-1 that shortens them)
+    onTestFinished(() => setPatchCapacity(true));
     // Delays of the longest length, then a last one grown a step at a time: the step where the tables go
     const step = DEFS.delay.params.find((x) => x.name === 'length')!.step ?? 10;
     const longest = DEFS.delay.params.find((x) => x.name === 'length')!.max;

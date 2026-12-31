@@ -11,7 +11,9 @@ import { keyFeed } from './key-routing';
 import { DEFS } from './modules';
 import { devicesOf } from './pages';
 import { validatePatch, type Patch } from './patch';
-import { DEVICE, deviceBudget, encodePatch, layout, setPatchCapacity } from './patchbin';
+import { DEVICE, deviceBudget, encodePatch, layout, setPatchCapacity, withPatchCapacity } from './patchbin';
+
+const fixedLines = <T>(read: () => T) => withPatchCapacity(true, read, true, false, true, true, undefined, false);
 
 function legacy() {
   setPatchCapacity(false);
@@ -61,14 +63,15 @@ describe('one to four tracks on one FM-1', () => {
     expect(read?.exact).toBe(true);
     expect(cards(read!.patch)[0].children?.length).toBeGreaterThan(0);
   });
-  it('warns when two-core playback takes the space needed by a wavetable even though the patch loads', () => {
+  it('keeps the wavetable on two cores by borrowing spare delay memory when supported', () => {
     const p = reopen(solveGroup([choice('Vernon 100', 1, true)]), [], 1);
     // The longer delay leaves room for the tables on one core but not on two.
     p.modules.find(m => m.type === 'delay')!.params.length = 2200;
     const budget = deviceBudget(p, 1);
     expect(budget.fits).toBe(true);
     expect(budget.lines.wtSine).toBe(false);
-    expect(budget.playbackLines.wtSine).toBe(true);
+    expect(budget.playbackLines.wtSine).toBe(false);
+    expect(fixedLines(() => deviceBudget(p, 1).playbackLines.wtSine)).toBe(true);
   });
   it('plays a single kit through its own Steps and Arp, with no second instrument or shared effects', () => {
     const parts = [{ ...choice('909 Kit', 1, true), arp: true, sidechainOut: true }];
@@ -130,15 +133,17 @@ describe('one to four tracks on one FM-1', () => {
     }
   });
 
-  it('keeps the third original drawer when all four do not fit, the others sharing a delay and a reverb', () => {
+  it('keeps the third original drawer and can fit all four with elastic memory', () => {
     const silver = choice('Silver Box');
     const parts = [silver, silver, { ...silver, keepFx: true }, silver];
     const result = solveGroup(parts);
     const p = reopen(result, [], 4);
     expect(drawerOf(p, cards(p)[2].id)).toBeDefined();
-    expect(result.drawers).toEqual(['inserts', 'inserts', 'own', 'inserts']);
-    expect(result.effects).toContain('Silver Box 3 keeps its effects');
-    expect(canFitGroup(parts.map(c => ({ ...c, keepFx: true })))).toBe(false);
+    expect(result.drawers).toEqual(['own', 'own', 'own', 'own']);
+    expect(result.effects).toBe('Original effects');
+    const all = parts.map(c => ({ ...c, keepFx: true }));
+    expect(fixedLines(() => canFitGroup(all))).toBe(false);
+    expect(canFitGroup(all)).toBe(true);
   });
 
   it('allows a requested voice count above the factory start, but not above a row or hardware limit', () => {
@@ -254,10 +259,12 @@ describe('two instruments on one FM-1', () => {
 
   it('protects either original drawer independently and keeps both when both are required', () => {
     for (const [left, right] of [[true, false], [false, true], [true, true]]) {
-      // (the third part leaves no room for every drawer)
-      const { drawers, patch } = solveGroup([choice('Monolith D', 1, left), choice('Silver Box', 1, right), choice('Monolith D')]);
+      const parts = [choice('Monolith D', 1, left), choice('Silver Box', 1, right), choice('Monolith D')];
+      const { drawers, patch } = solveGroup(parts);
       const p = patch!;
-      expect([left && drawers[0] !== 'own', right && drawers[1] !== 'own', drawers[2] === 'own']).toEqual([false, false, false]);
+      if (left) expect(drawers[0]).toBe('own');
+      if (right) expect(drawers[1]).toBe('own');
+      expect(fixedLines(() => solveGroup(parts).drawers[2])).not.toBe('own');
       expect(outputDrawer(p)).toBeUndefined();
     }
   });

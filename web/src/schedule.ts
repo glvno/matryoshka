@@ -196,14 +196,24 @@ export function schedule(p: Patch, groups: DeviceGroup[], rig: PlanCosts, table:
   return { on: true, moved, depth: mode === 'depth', order, copies, lane, items, deps, kernels };
 }
 type PlanOrder = 'fast' | 'plain' | 'depth';
-/** Mirror eng_load: only pay for a further order when the preceding plan ran out of space. */
-export function fittingSchedule(make: (mode: PlanOrder) => Schedule, fits: (s: Schedule) => boolean): Schedule {
+/** Mirror eng_load: only pay for a further order when the preceding plan ran out of space. With elastic memory it tries
+ * every order with shorter lines, then with bypassed effects parked, before falling back to the voice split. */
+export function fittingSchedule(make: (mode: PlanOrder) => Schedule, fits: (s: Schedule, step: number) => boolean, last: () => number = () => 0): Schedule {
   const s = make('fast');
-  if (!s.on || fits(s)) return s;
-  const q = s.moved ? make('plain') : s;
-  if (s.moved && (!q.on || fits(q))) return q;
-  const rescue = make('depth');
-  return rescue.on && fits(rescue) ? rescue : { ...q, on: false };
+  if (!s.on) return s;
+  let q = s, rescue: Schedule | undefined;
+  for (let step = 0; ; step++) {
+    if (fits(s, step)) return s;
+    if (s.moved) {
+      if (q === s) q = make('plain');
+      if (q.on && fits(q, step)) return q;
+    }
+    if (q.on) {
+      rescue ??= make('depth');
+      if (rescue.on && fits(rescue, step)) return rescue;
+    }
+    if (step >= last()) return { ...q, on: false };
+  }
 }
 
 /** When the scheduled render of one block ends on core 0, `work(m, v)` the cycles of each item; each lane renders its

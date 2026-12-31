@@ -137,6 +137,9 @@ static uint8_t *drw_buf(uint32_t *cap);                 /* drawer.c: the buffer 
 static void drw_switch(uint32_t len);                   /* drawer.c: drw_buf's patch (len bytes) becomes the running one on the
                                                          * bar with the palette's fades, then drw_commit (main.c) */
 static void m1_drawer_now(uint32_t dev, uint32_t key, const char *name);   /* proto.c: EFFECTS DRAWER_NOW, the editor told */
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+static void line_apply(const uint8_t *mods, unsigned n, int ms, int enable);
+#endif
 
 /* where the device pages section starts in (p, len), 0 if there is none (engine.c eng_section_at, on any binary) */
 static uint32_t pages_at(const uint8_t *p, uint32_t len)
@@ -184,6 +187,13 @@ static int32_t dly_k(uint32_t m)
     return 1 << clampi((eng_get_param(m, DELAY_P_RATE) + 32768) >> 16, 0, DELAY_NRATE - 1);
 }
 
+/* the longest time a Delay plays from a line of l ms (modules.ts delayReach) */
+static int32_t dly_reach(uint32_t m, int32_t l)
+{
+    l *= dly_k(m);
+    return eng_get_param(m, DELAY_P_PINGPONG) >= 32768 ? l / 2 : l;
+}
+
 /* a Selector's position row spans the positions in use, 1..count (#358: it never offers one that plays nothing): the
  * top of row j of module m, Q16 (else the parameter's own, DEF_TOP) */
 static int32_t row_top(uint32_t m, uint32_t j, const def_t *d)
@@ -192,8 +202,8 @@ static int32_t row_top(uint32_t m, uint32_t j, const def_t *d)
         return clampi((eng_get_param(m, SELECT_P_COUNT) + 32768) >> 16, 2, (int32_t)(def_pmax(d, j) >> 16)) << 16;
     if (eng_type(m) == T_DELAY && j == DELAY_P_TIME && eng_get_param(m, DELAY_P_SYNC) < 32768) {   /* a free Delay's time: up to
                                                      * its length times its rate's k, half of it with ping-pong (modules.ts delayReach) */
-        int32_t l = clampi((eng_get_param(m, DELAY_P_LENGTH) + 32768) >> 16, DELAY_LENGTH_MIN, DELAY_LENGTH_MAX) * dly_k(m);
-        return (eng_get_param(m, DELAY_P_PINGPONG) >= 32768 ? l / 2 : l) << 16;
+        int32_t l = eng_delay_max(m);                   /* (0: no line while it is off, its saved length) */
+        return dly_reach(m, l ? l : clampi((eng_get_param(m, DELAY_P_LENGTH) + 32768) >> 16, DELAY_LENGTH_MIN, DELAY_LENGTH_MAX)) << 16;
     }
     return DEF_TOP(d, j);
 }
@@ -202,7 +212,13 @@ static int row_fixed(uint32_t m, uint32_t j)
 {
     if (eng_type(m) < 0 || !DEF_FIXED((uint32_t)eng_type(m), j))
         return 0;
-    ui_msg("SET IN THE EDITOR", 1200);
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    if (ctl_modern) {
+        ui_msg(MSG_HOLD_EDIT, 1200);
+        return 1;
+    }
+#endif
+    ui_msg(MSG_SET_IN_EDITOR, 1200);
     return 1;
 }
 /* a row whose parameter came in a later format than the running counted binary's (defs.h def_since: the Harmonizer's INVKEYS,
@@ -284,6 +300,16 @@ static uint8_t dp_tone;
 #define dp_tone 0
 #endif
 
+/* a preset's dry run (dp_fits): what it would write to the Delay dp_dry_m lands in dp_dry alone, nothing else is written */
+static int32_t *dp_dry UI_POOL;
+static uint16_t dp_dry_m UI_POOL;
+static int dp_dry_take(uint32_t m, uint32_t j, int32_t v)
+{
+    if (dp_dry && m == dp_dry_m && j <= DELAY_P_HEADS)
+        dp_dry[j] = v;
+    return dp_dry != 0;
+}
+
 /* a row's further parameters take its value (#357): the engine and the running binary; the editor follows the first and
  * sets the others itself */
 static void more_set(const uint8_t *x, int32_t v)
@@ -295,6 +321,8 @@ static void more_set(const uint8_t *x, int32_t v)
         if (m >= (uint32_t)eng_nmodules() || eng_type(m) < 0 || j >= DEFS[eng_type(m)].npar || (dp_tone && eng_type(m) == T_STEPS))
             continue;
         d = &DEFS[eng_type(m)];
+        if (dp_dry_take(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j))))
+            continue;
         if (dp_ph != DP_PH_BIN)
             eng_preset_param(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j)));   /* (eng_set_param's, unless a preset loads: #1545) */
         if (dp_ph != DP_PH_ENG) {
@@ -1109,13 +1137,14 @@ static uint32_t map_bar(uint32_t row, uint32_t width);
 static const char *pad_label(void);                     /* midi_learn.c: MIDI > PADS's row label (1 BASS DRUM) */
 static const char *const MENU_AREA_NAME[MA_COUNT] = {"TIME", "MIDI", "SOUND", "LINK", "SYSTEM"};
 static const char *const MENU_PAGE_NAME[MP_COUNT] = {"TEMPO", "RECORD", "SYNC IN", "SYNC OUT", "NOTES", "LEARN", "PADS", "OUTPUT", "EQ",
-                                                     "TUNING", "CONNECTIONS", "BT SYNC", "PANEL", "UPDATE", "INFO", "GUIDE"};
+                                                     "TUNING", "MEMORY", "CONNECTIONS", "BT SYNC", "PANEL", "UPDATE", "INFO", "GUIDE"};
 /* each page's rows, K1 first (MR_COUNT: none) */
 static const uint8_t MENU_ROWS[MP_INFO][PG_ROWS] = {
     {MR_TEMPO, MR_METER, MR_CIN, MR_CLICK}, {MR_QUANT, MR_ROW_PREVIEW, MR_COUNT, MR_COUNT},
     {MR_CLOCK, MR_TIN, MR_CLK_DELAY, MR_COUNT}, {MR_CLKOUT, MR_TOUT, MR_COUNT, MR_COUNT},
     {MR_CH, MR_MOUT, MR_VEL_LEVEL, MR_MPE}, {MR_MAPS, MR_MAP_CLEAR, MR_LEARN, MR_COUNT}, {MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR},
     {MR_OUTPUT, MR_OUT35, MR_USB_RETURN, MR_LIMITER}, {MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH, MR_EQ_FREQ}, {MR_TUNING, MR_TUN_OUT, MR_COUNT, MR_COUNT},
+    {MR_COUNT, MR_COUNT, MR_COUNT, MR_COUNT},       /* (MEMORY: a list, menu.c) */
     {MR_BLUETOOTH, MR_LINK, MR_FORGET, MR_EDITOR}, {MR_SYNC, MR_SYNC_GROUP, MR_SYNC_START, MR_COUNT},
     {MR_LEDS, MR_ACCEL, MR_QUICK, MR_ASK}, {MR_UPDATE, MR_DEFAULTS, MR_COUNT, MR_COUNT}};   /* (no CONTROLS: each image
                                                          * has one layout, D-194) */
@@ -1299,6 +1328,29 @@ static int pages_page(int32_t s)
     return pages_focus(pg_cur_dev, (uint32_t)(((int32_t)pg_cur_page + s % (int32_t)n + (int32_t)n) % (int32_t)n));
 }
 
+/* row (m, j) at v, or a parameter it also sets, needs more than a Delay's line that was made shorter to fit the patch: 1,
+ * the bar saying what makes room */
+static void delay_cut_msg(void) { ui_msg(ctl_modern ? MSG_DELAY_MAX_M : MSG_DELAY_MAX, 1500); }
+static int row_cuts(uint32_t m, uint32_t j, int32_t v, const uint8_t *more)
+{
+    uint32_t i;
+    for (i = 0; ; i++) {
+        if (eng_type(m) == T_STUTIL && !eng_delay_allows(m, j, v)) {
+            ui_msg(MSG_FX_MEMORY, 1500);
+            return 1;
+        }
+        if (eng_type(m) == T_DELAY && j < DEFS[T_DELAY].npar
+            && !eng_delay_allows(m, j, i ? clampi(v, def_pmin(&DEFS[T_DELAY], j), DEF_TOP(&DEFS[T_DELAY], j)) : v)) {
+            delay_cut_msg();
+            return 1;
+        }
+        if (!more || i == more[0])
+            return 0;
+        m = more[1u + 2u * i];
+        j = more[2u + 2u * i];
+    }
+}
+
 /* Track assembly can use room the editor keeps for later knob turns. Check every
  * target before starting a ramp or changing the saved bytes. Don't count on a
  * previous value shrinking: eng_rec_put keeps its old width when possible. */
@@ -1306,6 +1358,8 @@ static int row_room(uint32_t m, uint32_t j, int32_t v, const uint8_t *more)
 {
     uint32_t len, cap = pages_capacity(), count = more ? more[0] : 0;
     const uint8_t *p = pages_src(&len);
+    if (row_cuts(m, j, v, more))
+        return -1;
     if (!p || !eng_packed(p) || len + (count + 1u) * 33u <= cap)
         return 0;  /* at most 16 tag bytes, 8 mask bytes, 4 B-side bytes and a 5-byte value */
     uint32_t need = len;
@@ -1368,6 +1422,10 @@ static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fa
     }
     if (row_room(m, j, *v, more))
         return -1;
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    if (ctl_modern && eng_type(m) == T_STUTIL && (j == STUTIL_P_DL || j == STUTIL_P_DR) && eng_line_need(m, 0) > eng_line_bytes(m))
+        ui_msg(MSG_FIT, 1200);                          /* (longer than the lines it loaded with: heard after a fit) */
+#endif
     lag_note(k, m, j);
     return 0;
 }
@@ -5243,6 +5301,8 @@ static int dp_poly_set(uint32_t mod, uint32_t field, int32_t v)
 static int dp_param_set(uint32_t mod, uint32_t par, int32_t value)
 {
     uint32_t before, after;
+    if (dp_dry_take(mod, par, value))
+        return 0;
     if (dp_ph != DP_PH_BIN)
         eng_preset_param(mod, par, value);             /* (a preset load's: its glide or dip, #1545) */
     if (dp_ph == DP_PH_ENG)
@@ -5267,60 +5327,64 @@ static void dp_more_set(uint32_t d, uint32_t mod, uint32_t par, int32_t value)
     }
 }
 
-/* Poly edits can fail for memory/old-format reasons. Do them before any other writes and
- * roll back earlier rows on failure; no editor parameter notification escapes a rejection. Device d's rows take the
- * values at pr_at[at ..] */
-static int dp_prepare_poly(uint32_t d, uint32_t at)
+static int dp_fits(uint32_t d, int n, int scoped);
+
+/* Voices and unison can reload the patch with shorter lines. Check the preset against those
+ * lines before any other writes or editor notifications. dp_take copied the record, so borrow
+ * its buffer for the undo log (module, field, old value: three bytes per changed row). */
+static int dp_prepare_poly(uint32_t d, int n, int scoped)
 {
-    /* dp_take has copied the values and any pattern/song pointers; a staged scene reads its own copy.
-     * Poly reload reads the pattern store, not the preset store. Borrow the record until rollback is done. */
-    int32_t *before = ps_vbuf;
-    uint32_t i, count = pg_dev[d].nrows;
+    uint8_t *undo = (uint8_t *)ps_vbuf, edited = m1_edited;
+    uint32_t dev = d, at = 0, first = 0, cnt = 0, i;
     ps_rv = 0;
-    for (i = 0; i < count; i++) before[i] = dp_row_value(d, i) / 65536;
-    for (i = 0; i < count; i++) {
-        uint32_t m = pg_dev[d].rows[2u * i], p = pg_dev[d].rows[2u * i + 1u];
-        int32_t v;
-        if (m == 0xFFu || !(p & POLY_ROW) || pg_voices_kept(p)) continue;
-        v = clampi(pr_at[at + i] / 65536, 0, dev_poly_top(d, m, p));
-        if (v == poly_value(m, p & 0x7Fu)) continue;
-        if (dp_poly_set(m, p & 0x7Fu, v)) {
-            while (i) {
-                i--;
-                m = pg_dev[d].rows[2u * i]; p = pg_dev[d].rows[2u * i + 1u];
-                if (m != 0xFFu && (p & POLY_ROW) && poly_value(m, p & 0x7Fu) != before[i])
-                    (void)dp_poly_set(m, p & 0x7Fu, before[i]);
-            }
-            return 0;
+    if (scoped)
+        dp_drawer(d, &first, &cnt);
+    for (;;) {
+        for (i = 0; i < pg_dev[dev].nrows && at < (uint32_t)n; i++, at++) {
+            uint32_t m = pg_dev[dev].rows[2u * i], p = pg_dev[dev].rows[2u * i + 1u], f = p & 0x7Fu;
+            int32_t v, old;
+            if (!(p & POLY_ROW) || !row_ok(m, p) || pg_voices_kept(p)) continue;
+            v = clampi((pr_at[at] + 32768) >> 16, 0, dev_poly_top(dev, m, p));
+            old = poly_value(m, f);
+            if (v == old) continue;
+            if (dp_poly_set(m, f, v))
+                goto reject;
+            *undo++ = (uint8_t)m;
+            *undo++ = (uint8_t)f;
+            *undo++ = (uint8_t)old;
         }
+        if (!cnt) break;
+        dev = pages_dev_of(eng_fx_device(first++));
+        cnt--;
+        at++;                                           /* effect on/off */
     }
-    return 1;
-}
-/* an FX-scoped preset's poly rows first: the instrument's, then its drawer's effects' (an effect's poly row refused
- * leaves the instrument's set: no effect the editor makes has one) */
-static int dp_prepare_scoped(uint32_t d)
-{
-    uint32_t first, cnt, e, at = pg_dev[d].nrows;
-    if (!dp_prepare_poly(d, 0))
-        return 0;
-    if (dp_drawer(d, &first, &cnt))
-        for (e = first; e < first + cnt; e++) {
-            uint32_t ed = pages_dev_of(eng_fx_device(e));
-            if (!dp_prepare_poly(ed, at + 1u))
-                return 0;
-            at += 1u + pg_dev[ed].nrows;
-        }
-    return 1;
+    if (dp_fits(d, n, scoped))
+        return 1;
+reject:
+    while (undo != (uint8_t *)ps_vbuf) {
+        undo -= 3;
+        (void)dp_poly_set(undo[0], undo[1], undo[2]);
+    }
+    m1_edited = edited;
+    return 0;
 }
 
 /* effect e of the walker's patch on or off as a preset says (FXD1, FXP1: the targets' bypass, never the processing tail;
  * PARAM_NOW 0xFF is Q16 bypass, the editor applies it to the target's effect; helpers keep their own state). An effect
  * of no runtime targets (format 66's fallback past 8) switches by its members' bypass, which the FM-1 cannot tell from
- * its helpers: it keeps its state, and its preset value is not compared (dp_same) */
-static void ds_fx_switch(dp_at_t *s, uint32_t e, int on)
+ * its helpers: it keeps its state, and its preset value is not compared (dp_same). 0: the running effect stays off, its
+ * memory given back when the patch loaded (eng_line_parked); the binary and the editor stay with it */
+static int ds_fx_switch(dp_at_t *s, uint32_t e, int on)
 {
     const uint8_t *targets;
     uint32_t t, count = ds_fx_targets(s, e, &targets);
+    if (dp_dry)
+        return 1;
+    for (t = 0; !s->pb && on && t < count; t++)
+        if (eng_line_parked(targets[t])) {
+            ui_msg(MSG_FX_MEMORY, 1500);
+            return 0;
+        }
     if (!s->pb && count && dp_ph != DP_PH_BIN)
         eng_fx_set(e, on);
     for (t = 0; t < count && dp_ph != DP_PH_ENG; t++) {
@@ -5331,6 +5395,7 @@ static void ds_fx_switch(dp_at_t *s, uint32_t e, int on)
         m1_patch_bypass(targets[t], !on);
         dp_now(targets[t], 0xFFu, on ? 0 : 65536);
     }
+    return 1;
 }
 
 /* SEL on an effect's device page (D-947): effect e on or off as the editor's on/off button does it (the targets through
@@ -5349,12 +5414,26 @@ static __attribute__((noinline)) void fx_sel_switch(uint32_t e)   /* (not inline
         ui_msg(MSG_FX_TOGGLE_ONLY, 1200);
         return;
     }
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    if (on) {
+        uint8_t one = (uint8_t)mod;
+        const uint8_t *targets = &one;
+        unsigned n = e & FX_SEL_MODULE ? 1u : eng_fx_targets(e, &targets);
+        if (n && eng_line_parked(targets[0]) && eng_type(targets[0]) == T_DELAY) {
+            line_apply(targets, n, 0, 1);
+            return;
+        }
+    }
+#endif
     if (e & FX_SEL_MODULE) {
-        eng_set_bypass(mod, !on);
+        if (!eng_set_bypass(mod, !on)) {
+            ui_msg(MSG_FX_MEMORY, 1500);
+            return;
+        }
         m1_patch_bypass(mod, !on);
         m1_param_now(mod, 0xFFu, on ? 0 : 65536);
-    } else
-        ds_fx_switch(dp_eng(&s, pg_cur_dev), e, on);
+    } else if (!ds_fx_switch(dp_eng(&s, pg_cur_dev), e, on))
+        return;
     if (ctl_modern)                                     /* (MODERN: the page's header, OFF dim, D-1976) */
         return;
     caps(m, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);
@@ -5383,8 +5462,8 @@ static void ds_fx_apply(dp_at_t *s)
         ds_fx_switch(s, ds_fx_stage(s, kind), on[kind]);
 }
 
-/* the walker's device's rows take the values at pr_at[at ..] (n of them, ds_check passed), scoped: an FX-scoped preset
- * (its poly rows set before, dp_prepare_scoped). The device's rows in order (a poly row at its whole number, within its
+/* the walker's device's rows take the values at pr_at[at ..] (n of them, ds_check passed), scoped: 1 an FX-scoped preset,
+ * -1 a prepared legacy preset, 0 drw_partial sets poly here. The device's rows in order (a poly row at its whole number, within its
  * row's top), the further parameters a row also sets. The running patch: the engine, m1_cur and the editor, as K1..K4
  * would; -1 a poly row refused (no room). pb: its bytes alone; a value that would not fit is left out */
 static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
@@ -5397,7 +5476,7 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
         if (mod == 0xFFu)
             continue;
         if (par & POLY_ROW) {
-            if (!ds_row_ok(s, mod, par) || (s->pb ? voices_kept(s->pb, ds_at(s, s->extras), par) : pg_voices_kept(par)))
+            if (dp_dry || !ds_row_ok(s, mod, par) || (s->pb ? voices_kept(s->pb, ds_at(s, s->extras), par) : pg_voices_kept(par)))
                 continue;
             v = clampi((v + 32768) >> 16, 0, ds_poly_top(s, mod, par));   /* (a VOICES row's top: a preset of more
                                                      * voices plays the most the row offers) */
@@ -5419,13 +5498,15 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
         if (s->pb) {
             pb_param(s, mod, par, v);
             pb_more(s, mod, par, v);
-        } else if (scoped) {
+        } else if (scoped > 0) {
             (void)dp_param_set(mod, par, v);
             dp_more_set(s->d, mod, par, v);
         } else {
-            if (dp_ph != DP_PH_BIN)
+            if (dp_dry_take(mod, par, v))
+                ;
+            else if (dp_ph != DP_PH_BIN)
                 eng_preset_param(mod, par, v);         /* (its glide or dip: dp_load, #1545) */
-            if (dp_ph != DP_PH_ENG) {
+            if (!dp_dry && dp_ph != DP_PH_ENG) {
                 m1_patch_param(mod, par, v);
                 dp_now(mod, par, v);
             }
@@ -5441,7 +5522,7 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
 static int dp_rows(dp_at_t *s, int n, int scoped)
 {
     uint32_t own = ds_bin(s), first, cnt, e, at = ds_nrows(s);
-    if (ds_walk(s, 0, (uint32_t)n, scoped))
+    if (ds_walk(s, 0, (uint32_t)n, scoped ? 1 : -1))
         return -1;
     if (!scoped)
         return 0;
@@ -5458,6 +5539,39 @@ static int dp_rows(dp_at_t *s, int n, int scoped)
     }
     (void)ds_point(s, own);
     return 0;
+}
+
+/* the checked preset at pr_at (n values) fits every Delay of the running patch whose line was made shorter, all its values
+ * together (a time and ping-pong): 0 and why in the bar. Before anything of it is written */
+static __attribute__((noinline)) int dp_fits(uint32_t d, int n, int scoped)
+{
+    int32_t par[DELAY_P_HEADS + 1u];
+    dp_at_t s;
+    uint32_t m, j;
+    int ok = 1;
+    int room = (int)eng_line_free();
+    for (m = 0; ok && m < (uint32_t)eng_nmodules(); m++) {
+        int stereo = eng_type(m) == T_STUTIL && !eng_line_parked(m);
+        if (!stereo && !dly_limit(m))
+            continue;
+        for (j = 0; j <= DELAY_P_HEADS; j++)
+            par[j] = eng_get_param(m, j);
+        dp_dry = par;
+        dp_dry_m = (uint16_t)m;
+        (void)dp_rows(dp_eng(&s, d), n, scoped);
+        dp_dry = 0;
+        if (stereo)
+            room -= stu_delta(m, par);
+        else
+            ok = eng_delay_fits(m, par);
+    }
+    if (room < 0) {
+        ui_msg(MSG_FX_MEMORY, 1500);
+        return 0;
+    }
+    if (!ok)
+        delay_cut_msg();
+    return ok;
 }
 
 /* a v2 drawer preset's DRAWER effects st (n) with each Drive and Overdrive of form from[] made form to[] (drawer_older.h's
@@ -5553,7 +5667,7 @@ static int dp_load_e(uint32_t d, uint32_t e, uint32_t how)
         return -1;
     key = pr_key;
     scoped = pr_structure != pg_dev[d].structure;
-    if (scoped && !dp_prepare_scoped(d)) return -1;
+    if (!dp_prepare_poly(d, n, (int)scoped)) return -1;
 #if defined(MT_CONTROLS) && !defined(UI_PREVIEW_LIB)
     if (how == DP_TONE)
         drw_unwait();                                   /* a later in-place tone supersedes a rebuild waiting on the bar */
@@ -5796,9 +5910,9 @@ static uint32_t pal_scene_pass(const uint8_t *bin, const uint8_t *area, uint32_t
         pr_at = (const int32_t *)(h + 1);
         pr_structure = h->structure;
         scoped = pr_structure != pg_dev[d].structure;
-        if (scoped && !dp_prepare_scoped(d))
-            continue;
         if (dp_ph == DP_PH_ENG) {
+            if (!dp_prepare_poly(d, h->n, (int)scoped))
+                continue;
             eng_preset_begin(m1_glide_area());
             for (i = 0; i < pg_dev[d].nmem; i++)
                 eng_preset_member(pg_mem(d, i));

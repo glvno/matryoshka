@@ -19,6 +19,9 @@ gcc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-result $CF -o build/prot
 build/proto_test --wide-arms
 gcc -O1 -Ifirmware/src -o build/wide_cables_test firmware/test/wide_cables_test.c -lm
 build/wide_cables_test
+# Lines that do not fit as saved: shortened Delays, parked effects (1.49).
+gcc -O1 -Ifirmware/src -o build/elastic_test firmware/test/elastic_test.c -pthread -lm
+build/elastic_test
 gcc -O1 -Ifirmware/src -o build/wide_graph_test firmware/test/wide_graph_test.c -lm -lpthread
 build/wide_graph_test
 gcc -O1 -Ifirmware/src -o build/part_cut_test firmware/test/part_cut_test.c -lm

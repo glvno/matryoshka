@@ -2,10 +2,12 @@
 import { closeFloat, openFloat, positionPopover } from './popover';
 import { canSeparate, isPin, parameterInputs, pinRoutes, removeRoute, separateDepth, setInputRoute } from './parameter-routing';
 import { DEPTH_MAX, isBipolar, paramValue, rangeOf, type Cable, type ModuleDef, type ModuleInst, type ParamDef, type Patch, type Range } from './patch';
-import { DEFS } from './modules';
+import { DEFS, DELAY_LENGTH_MAX, DELAY_LENGTH_MIN } from './modules';
+import { tiedTo } from './assembly';
 import { choiceName, longName, moduleName } from './labels';
 import { depthScale, depthText, parseDepth, storedDepth } from './depth';
 import { outputRange } from './ranges';
+import { lengthMs, lengthReserved, reserveLength } from './elastic';
 
 interface Events {
   patch(): Patch;
@@ -91,6 +93,47 @@ export function parameterMenu(m: ModuleInst, def: ModuleDef, pd: ParamDef, ev: E
       ev.rename!();
     };
     content.append(rename);
+  }
+  if (m.type === 'delay' && (pd.name === 'length' || pd.name === 'time')) {
+    // Drawer cards often expose TIME but not LENGTH. A stereo row sets both sides in one undo step.
+    const linked = tiedTo(p, m.id, pd.name).filter(t => t.param === pd.name);
+    const delays = p.modules.filter(x => x.type === 'delay' && linked.some(t => t.module === x.id));
+    const field = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = String(DELAY_LENGTH_MIN);
+    input.max = String(DELAY_LENGTH_MAX);
+    input.required = true;
+    input.placeholder = 'Mixed';
+    field.append(delays.length > 1 ? `Length ×${delays.length} (ms)` : 'Length (ms)', input);
+    const reserve = document.createElement('button'), auto = document.createElement('button');
+    reserve.type = auto.type = 'button';
+    reserve.className = auto.className = 'sm';
+    auto.textContent = 'Share unused memory (Auto)';
+    const update = () => {
+      const ms = input.valueAsNumber;
+      reserve.disabled = !input.validity.valid;
+      reserve.textContent = reserve.disabled ? 'Reserve' : `Reserve ${ms} ms`;
+    };
+    const refresh = () => {
+      const ms = lengthMs(m.params.length);
+      input.value = delays.every(x => lengthMs(x.params.length) === ms) ? String(ms) : '';
+      auto.hidden = !delays.some(x => lengthReserved(x.params.length));
+      update();
+    };
+    const apply = (fixed: boolean) => {
+      menu.open = false;
+      ev.change(() => {
+        for (const x of delays) x.params.length = fixed ? reserveLength(input.valueAsNumber) : lengthMs(x.params.length);
+      });
+    };
+    input.oninput = update;
+    reserve.onclick = () => apply(true);
+    auto.onclick = () => apply(false);
+    refresh();
+    refreshers.push(refresh);
+    content.append(field, reserve, auto);
+    hint('A shorter length can cut the echo. Auto lets the FM-1 share unused space. A reservation can put the patch over budget.');
   }
   if (ev.learn) {
     const l = ev.learn;

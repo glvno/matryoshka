@@ -3,7 +3,7 @@
 import {
   allModules, assembliesOf, assemblyOf, deleteAssembly, descendants, findRef, parentOf, uniqueLabel, type AssemblyInst,
 } from './assembly';
-import { renumber } from './drawer-align';
+import { collisions, renumber } from './drawer-align';
 import { drawerOutput } from './fx-drawer';
 import { kitRoute, retuneKit, type KitRoute } from './groove-kit-swap';
 import { partControl, partName, stockPart } from './groove-pair';
@@ -41,7 +41,9 @@ function sendBus(p: Patch, c: Cable): AssemblyInst | undefined {
 }
 
 function boundary(p: Patch, card: AssemblyInst, player: ModuleInst, members: Set<number>, canonical?: string, drums?: KitRoute): Route | string {
-  const main = p.modules.find(m => m.type === 'fm1'), out = p.modules.find(m => m.type === 'output');
+  // An imported track can keep an Output of its own (track-import.ts).
+  const main = p.modules.find(m => m.type === 'fm1'), out = p.modules.find(m => m.type === 'output' &&
+    p.cables.some(c => c.to.module === m.id && members.has(c.from.module)));
   if (!main || !out) return custom;
   // Briefcase's patch bay sits outside the card. Never take a matrix shared with another instrument.
   const matrices = new Set<number>();
@@ -119,15 +121,6 @@ function inspect(p: Patch, steps: ModuleInst): { info: Track; route?: Route } {
 
 export function swapTracks(p: Patch): Track[] {
   return p.modules.filter(m => m.type === 'steps').map(m => inspect(p, m).info);
-}
-
-/** Keep snapshot ids wherever available. Move collisions above both sets so a later id cannot capture a reference. */
-function collisions(current: { id: number }[], incoming: { id: number }[]): Map<number, number> {
-  const taken = new Set(current.map(m => m.id));
-  let next = Math.max(0, ...taken, ...incoming.map(m => m.id));
-  const map = new Map<number, number>();
-  for (const { id } of incoming) if (taken.has(id)) map.set(id, ++next);
-  return map;
 }
 
 function restoreLocks(p: Patch, snapshot: Patch, members: Set<number>, ids: Map<number, number>): boolean {

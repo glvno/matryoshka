@@ -208,7 +208,7 @@ An effect that several instruments share in a groovebox: Delay bus or Reverb bus
 
 ### Effect memory
 
-The part of the FM-1’s memory that holds samples for Delay, Reverb, Chorus, String, Comb, Granular and Limiter. These sample lists are called lines. They share what the patch’s memory arena has left after its modules, copies, buffers, settings and tables. Firmware through format 82 also has a separate area for lines. A patch fits only when every line fits.
+The part of the FM-1’s memory that holds sound for Delay, Reverb, Chorus, String, Comb, Granular, Limiter, Stereo Utility, DX7 and Speak. Each copy of a module keeps its own list of samples, called a line. The lines share what the patch’s memory arena has left after its modules, copies, buffers, settings and tables. A parked effect is off and has given back its line. The patch still holds its settings.
 
 ### Embedded card
 

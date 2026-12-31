@@ -374,10 +374,20 @@ static __attribute__((noinline)) char *hv_make(uint32_t b, char *hv_eb, char *hv
     return hv_e;
 }
 
+#ifdef MT_CONTROLS
+#include "line_edit.h"
+#endif
+
 /* EDIT's knobs stay in the grid's knob row. Its overlay names the history buttons, also on other pages. */
 static char *hl_entries(uint32_t b, char *eb, char *tag)
 {
     const char *hint = 0;
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    if (b == HL_EDIT && !page && (le_on() || line_hint(tag))) {
+        hv_pn = hv_pc = hv_locked = 0;
+        return le_on() ? line_bar(eb, tag) : eb;
+    }
+#endif
     if (b == HL_EDIT)
         hint = "EDIT +";
     else if (b == HL_HOME)
@@ -444,6 +454,10 @@ static uint32_t hl_rows(uint32_t b, uint8_t *it, uint32_t *sides, uint32_t *sig)
             continue;
         if ((b == HL_LFO && tg[0]) || (b == HL_REC && *hl_key(l[i]) == 'W' && hc_taking()))
             continue;                               /* no erase on a disarmed track, no step entry in a live take */
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+        if (b == HL_EDIT && le_on())
+            continue;                               /* the preview alone */
+#endif
         it[n++] = l[i];
         *sides |= c & HL_KEYROW ? HL_KEYS : HL_BAR;
         m = m * 61u + l[i] + 1u;
@@ -1071,28 +1085,28 @@ static void hl_combo(uint32_t keep)
     }
 }
 
-/* MODERN: a knob turned with GLO held: GLO's bar opens at once, whatever was used since its press or is held with it, so
- * the setting the knob moves shows (the owner 2026-12-20, the feedback audit). On STEPS the knob row shows GLO's knobs
- * already (D-1946); GLO's release closes the bar */
-static void hl_glo_knob(void)
+/* MODERN: a knob turned with button b (GLO; EDIT on a delay's row) held: its bar opens at once, whatever was used since
+ * its press or is held with it, so the setting the knob moves shows (the owner 2026-12-20, the feedback audit). On STEPS
+ * the knob row shows GLO's knobs already (D-1946); the button's release closes the bar */
+static void hl_knob_bar(uint32_t b)
 {
     uint8_t it[HL_MAX];
     uint32_t sides, sig;
-    if (!((panel_held | lay_lock_bit) >> HL_BTN[HL_GLO] & 1u) || (hl_b == HL_GLO && (hl_side & HL_BAR)) || help_on || sb_on)
+    if (!((panel_held | lay_lock_bit) >> HL_BTN[b] & 1u) || (hl_b == b && (hl_side & HL_BAR)) || help_on || sb_on)
         return;
-    if (hl_cand == HL_GLO) {
+    if (hl_cand == b) {
         hl_shut |= HL_KEYS;
-        if (hl_b == HL_GLO)
+        if (hl_b == b)
             hl_close();
     }
-    (void)hl_rows(HL_GLO, it, &sides, &sig);
+    (void)hl_rows(b, it, &sides, &sig);
     if (!(sides & HL_BAR))
         return;
     hl_close();
-    hl_cand = HL_GLO;
+    hl_cand = (uint8_t)b;
     hl_used = 1;
     hl_shut = HL_KEYS;
-    hl_b = HL_GLO;
+    hl_b = (uint8_t)b;
     hl_sig = sig;
     hl_set(HL_BAR);
 }
@@ -1102,6 +1116,12 @@ static void hl_glo_knob(void)
 static void hl_press(uint32_t p)
 {
     uint32_t b;
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    if (p == 1u << HL_BTN[HL_SEL])                  /* SEL allows a shorter time than the delay plays; another button cancels */
+        le.ok = 1;
+    else if (p)
+        le.k = 0;
+#endif
     if (p && home_hold) {
         if (p == (1u << BTN_LFO) && home_ready())
             home_move(0, 0);
@@ -1136,6 +1156,10 @@ static void hl_release(uint32_t rel)
             hl_close();
         hl_cand = HL_NONE;
     }
+#if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
+    if (rel >> BTN_EDIT & 1u)
+        line_commit();
+#endif
 }
 
 /* every pass (panel_status): the layer opens when its button has been held alone its moment (once a press), closes under

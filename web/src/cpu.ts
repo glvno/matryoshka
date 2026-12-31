@@ -469,7 +469,7 @@ function withinVoiceLimit(source: Patch, table: CpuTable): Patch | null {
 /** cores: 2, the FM-1 since #271 (core 0's time: the second core's share of a two-core schedule, #802, or of the split poly
  * groups' odd parts, plus an idle second core's cost); 1 as with core 1 held. `scheduleFits`: whether the schedule's buffers
  * and the lines fit the arena (patchbin.ts deviceBudget; else engine.c loads without the schedule); unknown: they fit */
-export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 = 2, scheduleFits?: (s: Schedule) => boolean): CpuEstimate {
+export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 = 2, scheduleFits?: (s: Schedule, step: number) => boolean, lastStep?: () => number): CpuEstimate {
   const capped = withinVoiceLimit(source, table);
   const runtime = capped ? deviceView(capped, true).groups : [];
   // counted on what the FM-1 runs (poly.ts deviceView): an allocator is a Part in each group it drives
@@ -615,7 +615,7 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     const { rig, table: tc } = planCosts(table);
     // The 1.32 and 1.45 surveys used read order and the earlier hand-over, wait and dispatch costs.
     const overhead = table.readOrder ? { sync: 6, fork: 24, item: 4 } : PLAN_OVERHEAD;
-    const s = fittingSchedule((mode) => schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source), table.readOrder ? 'plain' : mode, !table.readOrder, overhead), scheduleFits ?? (() => true));
+    const s = fittingSchedule((mode) => schedule(p, groups, rig, tc, chainHelpers(source), rackTargets(source), table.readOrder ? 'plain' : mode, !table.readOrder, overhead), scheduleFits ?? (() => true), lastStep);
     if (s.on) {
       const each = (m: number): number => work.get(p.modules[m].id) ?? 0;
       const items = s.order.reduce((n, m) => n + each(m) * s.copies[m], 0);

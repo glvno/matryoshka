@@ -555,6 +555,31 @@ describe('DeviceLink.connect', () => {
       expect(chipOf(patch).fits).toBe(true);
     });
   });
+  it('only borrows unused effect memory for a link that offers it, including after reconnect', async () => {
+    const input = port('i', 'FM-1'), output = port('o', 'FM-1');
+    const link = new DeviceLink(), patch = recoveredLines(1400, true);
+    let flags = 127;
+    const info = () => frame(CMD.info, [1, 254, 255, 3, 1, 0, 0, 31, 83, 1, 49, 0,
+      ...Array(13).fill(0), FEATURE5_FORMAT_67, 0, flags, 0, 0, 30, 0, 2]);
+    output.send = data => {
+      output.sent.push(data);
+      const { cmd, payload } = parse(data)!;
+      input.onmidimessage?.({ data: cmd === CMD.hello ? info() : frame(CMD.ack, [cmd, payload[0] ?? 0, 0, 0]) });
+    };
+    await withMidi([input], [output], async () => {
+      await link.connect();
+      expect(() => link.encodeFor(patch)).toThrow(/budget/i);
+      flags = 255;
+      await link.hello();
+      const encoded = link.encodeFor(patch);
+      expect(link.withCapacity(() => deviceBudget(patch).playbackLines.reclaimed)).toBeGreaterThan(0);
+      flags = 127;
+      input.onmidimessage?.({ data: info() });
+      const before = output.sent.length;
+      await expect(link.upload(patch, encoded)).rejects.toThrow(/budget/i);
+      expect(output.sent).toHaveLength(before);
+    });
+  });
   it('refreshes allocation rules for each device, unsolicited INFO, and failed reconnect', async () => {
     const fm1 = { i: port('f', 'FM-1'), o: port('F', 'FM-1') };
     let rule: number | undefined = 1;

@@ -69,6 +69,7 @@ static int load_named(uint32_t d, const char *nm)
 {
     uint32_t at = 0;
     int user = 0;
+    pages_ensure(); /* As in dev_preset_step: loading Init can move the device's rows before the next turn. */
     return named(d, nm, &at, &user) ? dp_load(d, at) : -1;
 }
 /* an entry of one device (pal_capture's layout) into e: its length */

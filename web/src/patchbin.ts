@@ -160,18 +160,21 @@ import { chainedHarmonizer, keyRouteError } from './key-routing';
 import { CODED_CHOICES, DEFS, delayLine, DELAY_LENGTH_DEFAULT, DEVICE_SR, DRUM_MAP_DEFAULT, DRUM_ROWS, drumRowName, LIMIT_AHEAD, PANEL_BUTTONS, RIGHT_IN, stuLineLen } from './modules';
 import { KIND_CODE, kindOf, mainOf, switches, toggleEngaged, toggleTargets } from './buttons';
 import { cableScaled, defaultMap, EDITOR_ONLY, flawOf, hasMorph, highModuleAllowed, isBipolar, isFlawless, MAX_MODULES, MAX_PARTS, MODULES_1_10, MODULES_1_26, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, panelLabel, SOURCES, TRACK_NAME_MAX, trackName, validInstanceSeed, withinRange, type ModuleInst, type ParamDef, type Patch } from './patch';
-import { countBytes, hasTiming, lockAtByte, lockIndexByte, noteWords, patternWords, rtByte, swingLevel, TRACK_NOTES_1_26, wordCount, type Pattern } from './track';
+import { countBytes, hasTiming, LOCK_ROWS_MAX, lockAtByte, lockIndexByte, noteWords, patternWords, rtByte, swingLevel, TRACK_NOTES_1_26, wordCount, type Pattern } from './track';
 import { payloadIs } from './pattern-store';
-import { lockPlan, PATCH_LOCKS_MAX } from './locks';
+import { LOCK_TARGETS_MAX, lockPlan, PATCH_LOCKS_MAX } from './locks';
 import { deviceView, keysInto, LEGACY_POLY, MAX_POLY, MAX_POLY_VOICES, type DeviceGroup, VOICING_CABLE_INPUTS } from './poly';
 import { devicesOf, isVoiceRow, NAME_MAX, type Device, type Page, type PageRow } from './pages';
-import { allModules, assembliesOf, assemblyById, chainHelpers, deviceModules, effectsOf, ROW_NAMES_MAX } from './assembly';
+import { allModules, assembliesOf, assemblyById, assemblyOf, chainHelpers, deviceModules, effectsOf, ownerOf, parentOf, ROW_NAMES_MAX } from './assembly';
 import { structureAndRows } from './structure';
 import { CPU, cpuEstimate, cpuSettings, planCosts, type CpuEstimate } from './cpu';
 import { fittingSchedule, schedule, type Schedule } from './schedule';
 import { instIsEngine } from './engines';
 import { engineUnreached } from './arm';
 import { rackPlan, rackTargets } from './rack-plan';
+import { lengthMs, lengthReserved, PARKABLE, fitLines, READS } from './elastic';
+export { lengthReserved, reserveLength } from './elastic';
+import { longName, moduleTitle } from './labels';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { noteSource, sourceNote, type LearnSource } from './midi-learn';
 import { voiceBytes } from './dx7-voice';
@@ -207,9 +210,28 @@ export const SECTION_FORMATS: Record<number, string> = { 48: 'patterns and songs
 /** the flag (u16 at offset 6) of the P-locks section (format 49, #524) */
 export const FLAG_LOCKS = 2048;
 
-/** the P-locks section's bytes (see the top of this file; locks.ts lockPlan), [] when no lock plays (`dev`: the device form) */
+/** the P-locks section's bytes (see the top of this file; locks.ts lockPlan), [] when no lock plays (`dev`: the device form, without
+ * the linked patterns the binary leaves out). A row those patterns lock that decides how much of its line a Delay reads
+ * (elastic.ts READS) is written all the same, after the others and with no lock on it: the FM-1 sizes the lines before it
+ * has the stored patterns */
 export function lockRecord(source: Patch, dev: Patch): number[] {
   const plan = lockPlan(source, dev);
+  const locks = (m: ModuleInst): number => (m.locks?.length ?? 0) + (m.patterns ?? []).reduce((n, x) => n + (x?.locks?.length ?? 0), 0);
+  const whole = new Map(source.modules.flatMap((m) => (m.type === 'steps' && locks(m) ? [[m.id, m]] : [])));
+  if (dev.modules.some((m) => whole.has(m.id) && locks(m) < locks(whole.get(m.id)!))) {
+    let targets = plan.reduce((n, t) => n + t.rows.length, 0);
+    for (const t of lockPlan(source, { ...dev, modules: dev.modules.map((m) => whole.get(m.id) ?? m) })) {
+      const own = plan.find((x) => x.track === t.track) ?? { track: t.track, rows: [], pats: [] };
+      for (const row of t.rows) {
+        if (!row.some(([i, j]) => dev.modules[i].type === 'delay' && READS.includes(DEFS.delay.params[j].name))
+          || own.rows.some(([[i, j]]) => i === row[0][0] && j === row[0][1]) || own.rows.length >= LOCK_ROWS_MAX || targets >= LOCK_TARGETS_MAX) continue;
+        own.rows.push(row);
+        targets++;
+      }
+      if (own.rows.length && !plan.includes(own)) plan.push(own);
+    }
+    plan.sort((a, b) => a.track - b.track);
+  }
   if (!plan.length) return [];
   const out: number[] = [plan.length];
   for (const t of plan) {
@@ -1792,6 +1814,8 @@ export const INST_BYTES = 264, BUF_BYTES = 512, PAR_BYTES = 4;
 /** Compact inst_t excludes the port arrays. The spare has no ports. */
 const COMPACT_INST_BYTES = 152, PORT_BYTES = 4;
 export let compactPorts = false;
+/** the FM-1 shortens or parks effect lines when a patch does not fit as saved (elastic.ts) */
+export let elasticMemory = true;
 /** bytes of one module in the FM-1's memory (engine.c node_t, ENG_NODE_BYTES): its settings and connections, taken from the
  * arena per module since #721 (the fixed table of 64 they had before is part of the arena now) */
 export const NODE_BYTES = 92;
@@ -1825,9 +1849,11 @@ export const DEVICE = {
   sums: 512, sources: 640, // engine.c MAX_SUM, MAX_SRC
   memory: ARENA + LINE_LOW, arps: 16, harms: 16, tracks: 16, notes: 1536, locks: PATCH_LOCKS_MAX, bytes: MAX_PATCH_BYTES,
 };
-/** Without explicit capabilities, charge fixed port arrays and keep the byte-addressed module limit. */
-export function setPatchCapacity(wide: boolean, packed = true, compact = false, pooled = wide, voicePool = pooled, maxModules = MAX_MODULES): void {
+/** Without explicit capabilities, charge fixed port arrays and keep the byte-addressed module limit. Elastic memory came
+ * after the voice pool, so a caller that rules the pool out rules it out too. */
+export function setPatchCapacity(wide: boolean, packed = true, compact = false, pooled = wide, voicePool = pooled, maxModules = MAX_MODULES, elastic = voicePool): void {
   compactPorts = wide && compact;
+  elasticMemory = wide && elastic;
   DEVICE.modules = wide && packed && Number.isInteger(maxModules) && maxModules > MAX_MODULES ? Math.min(maxModules, NMOD9_MAX) : MAX_MODULES;
   DEVICE.instances = DEVICE.modules > MAX_MODULES ? MAX_COPIES : packed ? COPIES_1_47 : COPIES_1_45;
   DEVICE.arps = DEVICE.harms = wide && pooled ? DEVICE.tracks : 2;
@@ -1841,12 +1867,12 @@ export function setPatchCapacity(wide: boolean, packed = true, compact = false, 
   DEVICE.bytes = wide ? MAX_PATCH_BYTES : PATCH_HALF;
 }
 /** Count or encode for another FM-1 or the offline bank. Never hold that budget across a MIDI wait. */
-export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true, compact = false, pooled = wide, voicePool = pooled, maxModules = MAX_MODULES): T {
+export function withPatchCapacity<T>(wide: boolean, read: () => T, packed = true, compact = false, pooled = wide, voicePool = pooled, maxModules = MAX_MODULES, elastic = voicePool): T {
   const wasWide = DEVICE.bytes === MAX_PATCH_BYTES, wasPacked = DEVICE.instances > COPIES_1_45, wasCompact = compactPorts;
-  const wasPooled = DEVICE.arps > 2, wasVoicePool = DEVICE.poly === MAX_POLY, wasModules = DEVICE.modules;
-  if (wide === wasWide && packed === wasPacked && (wide && compact) === wasCompact && pooled === wasPooled && voicePool === wasVoicePool && maxModules === wasModules) return read();
-  setPatchCapacity(wide, packed, compact, pooled, voicePool, maxModules);
-  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked, wasCompact, wasPooled, wasVoicePool, wasModules); }
+  const wasPooled = DEVICE.arps > 2, wasVoicePool = DEVICE.poly === MAX_POLY, wasModules = DEVICE.modules, wasElastic = elasticMemory;
+  if (wide === wasWide && packed === wasPacked && (wide && compact) === wasCompact && pooled === wasPooled && voicePool === wasVoicePool && maxModules === wasModules && (wide && elastic) === wasElastic) return read();
+  setPatchCapacity(wide, packed, compact, pooled, voicePool, maxModules, elastic);
+  try { return read(); } finally { setPatchCapacity(wasWide, wasPacked, wasCompact, wasPooled, wasVoicePool, wasModules, wasElastic); }
 }
 
 export type BudgetKey = keyof typeof DEVICE;
@@ -1889,9 +1915,15 @@ export function linePlace(sizes: number[], pool: number = ARENA): (0 | 1)[] | nu
   return out;
 }
 
+/** the control that frees a module's lines, and the bytes it frees at most. `lower` the row `param` (and `also`, when both
+ * hold the same line), `bypass` the effect (its lines go to a patch that needs them), use fewer `voices`, or `remove` it */
+export interface LineAdjust { module: number; param: string | null; also?: string; action: 'lower' | 'bypass' | 'voices' | 'remove'; frees: number }
 /** one line-type module's share of the memory: its lines (one per copy: a string or comb in a poly assembly has one per
- * part), bytes */
-export interface LineUse { id: number; type: string; copies: number; bytes: number }
+ * part), bytes; `savedBytes` what its saved settings ask for, more than `bytes` when the FM-1 shortens it, or parks it (no
+ * lines: it cannot switch on until there is room). A Delay: its saved and its real longest time in the line (length, ms),
+ * and whether the user reserved it */
+export interface LineUse { id: number; type: string; copies: number; bytes: number; savedBytes: number; parked: boolean; adjust: LineAdjust;
+  mode?: 'auto' | 'manual'; savedMs?: number; effectiveMs?: number }
 /** what a patch's device form takes of the FM-1's arena besides its lines (engine.c eng_load): its module copies (one per
  * part of its poly group, and the spare copy), signal buffers (one per connected output port and copy, and one per input
  * copy with two or more sources, or fed by a scaled cable: a module outside a poly assembly reading a per-part output has
@@ -1920,6 +1952,10 @@ export interface LineBudget { modules: LineUse[]; pool: PoolUse; used: number; m
   /** the patch has a Wavetable and leaves too little of the arena for its tables: the FM-1 plays the sine for every
    *  frame (D-1475) */
   wtSine: boolean;
+  /** how far the FM-1 goes to fit the lines: 0 as saved (or it does not fit), 1 shorter Delays, 2 parked modules too */
+  reclaimed: 0 | 1 | 2;
+  /** the count let the FM-1 do so */
+  elastic: boolean;
   /** what the arena leaves after everything else and the lines, bytes (0 when the lines do not fit) */
   arenaLeft: number }
 /** the copies of each module of a device form: the parts of its poly group, two in stereo mode (#1141), else one */
@@ -1965,25 +2001,60 @@ export function poolUse(p: Patch, groups: DeviceGroup[], allocation: BufferAlloc
   return { instances, buffers, params, sums, sources: sources + temporary, scaled: 12 * nscab + 4 * words,
     ...(allocation === 1 ? { physicalBuffers: signalBuffers(p, groups).physical } : {}) };
 }
-/** the memory of a patch's device form (what eng_load takes, a copy per part as it counts them) */
-export function lineBudget(source: Patch, allocation: BufferAllocation = 0): LineBudget {
+/** the memory of a patch's device form (what eng_load takes, a copy per part as it counts them). `elastic` false: with
+ * every line as saved */
+export function lineBudget(source: Patch, allocation: BufferAllocation = 0, elastic = elasticMemory): LineBudget {
   const { patch: p, groups } = deviceView(source, true);
-  return linesOf(p, groups.length, copiesOf(p, groups), poolUse(p, groups, allocation));
+  return linesOf(source, p, groups, poolUse(p, groups, allocation), elastic);
+}
+/** the modules whose lines the FM-1 shortens or parks to make the patch fit; none when it does not fit */
+export const lineChanges = (b: LineBudget): LineUse[] => b.modules.filter((u) => u.bytes !== u.savedBytes);
+/** what frees memory, the most first */
+export const lineAdjustments = (b: LineBudget): LineAdjust[] => b.modules.map((u) => u.adjust).filter((a) => a.frees > 0).sort((a, b) => b.frees - a.frees);
+/** The names a player sees on the module, FX card and instrument, from the inside out. */
+export function lineLocation(p: Patch, id: number): string[] {
+  const m = p.modules.find(x => x.id === id);
+  if (!m) return [];
+  const names = [moduleTitle(m, DEFS[m.type].label)];
+  let card = assemblyOf(p, id);
+  while (card) {
+    if (card.drawer) {
+      const owner = ownerOf(p, card);
+      names.push(owner === 'output' ? 'Output' : owner.label);
+      break;
+    }
+    const parent = parentOf(p, card.id);
+    if ((card.chain || !parent) && card.label !== names[0]) names.push(card.label);
+    card = parent;
+  }
+  return names;
+}
+export function lineAction(type: string, a: LineAdjust): string {
+  return a.action === 'lower' ? `lower ${[a.param!, ...(a.also ? [a.also] : [])].map((n) => longName(type, n).toUpperCase()).join(' and ')}`
+    : a.action === 'bypass' ? 'turn it off or remove it' : a.action === 'voices' ? 'use fewer VOICES' : 'remove it';
+}
+/** a control that frees memory in words: "Shush Delay: lower LENGTH" */
+export function adjustText(p: Patch, a: LineAdjust): string {
+  const m = p.modules.find((x) => x.id === a.module);
+  if (!m) return '';
+  const title = moduleTitle(m, DEFS[m.type].label), card = assemblyOf(p, m.id)?.name;
+  const act = lineAction(m.type, a);
+  return `${card && !title.includes(card) ? `${card} ` : ''}${title}: ${act}`;
 }
 /** the memory a two-core schedule takes (#802, engine.c eng_load): its buffers (the lanes' own) and the lines, beside the
- * copies and values of allocation rule 1. The last retry must leave room for the full wave tables; earlier plans build
+ * copies and values of allocation rule 1 (`one`: the one-core memory under it; `step`: how far the
+ * FM-1 goes for the lines, LineBudget.reclaimed). The last retry must leave room for the full wave tables; earlier plans build
  * them in what remains. Input: deviceView(source, true) */
-function scheduledLines(p: Patch, groups: DeviceGroup[], s: Schedule): LineBudget {
-  const lines = linesOf(p, groups.length, copiesOf(p, groups), { ...poolUse(p, groups, 1), physicalBuffers: signalBuffers(p, groups, false, s).physical });
-  if (s.depth && lines.wtSine) lines.fits = false;
+function scheduledLines(source: Patch, p: Patch, groups: DeviceGroup[], s: Schedule, one: LineBudget, step: number): LineBudget {
+  const lines = linesOf(source, p, groups, { ...one.pool, physicalBuffers: signalBuffers(p, groups, false, s).physical }, one.elastic, step as 0 | 1 | 2, !!s.depth);
   return lines;
 }
 /** the physical signal buffers engine.c allocates (rule 1): its two-core schedule's while they fit, else the one-core
  * allocation's */
 export function deviceBuffers(source: Patch): number {
   const { patch: p, groups } = deviceView(source, true);
-  const { rig, table } = planCosts(CPU);
-  const s = fittingSchedule((mode) => schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source), mode), (q) => scheduledLines(p, groups, q).fits);
+  const { rig, table } = planCosts(CPU), one = linesOf(source, p, groups, poolUse(p, groups, 1));
+  const s = fittingSchedule((mode) => schedule(p, groups, rig, table, chainHelpers(source), rackTargets(source), mode), (q, step) => scheduledLines(source, p, groups, q, one, step).fits, () => one.elastic ? 2 : 0);
   return signalBuffers(p, groups, false, s.on ? s : undefined).physical;
 }
 export const KEY_ROUTING_BYTES = 8040;
@@ -2006,7 +2077,23 @@ function noteBytes(p: Patch): number {
   }
   return bytes + 5992 + 1024 * branches;
 }
-function linesOf(p: Patch, groups: number, ninst: (id: number) => number, pool: PoolUse): LineBudget {
+/** the control that frees module `m`'s lines (`one` bytes each, `copies` of them) */
+function adjustOf(m: ModuleInst, one: number, copies: number, poly: boolean): LineAdjust {
+  const all = { module: m.id, param: null, frees: one * copies };
+  if (m.type === 'delay') return { ...all, param: 'length', action: 'lower', frees: (one - delayBytes(0)) * copies };
+  if (m.type === 'stutil') {
+    const { dl = 0, dr = 0 } = m.params, param = dr > dl ? 'dr' : 'dl', other = param === 'dl' ? 'dr' : 'dl';
+    const rest = stutilBytes({ [other]: m.params[other] ?? 0 });
+    return rest === one ? { ...all, param, also: other, action: 'lower' } : { ...all, param, action: 'lower', frees: (one - rest) * copies };
+  }
+  if (elasticMemory && m.type !== 'string' && PARKABLE[m.type] && !m.bypass) return { ...all, action: 'bypass' };
+  return poly && copies > 1 ? { ...all, action: 'voices', frees: one } : { ...all, action: 'remove' };
+}
+/** the memory of the device form `p`: with its lines as saved while they fit (then, with a Wavetable whose tables do not,
+ * with shorter Delays if that makes room for them), else with `elastic` shorter Delays, else parked modules too, both
+ * leaving room for the tables. `only`: that step alone, for a schedule; `tables`: it must leave them room as saved */
+function linesOf(source: Patch, p: Patch, groups: DeviceGroup[], pool: PoolUse, elastic = elasticMemory, only?: 0 | 1 | 2, tables = false): LineBudget {
+  const ninst = copiesOf(p, groups);
   const modules: LineUse[] = [];
   const sizes: number[] = [];
   let copiesBytes = (pool.instances + 1) * (compactPorts ? COMPACT_INST_BYTES : INST_BYTES);
@@ -2022,35 +2109,55 @@ function linesOf(p: Patch, groups: number, ninst: (id: number) => number, pool: 
     const one = m.type === 'delay' ? delayBytes(m.params.length ?? DELAY_LENGTH_DEFAULT) : m.type === 'stutil' ? stutilBytes(m.params) : FIXED_LINE[m.type];
     if (!one) continue;   // (a Stereo utility without delays: no line)
     for (let k = 0; k < n; k++) sizes.push(one);
-    modules.push({ id: m.id, type: m.type, copies: n, bytes: one * n });
+    modules.push({ id: m.id, type: m.type, copies: n, bytes: one * n, savedBytes: one * n, parked: false,
+      adjust: adjustOf(m, one, n, groups.some((g) => g.modules.has(m.id))),
+      ...(m.type === 'delay' ? { mode: lengthReserved(m.params.length) ? 'manual' as const : 'auto' as const, savedMs: lengthMs(m.params.length), effectiveMs: lengthMs(m.params.length) } : {}) });
   }
-  const lines = sizes.reduce((a, b) => a + b, 0);
+  let lines = sizes.reduce((a, b) => a + b, 0);
   const buffersBytes = (pool.physicalBuffers ?? pool.buffers) * BUF_BYTES, paramsBytes = pool.params * PAR_BYTES;
   const nodes = p.modules.length, nodesBytes = nodes * NODE_BYTES;
   const tablesBytes = lineBytes((nodes + p.modules.filter((m) => m.type === 'output').length) * (nodes >= 255 ? 2 : 1));
   const keyBytes = noteBytes(p);
-  const groupBytes = DEVICE.poly === MAX_POLY ? 600 * (1 + groups) : 0;
+  const groupBytes = DEVICE.poly === MAX_POLY ? 600 * (1 + groups.length) : 0;
   const wavesBytes = p.wavetables?.length ? (wavetableBytes(p.wavetables).length + 3) & ~3 : 0;
   const scalesBytes = scaleArenaBytes(p.scales);
   const scaledBytes = pool.scaled;   // (#1475: engine.c E.scab and E.sclw)
   const taken = copiesBytes + buffersBytes + paramsBytes + nodesBytes + tablesBytes + keyBytes + groupBytes + wavesBytes + scalesBytes + scaledBytes;
-  let arenaLeft = ARENA - taken - lines;
+  const wavetables = p.modules.some((m) => m.type === 'wavetable'), room = ARENA - taken;
+  const tight = room - (wavetables ? WT_TABLE_BYTES : 0);
+  let reclaimed: 0 | 1 | 2 = 0;
+  const refused = only === 0 && tables && lines > tight;
+  if (elastic && !refused && lines > tight && sizes.length <= MAX_LINES) {
+    const saved = lines <= room;
+    const steps: (1 | 2)[] = only ? [only] : saved ? [1] : only === 0 ? [] : [1, 2];
+    const step = steps.find((k) => fitLines(source, p, groups, modules, tight, k === 2));
+    if (step) {
+      lines = modules.reduce((n, u) => n + u.bytes, 0);
+      if (!saved) reclaimed = step;
+      for (const u of modules) {
+        if (u.parked) u.adjust = { module: u.id, param: null, action: 'remove', frees: 0 };
+        else if (u.type === 'delay') u.adjust.frees = u.bytes - delayBytes(0) * u.copies;
+      }
+    }
+  }
+  let arenaLeft = room - lines;
   if (LINE_LOW && taken <= ARENA) {
     const placed = linePlace(sizes, ARENA - taken);
     arenaLeft = placed ? ARENA - taken - sizes.reduce((n, b, i) => n + (placed[i] ? b : 0), 0) : -1;
   }
-  const fits = arenaLeft >= 0 && sizes.length <= MAX_LINES;
+  const fits = arenaLeft >= 0 && sizes.length <= MAX_LINES && !refused && (!only || lines <= tight);
   if (!fits) arenaLeft = 0;
-  const wavetable = fits && p.modules.some((m) => m.type === 'wavetable');
+  const wavetable = fits && wavetables;
   const wtTablesBytes = wavetable && arenaLeft >= WT_TABLE_BYTES ? WT_TABLE_BYTES : 0;
   return { modules, pool, used: taken + lines + wtTablesBytes, max: DEVICE.memory, fits, lines, copiesBytes, buffersBytes, paramsBytes, nodes, nodesBytes, keyBytes, groupBytes, tablesBytes, wavesBytes, scalesBytes, scaledBytes,
-    wtTablesBytes, wtSine: wavetable && !wtTablesBytes, arenaLeft };
+    wtTablesBytes, wtSine: wavetable && !wtTablesBytes, reclaimed, elastic, arenaLeft };
 }
 /** the most lines a patch can have (engine.c ENG_MAX_LINES) */
 export const MAX_LINES = 128;
 /**
  * The longest length (ms, a whole step of the row) Delay `id` can take with every other line of the patch where it is, at
- * least `floor`; 0 when even the shortest does not fit. The editor's length row stops there (lengthRoom).
+ * least `floor`, all of them as saved (nothing shortened or parked); 0 when even the shortest does not fit. The editor's
+ * length row stops there (lengthRoom).
  */
 export function delayRoom(source: Patch, id: number, allocation: BufferAllocation = 0): number {
   const pd = DEFS.delay.params.find((q) => q.name === 'length')!;
@@ -2059,7 +2166,7 @@ export function delayRoom(source: Patch, id: number, allocation: BufferAllocatio
   const was = m.params.length;
   const fits = (ms: number): boolean => {
     m.params.length = ms;
-    try { return lineBudget(source, allocation).fits; } finally { if (was === undefined) delete m.params.length; else m.params.length = was; }
+    try { return lineBudget(source, allocation, false).fits; } finally { if (was === undefined) delete m.params.length; else m.params.length = was; }
   };
   const step = pd.step ?? 10;
   if (!fits(pd.min)) return 0;
@@ -2201,7 +2308,7 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
   const pool = poolUse(p, groups, allocation);
   const { instances, buffers, params } = pool;
   const count = (...types: string[]): number => p.modules.filter((m) => types.includes(m.type)).reduce((n, m) => n + ninst(m.id), 0);
-  const lines = linesOf(p, groups.length, ninst, pool);
+  const lines = linesOf(source, p, groups, pool);
   let parts = 1, voices = 0;
   for (const g of groups) {
     parts = Math.max(parts, g.cfg.parts);
@@ -2223,12 +2330,13 @@ export function deviceBudget(source: Patch, allocation: BufferAllocation = 0, st
   const counted = items.filter((i) => (i.max > 2 && !SANITY_CAPS.has(i.key)) || i.used > i.max);
   const fullest = counted.reduce<BudgetItem | undefined>((a, i) => (!a || i.used / i.max > a.used / a.max ? i : a), undefined);
   const memory = fullest ? fullest.used / fullest.max : 0;
-  let playbackLines = lines;
-  const cpu = cpuEstimate(source, CPU, 2, (s) => {
-    const scheduled = scheduledLines(p, groups, s);
+  let playbackLines = lines, one = allocation === 1 ? lines : undefined;
+  const cpu = cpuEstimate(source, CPU, 2, (s, step) => {
+    one ??= linesOf(source, p, groups, poolUse(p, groups, 1));
+    const scheduled = scheduledLines(source, p, groups, s, one, step);
     if (scheduled.fits) playbackLines = scheduled;
     return scheduled.fits;
-  });
+  }, () => elasticMemory ? 2 : 0);
   if (cpu.use > 1 && !cpuSettings.warnOnly) over.push({ key: 'cpu', label: 'CPU (estimate)', used: Math.round(cpu.use * 100), max: 100 });
   for (const label of browserOnly(source)) over.push({ key: 'browser', label, used: 1, max: 0 });
   if (metadataError) over.push({ key: 'browser', label: metadataError, used: 1, max: 0 });

@@ -531,7 +531,9 @@ static inline uint32_t eng_row_more_end(const uint8_t *p, uint32_t len, uint32_t
  * u8 devices (format 77: with ENG_DEV_TABLE, the text table follows); per device u8 kind (0: u8 a plain module's index; 2,
  * ENG_DEV_NAMED: u8 a plain module's index, a text name; 1: a text name, u8 pages, per page a text name, u8 part, u8 parts,
  * u8 display, u8 rows, per row u8 module, u8 parameter, a text label, with ENG_ROW_MORE in the parameter its extras) */
-static inline uint32_t eng_devices_end(const uint8_t *p, uint32_t len, uint32_t at)
+static inline uint32_t eng_devices_walk(const uint8_t *p, uint32_t len, uint32_t at,
+                                        void (*tied)(const uint8_t *, const uint8_t *, const uint8_t *),
+                                        const uint8_t *context)
 {
     uint32_t n, d, g, r, np, nr, tn = 0, k;
     if (at >= len)
@@ -562,7 +564,7 @@ static inline uint32_t eng_devices_end(const uint8_t *p, uint32_t len, uint32_t 
             nr = p[at + 3u];
             at += 4u;
             for (r = 0; r < nr; r++) {
-                uint32_t more;
+                uint32_t more, row = at;
                 if (at + 2u > len || p[at] >= ENG_NMOD8_MAX)
                     return 0;
                 more = p[at + 1u] & ENG_ROW_MORE ? (p[at + 1u] & 0x80u ? 1u : 2u) : 0u;   /* (1: a poly row's top) */
@@ -570,12 +572,22 @@ static inline uint32_t eng_devices_end(const uint8_t *p, uint32_t len, uint32_t 
                     return 0;
                 if (more == 1u && ++at > len)
                     return 0;
-                if (more == 2u && !(at = eng_row_more_end(p, len, at, tn)))
-                    return 0;
+                if (more == 2u) {
+                    uint32_t targets = at;
+                    if (!(at = eng_row_more_end(p, len, at, tn)))
+                        return 0;
+                    if (tied && p[targets])
+                        tied(context, p + row, p + targets);
+                }
             }
         }
     }
     return at <= len ? at : 0;
+}
+
+static inline uint32_t eng_devices_end(const uint8_t *p, uint32_t len, uint32_t at)
+{
+    return eng_devices_walk(p, len, at, 0, 0);
 }
 
 /* the end of the device extras section (patchbin.ts, header flag bit 8 = bit 0 of p[7], format 34; right after the device
@@ -689,7 +701,7 @@ uint32_t eng_fx_device(uint32_t e);          /* its device's index in the binary
 uint32_t eng_fx_page(uint32_t e);            /* formats 55..65: the stage's first page; format 66: 0 */
 uint32_t eng_fx_targets(uint32_t e, const uint8_t **targets);
 int eng_fx_on(uint32_t e);                   /* desired UI state, independent of a processing tail */
-void eng_fx_set(uint32_t e, int on);         /* every target of the effect; does not change parameter values */
+int eng_fx_set(uint32_t e, int on);          /* every target of the effect; does not change parameter values. 0: refused, a target is parked (eng_line_parked) */
 uint32_t eng_rack_count(void);               /* the FX drawers */
 uint32_t eng_rack_owner(uint32_t r);         /* the instrument's device index, ENG_RACK_OUTPUT; UINT32_MAX: no such drawer */
 uint32_t eng_rack_first(uint32_t r);         /* its first effect (eng_fx_*) */
@@ -806,6 +818,30 @@ int eng_steps_time_set(uint32_t module, uint32_t k, uint32_t note, uint32_t ratc
 /* Install a patch from its binary form (web/src/patchbin.ts) into the selected voice. 0 on success, negative on error
  * (the voice is then silent). Resets all module state. Never call while eng_render runs (stop the audio ISR's call first). */
 int eng_load(const uint8_t *p, uint32_t len);
+/* The lines of the running patch (effect memory). A patch whose lines do not fit as saved loads with shorter Delay lines,
+ * then without the lines of bypassed effects (engine.c line_lay); the saved values stay, so the next load of a smaller
+ * patch gives everything back. ms: a Delay's LENGTH, before its rate and ping-pong. */
+#define DELAY_RESERVE_TOP 3800               /* (DELAY_LENGTH_MAX) */
+/* a LENGTH set by hand is never trimmed: 1/65536 ms beside the whole ms (above; below at the longest), the same line in
+ * every firmware */
+static inline int delay_reserved(int32_t raw) { return (raw & 0xFFFF) != 0; }
+static inline int32_t delay_reserve(int ms) { return ms * 65536 + (ms < DELAY_RESERVE_TOP ? 1 : -1); }
+unsigned eng_copies(unsigned m);             /* module m's copies, 0: no such module */
+unsigned eng_line_bytes(unsigned m);         /* what its lines take, every copy; 0 without one, or parked */
+unsigned eng_line_need(unsigned m, int ms);  /* what they would take: a Delay at ms (0: its saved LENGTH), others as set now */
+unsigned eng_line_free(void);                /* left beside the lines and the Wavetable's tables */
+int eng_line_parked(unsigned m);             /* bypassed, without its line: it cannot be switched on until a load has room */
+int eng_delay_max(unsigned m);               /* a Delay's line, ms; 0 parked, or not a Delay */
+int eng_delay_floor(unsigned m);             /* the shortest that cuts nothing it can play now; at most its saved LENGTH */
+int eng_delay_short(unsigned m);             /* a Delay whose line is shorter than its saved LENGTH */
+int eng_delay_trimmed(void);                 /* the first module trimmed or parked, -1 none */
+/* 1 when a trimmed Delay still plays uncut (and loads again) with these values (DEFS[T_DELAY].npar of them), or with one
+ * changed; 1 for any other module. A P-lock on what moves its reach is refused (eng_lock_set < 0) */
+int eng_delay_fits(unsigned m, const int32_t *par);
+int eng_delay_allows(unsigned m, unsigned par, int32_t value);
+/* 1 when automation of par (a P-lock, a MIDI map; also: a count, then the module and parameter pairs its row also sets, or
+ * 0) would move a trimmed Delay's reach: refuse it, the next load would need its whole line */
+int eng_delay_pins(unsigned m, unsigned par, const uint8_t *also);
 /* Rewrite a binary of a format before ENG_COUNTED (ENG_PATCH_COMPAT_VERSION..) in place into counted records, as the editor
  * writes format 51 (patchbin.ts): every record gets its parameter count, and the parameters at the end of a record that
  * are at their defaults (on both morph sides) leave it (storedParams); the knob masks go, and the attenuverters and p1 /
@@ -864,7 +900,7 @@ int eng_b_keep(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod, uint32_t p
 uint32_t eng_rec_matrix(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t mod);
 /* Steps level, in percent. Update both the running engine and its patch on success (1). */
 int eng_mix_store(uint8_t *p, uint32_t *len, uint32_t cap, unsigned mod, unsigned percent);
-void eng_set_param(uint32_t module, uint32_t param, int32_t q16);
+int eng_set_param(uint32_t module, uint32_t param, int32_t q16);   /* 0: refused, eng_delay_allows */
 /* a value the running patch's module `module` takes in parameter `param` from an edit: 1, else 0 (a module past the patch,
  * a parameter its type lacks or only a load sets, a value outside pmin .. its stretch; #1453) */
 int eng_param_ok(uint32_t module, uint32_t param, int32_t q16);
@@ -878,7 +914,7 @@ void eng_set_voice(uint32_t m, const uint8_t *v);
                                       * controls glide at once; a fifth moving with them takes a slot over) */
 #define ENG_RAMPS (ENG_KNOBS + ENG_MAP_RAMPS)
 #define ENG_RAMP_BLOCKS 8            /* 8 x 128 frames = 23 ms at ENG_SR (a power of two: the step is a shift) */
-void eng_knob_param(uint32_t knob, uint32_t module, uint32_t param, int32_t q16);
+int eng_knob_param(uint32_t knob, uint32_t module, uint32_t param, int32_t q16);   /* 0: refused */
 /* a preset load (#1545, Q7): eng_preset_begin, eng_preset_member for each module of the instrument it is for (its dip
  * scales what leaves them; none named: what reaches the Output), eng_preset_param for each row (as eng_set_param: the
  * parameter at once; a continuous row glides there over 29 ms, a stepped one switches under a 12 ms dip of the
@@ -905,7 +941,7 @@ int eng_range(uint32_t module, uint32_t input, uint32_t param, uint32_t *lo, uin
 /* the module whose cable sets a parameter (#1202 K1: a p1 / p2 input with a cable, the parameter in its matrix and a macro
  * range on it, which replaces the row's value), -1 none */
 int eng_set_by(uint32_t module, uint32_t param);
-void eng_set_bypass(uint32_t module, int on);                        /* bypass: the outputs carry the through input (defs.h thru) or silence; the state is kept */
+int eng_set_bypass(uint32_t module, int on);                         /* bypass: the outputs carry the through input (defs.h thru) or silence; the state is kept. 0: refused, parked */
 int eng_bypass(uint32_t module);
 /* the patch has a morph B set (the Main module's MORPH parameter fades every parameter from A to B) */
 int eng_has_morph(void);
@@ -1001,7 +1037,7 @@ int eng_click_mix(int32_t *left, int32_t *right, uint32_t total);
 void eng_click_mode(uint32_t m);
 uint32_t eng_click_get(void);             /* (the setting itself lives here: menu.c, main.c settings_pack) */
 /* the patch buttons (bit i = button i of ENG_PANEL_BUTTONS): held or switched on; the Main module's button outputs */
-void eng_buttons(uint32_t mask);
+int eng_buttons(uint32_t mask);           /* 0: a Toggle stays on, a module it would switch on is parked (eng_buttons_get) */
 /* what button b does (ENG_BTN_*), and a Toggle's modules (their count; *list points at their indices) */
 uint32_t eng_button_kind(uint32_t b);
 uint32_t eng_button_targets(uint32_t b, const uint8_t **list);

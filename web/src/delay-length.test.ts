@@ -198,7 +198,9 @@ describe('the FM-1\'s memory (the lines: D-375; one arena, #649)', () => {
     expect(linePlace([delayBytes(1750), LINES.reverb, LINES.reverb], OLD_POOL)).toBeNull();
   });
 
-  it('any number of Delays, reverbs and choruses while their lines fit; over it the patch is a sandbox patch, and says why', () => {
+  it('any number of Delays, reverbs and choruses while their lines fit; over it the patch is a sandbox patch, and says why', ({ onTestFinished }) => {
+    setPatchCapacity(true, true, false, true, true, undefined, false);   // (every line as saved: elastic.test.ts has the FM-1 that shortens them)
+    onTestFinished(() => setPatchCapacity(true));
     const three = linesPatch([['delay', { length: 500 }], ['delay', { length: 300 }], ['delay', { length: 900 }], ['reverb'], ['reverb'], ['chorus'], ['chorus']]);
     const b = deviceBudget(three);
     expect(b.lines.fits).toBe(true);
@@ -218,7 +220,9 @@ describe('the FM-1\'s memory (the lines: D-375; one arena, #649)', () => {
     expect(() => encodePatch(full)).toThrow(/over the FM-1 budget/);
   });
 
-  it('a Delay\'s length stops at what the memory has left besides the other lines (the editor\'s length row)', () => {
+  it('a Delay\'s length stops at what the memory has left besides the other lines (the editor\'s length row)', ({ onTestFinished }) => {
+    setPatchCapacity(true, true, false, true, true, undefined, false);   // (every line as saved: elastic.test.ts has the FM-1 that shortens them)
+    onTestFinished(() => setPatchCapacity(true));
     const p = linesPatch([['grain'], ['grain'], ['delay', { length: 1500 }], ['delay', { length: 200 }], ['reverb']]);
     const id = p.modules.find((m) => m.type === 'delay' && m.params.length === 200)!.id;
     const room = delayRoom(p, id);

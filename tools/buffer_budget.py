@@ -56,8 +56,11 @@ def main():
                                      env=env, capture_output=True, text=True)
                 # Conservative variants charge every logical buffer. Even a factory patch (Oracle V with FX)
                 # can now need the production allocator's reuse to leave room for its lines.
-                if fixture['lineArenaBytes'] is None and not variant.startswith('recovered') and variant != 'reference':
-                    assert fixture['sharedLinesFit'] and got.returncode == 1 and 'failed: -4' in got.stderr, (fixture['name'], name, got.stdout, got.stderr)
+                # The lines are then shortened or parked as the editor counts it, or the patch is refused.
+                shared = variant.startswith('recovered')
+                lines = fixture['scheduledLineBytes' if 'sched' in variant else 'sharedLineBytes' if shared else 'lineBytes']
+                if lines is None and variant != 'reference':
+                    assert not shared and got.returncode == 1 and 'failed: -4' in got.stderr, (fixture['name'], name, got.stdout, got.stderr)
                     runs[name] = {'loadError': -4}
                     continue
                 assert got.returncode == 0, (fixture['name'], name, got.stderr)
@@ -69,6 +72,8 @@ def main():
                 else:
                     expected_physical = fixture['physical']
                 assert result['values'] == fixture['values'], (fixture['name'], name, 'values')
+                if variant != 'reference':
+                    assert result['lineBytes'] == lines, (fixture['name'], name, 'line bytes', result['lineBytes'], lines)
                 free = fixture['sharedArenaBeforeLines'] if variant.startswith('recovered') else fixture['arenaBeforeLines']
                 if variant == 'reference':
                     free += REFERENCE_EXTRA
@@ -80,7 +85,7 @@ def main():
                     assert result['physical'] == expected_physical, (fixture['name'], name, 'physical', result, fixture)
                     assert result['arenaBeforeLines'] == free, (fixture['name'], name, 'arena', result, free)
                 if variant == 'compiled':
-                    assert result['lineArenaBytes'] == fixture['lineArenaBytes'], (fixture['name'], name, 'lines')
+                    assert result['lineArenaBytes'] == sum(lines), (fixture['name'], name, 'lines')
                     assert result['compiledScratchOffset'] + result['compiledScratchBytes'] <= free, (fixture['name'], name, 'compiled scratch')
                     tables_end = result['lineArenaBytes'] + result['wtTablesBytes']
                     sine = 1025 * 4 if free - tables_end >= 1025 * 4 else 0

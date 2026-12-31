@@ -10,6 +10,10 @@ gcc -O1 -Wall -Wno-unused-function -Wno-unused-result -Wno-macro-redefined -o bu
 build/panel_test
 gcc -O1 -Wno-macro-redefined -DFM1_MODERN146=1 -o build/modern146_test firmware/test/modern146_test.c
 build/modern146_test
+gcc -O1 -Wno-macro-redefined -DFM1_MODERN146=1 -o build/memory_view_test firmware/test/memory_view_test.c
+build/memory_view_test
+gcc -O1 -Wno-macro-redefined -DFM1_MODERN146=1 -o build/line_edit_test firmware/test/line_edit_test.c
+build/line_edit_test
 gcc -O1 -Ifirmware/src firmware/test/mt_voice_pool.c -pthread -lm -o build/mt_voice_pool
 build/mt_voice_pool
 for test in mt_music mt_cards mt_note_pool track_mix; do

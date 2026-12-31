@@ -18,21 +18,41 @@ git archive "$BASE" firmware | tar -x -C "$T/base"
 src="$T/base/firmware/src"
 legacy=web/public/firmware/matryoshka-factory-legacy.bin
 CF="-O1 -w -Wno-macro-redefined -DFM1_LAYOUT=0"
-if grep -q '^#define BI_NOT ' "$src/controls.h"; then
-    # Across the 1.44 -> two-image boundary, compare dispatch, not two different sets
-    # of patches, recorders and help sheets. Keep the base panel AND its ordered rows.
-    # The old matcher reads negation from the condition, not the usage byte. Use the
-    # symbolic effect names so the new layout's extra effects cannot renumber them.
-    echo "Comparing $BASE's single-layout panel and bindings on the same LEGACY firmware"
+if ! grep -qw MP_MEMORY "$src/ui.c"; then
+    # Across the two-image and SOUND > MEMORY boundaries, compare dispatch on
+    # the same firmware. Even OUTPUT has a fourth page marker now. Keep the
+    # base panel AND its ordered rows, using symbolic effect names.
+    echo "Comparing $BASE's panel and bindings on the same LEGACY firmware"
     {
-        grep '^#define BI_NOT ' "$src/controls.h"
+        if grep -q '^#define BI_NOT ' "$src/controls.h"; then
+            # The single-layout matcher reads negation from the condition, not the usage byte.
+            grep '^#define BI_NOT ' "$src/controls.h"
+            # LEGACY has neither a second lock-page axis nor a held HOME device view.
+            echo '#define seq_lock_step(d) seq_lock_step(d,0)'
+            echo '#define seq_track_knob(k,c,f,h) seq_track_knob(k,c,f,h,0)'
+        fi
+        echo '#define hl_glo_knob() hl_knob_bar(HL_GLO)'
         sed -n '/^static const ctl_bind_t CLASSIC_EDGES/,/^static const ctl_layout_t CTL_LAYOUT_CLASSIC/p' "$src/controls.h" |
             sed 's/CLASSIC/REFERENCE/g'
         echo '#define CTL_LAYOUT_CLASSIC CTL_LAYOUT_REFERENCE'
-        # LEGACY has neither a second lock-page axis nor a held HOME device view.
-        echo '#define seq_lock_step(d) seq_lock_step(d,0)'
-        echo '#define seq_track_knob(k,c,f,h) seq_track_knob(k,c,f,h,0)'
-        cat "$src/panel.c"
+        # The only new LEGACY gesture: on MEMORY, FX owns the press and
+        # release and opens the selected row instead of cycling the rack.
+        # Reuse the base panel's focus and trail handling for the jump.
+        sed '
+            /^static int fx_takes(/,/^}/ {
+                /^{/a\
+    if (page == PAGE_MENU && menu_pg == MP_MEMORY) return !sb_on && b == 0;
+            }
+            /^    e = fx_target();/i\
+    if (page == PAGE_MENU && menu_pg == MP_MEMORY) {\
+        if (!mem_target(&d, &g)) { ui_msg("NOT ON A PAGE", 1500); return 1; }\
+    } else {
+            /^    e = fx_target();/,/^    trail_push();/ {
+                /^    trail_push();/i\
+    }
+            }
+            s/^    fx_step = trail_n;/    fx_step = page == PAGE_MENU ? 0 : trail_n;/
+        ' "$src/panel.c"
     } > "$T/reference.c"
     cp -R firmware/src firmware/test "$T/base/firmware/"
     mv "$T/reference.c" "$src/panel.c"

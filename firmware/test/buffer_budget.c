@@ -25,11 +25,13 @@ int main(int argc, char **argv)
     if (rc) { fprintf(stderr, "eng_load %s failed: %d\n", argv[1], rc); return 1; }
     printf("{\"values\":%u,\"physical\":%u,\"arenaBeforeLines\":%u,\"compiledGuard\":%d",
            E.nbuf, E.nphys, arena_free(), aot_buffer_guard(data, (uint32_t)n));
-    printf(",\"allocationRule\":%u", ENG_BUFFER_ALLOCATION);
+    printf(",\"allocationRule\":%u,\"lineBytes\":[", ENG_BUFFER_ALLOCATION);
+    for (uint32_t m = 0; m < (uint32_t)E.nmod; m++) printf("%s%u", m ? "," : "", eng_line_bytes(m));
+    printf("]");
 #if ENG_AOT
     uint32_t lines = 0;
     for (uint32_t m = 0; m < E.nmod; m++)
-        lines += line_bytes(E.node[m].type, E.node[m].par) * E.node[m].ninst;
+        lines += eng_line_bytes(m);
     uint32_t tables = eng_wt ? WT_BYTES : 0u;
     uint32_t sine = sin_full ? 1025u * sizeof(*sin_full) : 0u;
     uint32_t scratch = aot_m ? (uint32_t)sizeof(aot_mem_t) : 0;

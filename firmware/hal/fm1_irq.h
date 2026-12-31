@@ -17,6 +17,13 @@
 #include <stdint.h>
 #define FM1_IRQ_TARGET 1
 
+/* Adjacent aligned diagnostic counters updated by interrupts. Each read is
+ * one word, never a byte copy straddling an update. */
+static inline uint32_t fm1_irq_counter(const uint8_t *base, uint32_t i)
+{
+    return *(const volatile uint32_t *)(base + 4u * i);
+}
+
 #define FM1_VEC ((volatile uint32_t *)0x01C7FE00u)
 #define FM1_ICFG(n) (*(volatile uint32_t *)(0x1EEF100u + 4u * ((n) >> 3)))
 #define FM1_IPND(i) (*(volatile uint32_t *)(0x1EEF180u + 4u * (i)))

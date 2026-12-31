@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 1.49.0 — 2026-12-31
+
+### More room for tracks
+
+- The FM-1 can fit more tracks by sharing unused effect memory. GLO › SOUND › MEMORY shows what each effect uses and which control frees space. An effect marked PARKED is off and has lent its memory to the patch.
+- In MODERN, stop playback, hold FX and press a parked Delay’s black key. If there’s room, the FM-1 switches it on and shows the maximum echo time it could fit. Saving the patch keeps the new maximum.
+- The FM-1 can recover from a brief processor overload without getting stuck on “OVERLOAD: RECOVERING”.
+- In MODERN, stop playback and hold EDIT while turning a Delay’s TIME knob to change its maximum. Press SEL to confirm if the change would shorten the echo. Choose AUTO to let the FM-1 share the unused space again.
+- For Stereo Utility, lower DL or DR, then hold EDIT and turn either knob to give back the space the two sides no longer need.
+- In the editor, choose Import patch as track to try an existing sound alongside your open patch. Check the fit and any differences before adding it. The original stays untouched.
+
 - A patch can now hold up to 320 modules, up from 254. Up to eleven groups can share 32 voices, with up to eight voices in each group. Some factory instruments use fewer module slots without losing controls or changing their sound. Saved patches keep their existing instruments.
 - Patches with more than 254 modules need the new firmware. Back up your bank before returning to an older version.
 - If a knob turn would leave the patch too large to save, the FM-1 says “PATCH FULL: NO CHANGE” and keeps the previous setting.

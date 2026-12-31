@@ -6,8 +6,9 @@
  * pages (#1861, D-1481; ui.c MP_*: TIME, MIDI, SOUND, LINK, SYSTEM), moved through as devices are: SELECT the area (on its
  * first page), ALGO the area's page, wrapping inside it; HOME the area's first page, there it closes the menu. GLO opens
  * it on TIME > TEMPO. A page of settings is drawn as a device page under the area's header (pages_ui.c menu_rows_page; the
- * knobs go through panel.c as on a device page); SYSTEM > INFO lists readings and SYSTEM > GUIDE is a text K1..K4 scroll
- * (the ideas, D-248), both drawn here under the header. The values are applied at once and saved with the state (SAVE:
+ * knobs go through panel.c as on a device page); SOUND > MEMORY lists what takes audio memory (memory_view.h), SYSTEM >
+ * INFO lists readings and SYSTEM > GUIDE is a text K1..K4 scroll (the ideas, D-248), all drawn here under the header. The
+ * values are applied at once and saved with the state (SAVE:
  * main.c save bits; SAVE in the menu closes it). UPDATE MODE, FACTORY RESET (SYSTEM > UPDATE) and CLEAR ALL (MIDI > PADS)
  * take a hold: a turn to the right arms the row for MENU_ARM_MS, GLO held 2 s then does it (menu_fire, from panel.c), so
  * a nudge never starts them. OCT- and OCT+ do nothing in the menu; PRESET steps the patches, PLAY held + PRESET sets the
@@ -294,6 +295,17 @@ static const char *const HELP_NONE[3] = {"#HELP NEEDS THE FACTORY CONTENT", " IN
 #define MAN_PITCH 14u
 static uint32_t man_top;
 
+/* the scroll bar at the right of a list h px high from y: vis of its n lines show, from top on */
+static __attribute__((noinline)) void scroll_bar(uint32_t y, uint32_t h, uint32_t top, uint32_t vis, uint32_t n)
+{
+    uint32_t thumb = n > vis ? h * vis / n : h;
+    thumb = thumb < 8u ? 8u : thumb;
+    lcd_fill(232, y, 3, h, C_TRACK);
+    lcd_fill(232, y + (n > vis ? (h - thumb) * top / (n - vis) : 0u), 3, thumb, C_ACC);
+}
+
+#include "memory_view.h"
+
 static uint32_t man_n(void)                         /* the GUIDE's lines */
 {
     uint32_t n = fc_help_guide(fc_help());
@@ -302,7 +314,7 @@ static uint32_t man_n(void)                         /* the GUIDE's lines */
 
 static void manual_draw(void)
 {
-    uint32_t at = fc_help(), n = fc_help_guide(at), i, h = MAN_VIS * MAN_PITCH, thumb, ty;
+    uint32_t at = fc_help(), n = fc_help_guide(at), i;
     char b[MAN_VIS][MAN_COLS + 5u];                 /* the visible lines, each block read once (fc_help_str) */
     int ok = at && fc_help_str(at, CTL_NLINES + man_top, MAN_VIS, b[0], sizeof b[0]) >= 0;
     if (!n)
@@ -327,11 +339,7 @@ static void manual_draw(void)
         w = nm ? text_bcn(&FONT_S, 10, y, s + 1, (int32_t)nm, C_ACC, C_BG, 0, TA_LEFT) : 0u;
         text_bc(&FONT_S, 10u + w, y, s + 1 + nm, col, C_BG, 218u - w, TA_LEFT);
     }
-    thumb = h * MAN_VIS / n;                        /* the scroll bar at the right */
-    thumb = thumb < 8u ? 8u : thumb > h ? h : thumb;
-    ty = n > MAN_VIS ? (h - thumb) * man_top / (n - MAN_VIS) : 0u;
-    lcd_fill(232, MAN_Y, 3, h, C_TRACK);
-    lcd_fill(232, MAN_Y + ty, 3, thumb, C_ACC);
+    scroll_bar(MAN_Y, MAN_VIS * MAN_PITCH, man_top, MAN_VIS, n);
 }
 
 static void manual_scroll(int32_t s)
@@ -345,7 +353,7 @@ static void manual_scroll(int32_t s)
     }
 }
 
-/* SYSTEM > INFO and GUIDE (view_draw; a page of settings is drawn as a device page, pages_ui.c pages_draw): the area's
+/* SOUND > MEMORY, SYSTEM > INFO and GUIDE (view_draw; a page of settings is drawn as a device page, pages_ui.c pages_draw): the area's
  * header (unless a message has it), the list or the text, the footer */
 static __attribute__((noinline)) void menu_draw(int full)
 {
@@ -361,8 +369,11 @@ static __attribute__((noinline)) void menu_draw(int full)
         shown = menu_pg;
     } else
         foot_draw(0);
-    if (menu_pg == MP_GUIDE) {
-        manual_draw();
+    if (menu_pg == MP_MEMORY || menu_pg == MP_GUIDE) {
+        if (menu_pg == MP_GUIDE)
+            manual_draw();
+        else
+            memory_draw();
         return;
     }
     for (r = 0; r < INFO_N; r++)
@@ -652,6 +663,7 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
 static void menu_go(uint32_t p)
 {
     menu_pg = (uint8_t)p;
+    mem_at = 0;
     menu_armed = MR_COUNT;
     update_arm = 0;
     ui_dirty = 2;
@@ -669,8 +681,9 @@ static int menu_home(void)
 }
 
 /* the encoders while the menu is open (panel.c panel_encoders), as on a device page: SELECT the next / previous area on
- * its first page, ALGO the area's next / previous page, both wrapping (#1861); on SYSTEM > GUIDE K1..K4 scroll. A page of
- * settings' K1..K4 go on in panel.c as a device page's (pages_turn) */
+ * its first page, ALGO the area's next / previous page, both wrapping (#1861); on SYSTEM > GUIDE K1..K4 scroll, on SOUND >
+ * MEMORY they pick a row (FX opens it: panel.c fx_button). A page of settings' K1..K4 go on in panel.c as a device page's
+ * (pages_turn) */
 static void menu_knobs(const int32_t *st)
 {
     uint32_t a = menu_area(), p0 = MA_P0[a], n = MA_P0[a + 1u] - p0;
@@ -678,8 +691,13 @@ static void menu_knobs(const int32_t *st)
         menu_go(MA_P0[(a + (st[0] > 0 ? 1u : MA_COUNT - 1u)) % MA_COUNT]);
     else if (st[1] && n > 1u)
         menu_go(p0 + (menu_pg - p0 + (st[1] > 0 ? 1u : n - 1u)) % n);
+    int32_t s = st[2] + st[3] + st[4] + st[5];
     if (menu_pg == MP_GUIDE)
-        manual_scroll(st[2] + st[3] + st[4] + st[5]);
+        manual_scroll(s);
+    else if (menu_pg == MP_MEMORY && s) {
+        mem_at = (uint8_t)clampi((int32_t)mem_at + s, 0, 254);   /* (its end: memory_draw) */
+        ui_dirty = ui_dirty ? ui_dirty : 1;
+    }
 }
 
 /* the CPU load (INFO's CPU and CPU PEAK rows): the peak ISR time of the last half second, in % of the 128 frame half

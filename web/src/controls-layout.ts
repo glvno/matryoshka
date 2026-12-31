@@ -116,7 +116,7 @@ export const CLASSIC: Layout = {
     { on: 'press SAVE', fire: 'save', rows: ['save', 'menu-save'] },
     { on: 'press GLO', held: 'SEQ', if: 'undo', fire: 'undo', uses: 'held eat', rows: ['undo'] },
     { on: 'press GLO', held: 'PLAY', fire: 'tap_tempo', uses: 'held eat', rows: ['tap-tempo'] },
-    { on: 'pass', fire: 'patch_buttons', inside: ['glo', 'fx-open', 'menu-back'] },
+    { on: 'pass', fire: 'patch_buttons', inside: ['glo', 'fx-open', 'menu-back', 'menu-memory'] },
     { on: 'pass', fire: 'page_hold' },
     { on: 'pass', fire: 'glo_hold', inside: ['menu-run'] },
     { on: 'press HOME', fire: 'fresh' },
