@@ -19,11 +19,14 @@ describe('parityBudget', () => {
   it('fits eight two-line Cassia voices in shared memory without changing the editor target', () => {
     const patch = FM1_PRESETS['Cassia 1']();
     patch.modules.find(m => m.type === 'alloc' && m.params.voices > 1)!.params.voices = 8;
-    expect(deviceBudget(patch).lines.fits).toBe(false);
     withPatchCapacity(false, () => {
+      // The offline editor now fits effect lines dynamically. Use the fixed-memory
+      // target on both sides of the parity check to verify it is restored.
+      expect(deviceBudget(patch).lines.fits).toBe(false);
       const budget = parityBudget(patch);
       expect(budget.lines.fits).toBe(true);
       expect(budget.over.filter(i => i.key !== 'cpu')).toEqual([]);
+      expect(deviceBudget(patch).lines.fits).toBe(false);
       expect(deviceBudget(patch, 1).over.map(i => i.key)).toContain('instances');
     }, false);
   });
