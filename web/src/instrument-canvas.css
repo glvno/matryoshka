@@ -2,7 +2,7 @@
 /* Leave the palette reachable below the instrument list when its fixed rail would crowd out the tracks. */
 @media (max-width: 1050px) {
   #tab-library:has(> #lib-instruments:not([hidden])) { padding-right: 16px; padding-top: 88px; }
-  #tab-library:has(> #lib-instruments:not([hidden])) > .palette.lib-dock { position: static; max-width: 100%; margin: 16px auto; }
+  #tab-library > #lib-instruments:not([hidden]) ~ .palette.lib-dock { position: static; max-width: 100%; margin: 16px auto; }
 }
 #lib-instruments .instrument-review { font-size: 13px; overflow-wrap: anywhere; scroll-margin-top: 88px; }
 #lib-instruments .instrument-review p { margin: 6px 0 10px; line-height: 1.4; }
