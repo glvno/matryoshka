@@ -48,7 +48,7 @@ function port(id: string, name: string): FakePort {
  * is linked as soon as it leads. `radioAfter`: how many reads after BLUETOOTH ON its radio starts, and it has no address before
  * (firmware of before 2026-12-23).
  */
-export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; velLevel?: number; limiter?: number; rig?: boolean; ignore?: boolean; identity?: string; takes?: boolean; address?: number[]; radioAfter?: number } = {}): FakeFm1 {
+export function fakeFm1(id: string, o: { port?: string; features?: number; features35?: number; name?: string; serial?: string; velLevel?: number; limiter?: number; rig?: boolean; ignore?: boolean; identity?: string; takes?: boolean; address?: number[]; radioAfter?: number } = {}): FakeFm1 {
   const portName = o.port ?? 'Matryoshka';
   const i = port(id, portName), out = port(id.toUpperCase(), portName);
   const deliver = (data: ArrayLike<number>): void => void setTimeout(() => (i as FakePort & { deliver: (d: Uint8Array) => void }).deliver(Uint8Array.from(data)), 1);
@@ -68,9 +68,11 @@ export function fakeFm1(id: string, o: { port?: string; features?: number; name?
       return;
     }
     const p = loader ? null : parse(bytes);
-    if (p?.cmd === CMD.hello)
-      deliver(frame(CMD.info, [1, 64, 255, 3 | (o.ignore ? 8 : 0), 1, features & 0xff, (features >> 8) & 0xff, o.takes ? 31 : 48, o.takes ? 255 : 60, 1, 11, 0, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, ...(o.takes ? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 253, 0, 0] : [])]));
-    else if (o.takes && p && (p.cmd === CMD.chunk || p.cmd === CMD.commit)) deliver(frame(CMD.ack, [p.cmd, p.cmd === CMD.chunk ? p.payload[0] : 0, 0, 0]));
+    if (p?.cmd === CMD.hello) {
+      const info = [1, 64, 255, 3 | (o.ignore ? 8 : 0), 1, features & 0xff, (features >> 8) & 0xff, o.takes ? 31 : 48, o.takes ? 255 : 60, 1, 11, 0, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, ...(o.takes ? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 253, 0, 0] : [])];
+      if (o.features35 !== undefined) info.push(...Array(35 - info.length).fill(0), o.features35);
+      deliver(frame(CMD.info, info));
+    } else if (o.takes && p && (p.cmd === CMD.chunk || p.cmd === CMD.commit)) deliver(frame(CMD.ack, [p.cmd, p.cmd === CMD.chunk ? p.payload[0] : 0, 0, 0]));
     else if (p?.cmd === CMD.deviceSettings && features & FEATURE_DEVICE_SETTINGS) {
       const name = Array.from({ length: 16 }, (_, k) => o.name?.charCodeAt(k) ?? 0);
       const serial = Array.from({ length: 16 }, (_, k) => parseInt((o.serial ?? '0'.repeat(32)).slice(2 * k, 2 * k + 2), 16));

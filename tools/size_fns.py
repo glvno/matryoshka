@@ -2,14 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 # Modified for Matryoshka (glvno): the audio path for speed, the rest for size (#798).
-"""The audio path for speed, everything else for size (tools/build.py).
+"""Keep the audio path separate from main-loop size optimizations (tools/build.py).
 
-build.py compiles modular.c to LLVM IR at -O2 without the optimizer. This script finds the functions the audio
-interrupt can run (SPEED_ROOTS and, transitively, every function or table their bodies name: the engine's render, its
-modules, the mix, the second core's job, USB audio's tap; and the compiler's helpers, LIBCALLS) and marks every OTHER
-function 'optsize', the attribute -Os puts on each function. The IR is then compiled at -O2: the audio path gets -O2,
-the UI, the stores, the editor link and the menus get what -Os gave them. The JieLi clang 4 has no '#pragma clang attribute' and no optimize("O2") attribute,
-hence the IR round trip (Felucca's route for its main-loop code).
+build.py emits LLVM IR without running the optimizer. The layout chooses the baseline for both passes:
+-O2 on LEGACY, -Oz on both MODERN layouts. Identify everything the audio interrupt can run (SPEED_ROOTS,
+functions and tables reachable from them, plus LIBCALLS), so the main-loop linkage, branch layout and
+inlining changes stay off that path. Function attributes here can request smaller code, not undo the
+baseline size setting. JieLi clang 4 lacks '#pragma clang attribute', hence the IR round trip.
 RAM code (.ram_text: the flash driver, run with the flash off; .c1_text: the second core's waiting loop) keeps
 'optsize' even when the interrupt reaches it: build.py checks it calls nothing and reads no flash address, and inlining
 at -O2 could break that.
@@ -158,6 +157,8 @@ MAIN_OUTLINE = frozenset((
     "out_read", "pal_now_payload", "pt_blank", "rest_type", "seq_grid_state", "seq_pattern_keep",
     "seq_row_step", "smp_begin", "song_poll", "undo_song_put", "vm_slot",
     "gl_exits", "menu_knobs", "eng_steps_ht", "eng_steps_input_notes", "eng_harm_name", "map_bar",
+    # Share the patch loader's harmonic sums and sample writes across wavetable levels, not the audio lookup.
+    "wt_terms", "wt_put",
 ))
 # Both MODERN layouts compile the track builder and its controls; LEGACY compiles neither.
 # cap_build and eng_set_range exist in all three, but outlining them grows LEGACY's patch loader and message handler.
@@ -169,10 +170,96 @@ MODERN_OUTLINE = frozenset((
     "erase_key_down", "hand_take", "mt_partition", "vp_copy_to", "cap_build", "eng_set_range",
     "seq_pattern_load", "song_loop_key", "cpu_poll", "song_take_tap",
     "bank_add", "pt_claim", "mem_how", "seq_leds", "help_quick_draw", "lk_ts_frame", "bind_match",
+    "sr_rec_white", "pb_more", "mc_unpack", "mt_devices",
 ))
 # For these main-loop functions -Os emits less code than -Oz. Keep internal linkage and let the compiler
 # inline as usual; unlike OS_KEEP this does not change how their callees are compiled.
 MAIN_OS = frozenset(("cap_w", "fa_scan", "groups_reset", "map_row_name"))
+
+# In these MODERN main-loop functions, guide LLVM's block layout instead of leaving the fall-through to its
+# default heuristics. These are size hints, not a measured execution profile. Each pair is the relative weight
+# of the true and false edges of an unannotated conditional branch. For each pair, compile the same _size.ll
+# with that weight on the eligible functions and compare .text.NAME sizes; keep a function's smallest result
+# if it saves at least four bytes. Recheck the combined object: an inlining change can move bytes between sections.
+MODERN_LAYOUT_WEIGHTS = {
+    (1, 1): (
+        "bind_if", "bind_knobs", "cab_reads", "coverage_row", "dashes_onto", "dn_rebase", "dn_update", "dp_dc_swap",
+        "dp_room", "drum_list", "drw_capture", "drw_partial", "drw_poll", "drw_restore", "drw_switch",
+        "eng_delay_allows", "eng_group_at", "eng_lock_get", "eng_records_end", "eng_song_delete",
+        "eng_steps_cond_set", "eng_steps_overdub_at", "eng_steps_time_set", "eng_type_at", "factory_bank", "gl_exits",
+        "head_row", "hears_main", "help_row", "keys_maps", "line_fit", "line_plan", "lock_drop", "m1_fact_commit",
+        "m1_pat_load", "m1_slot_info", "m1_track_npar", "mc_unpack", "more_set", "mt_order", "mt_processor_owner",
+        "mts_frame", "pages_dev_of", "pages_follow", "pages_select", "pages_turn", "pal_scene_pass",
+        "pal_scene_resolve", "pl_doubled", "pl_locks_kept", "pl_name", "pl_rotate", "pl_shared", "pl_unmark",
+        "preset_pattern_identity", "ps_check", "pt_blank", "pt_emit", "pt_needed", "pt_write", "reader_build",
+        "sched_off", "seq_grid_unframe", "sl_twin", "smp_cmd_put", "song_knobs_m", "sr_step_main", "toggles_sync",
+        "undo_restore", "wt_build",
+    ),
+    (10, 11): (
+        "dp_current", "dp_fits", "ds_older_vals", "line_lay", "mt_map_part", "pal_presets_into", "pal_scene_load",
+        "panel_status", "pattern_choose", "pb_page_row", "perf_select", "pt_scan", "sch_order", "sched_build",
+        "seq_head", "undo_capture", "vp_move",
+    ),
+    (11, 10): (
+        "bind_match", "dev_text", "eng_cables_checked", "eng_lock_set", "eng_rack_end", "hl_rows", "idle_index",
+        "m1_pat_del", "m1_steps_write", "mem_page", "mt_page", "pl_double", "pl_load_shape", "sch_best", "sch_plan",
+        "seq_timing", "voices_kept", "vp_shift_note",
+    ),
+    (2, 3): (
+        "cab_next", "cab_open", "cap_build", "dp_pattern_tracks", "lrec_motion", "mt_text", "po_tick",
+        "seq_key",
+    ),
+    (3, 2): (
+        "ds_check", "ds_fx_binding", "eng_can_wide", "eng_extras_end", "hl_entries", "mt_core", "mt_load_rack",
+        "mt_partition", "panel_key", "seq_copy_to", "trk_put_at", "vl_build",
+    ),
+    (1, 2): (
+        "arena_ports", "dp_entry", "drw_cab_put", "drw_input", "drw_page_fix", "drw_remap", "eng_b_at", "eng_fx_set",
+        "eng_links_end", "eng_names_end", "eng_preset_param", "eng_undo_swap", "fs_slot_presets", "fx_sel_at",
+        "hl_keys", "mt_cables", "mt_change", "pal_scene_names", "pal_title", "patch_boot", "pl_set_link",
+        "pl_settings_now", "pl_step_transfer", "pt_read_at", "sch_cost", "seq_solo_key", "smp_count", "smp_whole",
+        "sr_write",
+    ),
+    (2, 1): (
+        "bu_is", "buf_take", "dp_pb_open", "drw_ends", "drw_extra_fix", "eng_cable_bytes", "eng_fx_on",
+        "eng_fx_targets", "eng_side_word", "eng_upgrade", "fc_pattern", "foot_row", "fx_button", "glyph_row",
+        "hears_trk", "m1_handle", "map_learnable", "mt_device", "mt_mix_track", "mt_project", "pages_row",
+        "pal_check", "pat_put", "pb_name", "perf_draw", "pg_track_mod", "pl_apply_on", "pl_encode_on", "ps_head_ok",
+        "ps_slots_for", "pt_find_many", "pt_iter", "rdr_row", "rest_from", "row_find", "row_set_by", "sb_part",
+        "setting_bar", "sl_scan", "sl_store",
+    ),
+    (1, 3): (
+        "ds_walk", "head_widths", "song_grid", "sr_pitch_edit", "wt_terms",
+    ),
+    (3, 1): (
+        "bar_row", "eng_val_at", "mt_card_list", "mt_rack", "mt_recipe", "pal_prepare", "smp_scan", "wt_load",
+    ),
+    (1, 4): (
+        "drw_mod_add", "drw_settings", "ds_fx_mask", "hl_legend", "menu_value", "pal_capture", "sb_parse",
+        "seq_clear_all", "seq_lrec_turn", "song_take_add",
+    ),
+    (4, 1): (
+        "cab_feed", "dp_save", "drw_preset", "eng_flags_ok", "eng_slim", "fx_page_valid", "help_sheet_modern",
+        "help_tabs_row", "hv_krow_sig", "knob_row", "line_turn", "m1_diag", "pl_gc", "ps_store", "row_show",
+        "seq_track_knob", "setting_step", "trk_copy", "value_parts",
+    ),
+    (1, 9): (
+        "dp_rows", "drw_parse", "drw_shift", "fx_effect", "grid_row", "m1_patch_att", "text_at", "two_readers",
+        "view_draw",
+    ),
+    (9, 1): (
+        "bufs_place", "dp_take", "drw_rec_del", "eng_buttons", "m1_patch_links", "pal_scene_request", "param_turn",
+        "text_bcn",
+    ),
+    (1, 100): (
+        "m1_pat_list", "m1_sandbox", "menu_fire", "pages_track_home", "row_room", "set_bypass", "sr_start",
+    ),
+    (100, 1): (
+        "bank_add", "eng_keep_identity", "eng_locks_pattern", "fs_factory", "pages_draw", "pages_ensure",
+        "pages_lock_turn", "pages_now", "pal_preset", "seq_grid_paint",
+    ),
+}
+IR_BRANCH = re.compile(r"^  br i1 %\d+, label %\d+, label %\d+$", re.M)
 
 KEEP_SIZE_SECTIONS = (".ram_text", ".c1_text")
 IR_DEF = re.compile(r"^(define [^\n]*?@\"?([\w.$]+)\"?\([^\n]*\)(?: unnamed_addr| local_unnamed_addr)?)( #\d+[^\n]*\{)$",
@@ -334,7 +421,15 @@ def main(src, dst, *keep_out):
         raise SystemExit(f"size_fns: not an eligible audio helper: {', '.join(sorted(unexpected))}")
     outline = MAIN_OUTLINE | MODERN_OUTLINE if "mt_build" in body else MAIN_OUTLINE
     main_os = MAIN_OS | {"mt_card_list"} if "mt_build" in body else MAIN_OS
-    unexpected = (outline | main_os) - (body.keys() - hot - timing)
+    layout, metadata = {}, []
+    if "mt_build" in body:
+        # New metadata IDs must not collide with clang's (TBAA, loop hints, etc.).
+        first = max((int(i) for i in re.findall(r"^!(\d+) = ", ir, re.M)), default=-1) + 1
+        for i, ((yes, no), names) in enumerate(MODERN_LAYOUT_WEIGHTS.items(), first):
+            metadata.append(f'!{i} = !{{!"branch_weights", i32 {yes}, i32 {no}}}\n')
+            for name in names:
+                layout[name] = rf"\g<0>, !prof !{i}"
+    unexpected = (outline | main_os | layout.keys()) - (body.keys() - hot - timing - external)
     if unexpected:
         raise SystemExit(f"size_fns: not a main-loop helper: {', '.join(sorted(unexpected))}")
 
@@ -366,12 +461,25 @@ def main(src, dst, *keep_out):
             return head + " optsize" + m.group(3)
         small.append(name)
         return head + " optsize minsize" + (" noinline" if name in outline else "") + m.group(3)
+
+    def tune_body(m):
+        name = m.group(1)
+        if name in hot:
+            return inline_calls(m.group(0))
+        if name in layout:
+            return IR_BRANCH.sub(layout[name], m.group(0))
+        return m.group(0)
+
     out = IR_DEF.sub(mark, ir)
-    out = IR_BODY.sub(lambda m: inline_calls(m.group(0)) if m.group(1) in hot else m.group(0), out)
+    out = IR_BODY.sub(tune_body, out)
     if len(IR_DEF.findall(ir)) != len(IR_BODY.findall(ir)):
         raise SystemExit("size_fns: a function definition this script does not recognise (IR_DEF)")
-    Path(dst).write_text(out)
-    print(f"size_fns: {len(speed.difference(ram, sized))} functions on the audio path built for speed, "
+    with Path(dst).open("w") as stream:
+        stream.write(out)
+        if metadata:
+            stream.write("\n")
+            stream.writelines(metadata)
+    print(f"size_fns: {len(speed.difference(ram, sized))} audio functions at the layout baseline, "
           f"{len(sized)} for size ({len(COLD)} out of line: COLD; {len(closure)} private helpers; "
           f"{len(audio_size.difference(COLD, closure))} further audio functions)"
           + (f", {len(ram)} RAM ones on the path kept for size ({', '.join(sorted(ram))})" if ram else "")

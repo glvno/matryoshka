@@ -53,19 +53,65 @@ typedef struct {
     uint8_t mrun;                                       /* mem is one run (ENG_MEMBER_RUN): its first module, the rest follow it */
     const uint8_t *mem;                                 /* the modules it is made of (#191: arming it arms them; pg_mem) */
 } pdev_t;
+enum { PG_PLAIN, PG_CARD, PG_TRACKS };
 typedef struct {
     const char *name;
     uint8_t nlen, part, parts, display, nrows;          /* display: 1 + the envelope module drawn above, 0 none */
-    uint8_t mod[PG_ROWS], par[PG_ROWS], llen[PG_ROWS];
-    const char *lab[PG_ROWS];
-    uint16_t xo[PG_ROWS];                               /* where the row's extras start in the binary (ENG_ROW_MORE: the further
-                                                         * parameters it sets, its positions' names; #357, #358), 0 none */
+    uint8_t mod[PG_ROWS], par[PG_ROWS], kind;
+    union {
+        uint16_t rows;                                  /* PG_CARD: first row relative to the device pages section */
+        uint16_t voice;                                 /* PG_PLAIN: DX7 module for all its voice rows */
+    };
 } ppage_t;
+
+/* Keep the bindings of every page for searches and locks. Only the page being
+ * shown needs its labels and extras decoded; all four bars share that read. */
+static uint32_t pg_section;                            /* actual start even when pg_built_at marks a pending reread */
+typedef struct {
+    const ppage_t *page;
+    const char *lab[PG_ROWS];
+    uint8_t llen[PG_ROWS];
+    const uint8_t *extra[PG_ROWS];
+} pg_detail_t;
+static pg_detail_t pg_detail;
+static const pg_detail_t *page_detail(const ppage_t *pg);
+typedef struct {
+    uint16_t pat_id, song_n;                    /* PATTERN: its entry (0 none); SONG: its entries (0 with no song) */
+    uint8_t song_index, has_song;               /* SONG: the song (0-based), the record has one */
+    uint32_t song[ENG_SONG_LEN];                /* an entry: pattern | shift << 8 | stored id << 16 (0: not carried) */
+} dp_ptrs_t;
 #ifdef MT_CONTROLS
 /* One local focus beyond the binary's device indices. No patch slot or pg_page
  * entry: the mixer has bars, but no parameters for MIDI learn, CCs or locks. */
 #define MT_MIXER PG_DEVS
+#ifdef MT_USER_SOURCES
+/* Track changes and linked saves run synchronously, outside preset browsing.
+ * Keep the current preset names and dirty baselines alive, but lend the
+ * derived device/page lists and the last preset decode to the transaction.
+ * ps_vbuf stays separate: the track writer needs it to assemble cards. */
+#define PR_MAX 255u
+static union {
+    struct {
+        ppage_t pages[PG_PAGES];
+        pdev_t devices[PG_DEVS + 1u];
+        char tracks[PG_DEVS][9];
+        uint16_t presets[PR_MAX];
+        int32_t values[PS_MAXV];
+        dp_ptrs_t pointers;
+        uint8_t members[256];
+    } view;
+    uint8_t transaction[M1_PATCH_MAX];
+} pg_cache UI_POOL;
+#define pg_dev pg_cache.view.devices
+#define pg_page pg_cache.view.pages
+#define pg_tname pg_cache.view.tracks
+#define pr_list pg_cache.view.presets
+#define pr_vals pg_cache.view.values
+#define dp_ptr_new pg_cache.view.pointers
+#define dp_mem pg_cache.view.members
+#else
 static pdev_t pg_dev[PG_DEVS + 1u] UI_POOL;
+#endif
 static void mt_mix_set(unsigned ordinal, unsigned percent);
 static int mt_recording_now(void);
 static int learn_live(void);
@@ -87,12 +133,14 @@ static int pg_track_mod(uint32_t d)
                 return (int)pg_mem(d, k);
     return -1;
 }
+#ifndef MT_USER_SOURCES
 static char pg_tname[PG_DEVS][9] UI_POOL;              /* a Steps track's name, for its device (m1_track_name: 8 characters) */
+static ppage_t pg_page[PG_PAGES] UI_POOL;
+#endif
 static char pg_pname[PG_DEVS][17] UI_POOL;             /* the preset each device was set to (#194; read from the extras for a new patch) */
 /* pages_extras clears every active entry on a fresh patch, including the first after boot.
  * A zero namespace means infer the saved name from its values. */
 static uint32_t pg_pstructure[PG_DEVS] ENG_NOINIT;
-static ppage_t pg_page[PG_PAGES] UI_POOL;
 static uint32_t pg_ndev, pg_npage, pg_built_gen = 0xFFFFFFFFu, pg_built_at;
 static uint8_t pg_built_ver;                            /* the binary's format then */
 static uint32_t pg_cur_dev, pg_cur_page;                /* the focus: the device and its page K1..K4 turn */
@@ -254,8 +302,11 @@ static int row_set_by(uint32_t m, uint32_t j)
             s = pg_dev[d].name, n = pg_dev[d].nlen;
     for (d = 0; d < pg_npage && !s; d++)
         for (k = 0; k < pg_page[d].nrows && !s; k++)
-            if (pg_page[d].mod[k] == (uint32_t)src && !(pg_page[d].par[k] & POLY_ROW) && pg_page[d].llen[k])
-                s = pg_page[d].lab[k], n = pg_page[d].llen[k];
+            if (pg_page[d].mod[k] == (uint32_t)src && !(pg_page[d].par[k] & POLY_ROW)) {
+                const pg_detail_t *a = page_detail(&pg_page[d]);
+                if (a->llen[k])
+                    s = a->lab[k], n = a->llen[k];
+            }
     for (d = 0; d < pg_ndev && !s; d++)
         for (k = 0; k < pg_dev[d].nmem && !s; k++)
             if (pg_mem(d, k) == (uint32_t)src)
@@ -271,19 +322,17 @@ static int row_set_by(uint32_t m, uint32_t j)
 /* row k's extras in the running binary (ENG_ROW_MORE), 0 when it has none: u8 n, n (module, parameter), u8 k, k texts */
 static const uint8_t *row_more(const ppage_t *pg, uint32_t k)
 {
-    uint32_t len;
-    const uint8_t *p = pages_src(&len);
-    return p && k < pg->nrows && !(pg->par[k] & POLY_ROW) && pg->mod[k] != VOICE_ROW && pg->xo[k] && pg->xo[k] < len ? p + pg->xo[k] : 0;
+    return pg->kind == PG_CARD && k < pg->nrows && !(pg->par[k] & POLY_ROW) ? page_detail(pg)->extra[k] : 0;
 }
 
 /* the top of poly row k of page pg: its own (format 51: the most voices a VOICES row offers, the CPU's limit for the patch,
  * patchbin.ts polyTop) where the binary gives one, else the setting's (poly_max) */
 static int32_t poly_top(const ppage_t *pg, uint32_t k)
 {
-    uint32_t len, f = pg->par[k] & 0x7Fu;
-    const uint8_t *p = pages_src(&len);
-    if (f == ENG_POLY_PARTS && p && pg->xo[k] && pg->xo[k] < len && p[pg->xo[k]])
-        return clampi(p[pg->xo[k]], 1, poly_max(f));
+    uint32_t f = pg->par[k] & 0x7Fu;
+    const uint8_t *x = f == ENG_POLY_PARTS && pg->kind == PG_CARD ? page_detail(pg)->extra[k] : 0;
+    if (x && *x)
+        return clampi(*x, 1, poly_max(f));
     return poly_max(f);
 }
 
@@ -310,6 +359,12 @@ static int dp_dry_take(uint32_t m, uint32_t j, int32_t v)
     return dp_dry != 0;
 }
 
+/* Further parameters take the same value clipped to each one's own range, including its stretch. */
+static __attribute__((noinline)) int32_t row_clip(const def_t *d, uint32_t j, int32_t v)
+{
+    return clampi(v, def_pmin(d, j), DEF_TOP(d, j));
+}
+
 /* a row's further parameters take its value (#357): the engine and the running binary; the editor follows the first and
  * sets the others itself */
 static void more_set(const uint8_t *x, int32_t v)
@@ -317,17 +372,17 @@ static void more_set(const uint8_t *x, int32_t v)
     uint32_t i, was;
     for (i = 0; x && i < x[0]; i++) {
         uint32_t m = x[1u + 2u * i], j = x[2u + 2u * i];
-        const def_t *d;
-        if (m >= (uint32_t)eng_nmodules() || eng_type(m) < 0 || j >= DEFS[eng_type(m)].npar || (dp_tone && eng_type(m) == T_STEPS))
+        int t;
+        if (m >= (uint32_t)eng_nmodules() || (t = eng_type(m)) < 0 || j >= DEFS[t].npar || (dp_tone && t == T_STEPS))
             continue;
-        d = &DEFS[eng_type(m)];
-        if (dp_dry_take(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j))))
+        int32_t value = row_clip(&DEFS[t], j, v);
+        if (dp_dry_take(m, j, value))
             continue;
         if (dp_ph != DP_PH_BIN)
-            eng_preset_param(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j)));   /* (eng_set_param's, unless a preset loads: #1545) */
+            eng_preset_param(m, j, value);              /* (eng_set_param's, unless a preset loads: #1545) */
         if (dp_ph != DP_PH_ENG) {
             was = pg_built_at;
-            m1_patch_param(m, j, clampi(v, def_pmin(d, j), DEF_TOP(d, j)));
+            m1_patch_param(m, j, value);
             x += (int32_t)(pg_built_at - was);          /* (the binary moved under x: pages_follow) */
         }
     }
@@ -364,7 +419,7 @@ static int row_name(const ppage_t *pg, uint32_t k, int32_t v, char *out)
     p = pages_src(&len);
     for (i = 0; i < n; i++) {
         if (i == want) {
-            if (!(len = eng_text(p ? eng_text_table(p, pg_built_at) : 0, t, -1, &s)))
+            if (!(len = eng_text(p ? eng_text_table(p, pg_section) : 0, t, -1, &s)))
                 return 0;
             caps(out, s, len, 12u);
             return 1;
@@ -376,7 +431,7 @@ static int row_name(const ppage_t *pg, uint32_t k, int32_t v, char *out)
 
 /* ---- a DX7's pages (#1338; pages.ts moduleSections the same, so FOCUS agrees): its six parameters and its voice's values,
  * 13 pages. A voice row is a field of the packed voice (DX7_NDATA bytes, the record's data: proto.c m1_voice_at): VOICE_ROW
- * in its module byte, the field (DXF_*) in its parameter byte, the module in xo. The operator pages show one operator,
+ * in its module byte, the field (DXF_*) in its parameter byte, the module in voice. The operator pages show one operator,
  * the one K1 of the first picks (dx7_op; they are named after it, OP 1 .. OP 6): one picker for the six copies of the
  * operator's rows (the owner, 2026-11-27). The algorithm is a number; the editor draws the diagram */
 static uint8_t *m1_voice_at(uint32_t mod);              /* proto.c: module mod's voice in the running binary, 0 none */
@@ -434,13 +489,12 @@ static __attribute__((noinline)) void dx7_page(ppage_t *pg, uint32_t m, uint32_t
     }
     pg->part = (uint8_t)g;
     pg->parts = DX7_SECTION[s];
+    pg->kind = PG_PLAIN;
+    pg->voice = (uint16_t)m;
     for (r = 0; r < PG_ROWS && DX7_ROW[j][r] != 0xFFu; r++) {
         uint32_t x = DX7_ROW[j][r], v = x >= 0x40u;
         pg->mod[r] = (uint8_t)(v ? VOICE_ROW : m);
         pg->par[r] = (uint8_t)(v ? x - 0x40u : x);
-        pg->lab[r] = v ? DX7_FNAME[x - 0x40u] : def_pname(&DEFS[T_DX7], x);
-        pg->llen[r] = (uint8_t)str_len(pg->lab[r]);
-        pg->xo[r] = (uint16_t)(v ? m : 0u);
         pg->nrows++;
     }
 }
@@ -583,12 +637,10 @@ static void pages_plain(uint32_t m, const char *name, uint32_t nlen)
             dx7_page(pg, m, j);
             continue;
         }
+        pg->kind = PG_PLAIN;
         for (r = 0; r < PG_ROWS && j * PG_ROWS + r < d->npar; r++) {
             pg->mod[r] = (uint8_t)m;
             pg->par[r] = (uint8_t)(j * PG_ROWS + r);
-            pg->lab[r] = def_pname(d, j * PG_ROWS + r);
-            pg->llen[r] = (uint8_t)str_len(pg->lab[r]);
-            pg->xo[r] = 0;
             pg->nrows++;
         }
     }
@@ -691,10 +743,8 @@ static __attribute__((noinline)) void pages_dx7_cards(void)
             pg->nrows = 0;
             dx7_page(pg, m, j + 1u);
             if (!j) {                                   /* (DX7 2/2's voice rows alone: the card has its own parameters) */
-                for (k = 0; k + 2u < PG_ROWS; k++) {
-                    pg->mod[k] = pg->mod[k + 2u], pg->par[k] = pg->par[k + 2u], pg->xo[k] = pg->xo[k + 2u];
-                    pg->lab[k] = pg->lab[k + 2u], pg->llen[k] = pg->llen[k + 2u];
-                }
+                for (k = 0; k + 2u < PG_ROWS; k++)
+                    pg->mod[k] = pg->mod[k + 2u], pg->par[k] = pg->par[k + 2u];
                 pg->nrows = 2;
                 pg->part = 0;
                 pg->parts = 1;
@@ -762,11 +812,23 @@ static void mt_owners(void)
 }
 #endif
 
+/* Skip one checked card row, including the optional poly top or linked parameters. */
+static uint32_t page_row_end(const uint8_t *p, uint32_t len, uint32_t at)
+{
+    uint32_t par = p[at + 1u];
+    at += 2u;
+    at += eng_text_size(p, at);
+    if (par & ENG_ROW_MORE)
+        at = par & POLY_ROW ? at + 1u : eng_row_more_end(p, len, at, 0x80u);
+    return at;
+}
+
 /* read the device pages of the running patch again (another patch, or its binary moved: a step value added) */
 static void pages_build(void)
 {
     uint32_t len, at, n, d, g;
     const uint8_t *p = pages_src(&len), *tab;
+    pg_detail.page = 0;
     pg_ndev = pg_npage = 0;
     pg_built_gen = pages_gen();
     pg_built_at = at = p ? pages_at(p, len) : 0;
@@ -775,6 +837,7 @@ static void pages_build(void)
     lag_clear();
     if (!at || !eng_devices_end(p, len, at))
         return;
+    pg_section = at;
     tab = eng_text_table(p, at);                        /* (format 77's text table, rule D: eng_text) */
     at = eng_devs_first(p, at, &n);
     for (d = 0; d < n && pg_ndev < PG_DEVS; d++) {
@@ -822,27 +885,18 @@ static void pages_build(void)
                 pg->parts = p[at + 1u];
                 pg->display = p[at + 2u];
                 pg->nrows = 0;
+                pg->kind = PG_CARD;
+                pg->rows = (uint16_t)(at + 4u - pg_built_at);
             }
             at += 4u;
             for (r = 0; r < nr; r++) {
-                uint32_t par = p[at + 1u], more = (par & ENG_ROW_MORE) != 0u;   /* (a poly row's: u8 top, poly_top) */
-                if (more)
-                    par &= ~ENG_ROW_MORE;
+                uint32_t par = p[at + 1u] & ~ENG_ROW_MORE;
                 if (pg && pg->nrows < PG_ROWS && p[at] < (uint32_t)eng_nmodules() && eng_type(p[at]) >= 0 && row_ok(p[at], par)) {
                     pg->mod[pg->nrows] = p[at];
                     pg->par[pg->nrows] = (uint8_t)par;
-                    pg->llen[pg->nrows] = (uint8_t)eng_text(tab, p + at + 2u, -1, &pg->lab[pg->nrows]);
-                    if (!pg->llen[pg->nrows] && p[1] >= ENG_COUNTED && !(par & POLY_ROW)) {
-                        pg->lab[pg->nrows] = def_pname(&DEFS[eng_type(p[at])], par);
-                        pg->llen[pg->nrows] = (uint8_t)str_len(pg->lab[pg->nrows]);
-                    }
-                    pg->xo[pg->nrows] = (uint16_t)(more ? at + 2u + eng_text_size(p, at + 2u) : 0u);
                     pg->nrows++;
                 }
-                at += 2u;
-                at += eng_text_size(p, at);
-                if (more)
-                    at = par & POLY_ROW ? at + 1u : eng_row_more_end(p, len, at, 0x80u);   /* (eng_devices_end checked it) */
+                at = page_row_end(p, len, at);
             }
             if (pg && pg->nrows)
                 pg_npage++;
@@ -1042,7 +1096,7 @@ static const uint8_t *pg_follow(const uint8_t *q, const uint8_t *p, uint32_t len
 }
 static __attribute__((noinline)) void pages_follow(void)
 {
-    uint32_t len, at, d, k;
+    uint32_t len, at, d;
     const uint8_t *p = pages_src(&len);
     if (pg_built_gen != pages_gen() || !pg_built_at || pg_built_at == 0xFFFFFFFFu || !p)
         return;                                         /* (not read yet, or to be read again: pages_ensure) */
@@ -1062,12 +1116,9 @@ static __attribute__((noinline)) void pages_follow(void)
     for (d = 0; d < pg_npage; d++) {
         ppage_t *g = &pg_page[d];
         g->name = (const char *)pg_follow((const uint8_t *)g->name, p, len);
-        for (k = 0; k < g->nrows; k++) {
-            g->lab[k] = (const char *)pg_follow((const uint8_t *)g->lab[k], p, len);
-            if (g->xo[k] && g->mod[k] != VOICE_ROW)     /* (a voice row's xo is its module) */
-                g->xo[k] = (uint16_t)(g->xo[k] + pg_at_moved);
-        }
     }
+    pg_detail.page = 0;
+    pg_section = at;
     pg_built_at = at;
 }
 
@@ -1162,18 +1213,67 @@ static const ppage_t *menu_rows_page(void)
     pg_menu.parts = 1;
     pg_menu.display = 0;
     pg_menu.nrows = 0;
+    if (pg_detail.page == &pg_menu)
+        pg_detail.page = 0;                             /* mapping and pad labels can change in place */
     for (k = 0; k < PG_ROWS; k++) {
         r = ctl_modern && menu_pg <= MP_RECORD ? MENU_ROWS_M[menu_pg][k] : MENU_ROWS[menu_pg][k];
         pg_menu.mod[k] = SETTING_ROW;
         pg_menu.par[k] = (uint8_t)r;
-        pg_menu.lab[k] = r == MR_COUNT ? "" : r == MR_MAPS ? map_label() : r == MR_PAD_ROW ? pad_label() : ctl_modern && r == MR_TEMPO
-                         ? "TEMPO IS" : ctl_modern && r == MR_ROW_PREVIEW ? "PREVIEW" : ROW_NAME[r];   /* (the mapping shown: CC 1
-                                                         * 1/2; the pad map's row: 1 BASS DRUM) */
-        pg_menu.llen[k] = (uint8_t)str_len(pg_menu.lab[k]);
         if (r != MR_COUNT)
             pg_menu.nrows = (uint8_t)(k + 1u);
     }
     return &pg_menu;
+}
+
+static const pg_detail_t *page_detail(const ppage_t *pg)
+{
+    static const char *const track[2][PG_ROWS] = {{"LENGTH", "RATE", "SWING", "GATE"}, {"SWING NOTE", "", "", "CLEAR ALL"}};
+    pg_detail_t *a = &pg_detail;
+    uint32_t k, at = 0, len = 0;
+    const uint8_t *p = 0;
+    if (a->page == pg)
+        return a;
+    if (pg->kind == PG_CARD) {
+        p = pages_src(&len);
+        at = pg_section + pg->rows;
+    }
+    for (k = 0; k < pg->nrows; k++) {
+        uint32_t m = pg->mod[k], r = pg->par[k];
+        const char *s;
+        if (p) {
+            /* Match the accepted rows in order, skipping any pages_build
+             * rejected. Repeated bindings can have different labels/extras. */
+            uint32_t n;
+            while (p[at] != m || (p[at + 1u] & ~ENG_ROW_MORE) != r)
+                at = page_row_end(p, len, at);
+            n = eng_text(eng_text_table(p, pg_section), p + at + 2u, -1, &s);
+            a->extra[k] = p[at + 1u] & ENG_ROW_MORE ? p + at + 2u + eng_text_size(p, at + 2u) : 0;
+            if (k + 1u < pg->nrows)
+                at = page_row_end(p, len, at);
+            if (n || p[1] < ENG_COUNTED || (r & POLY_ROW)) {
+                a->lab[k] = s;
+                a->llen[k] = (uint8_t)n;
+                continue;
+            }
+        }
+        if (pg->kind == PG_TRACKS)
+            s = track[pg->part][k];
+        else if (m == SETTING_ROW)
+            s = r == MR_COUNT ? "" : r == MR_MAPS ? map_label() : r == MR_PAD_ROW ? pad_label() : ctl_modern && r == MR_TEMPO
+                ? "TEMPO IS" : ctl_modern && r == MR_ROW_PREVIEW ? "PREVIEW" : ROW_NAME[r];
+        else
+            s = m == VOICE_ROW ? DX7_FNAME[r] : def_pname(&DEFS[eng_type(m)], r);
+        a->lab[k] = s;
+        a->llen[k] = (uint8_t)str_len(s);
+    }
+    a->page = pg;
+    return a;
+}
+
+static void row_caps(char *out, const ppage_t *pg, uint32_t k, uint32_t max)
+{
+    const pg_detail_t *a = page_detail(pg);
+    caps(out, a->lab[k], a->llen[k], max);
 }
 
 /* a setting's place in its range, 0..width (its bar) */
@@ -1340,7 +1440,7 @@ static int row_cuts(uint32_t m, uint32_t j, int32_t v, const uint8_t *more)
             return 1;
         }
         if (eng_type(m) == T_DELAY && j < DEFS[T_DELAY].npar
-            && !eng_delay_allows(m, j, i ? clampi(v, def_pmin(&DEFS[T_DELAY], j), DEF_TOP(&DEFS[T_DELAY], j)) : v)) {
+            && !eng_delay_allows(m, j, i ? row_clip(&DEFS[T_DELAY], j, v) : v)) {
             delay_cut_msg();
             return 1;
         }
@@ -1378,7 +1478,7 @@ static int row_room(uint32_t m, uint32_t j, int32_t v, const uint8_t *more)
             }
             if (bm && (j >= n || !(p[bm + (j >> 3)] >> (j & 7u) & 1u))) need += 4u;
             uint8_t b[5];
-            int32_t value = i ? clampi(v, def_pmin(d, j), DEF_TOP(d, j)) : v;
+            int32_t value = i ? row_clip(d, j, v) : v;
             uint32_t bytes = eng_val_bytes(eng_val_put(b, value, def_pdef(d, j)), b);
             if (bytes > had) need += bytes - had;
             if (bad || need > cap) {
@@ -1483,7 +1583,7 @@ static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *
         return 2;
     }
     if (m == VOICE_ROW) {                               /* a DX7 voice row: its field, one step a click, set here */
-        dx7_turn(pg->xo[k], j, clicks, fast);
+        dx7_turn(pg->voice, j, clicks, fast);
         *v = 0;
         return 2;
     }
@@ -1570,19 +1670,22 @@ static int pages_set_unit(uint32_t k, int32_t u, uint32_t *mod, uint32_t *par, i
     return r;
 }
 
-/* the page of the running patch that shows module m's row byte j (a page row's module and parameter bytes) and the row's
- * place on it; 0 when no page has it */
-static const ppage_t *row_find(uint32_t m, uint32_t j, uint32_t *k)
+/* First matching row in [first, end), for the whole patch or just one device. */
+static const ppage_t *row_in(uint32_t first, uint32_t end, uint32_t m, uint32_t j, uint32_t *k)
 {
     uint32_t i, r;
-    pages_ensure();
-    for (i = 0; i < pg_npage; i++)
+    for (i = first; i < end && i < PG_PAGES; i++)
         for (r = 0; r < pg_page[i].nrows; r++)
             if (pg_page[i].mod[r] == m && pg_page[i].par[r] == j) {
                 *k = r;
                 return &pg_page[i];
             }
     return 0;
+}
+static const ppage_t *row_find(uint32_t m, uint32_t j, uint32_t *k)
+{
+    pages_ensure();
+    return row_in(0, pg_npage, m, j, k);
 }
 
 /* a learned MIDI control (#1067) moved its row, module m's row byte j, to position u (Q16 0..1) of the row's range,
@@ -1606,6 +1709,12 @@ static int pages_map_move(uint32_t m, uint32_t j, int32_t u, uint32_t slot, uint
     return 1;
 }
 
+/* Linear position within the range in use. Keep the product wide for Q16 values. */
+static __attribute__((noinline)) uint32_t row_position(int32_t v, int32_t lo, int32_t hi, uint32_t width)
+{
+    return (uint32_t)(((int64_t)clampi(v, lo, hi) - lo) * width / (hi - lo));
+}
+
 /* where knob k's row stands in its range, 0..127 (MIDI out) */
 static uint32_t pages_cc(uint32_t k)
 {
@@ -1615,17 +1724,17 @@ static uint32_t pages_cc(uint32_t k)
     if (pg->mod[k] == SETTING_ROW)
         return setting_bar(pg->par[k], 127u);
     if (pg->mod[k] == VOICE_ROW)
-        return (uint32_t)dx7_get(pg->xo[k], pg->par[k]) * 127u / DX7_FIELD[pg->par[k]][2];
+        return (uint32_t)dx7_get(pg->voice, pg->par[k]) * 127u / DX7_FIELD[pg->par[k]][2];
     if (pg->par[k] & POLY_ROW)
         return (uint32_t)(clampi(poly_value(pg->mod[k], pg->par[k] & 0x7Fu), 0, poly_top(pg, k)) * 127 / poly_top(pg, k));
     {
         const def_t *d = &DEFS[eng_type(pg->mod[k])];
         uint32_t j = pg->par[k];
-        int32_t v = eng_get_param(pg->mod[k], j), lo = def_pmin(d, j), u;
+        int32_t v = eng_get_param(pg->mod[k], j), lo = def_pmin(d, j), u, top;
         if (d->stretch && d->pchoice && d->pchoice[j])     /* a choice list past its max (a stretch): over every choice, as pages_set_unit */
-            u = (int32_t)(((int64_t)(clampi(v, lo, DEF_TOP(d, j)) - lo) << 16) / (DEF_TOP(d, j) - lo));
-        else if (row_top(pg->mod[k], j, d) != DEF_TOP(d, j))   /* a Selector's position: over the positions in use */
-            u = (int32_t)(((int64_t)(clampi(v, lo, row_top(pg->mod[k], j, d)) - lo) << 16) / (row_top(pg->mod[k], j, d) - lo));
+            u = (int32_t)row_position(v, lo, DEF_TOP(d, j), 65536u);
+        else if ((top = row_top(pg->mod[k], j, d)) != DEF_TOP(d, j))   /* a Selector's position: over the positions in use */
+            u = (int32_t)row_position(v, lo, top, 65536u);
         else
             u = unit_of(d, j, v);
         return (uint32_t)((u * 127 + 32768) >> 16);
@@ -1647,6 +1756,9 @@ static void caps(char *out, const char *s, uint32_t n, uint32_t max)
 /* a parameter's value and its unit apart: "2.40" "kHz", "420" "ms", a choice by name */
 static void value_parts(const def_t *d, uint32_t j, int32_t q16, char *num, char *unit)
 {
+    static const char units[][2][4] = {
+        {"HZ", "Hz"}, {"S", "s"}, {"MS", "ms"}, {"DB", "dB"}, {"BPM", "bpm"}, {"CT", "ct"}, {"ST", "st"}, {"OCT", "oct"}
+    };
     const char *u = def_punit(d, j);
     unit[0] = 0;
     if (d->pchoice && d->pchoice[j]) {
@@ -1673,8 +1785,7 @@ static void value_parts(const def_t *d, uint32_t j, int32_t q16, char *num, char
         if (t >= 1000)
             fmt_int(num, (t + 5) / 10);
         else {
-            fmt_int(num, t / 10);
-            e = str_end(num);
+            e = put_int(num, t / 10);
             *e++ = '.';
             *e++ = (char)('0' + t % 10);
             *e = 0;
@@ -1683,7 +1794,12 @@ static void value_parts(const def_t *d, uint32_t j, int32_t q16, char *num, char
         return;
     }
     *put_value(num, d, j, q16) = 0;
-    put0(unit, str_eq(u, "HZ") ? "Hz" : str_eq(u, "S") ? "s" : str_eq(u, "MS") ? "ms" : str_eq(u, "DB") ? "dB" : str_eq(u, "BPM") ? "bpm" : str_eq(u, "CT") ? "ct" : str_eq(u, "ST") ? "st" : str_eq(u, "OCT") ? "oct" : u);
+    for (uint32_t i = 0; i < sizeof units / sizeof units[0]; i++)
+        if (str_eq(u, units[i][0])) {
+            u = units[i][1];
+            break;
+        }
+    put0(unit, u);
 }
 
 /* the value a row plays, where a switch of its module stretches it (the editor's card shows the same): the ADSR's long
@@ -1716,7 +1832,7 @@ static void row_show(const ppage_t *pg, uint32_t k, char *num, char *unit, uint3
         return;
     }
     if (m == VOICE_ROW) {                               /* a DX7 voice row */
-        dx7_show(pg->xo[k], j, num, unit, width, base);
+        dx7_show(pg->voice, j, num, unit, width, base);
         *live = *base;
         return;
     }
@@ -1757,8 +1873,9 @@ static void row_show(const ppage_t *pg, uint32_t k, char *num, char *unit, uint3
                 append(unit, " " MSG_8THS);
         }
         if (top != DEF_TOP(d, j)) {                     /* a Selector's position: the bar spans the positions in use */
-            *base = (uint32_t)(((int64_t)(clampi(v, def_pmin(d, j), top) - def_pmin(d, j)) * width) / (top - def_pmin(d, j)));
-            *live = (uint32_t)(((int64_t)(clampi(e, def_pmin(d, j), top) - def_pmin(d, j)) * width) / (top - def_pmin(d, j)));
+            int32_t lo = def_pmin(d, j);
+            *base = row_position(v, lo, top, width);
+            *live = row_position(e, lo, top, width);
         } else {
             *base = param_bar(d, j, v, width);
             *live = param_bar(d, j, e, width);
@@ -1973,10 +2090,38 @@ static char *clear_target(char *s, int mod, int hand, int lock_page)
     return put2(put(s, MSG_CLEAR "P"), eng_pattern_playing((uint32_t)mod) + 1);
 }
 
+/* Device, HOME and lock headers share ALGO's groups, parts and page names. */
+static __attribute__((noinline)) const ppage_t *head_group(head_t *h, const pdev_t *dev, uint32_t pi)
+{
+    const ppage_t *pages = &pg_page[dev->pg0];
+    uint32_t gs = 0, i;
+    h->ns = 0;
+    for (i = 0; i < dev->npg; i++)
+        if (!i || !pages[i].part) {
+            if (i <= pi) {
+                h->cg = h->ng;
+                gs = i;
+            }
+            h->ng++;
+        }
+    for (i = gs; i < dev->npg && (i == gs || pages[i].part); i++)
+        h->ns++;
+    h->cs = (uint8_t)(pi - gs);
+    return &pages[gs];
+}
+
+static void head_names(head_t *h, const pdev_t *dev, const ppage_t *pg)
+{
+    caps(h->a, dev->name, dev->nlen, 16);
+    if (pages_unheaded(pg, dev))
+        put0(h->b, "PAGE");
+    else
+        caps(h->b, pg->name, pg->nlen, 16);
+}
+
 /* the header as it is now */
 static void head_layout(head_t *h)
 {
-    uint32_t i;
     char *q;
     memset(h, 0, sizeof *h);
     if (sb_on && page == 0u) {                          /* sandbox mode: the editor's device, group and page (D-232) */
@@ -2035,8 +2180,7 @@ static void head_layout(head_t *h)
         return;
     }
     {                                                   /* the device page: its groups, the current one and its pages */
-        uint32_t g0 = pg_dev[pg_cur_dev].pg0, np = pg_dev[pg_cur_dev].npg, gs = 0;
-        const ppage_t *pg;
+        const pdev_t *dev = &pg_dev[pg_cur_dev];
         h->mode = HM_DEV;
         h->nd = (uint8_t)pg_ndev;
         h->cd = (uint8_t)pg_cur_dev;
@@ -2047,7 +2191,7 @@ static void head_layout(head_t *h)
             for (h->cd = 0; h->cd < h->nd && list[h->cd] != pg_cur_dev; h->cd++)
                 ;
             if (pg_cur_dev == MT_MIXER) {
-                h->ng = (uint8_t)np;
+                h->ng = dev->npg;
                 h->cg = (uint8_t)pg_cur_page;
                 h->ns = 1;
                 put0(h->a, "MIXER");
@@ -2057,27 +2201,9 @@ static void head_layout(head_t *h)
             }
         }
 #endif
-        for (i = 0; i < np; i++) {
-            if (i == 0u || pg_page[g0 + i].part == 0u) {
-                h->ng++;
-                if (i <= pg_cur_page)
-                    gs = i;
-            }
-        }
-        for (i = 0; i <= pg_cur_page && i < np; i++)
-            if (i && pg_page[g0 + i].part == 0u)
-                h->cg++;
-        for (i = gs; i < np && (i == gs || pg_page[g0 + i].part != 0u); i++)
-            h->ns++;
-        h->cs = (uint8_t)(pg_cur_page - gs);
-        pg = &pg_page[g0 + gs];
-        caps(h->a, pg_dev[pg_cur_dev].name, pg_dev[pg_cur_dev].nlen, 16);
+        head_names(h, dev, head_group(h, dev, pg_cur_page));
         if ((h->off = (uint8_t)fx_page_off()) != 0)
             append(h->a, MSG_OFF);
-        if (pages_unheaded(pg, &pg_dev[pg_cur_dev]))
-            put0(h->b, "PAGE");
-        else
-            caps(h->b, pg->name, pg->nlen, 16);
     }
     head_widths(h);
 }
@@ -2369,12 +2495,9 @@ static int msg_slot(const char *s)
 static void pages_strip(void)
 {
     if (page == PAGE_ENV && !ctl_modern) {              /* the environment: ENVIRONMENT and the patch, on lilac */
-        char nm[32], num[8], *q = nm;
+        char nm[32], *q = nm;
         if (cur_preset < bank_slots) {
-            fmt_int(num, (int32_t)cur_preset + 1);
-            if (cur_preset < 9u)
-                *q++ = '0';
-            q = put(q, num);
+            q = put2(q, (int32_t)cur_preset + 1);
             *q++ = ' ';
         }
         put0(q, patch_label ? patch_label : "");
@@ -2593,11 +2716,7 @@ static void toast_row(uint32_t y, uint16_t *row)
     for (i = 0; i < 240u; i++)
         row[i] = P_SAND;
     if (cur_preset < bank_slots) {
-        char d[8];
-        fmt_int(d, (int32_t)cur_preset + 1);
-        if (cur_preset < 9u)
-            *q++ = '0';
-        q = put(q, d);
+        q = put2(q, (int32_t)cur_preset + 1);
         *q++ = '.';
     }
     *q = 0;
@@ -2685,8 +2804,10 @@ static void toast_over(void)
  * bars, a bolt on USB power, red when empty. Left of it while GLO > SOUND > OUTPUT > 3.5MM OUT is OFF (#631, D-925): a red
  * speaker with an X, the speaker and the jack silent */
 static void sb_foot(char *name, char *tempo);           /* sandbox_ui.c */
+enum { CLIP_CLEAR, CLIP_HIT, CLIP_ADVICE, CLIP_ADJUST };
+static uint8_t clip_phase;
 typedef struct {
-    uint8_t mode, rec, off;                             /* 1: sandbox mode (gold); REC (the name in red); 3.5MM OUT OFF (the mark) */
+    uint8_t mode, rec, off;                             /* 1: sandbox, 2: mix warning; REC in red; 3.5MM OUT OFF mark */
     char a[40], t[8], o[12];                            /* the name, the tempo, the help hint */
     char v[4];                                          /* MODERN: the octave while it is not 0, after the tempo's note
                                                          * (+1, -2: D-1977) */
@@ -2710,6 +2831,12 @@ static uint32_t foot_layout(foot_t *f)
     const char *s;
     memset(f, 0, sizeof *f);
     f->off = out_off;
+    if (ctl_modern && !page && clip_phase) {
+        f->mode = 2;
+        f->xa = 6;
+        put0(f->a, clip_phase == CLIP_ADVICE ? "MIX CLIP: LOWER TRACKS" : "MIX CLIP");
+        goto hash;
+    }
     wm = f->off ? OFF_FW + 3u : 0u;                     /* (the mark's room, taken from the spaces and the name) */
     if (sb_on && page == 0u) {                          /* sandbox mode (D-232): SANDBOX where the name goes, on gold, and the
                                                          * editor's tempo */
@@ -2751,6 +2878,7 @@ static uint32_t foot_layout(foot_t *f)
         f->xt = 6u + ((wa * 16u + gap16 + 8u) >> 4);
         f->xo = 6u + (((wa + wt) * 16u + 2u * gap16 + 8u) >> 4);
     }
+hash:
     for (s = (const char *)f; s < (const char *)(f + 1); s++)   /* (what it shows, the battery apart: foot_batt) */
         h = (h ^ (uint8_t)*s) * 16777619u;
     return h | 1u;
@@ -2780,7 +2908,7 @@ static void foot_row(const foot_t *f, uint32_t y, uint16_t *row)
     for (i = 0; i < 240u; i++)
         row[i] = f->mode ? P_GOLD : P_SAND;
     text_at(row, 240, &FONT_F, y, FOOT_BASE, f->a, f->xa, f->rec ? P_WARN : P_NIGHT);
-    {
+    if (f->mode != 2) {
         uint32_t nx = f->xt + text_w(&FONT_F, f->t, -1) + 2u;
         text_at(row, 240, &FONT_F, y, FOOT_BASE, f->t, f->xt, P_INK2);
         text_at(row, 240, &FONT_F, y, FOOT_BASE, f->v, nx + 8u, P_INK2);
@@ -2910,7 +3038,7 @@ static void pages_row(const ppage_t *pg, uint32_t k, bar_t *b)
             put0(b->num, hint);
             b->unit[0] = 0;
         }
-        caps(b->name, pg->lab[k], pg->llen[k], 16);
+        row_caps(b->name, pg, k, 16);
     }
     if (b->grid) {                                      /* input k's row: no live tick, its name IN1..IN4 */
         uint32_t c;
@@ -3007,10 +3135,12 @@ static void page_row(uint32_t y, uint16_t *row)
 /* ---- the hint line (D-1487): a line in the controls table's words (controls.ts HINTS) between the bars and the footer,
  * as the SEQ page has under its grid. A device page: what PRESET turns there, alone (the device's presets, when it has
  * any), with HOME held (the patches) and with PLAY held (the tempo); a settings page: PRESET's patches, SAVE, GLO.
- * MODERN has none: its band stays blank, the controls sheet teaches (D-1970) */
+ * MODERN leaves this band blank. */
 static const char *page_hint(void)
 {
-    if (ctl_modern || bar_w != BAR_W_FULL)              /* (a CLASSIC sidebar shows, the palette or SEQ's: no line beside it) */
+    if (ctl_modern)
+        return 0;
+    if (bar_w != BAR_W_FULL)                            /* (a CLASSIC sidebar shows, the palette or SEQ's: no line beside it) */
         return 0;
     return vp_kind() ? 0 : menu_page() ? HINT_MENU : hc_dev_presets() ? HINT_DEVICE : HINT_DEVICE_PLAIN;
 }
@@ -3207,7 +3337,7 @@ static __attribute__((noinline)) void pages_draw(int full)
         for (k = 0; k < PG_ROWS; k++)
             pages_row_update(pg, k);
         if (!knob)
-            hint_draw();                                /* (PRESET's next preset: the device's presets may have come or gone) */
+            hint_draw();
         foot_draw(0);
         pg_row_dirty = 0;
         pg_strip_dirty = 0;
@@ -3602,11 +3732,12 @@ static __attribute__((noinline)) void env_knob_msg(uint32_t k)   /* (not inlined
         val[14] = 0;
     room = 26u - 3u - str_len(val);                    /* (": " and " ") */
     d = dv->nlen < 8u ? dv->nlen : 8u;
-    r = pg->llen[k] < room - d ? pg->llen[k] : room - d;
+    const pg_detail_t *a = page_detail(pg);
+    r = a->llen[k] < room - d ? a->llen[k] : room - d;
     d = dv->nlen < room - r ? dv->nlen : room - r;
     caps(m, dv->name, d, d);
     q = put(str_end(m), ": ");
-    caps(q, pg->lab[k], r, r);
+    caps(q, a->lab[k], r, r);
     q = put(str_end(q), " ");
     q = put(q, val);
     *q = 0;
@@ -3896,9 +4027,17 @@ static uint32_t fx_first_page(uint32_t d, uint32_t e)
 #define PR_USER 0x8000u                                 /* a list entry: a store slot | PR_USER, else a factory preset's index */
 /* a device's list holds one structure's factory presets (at most FC_STRUCT_PRESETS, factory.c) and up to two user
  * namespaces (dp_list) */
+#ifdef MT_USER_SOURCES
+/* A bundled entry is not a preset-store slot. Six bits name the physical
+ * source for this read only; the track resolves it from identity on each list. */
+#define PR_BUNDLE 0xC000u
+_Static_assert(MT_USER_SOURCES <= 64, "bundled preset address");
+static int mt_library_slot(unsigned d);
+#else
 #define PR_MAX (FC_STRUCT_PRESETS + 2u * PS_SLOTS)
 static uint16_t pr_list[PR_MAX] UI_POOL;
 static int32_t pr_vals[PS_MAXV] ENG_POOL;              /* existing store/factory decode scratch */
+#endif
 static uint8_t dp_short;                                /* the entry dp_load loaded last had fewer values than the device's rows */
 static uint8_t dp_kept;                                 /* the entry dp_load loaded last put its own message in the bar: it
                                                          * kept a pointer back for an edit (dp_ptrs_apply: MSG_PATTERN_KEPT)
@@ -4140,10 +4279,7 @@ static uint32_t pb_page_row(const dp_at_t *s, uint32_t mod, uint32_t par, int *f
                         return xo;
                     }
                 }
-                at += 2u;
-                at += eng_text_size(p, at);
-                if (xo)
-                    at = q & POLY_ROW ? at + 1u : eng_row_more_end(p, len, at, 0x80u);   /* (eng_devices_end checked it) */
+                at = page_row_end(p, len, at);
             }
         }
     }
@@ -4237,7 +4373,7 @@ static void pb_more(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
         uint32_t m = x[1u + 2u * i], p = x[2u + 2u * i];
         if (!ds_row_ok(s, m, p) || (p & POLY_ROW) || (dp_tone && s->type[m] == T_STEPS))
             continue;
-        pb_param(s, m, p, clampi(v, def_pmin(&DEFS[s->type[m]], p), DEF_TOP(&DEFS[s->type[m]], p)));
+        pb_param(s, m, p, row_clip(&DEFS[s->type[m]], p, v));
     }
 }
 /* pb's device's preset name is name as the extras keep it (dev_text.h), in any case */
@@ -4695,6 +4831,16 @@ static uint32_t dp_list(uint32_t d)
     int f, u;
     if (d >= pg_ndev || !pg_dev[d].structure)
         return 0;
+#ifdef MT_USER_SOURCES
+    int slot = mt_library_slot(d);
+    if (slot != -1) {
+        if (slot < 0) return 0;
+        n = instrument_preset_count(slot);
+        if (n > PR_MAX) return 0;
+        for (k = 0; k < n; k++) pr_list[k] = (uint16_t)(PR_BUNDLE | k << 6 | slot);
+        return n;
+    }
+#endif
     scoped = dp_structure(d);
     factory = base = pg_dev[d].structure;
     dp_older(d, old);
@@ -4729,6 +4875,16 @@ static int dp_entry(uint16_t e, char *name)
 {
     uint32_t k, n, st;
     if (e & PR_USER) {
+#ifdef MT_USER_SOURCES
+        if ((e & PR_BUNDLE) == PR_BUNDLE) {
+            int words = instrument_preset(e & 63u, (e >> 6) & 255u, &st, name, ps_vbuf);
+            if (words <= 0 || !ps_body_ok(ps_vbuf, words)) return -1;
+            ps_rv = 2;
+            ps_rw = words;
+            n = (uint32_t)ps_vbuf[0] & 0x3FFu;
+            if (ps_section(PS_SEC_PATTERN, &k) || ps_section(PS_SEC_SONG, &k)) return -1;
+        } else
+#endif
         if (ps_read(e & 0xFFu, &st, name, &n))
             return -1;
         pr_key = st;
@@ -4876,26 +5032,26 @@ static __attribute__((noinline)) void m1_preset_live(uint32_t dev, int begin, co
         dp_name_set(d, name);
 }
 
+static const ppage_t *dev_row_find(uint32_t d, uint32_t mod, uint32_t par, uint32_t *k)
+{
+    uint32_t first = pg_dev[d].pg0;
+    return row_in(first, first + pg_dev[d].npg, mod, par, k);
+}
+
 /* the extras (row_more) of device d's page row on module mod's parameter par, 0 none */
 static const uint8_t *dev_row_more(uint32_t d, uint32_t mod, uint32_t par)
 {
-    uint32_t g, k;
-    for (g = pg_dev[d].pg0; g < (uint32_t)pg_dev[d].pg0 + pg_dev[d].npg && g < PG_PAGES; g++)
-        for (k = 0; k < pg_page[g].nrows; k++)
-            if (pg_page[g].mod[k] == mod && pg_page[g].par[k] == par)
-                return row_more(&pg_page[g], k);
-    return 0;
+    uint32_t k;
+    const ppage_t *pg = dev_row_find(d, mod, par, &k);
+    return pg ? row_more(pg, k) : 0;
 }
 
 /* the top of device d's poly row on module mod's setting par (poly_top), poly_max when it has no such row */
 static int32_t dev_poly_top(uint32_t d, uint32_t mod, uint32_t par)
 {
-    uint32_t g, k;
-    for (g = pg_dev[d].pg0; g < (uint32_t)pg_dev[d].pg0 + pg_dev[d].npg && g < PG_PAGES; g++)
-        for (k = 0; k < pg_page[g].nrows; k++)
-            if (pg_page[g].mod[k] == mod && pg_page[g].par[k] == par)
-                return poly_top(&pg_page[g], k);
-    return poly_max(par & 0x7Fu);
+    uint32_t k;
+    const ppage_t *pg = dev_row_find(d, mod, par, &k);
+    return pg ? poly_top(pg, k) : poly_max(par & 0x7Fu);
 }
 
 #include "preset_pattern.h"
@@ -4984,14 +5140,11 @@ static int pl_preset_load(uint32_t p, uint32_t id, const uint8_t *mods, uint32_t
                           uint32_t nm);
 static void m1_patch_patterns(void);                     /* (proto.c: the patterns and songs section after an edit) */
 static void m1_song_now(uint32_t s);                     /* (proto.c: SONG_NOW, unasked) */
-typedef struct {
-    uint16_t pat_id, song_n;                    /* PATTERN: its entry (0 none); SONG: its entries (0 with no song) */
-    uint8_t song_index, has_song;               /* SONG: the song (0-based), the record has one */
-    uint32_t song[ENG_SONG_LEN];                /* an entry: pattern | shift << 8 | stored id << 16 (0: not carried) */
-} dp_ptrs_t;
+#ifndef MT_USER_SOURCES
 static dp_ptrs_t dp_ptr_new ENG_POOL;                        /* the preset loading (the one the device is set to: read
                                                               * where judged, dp_cur_read, never copied: pool, #1578) */
 static uint8_t dp_mem[256] ENG_POOL;                         /* a device's members (dp_tracks_of) */
+#endif
 
 /* the SONG section of the record ps_read read last: its entries (pattern | shift << 8 | stored id << 16), how many into
  * *n, the song (0-based) into *s; 0 none or malformed */
@@ -5322,7 +5475,7 @@ static void dp_more_set(uint32_t d, uint32_t mod, uint32_t par, int32_t value)
     for (i = 0; x && i < x[0]; i++) {
         uint32_t m = x[1u + 2u * i], p = x[2u + 2u * i];
         if (!row_ok(m, p) || (p & POLY_ROW) || (dp_tone && eng_type(m) == T_STEPS)) continue;
-        if (dp_param_set(m, p, clampi(value, def_pmin(&DEFS[eng_type(m)], p), DEF_TOP(&DEFS[eng_type(m)], p))))
+        if (dp_param_set(m, p, row_clip(&DEFS[eng_type(m)], p, value)))
             x = dev_row_more(d, mod, par);             /* a grown record moved the row extras too */
     }
 }
@@ -5617,6 +5770,11 @@ static __attribute__((noinline)) int dp_take(uint32_t d, uint32_t e, uint32_t ho
     int n;
     if ((n = dp_entry((uint16_t)e, nm)) < 0)
         return -1;
+#ifdef MT_USER_SOURCES
+    if ((e & PR_BUNDLE) == PR_BUNDLE &&
+        (mt_library_slot(d) != (int)(e & 63u) || pr_key != pg_dev[d].structure
+         || (pr_structure == pr_key && (unsigned)n != pg_dev[d].nrows))) return -1;
+#endif
 #if defined(MT_CONTROLS) && !defined(MT_EDITOR_ONLY)
     if (how == DP_TONE && !(e & PR_USER) && pr_key != pg_dev[d].structure && pr_key != dp_structure(d)) {
         n = mt_project(d, n, drw_st);
@@ -6145,6 +6303,11 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
     pages_ensure();
     if (d >= pg_ndev || !pg_dev[d].structure)
         return DS_ASSEMBLY;
+#ifdef MT_USER_SOURCES
+    /* The ordinary store is structure-scoped. Never write a fork's edit
+     * into that namespace, or replace an installed definition on SAVE. */
+    if (mt_library_slot(d) != -1) return DS_ASSEMBLY;
+#endif
     structure = dp_structure(d);
     key = structure != pg_dev[d].structure && dp_drawer(d, &first, &cnt) ? pg_dev[d].structure : structure;
     dp_older(d, older);
@@ -6429,6 +6592,16 @@ static void dn_update(uint32_t d)
             if (r && r->key == key) bank = key;
         }
 #endif
+#ifdef MT_USER_SOURCES
+        if (mt_library_slot(d) != -1) {
+            e = -1;
+            for (n = dp_list(d), k = 0; k < n; k++)
+                if (dp_entry(pr_list[k], nm) >= 0 && !ps_name_cmp(nm, pg_pname[d])) {
+                    e = pr_list[k];
+                    break;
+                }
+        } else
+#endif
         e = dp_preset_of(pg_dev[d].structure, bank, old, key, pg_pname[d]);
         if (e < 0) return;
         c = dp_entry((uint16_t)e, nm);
@@ -6463,6 +6636,13 @@ static uint32_t dn_label(uint32_t d, char *out)
     dn_update(d);
     if (pg_pname[d][0])
         caps(out, pg_pname[d], str_len(pg_pname[d]), 16);
+#ifdef MT_USER_SOURCES
+    else if (dn_entry[d] != DN_NONE && (dn_entry[d] & PR_BUNDLE) == PR_BUNDLE) {
+        if (mt_library_slot(d) != (int)(dn_entry[d] & 63u)
+            || instrument_preset(dn_entry[d] & 63u, (dn_entry[d] >> 6) & 255u, 0, nm, 0) < 0) return 0;
+        caps(out, nm, str_len(nm), 16);
+    }
+#endif
     else if (dn_entry[d] != DN_NONE && ((dn_entry[d] & PR_USER) ? !ps_name_of(dn_entry[d] & 0xFFu, nm)
                                                                  : fc_preset_name(dn_entry[d], nm) >= 0))
         caps(out, nm, str_len(nm), 16);

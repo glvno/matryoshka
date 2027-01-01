@@ -6,6 +6,8 @@ No device and no MIDI library needed. M-VAVE's Official Open is not in the repos
 local copy (its .fwsc or the Workbench page) for the one test that needs it.
   python3 tools/fm1_install_test.py"""
 import binascii
+from contextlib import redirect_stderr
+import io
 import hashlib
 import json
 import re
@@ -279,6 +281,24 @@ class Target(unittest.TestCase):
             self.assertFalse(self.written)
             self.up.install(parked(right), b"", product, extended=extended)
             self.assertTrue(self.written)
+
+    def test_instrument_support_without_protected_records_permits_factory_setup(self):
+        self.assertIsNone(fi.instrument_bank_error(bytes(35) + bytes([5])))
+        self.assertTrue(fi.instrument_bank_error(bytes(35) + bytes([3])))
+
+    def test_instrument_bank_stops_before_staging_or_remembering_a_target(self):
+        self.up.check = lambda *a: self.fail("started staging")
+        for product, target in (("FM-1_7000000", None), ("FM-1_015", "v15"), ("FM-1_8000014", "open")):
+            with self.subTest(product=product):
+                dev = running("FM-1_7015000")
+                dev.link = WideLink(None)
+                dev.link.info.extend((64, 1, 1))
+                with self.assertRaisesRegex(fi.InstallError, "backs up and restores instruments") as e:
+                    self.up.install(dev, b"", product, target=target, sure=True, state=self.state)
+                self.assertEqual(e.exception.code, "bank")
+                self.assertTrue(dev.link.closed)
+                self.assertFalse(self.written)
+                self.assertFalse(os.path.exists(self.state))
 
     def test_dev_needs_evidence_of_new_firmware(self):
         for fmt, length in ((82, 33), (83, 29), (83, 33)):
@@ -763,7 +783,9 @@ class Usb:
             out.append(identity_packet(d["identity"]))
         elif bytes(pkt) == fi.editor_frame(fi.C_HELLO) and not d.get("silent"):
             version = fi.matryoshka_version(d["identity"])
-            if version == "dev":
+            if "info" in d:
+                out.append(fi.editor_frame(fi.R_INFO, d["info"]))
+            elif version == "dev":
                 out.append(fi.editor_frame(fi.R_INFO, bank_info(83, 48)))
             elif version is not None:
                 out.append(fi.editor_frame(fi.R_INFO, bank_info(80, 48, version)))
@@ -841,7 +863,6 @@ class RigFakes:
         return fm1_usb.LocatedBackend(location, cm=usb, rtmidi=usb.rtmidi(), delay=0)
 
     def run_rig(self, usb, *extra):
-        import io
         buf = io.StringIO()
         code = fi.main([self.pkg, "--rig", "--yes", *extra], backend=self.backend(usb), out=buf)
         return code, buf.getvalue()
@@ -866,6 +887,23 @@ class RigPin(RigFakes, unittest.TestCase):
         self.assertEqual(self.installed, [(RIG, "FM-1_7000000")])
         self.assertFalse([p for loc, p in usb.sent if loc != RIG])
         self.assertIn(fm1_usb.location_text(RIG), out)
+
+    def test_instrument_bank_refused_even_with_force(self):
+        for suffix, blocked in (([64, 1], False), ([64, 1, 2], False), ([64, 1, 1], True), ([64, 1, 3, 0], True)):
+            with self.subTest(suffix=suffix):
+                self.installed = []
+                usb = self.usb((RIG, "FM-1_7000000", MARK))
+                usb.devices[0]["info"] = bank_info(84, 48) + bytes(suffix)
+                with redirect_stderr(io.StringIO()) as errors:
+                    code, out = self.run_rig(usb, "--force", "--no-factory")
+                if blocked:
+                    self.assertEqual(code, fi.EXIT["bank"], out)
+                    self.assertIn("patch slots alone", errors.getvalue())
+                    self.assertEqual(self.installed, [])
+                    self.assertNotIn(fi.UPGRADE, [p for _, p in usb.sent])
+                else:
+                    self.assertEqual(code, 0, out)
+                    self.assertEqual(self.installed, [(RIG, "FM-1_7000000")])
 
     def test_no_install_without_info_even_with_force(self):
         # A narrow package requires checking for large patches even with --force.

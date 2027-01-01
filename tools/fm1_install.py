@@ -79,6 +79,7 @@ install is finished only with the same package (--sure: you know which one it wa
 import argparse
 import base64
 import binascii
+from functools import cached_property
 import hashlib
 import json
 import os
@@ -474,8 +475,24 @@ def editor_ask(link, cmd, payload, want, first=None, tries=3):
     return None
 
 
+def instrument_bank_error(info):
+    if len(info) >= 36 and info[35] & 1 and not info[35] & 4:
+        return ("This FM-1 bank uses instruments. A backup of the patch slots alone cannot restore them. "
+                "Leave the bank and firmware in place until you have a tool that backs up and restores instruments.")
+    return None
+
+
 def check_update_path(dev, product, extended):
     """Check both a parked loader and the one that reappears after the firmware stages the update."""
+    v = matryoshka_version(dev.id.text)
+    if not dev.id.loader and v is not None:
+        info = dev.bank_info
+        error = instrument_bank_error(info) if info else None
+        if not info and (v == "dev" or v[:2] >= (1, 50)):
+            error = "Cannot check whether this bank uses instruments. Reconnect the FM-1 and try again."
+        if error:
+            dev.link.close()
+            raise InstallError("bank", f"nothing was sent. {error}")
     if dev.id.loader:
         if loader_fits(dev.id.text, product, extended):
             return
@@ -483,12 +500,10 @@ def check_update_path(dev, product, extended):
         if extended:
             hint += " " + BRIDGE
     elif extended:
-        v = matryoshka_version(dev.id.text)
         if v and v != "dev" and v[:2] >= (1, 40):
             return
         # The dev identity is shared with pre-1.40 builds. Format 83 and its capacity fields came later.
         if dev.id.text == "FM-1_7000000":
-            info = editor_ask(dev.link, C_HELLO, (), R_INFO)
             if info and len(info) >= 33 and info[8] >= 83:
                 return
         hint = BRIDGE
@@ -547,7 +562,7 @@ def check_wide_slots(dev, product, wide):
         dev.link.close()
         raise InstallError("bank", f"nothing was sent. {why}")
 
-    info = editor_ask(dev.link, C_HELLO, (), R_INFO)
+    info = dev.bank_info
     if not info or len(info) < 9:
         refuse("Cannot check for large patches. Reconnect the FM-1 and try again.")
     if info[8] < 82:
@@ -577,7 +592,7 @@ def bank_check(dev, product, out):
         return
     if matryoshka_version(dev.id.text) is None:
         return                          # (stock, Felucca, Official Open: no Matryoshka bank)
-    info = editor_ask(dev.link, C_HELLO, (), R_INFO)
+    info = dev.bank_info
     if info is None:
         print("warning: the bank could not be checked (the FM-1 did not answer the editor's HELLO)", file=out)
         return
@@ -617,7 +632,7 @@ def older_check(dev, product, force, out):
         return
     if matryoshka_version(dev.id.text) is None:
         return                          # (stock, Felucca, Official Open: no pattern store)
-    info = editor_ask(dev.link, C_HELLO, (), R_INFO)
+    info = dev.bank_info
     if info is None:
         print(f"warning: the patterns could not be checked (the FM-1 did not answer the editor's HELLO). {unchecked}",
               file=out)
@@ -713,6 +728,11 @@ def pair_output(name, outs):
 class Device:
     def __init__(self, link, ident, name):
         self.link, self.id, self.name = link, ident, name
+
+    @cached_property
+    def bank_info(self):
+        """One HELLO per connection, shared by the install checks before staging."""
+        return editor_ask(self.link, C_HELLO, (), R_INFO)
 
 
 def handshake(link, tries=3):

@@ -458,6 +458,15 @@ def factory_sum(link, s):
 COMMIT_INFO_TRIES = 12   # (FACT_INFO after a commit: 12 asks 0.8 s apart, about 10 s)
 
 
+def writable_bank(link):
+    from fm1_install import instrument_bank_error
+    info = link.ask(frame(0x01), (0x41,))
+    error = instrument_bank_error(info)
+    if error:
+        sys.exit(f"Nothing written. {error}")
+    return info
+
+
 def factory_install(link, img, log=lambda s: None):
     """the image into the factory region: FACT_BEGIN (the header goes), each sector whose FACT_SUM differs written a page
     at a time (offset 0 erases it; the page an update record would be in is written whole), then FACT_COMMIT (the firmware
@@ -467,6 +476,7 @@ def factory_install(link, img, log=lambda s: None):
     on a full bank outlasts the usual three asks (#1780)"""
     if len(img) < FACTORY_HDR or len(img) > FACTORY_SIZE or img[:4] != b"MFC1":
         sys.exit("not a factory region image (web/public/firmware/matryoshka-factory.bin)")
+    writable_bank(link)
     tier = factory_info(link).get("tier_version", 0)
     version = int.from_bytes(img[6:8], "little")
     if tier >= 36 and tier != version:
@@ -574,16 +584,11 @@ def font_install(link, img=None, log=lambda s: None):
     log("screen font committed")
 
 
-def bank_slots(link):
-    """the slots of the FM-1's bank: INFO byte 15 (60 with the pattern store on, #901), absent before it: 64 (protocol.ts
-    slotCount). SLOT / SLOT_ERASE / SLOT_INFO past them answer S_RANGE, so SLOT_INFO gets no R_SLOT (#955)"""
-    p = link.ask(frame(0x01), (0x41,))
-    return p[15] if len(p) >= 16 and p[15] else 64
-
-
 def bank_command(link, a, ask=input, out=print):
     """bank / bank-info / bank-clear over the bank's slots as the FM-1 reports them"""
-    slots = bank_slots(link)
+    info = link.ask(frame(0x01), (0x41,)) if a[0] == "bank-info" else writable_bank(link)
+    # Firmware before the pattern store has 64 slots and no INFO byte 15.
+    slots = info[15] if len(info) >= 16 and info[15] else 64
     if a[0] == "bank":
         presets = factory_presets()[:32]
         for slot, (name, data) in enumerate(presets):
@@ -775,6 +780,7 @@ def main():
         else:
             sys.stdout.buffer.write(data)
     elif a[0] == "store":
+        writable_bank(link)
         link.ack(frame(0x12), 0x12)
         print("stored")
     elif a[0] == "param":

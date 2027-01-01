@@ -32,7 +32,7 @@ typedef struct {
     adpcm_t dec, at_loop, at_release;
     uint8_t on, rel, g1, num, pk, leave, root, loop, rel_on, gen, half;   /* leave: the gate fell inside the loop: at loop end, on from the release point (D-1618); half: stored at half the usual rate (D-1623) */
 } smp_voice_t;
-_Static_assert(sizeof(smp_voice_t) <= 136u, "the Sampler's state fits inst_t's union (the Delay's 136 bytes)");
+_Static_assert(sizeof(smp_voice_t) <= 132u, "the Sampler's state fits inst_t's union");
 
 #if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF            /* float as the FM-1 computes it (tools/build.py -ffp-contract=off), on every host */
@@ -67,15 +67,15 @@ static inline __attribute__((always_inline)) int16_t wt_round(int64_t acc)
 }
 /* sample k of a level of n samples from its sum, and in a frame of sines only (sym 1: odd) or cosines only (sym 2:
  * even) its mirror n - k too */
-static inline __attribute__((always_inline)) void wt_put(int16_t *y, uint32_t n, uint32_t k, int64_t acc, uint32_t sym)
+static void wt_put(int16_t *y, uint32_t n, uint32_t k, int64_t acc, uint32_t sym)
 {
     y[k] = wt_round(acc);
     if (sym && k)
         y[n - k] = wt_round(sym == 1u ? -acc : acc);
 }
 /* terms *j .. lim - 1 (coefficient c, SIN_T index a x i + o at top-level sample i) added to the sums of samples i .. i + 3 */
-static inline __attribute__((always_inline)) void wt_terms(int64_t *s, const int32_t *c, const uint16_t *a,
-                                                            const uint16_t *o, uint32_t i, uint32_t *j, uint32_t lim)
+static void wt_terms(int64_t *s, const int32_t *c, const uint16_t *a, const uint16_t *o,
+                     uint32_t i, uint32_t *j, uint32_t lim)
 {
     int64_t s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3];
     uint32_t k;
@@ -606,7 +606,7 @@ static void ana_init(ana_t *a, int32_t amt, const int16_t *tol, uint32_t dw, int
 }
 #undef Q30
 
-static inline uint32_t mulhu(uint32_t a, uint32_t b) { return (uint32_t)(((uint64_t)a * b) >> 32); }
+static inline __attribute__((always_inline)) uint32_t mulhu(uint32_t a, uint32_t b) { return (uint32_t)(((uint64_t)a * b) >> 32); }
 
 /* what the curved saw's reset, dip and dip's end add near them (ana_saw); out of line as blep_edge */
 static __attribute__((noinline)) int32_t ana_edge(uint32_t ph, uint32_t dt, const ana_t *a, uint32_t *rc)
@@ -827,8 +827,17 @@ typedef struct {
                                                     * D-1112), the modes' radii and input gains for kdec kdamp kbr (ok: worked out) */
         struct { int32_t a[8], b[8], ia; uint32_t phase; } fs;   /* the Hilbert chains (w1 w2 per section), chain A's delayed sample, the quadrature oscillator */
         struct { struct grain_line *ln; uint32_t w, acc, seed; uint8_t prev; } gr;   /* acc: grains per sample, Q24 */
-        struct { int16_t *buf; int64_t cur; uint32_t len, w, t, beat; int32_t avg, rate; uint32_t ring[DELAY_CLK_PPQN]; uint8_t prev : 1, na : 7, tp : 1, seen : 7, rk, ph; } dly;   /* len: its line's samples, from its length (dly_samples); cur 64 bits (a long line is more samples than Q16 holds in 32) */   /* t, ring, seen, beat: the clock tempo (seen: the pulses, 2 PPQN + 1 back to PPQN + 1: only its place in ring and the first measurement count); avg: beat before its dead band, Q8, na: the measurements in it, up to DLY_BEAT_MEAN (dly_beat); cur, rate: the read position's distance behind w (samples Q16, 0 = not yet set) and its glide (dly_glide); rk, ph: a lower rate (#659, dly_slow): the rate step's k the line holds (0 none yet), the sample within a line sample; tp: Tape on (#660, dly_tape) */
-        struct { int16_t *buf; uint16_t li[8], ai[2], pi, oct; float lp[8]; uint32_t ph[2]; float gain[8]; int32_t size, kp[6]; uint8_t gains_ok : 1, frozen : 1, dirty : 1; uint8_t hw, kdone; uint16_t still, hold; } rev;   /* dirty: the lines may contain a tail. D-1103: previous settings (kp), ring cursor (hw), kernel already run (kdone). D-1109: peak bits (oct), quiet samples / 16 (still), samples per 6 dB (hold). */
+        struct {
+            int16_t *buf;
+            int64_t cur;                         /* read distance behind w, Q16 (0 not set); rate: its glide */
+            uint32_t len : 18, tp : 1, rk : 5, ph : 8;   /* line samples, Tape, rate step (0 not set), phase within it */
+            uint32_t w, t;                       /* write cursor and clock time */
+            uint32_t beat : 17, na : 7;          /* dly_beat: samples per quarter; measurements in the Q8 mean avg */
+            uint8_t prev : 1, seen : 7;          /* clock high, pulse count (wraps from 2 PPQN to PPQN + 1) */
+            int32_t avg, rate;
+            uint32_t ring[DELAY_CLK_PPQN];       /* pulse times, full 32 bits even across long clock stops */
+        } dly;
+        struct { int16_t *buf; uint16_t li[8], ai[2], pi, oct; float lp[8]; uint32_t ph[2]; float gain[8]; int32_t size, kp[REVERB_P_FREEZE]; uint8_t gains_ok : 1, frozen : 1, dirty : 1; uint8_t hw, kdone, freeze; uint16_t still, hold; } rev;   /* dirty: the lines may contain a tail. D-1103: previous settings (kp, freeze), ring cursor (hw), kernel already run (kdone). D-1109: peak bits (oct), quiet samples / 16 (still), samples per 6 dB (hold). */
         struct { int32_t v; uint32_t t; int32_t rk[4], inc[4], k[4]; uint32_t len[4]; uint8_t stage, prev, ok; } env;  /* Q30, like the ADSR; t: samples
                                                     * in the segment; rk, inc, k, len, ok: segments 1 2 3 and release, as m_adsr */
         rate_env_t rateenv;
@@ -869,6 +878,9 @@ typedef struct {
         harm_t harm;
     } s;
 } inst_t;
+_Static_assert(2u * ((DELAY_LENGTH_MAX * ENG_SR + 1999u) / 2000u) + 60u < (1u << 18) &&
+               ENG_SR * 3u / 2u < (1u << 17) && DELAY_NRATE <= 5u && 2u * DELAY_CLK_PPQN < 128u, "Delay state fields");
+_Static_assert(REVERB_P_FREEZE + 1u == REVERB_NPAR, "last Reverb setting is a switch");
 /* note n of a drum row muted on the Steps instance (#1510, engine.h eng_steps_row_mute) */
 #define STP_ROW_MUTED(it, n) ((it)->s.stp.rmute[(uint32_t)(n) >> 5] >> ((uint32_t)(n) & 31u) & 1u)
 
@@ -894,7 +906,6 @@ typedef struct {
     int32_t att[2];                  /* attenuverters of p1, p2: Q16, -2..2 (patch.ts DEPTH_MAX, #526) */
     int32_t *par;                    /* its type's npar values in par_pool, then, when E.has_b, the morph B side (PARB): npar unit
                                       * positions (0..65535 of the range, octaves for a log parameter); par_spare until it loads */
-    uint32_t over;                   /* bit j: parameter j's B side is past its max (a stretch, DEF_TOP): PARB(nd)[j] is B - its min in 1/2048 */
     uint32_t ranged[2];              /* bit j: input p1 / p2 has a macro range on parameter j (the entry is in E.ranges) */
     uint32_t trk : 9;                /* a Steps module: its track (E.trk_first / trk_n / trk_snd); a VCA others rest with: what
                                       * shuts it (rest_root); ARP / HARM: one plus the active slot, zero when bypassed */
@@ -1107,14 +1118,18 @@ static int words_ok(const uint32_t *w, uint32_t n)
 }
 /* ratchets, flams and micro timing (#675, #677; modules.ts StepsHit, the same): the hits to come of every track's notes in
  * STEPS_HITS slots (hits 0: free), and per track the step whose early notes were queued at the step before it (-1 none:
- * modules.ts StepsState.early). The slots are in the pool (ENG_POOL: 32 of them do not fit NOINIT beside .fast_text), the
- * rest in the NOINIT region (ENG_NOINIT, not cleared at boot): eng_load clears every slot's hits and count and each
+ * modules.ts StepsState.early). MODERN's compact build leaves room for the slots beside .fast_text.
+ * NOINIT is not cleared at boot: eng_load clears every slot's hits and count and each
  * track's early step before any track runs, and only a slot with hits is read. `wrap` holds HIT_WRAP (tied across the
  * loop point) and HIT_FLAM (a flam: each hit lasts as a note does, the gate of a step) */
 typedef struct { int32_t cnt, every; uint8_t trk, note, vel, left, hits, wrap; int8_t early; } hit_t;
 #define HIT_WRAP 1u
 #define HIT_FLAM 2u
+#if FM1_LAYOUT
+static hit_t steps_hits[STEPS_HITS] ENG_NOINIT;
+#else
 static hit_t steps_hits[STEPS_HITS] ENG_POOL;
+#endif
 static int8_t steps_early[ENG_MAX_TRACKS] ENG_NOINIT;
 static uint8_t steps_nhits[ENG_MAX_TRACKS] ENG_NOINIT;   /* each track's slots in use: none, and no sample looks at them */
 
@@ -1133,7 +1148,10 @@ typedef struct {
                                       * added), then per source its gain (Q16.16: its cable's gain x its weight; in the arena's top) */
     uint16_t *order, *outputs;       /* the modules in the order they run, then the Output modules in that order */
     node_t *node;                    /* the modules, nmod of them in the arena's top (#721, arena_nodes); node_none until a load */
-    sum_t sum[MAX_SUM];
+    union {
+        uint32_t fin[SCH_KIX + SCH_KMAX];   /* planner finish times: all plans precede wiring the sums */
+        sum_t sum[MAX_SUM];
+    };
     union {
         const esig_t *sum_src[MAX_SRC];
         struct {                             /* outgoing cable index through the last bufs_place, before wiring inputs */
@@ -1460,13 +1478,8 @@ typedef struct {
     uint8_t on;                         /* the patch renders on two lanes (else render_split) */
     uint8_t moved;                      /* E.order goes by the longest chain (sch_order) */
     uint16_t n[2];                      /* each lane's items: lane 0's first in it[], then lane 1's */
-    union {
-        uint32_t fin[SCH_KIX + SCH_KMAX];   /* the planner's finish times, dead before it emits either lane */
-        struct {
-            uint16_t it[ENG_MAX_INST + 1u];     /* module << 3 | part; SCH_PUB: publish progress after it */
-            uint16_t need[ENG_MAX_INST + 1u];   /* how many of the other lane's first items must be done */
-        };
-    };
+    uint16_t *it;                       /* module << 3 | part; SCH_PUB: publish progress after it */
+    uint16_t *need;                     /* how many of the other lane's first items must be done */
 } sched_t;
 #define SCH_PUB 0x8000u
 #define SCH_CHECK 0x4000u             /* VCA rest or early Reverb */
@@ -1475,37 +1488,41 @@ typedef struct {
 #define SCH_MODULE(x) (((x) >> 3) & 0x1FFu)
 typedef char sch_part_bits_check[ENG_MAX_PARTS <= 8 && ENG_MAX_MODULES <= 512u ? 1 : -1];   /* (it[]'s fields) */
 _Static_assert(ENG_MAX_INST < 512u && sizeof inst_lane * 8u > ENG_MAX_INST, "nine-bit copy index and lane bit including spare");
-static sched_t sch ENG_POOL;    /* the shorter sum table leaves room here instead of beside .fast_text */
+static sched_t sch ENG_POOL;
 /* a granular line: the recording (Q13 like the delay) and the grains reading it (start, read phase from it Q16, rate Q16,
  * window phase and increment (u32 turns, half a turn over the grain), samples left) */
 typedef struct { uint32_t start, rp, rate, wph, winc, left; } grain_t;
 typedef struct grain_line { int16_t buf[GRAIN_LEN]; grain_t g[GRAIN_MAX]; } grain_line_t;
 /* The memory a patch takes (#649): one arena in the pool, divided when the patch loads. From its bottom, the spare copy
- * and the module copies (inst_t, ENG_INST_BYTES each on the FM-1), then the signal buffers (ENG_BUF_BYTES); from its top
+ * and the module copies (inst_t), the schedule, then the signal buffers (ENG_BUF_BYTES); from its top
  * each copy's port pointers and the parameter values (4 bytes each: a node's, twice that with a morph B side, and each
  * copy's effective ones). The lines of the line-type modules go last, into what is left between them. The editor's budget
  * models the same (web/src/patchbin.ts ARENA, linesOf). A 64-bit host gets extra space for the wider pointers, so it
  * loads what the FM-1 loads; the fit is counted in the FM-1's bytes (arena_free). */
 #define ARENA_INST_BUDGET 264u                   /* original fixed pool contribution, independent of the copy layout */
+/* Keep patchbin.ts's charges exactly. Each copy now pays for its four-byte schedule item.
+ * Each node pays for the extra byte per order and Output index of a pre-wide patch (at most
+ * two bytes per node, word-rounded). The early kernels have no copy, so back them separately. */
 #define ENG_INST_BYTES 152u
+/* Keep the first signal buffer eight-byte aligned as before: aot_bind counts its alignment
+ * gap against the free bytes. The device stride is 148 + 4; a host copy may be wider. */
+#define COPY_STRIDE ((sizeof(inst_t) + 4u + 7u) & ~7u)
+#define COPY_END (ar_ninst * (uint32_t)COPY_STRIDE + 4u * SCH_KMAX)
 #define ENG_BUF_BYTES (ENG_BLOCK * 4u)
 #if defined(M1_FW_MAJOR) && !defined(__wasm__)              /* (the FM-1 build, tools/build.py: its compiler's size) */
-typedef char eng_inst_bytes_check[sizeof(inst_t) == ENG_INST_BYTES ? 1 : -1];   /* (patchbin.ts INST_BYTES follows it) */
+_Static_assert(sizeof(inst_t) + 4u == ENG_INST_BYTES, "copy and schedule item");
 #endif
 /* The lines of the line-type modules: the Delays (their length, dly_samples), the strings and combs (a line per copy),
  * the granulars, reverbs, choruses and Limiters' lookahead. The editor counts the same bytes in linesOf. */
 #define LINE_BYTES(n) (((uint32_t)(n) + 3u) & ~3u)
 #define LINE_ARENA (LINE_BYTES(2u * DELAY_LEN) + 8u * LINE_BYTES(2u * STR_LEN) + LINE_BYTES(sizeof(grain_line_t)))   /* 167,980 B */
 
-/* the modules (node_t, ENG_NODE_BYTES each on the FM-1) come from the arena's top too (#721): it is bigger by the 64
+/* the modules (node_t) come from the arena's top too (#721): it is bigger by the 64
  * nodes the fixed table held before, so a patch of up to 64 modules has at least the room it had */
 #define ENG_NODE_BYTES 92u
 #if defined(M1_FW_MAJOR) && !defined(__wasm__)
-typedef char eng_node_bytes_check[sizeof(node_t) == ENG_NODE_BYTES ? 1 : -1];   /* (patchbin.ts NODE_BYTES follows it) */
+_Static_assert(sizeof(node_t) + 4u == ENG_NODE_BYTES, "node and wide indices");
 #endif
-/* The order and Output lists come from the arena's top. Preserve the one-byte charge of all
- * pre-wide patches, even one with 254 Outputs, by backing the second byte separately. */
-#define ORDER_EXTRA (2u * 254u)
 #define ENG_TABLE_BYTES_128 256u
 #ifndef ENG_ARENA_EXTRA
 #define ENG_ARENA_EXTRA 0u                      /* (tools/buffer_budget.py's separate-buffer reference: -DENG_ARENA_EXTRA=65536u) */
@@ -1523,8 +1540,9 @@ _Static_assert(MAX_IN < 32u && MAX_SUM < 1024u, "sum counts and indices fit inst
                    + ENG_TABLE_BYTES_128 + WIDE_GAIN + 1104u)
 /* Wider pointers and at most one alignment gap per module's port table on a 64-bit host. */
 #define PORT_HOST_EXTRA ((ENG_MAX_INST * (MAX_IN + MAX_OUT) + ENG_MAX_MODULES) * (sizeof(esig_t *) - 4u))
-#define ENG_ARENA_HOST (ENG_ARENA + ORDER_EXTRA + PORT_HOST_EXTRA + (ENG_MAX_INST + 1u) * (sizeof(inst_t) > ENG_INST_BYTES ? (uint32_t)sizeof(inst_t) - ENG_INST_BYTES : 0u) \
-                        + (sizeof(node_t) > ENG_NODE_BYTES ? ENG_MAX_MODULES * ((uint32_t)sizeof(node_t) - ENG_NODE_BYTES) + 8u : 0u))
+#define ENG_ARENA_HOST (ENG_ARENA + 4u * SCH_KMAX + PORT_HOST_EXTRA \
+                        + (ENG_MAX_INST + 1u) * (COPY_STRIDE - ENG_INST_BYTES) \
+                        + ENG_MAX_MODULES * (sizeof(node_t) + 4u - ENG_NODE_BYTES) + (__alignof__(node_t) - 4u))
 static uint32_t eng_arena[ENG_ARENA_HOST / 4u] ENG_POOL __attribute__((aligned(8)));
 #define inst_pool ((inst_t *)eng_arena)           /* (the copies start the arena: a fixed address, as the old array's) */
 #define ARP(i) (inst_pool[E.arp_inst[i]].s.arp)
@@ -1588,6 +1606,15 @@ static int arena_inst(uint32_t count)
     ar_ninst += count;
     zero_words(&inst_pool[i0], count * (uint32_t)sizeof(inst_t));
     return (int)i0;
+}
+/* Once all copies are in place, give the schedule the bytes already charged with them.
+ * The first signal buffer follows this reservation even when the planner chooses one lane. */
+static void arena_schedule(void)
+{
+    sch.it = (uint16_t *)((uint8_t *)eng_arena + ar_lo);
+    sch.need = sch.it + ar_ninst + SCH_KMAX;
+    ar_npad += COPY_END - ar_lo;
+    ar_lo = COPY_END;
 }
 /* n zeroed nodes below the groups at the arena's top; 0 if they do not fit */
 static node_t *arena_nodes(uint32_t n)
@@ -5096,7 +5123,6 @@ int eng_load(const uint8_t *p, uint32_t len)
                 return -3;
             else
                 nd->morph = 1;
-            nd->over = 0;
             for (j = 0; j < d->npar; j++) {
                 int32_t b = nd->par[j];          /* (its A value unless the B set holds one) */
                 if (j < n0 && (p[1] < ENG_COUNTED || (bits && (bits[j >> 3] >> (j & 7u) & 1u)))) {
@@ -5104,8 +5130,7 @@ int eng_load(const uint8_t *p, uint32_t len)
                     at += 4;
                 }
                 if (d->stretch && b > def_pmax(d, j)) {   /* past the range (a stretch, under 32 wide: export-defs): B - its min in 1/2048 */
-                    nd->over |= 1u << j;
-                    pb[j] = (clampi(b, def_pmin(d, j), DEF_TOP(d, j)) - def_pmin(d, j)) >> 5;
+                    pb[j] = INT32_MIN | ((clampi(b, def_pmin(d, j), DEF_TOP(d, j)) - def_pmin(d, j)) >> 5);
                 } else
                     pb[j] = clampi(morph_unit(d, j, b), 0, 65535);
             }
@@ -5463,6 +5488,7 @@ int eng_load(const uint8_t *p, uint32_t len)
         E.order = (uint16_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
         E.outputs = E.order + E.nmod;
     }
+    arena_schedule();
     /* the order the modules run in: each after its sources (a feedback cable reads the block before) */
     order_walk(st, member, s.rd.next);                /* (member and held: its walk's, not needed past the morph set) */
     rest_build(st, member, s.rd.next);
@@ -6446,11 +6472,12 @@ static int32_t morph_value(const def_t *d, uint32_t j, int32_t u)
 }
 
 /* a parameter at morph position t between its value and its B side (patch.ts morphValue): a choice or switch snaps at
- * 0.5, the rest moves in morph_unit space; with either side past its max (a stretch: `over`, the B side (PARB) is B - its min
- * in 1/2048) linearly between the values */
-HOT int32_t morph_of(const def_t *d, uint32_t j, int32_t a, uint32_t ub, int32_t t, int over)
+ * 0.5, the rest moves in morph_unit space; with either side past its max linearly between the values.
+ * A stretched B stores B - its min in 1/2048 with the sign bit set; the unsigned shift discards the tag. */
+HOT int32_t morph_of(const def_t *d, uint32_t j, int32_t a, uint32_t ub, int32_t t)
 {
     int32_t ua;
+    int over = ub >> 31;
     if (over || (d->stretch && a > def_pmax(d, j))) {
         int32_t b = over ? def_pmin(d, j) + (int32_t)(ub << 5) : morph_value(d, j, (int32_t)ub);
         if (d->pchoice && d->pchoice[j])
@@ -11181,7 +11208,7 @@ static __attribute__((noinline)) void fill(esig_t *o, int32_t v, uint32_t n)
  * Each block starts with no facts, including for feedback. A retrigger
  * proves only the suffix starting at sample one, never the whole gate. */
 enum { SIG_HELD = 1, SIG_RETRIGGER = 2, SIG_POINTS = 4, SIG_CLOCK = 8 };
-static inline uintptr_t sig_slot(const esig_t *p)
+static inline __attribute__((always_inline)) uintptr_t sig_slot(const esig_t *p)
 {
     return ((uintptr_t)p - dummy_room.render.base) / ENG_BUF_BYTES;
 }
@@ -11212,11 +11239,23 @@ static __attribute__((noinline)) void sig_fill(esig_t *p, esig_t v, uint32_t n)
         return;
     if (n == ENG_BLOCK) {
         const uint64_t pair = (uint64_t)(uint32_t)v * 0x100000001ull;
+#if defined(FM1_LAYOUT) && !FM1_LAYOUT
+        /* LEGACY's speed optimizer already unrolls the loop. Expanding
+         * the stores by hand as well overflows its RAM code section. */
 #ifdef __clang__
 #pragma clang loop unroll_count(16)
 #endif
         for (uint32_t i = 0; i < ENG_BLOCK; i += 2)
             *(sig_pair_t *)(p + i) = pair;
+#else
+        /* The compact compiler ignores loop unroll hints. Eight pair
+         * stores amortize the branch without a full block of instructions. */
+        _Static_assert(ENG_BLOCK % 16u == 0, "whole groups of eight pairs");
+        for (uint32_t i = 0; i < ENG_BLOCK; i += 16) {
+            sig_pair_t *d = (sig_pair_t *)(p + i);
+            d[0] = d[1] = d[2] = d[3] = d[4] = d[5] = d[6] = d[7] = pair;
+        }
+#endif
     } else
         fill(p, v, n);
     if (!ENG_WORST && !ENG_AOT && b < dummy_room.render.tracked)
@@ -15365,7 +15404,7 @@ static __attribute__((noinline)) void reverb_kernel(inst_t *it, uint32_t n)   /*
     float d = (float)kp[REVERB_P_DAMP] * (0.8f / 65536.0f), g[8];   /* damp x 0.8 */
     int32_t depth = mul16(kp[REVERB_P_MOD], RV_MOD), size = kp[REVERB_P_SIZE], *ring = RV_RING(it);
     uint32_t dpre = (uint32_t)((mulq(kp[REVERB_P_PRE], ENG_SR, 16) + 500) / 1000), k, off = 0, a, hw = it->s.rev.hw, n0 = n, st = 0;
-    int frz = kp[REVERB_P_FREEZE] >= 32768, drain;   /* freeze: every gain 1, no damping, nothing new into the lines */
+    int frz = it->s.rev.freeze, drain;   /* freeze: every gain 1, no damping, nothing new into the lines */
     float gin = frz ? 0.0f : RV_GIN;
     if (frz)
         d = 0.0f;
@@ -15451,8 +15490,9 @@ static __attribute__((noinline)) void m_reverb(const node_t *nd, inst_t *it, uin
                 outr[i] = out[i];
     }
     it->s.rev.hw = (uint8_t)hw;
-    for (k = 0; k < 6u; k++)
+    for (k = 0; k < REVERB_P_FREEZE; k++)
         it->s.rev.kp[k] = EF(it, k);
+    it->s.rev.freeze = EF(it, REVERB_P_FREEZE) >= 32768;
 }
 
 /* The level / rate envelope (modules.ts env): three segments to l1 l2 l3 in r1 r2 r3 on the gate, hold l3, release to l4
@@ -19167,7 +19207,7 @@ static __attribute__((noinline)) void apply_cv_new(const node_t *nd, inst_t *it,
         mapped |= nd->input_map[s];
     }
     for (j = 0; j < d->npar; j++) {
-        int32_t v = nd->morph && E.morph > 0 && nd->type != T_FM1 ? morph_of(d, j, par[j], (uint32_t)parb[j], E.morph, nd->over >> j & 1u) : par[j];
+        int32_t v = nd->morph && E.morph > 0 && nd->type != T_FM1 ? morph_of(d, j, par[j], (uint32_t)parb[j], E.morph) : par[j];
         uint32_t touched = 0;
         int32_t mod = 0, rv = 0;
         const range_t *rg = 0;
@@ -20333,7 +20373,7 @@ static void idle_index(void)
 {
     render_ix_t *ix = &dummy_room.render;
     uint32_t g, i, nc = 0;
-    ix->base = (uintptr_t)&inst_pool[ar_ninst];
+    ix->base = (uintptr_t)eng_arena + COPY_END;
     ix->tracked = E.nphys < sizeof ix->held ? E.nphys : sizeof ix->held;
     ix->exit_end[0] = 0;
     /* MIDI may arrive on successive renders. Index the modules once,
@@ -20591,6 +20631,10 @@ HOT uint64_t sum_pair(uint64_t a, uint64_t b)
     return (uint64_t)hi << 32 | lo;
 }
 HOT uint64_t sig_pair(const esig_t *p) { return *(const sig_pair_t *)p; }
+HOT uint64_t sum_four(const esig_t *a, const esig_t *b, const esig_t *c, const esig_t *e)
+{
+    return sum_pair(sum_pair(sig_pair(a), sig_pair(b)), sum_pair(sig_pair(c), sig_pair(e)));
+}
 
 /* an unweighted sum of ns sources, two or more: dst read and written once for up to four (#781), eight samples a turn */
 static __attribute__((noinline)) void sum_plain(esig_t *dst, const esig_t *const *p, uint32_t ns, uint32_t n)
@@ -20604,8 +20648,11 @@ static __attribute__((noinline)) void sum_plain(esig_t *dst, const esig_t *const
             return;
         }
         for (k = n; k >= 8u; k -= 8u, d += 8, a += 8, b += 8) {
-            for (uint32_t j = 0; j < 8u; j += 2u)
-                *(sig_pair_t *)(d + j) = sum_pair(sig_pair(a + j), sig_pair(b + j));
+            sig_pair_t *out = (sig_pair_t *)d;
+            out[0] = sum_pair(sig_pair(a), sig_pair(b));
+            out[1] = sum_pair(sig_pair(a + 2), sig_pair(b + 2));
+            out[2] = sum_pair(sig_pair(a + 4), sig_pair(b + 4));
+            out[3] = sum_pair(sig_pair(a + 6), sig_pair(b + 6));
         }
         while (k--)
             *d++ = *a++ + *b++;
@@ -20614,10 +20661,8 @@ static __attribute__((noinline)) void sum_plain(esig_t *dst, const esig_t *const
     c = p[2];
     e = ns == 3u ? zero_buf : p[3];
     for (k = n; k >= 4u; k -= 4u, d += 4, a += 4, b += 4, c += 4, e += 4) {
-        for (uint32_t j = 0; j < 4u; j += 2u) {
-            uint64_t y = sum_pair(sig_pair(a + j), sig_pair(b + j));
-            *(sig_pair_t *)(d + j) = sum_pair(sum_pair(y, sig_pair(c + j)), sig_pair(e + j));
-        }
+        *(sig_pair_t *)d = sum_four(a, b, c, e);
+        *(sig_pair_t *)(d + 2) = sum_four(a + 2, b + 2, c + 2, e + 2);
     }
     while (k--)
         *d++ = *a++ + *b++ + *c++ + *e++;
@@ -20627,8 +20672,8 @@ static __attribute__((noinline)) void sum_plain(esig_t *dst, const esig_t *const
         a = p[0];
         b = ns > 1u ? p[1] : zero_buf;
         for (d = dst, k = n; k >= 4u; k -= 4u, d += 4, a += 4, b += 4) {
-            for (uint32_t j = 0; j < 4u; j += 2u)
-                *(sig_pair_t *)(d + j) = sum_pair(sig_pair(d + j), sum_pair(sig_pair(a + j), sig_pair(b + j)));
+            *(sig_pair_t *)d = sum_pair(sig_pair(d), sum_pair(sig_pair(a), sig_pair(b)));
+            *(sig_pair_t *)(d + 2) = sum_pair(sig_pair(d + 2), sum_pair(sig_pair(a + 2), sig_pair(b + 2)));
         }
         while (k--)
             *d++ += *a++ + *b++;
@@ -21174,7 +21219,7 @@ static void sched_build(load_scratch_t *s, enum sched_order mode)
     sch.moved = 0;
     sched_off();
 #if ENG_SCHED
-    b.fin = sch.fin;
+    b.fin = E.fin;
     b.at = s->sch.at;
     b.pos = s->sch.pos;
     sch_places(&b);
@@ -21390,11 +21435,12 @@ static void sch_lane(uint32_t l, uint32_t n)
 {
     sch_ctx_t c = {0};
     uint32_t i, base = l ? sch.n[0] : 0u, seen = 0;
+    const uint16_t *need = sch.need + base, *items = sch.it + base;
     for (i = 0; i < sch.n[l]; i++) {
-        if (sch.need[base + i] > seen)
-            seen = sch_wait(l, sch.need[base + i], n);
+        if (need[i] > seen)
+            seen = sch_wait(l, need[i], n);
         ENG_LANE_ITEM();
-        const uint32_t x = sch.it[base + i];
+        const uint32_t x = items[i];
         if (!(x & SCH_CHECK) && (!item_post || (item_post == 4u && !E.node[SCH_MODULE(x)].mix_exit))) {
             /* No VCA check, output gain or step lock. A skipped copy
              * still publishes its place, just like sch_item. */
@@ -21563,18 +21609,22 @@ ENG_RARE void click_block(int32_t click_at, int32_t accent, uint32_t n, uint32_t
     if (click_k >= len)
         click_k = -1;
 }
-/* clampi(v, -ENG_ONE, ENG_ONE) as a min then a max, which the FM-1's core does with its smin / smax instead of two
- * conditional moves (the same value: -ENG_ONE < ENG_ONE) */
-HOT int32_t clamp_one(int32_t v)
+/* Audio writes once per block changed by the final Output clamp, before the ear guard. */
+static volatile uint32_t mix_clip_serial;
+/* Keep the FM-1's smin / smax and accumulate changed bits without branching per sample.
+ * Exactly +/-1 is still clean, even for a whole block at the rails. */
+HOT int32_t clamp_one(int32_t v, uint32_t *changed)
 {
-    v = v < ENG_ONE ? v : ENG_ONE;
-    return v > -ENG_ONE ? v : -ENG_ONE;
+    int32_t y = v < ENG_ONE ? v : ENG_ONE;
+    y = y > -ENG_ONE ? y : -ENG_ONE;
+    *changed |= (uint32_t)(v ^ y);
+    return y;
 }
 /* the Output modules' sum into one block of n frames, clamped: the first Output writes the block, the others add to it,
  * the last clamps it (one pass with one Output; the same sums and clamp as adding them all to zeros, then clamping) */
 static __attribute__((noinline)) void out_block(int32_t *left, int32_t *right, uint32_t n)
 {
-    uint32_t k, i, last = E.nout - 1u;
+    uint32_t k, i, last = E.nout - 1u, changed = 0;
     if (!E.nout) {
         for (i = 0; i < n; i++)
             left[i] = right[i] = 0;
@@ -21587,13 +21637,13 @@ static __attribute__((noinline)) void out_block(int32_t *left, int32_t *right, u
         const esig_t *l = it->in[OUTPUT_I_L], *r = (o->conn & (1u << OUTPUT_I_R)) ? it->in[OUTPUT_I_R] : it->in[OUTPUT_I_L];
         if (k == last && !k)
             for (i = 0; i < n; i++) {
-                left[i] = clamp_one(mul16(l[i], lvl));
-                right[i] = clamp_one(mul16(r[i], lvl));
+                left[i] = clamp_one(mul16(l[i], lvl), &changed);
+                right[i] = clamp_one(mul16(r[i], lvl), &changed);
             }
         else if (k == last)
             for (i = 0; i < n; i++) {
-                left[i] = clamp_one(left[i] + mul16(l[i], lvl));
-                right[i] = clamp_one(right[i] + mul16(r[i], lvl));
+                left[i] = clamp_one(left[i] + mul16(l[i], lvl), &changed);
+                right[i] = clamp_one(right[i] + mul16(r[i], lvl), &changed);
             }
         else if (!k)
             for (i = 0; i < n; i++) {
@@ -21606,12 +21656,14 @@ static __attribute__((noinline)) void out_block(int32_t *left, int32_t *right, u
                 right[i] += mul16(r[i], lvl);
             }
     }
+    if (changed)
+        mix_clip_serial++;
 }
 /* out_block with the velocity to level of a mono-only patch (vl_build, D-1460): the Output modules' sum by the gain of the
  * part started last, ramped from the last block's (vl_g) to this block's across the block, then clamped */
 ENG_RARE void out_block_vel(int32_t *left, int32_t *right, uint32_t n)
 {
-    uint32_t k, v, i, top = 0;
+    uint32_t k, v, i, top = 0, changed = 0;
     int32_t g1 = ENG_ONE, d;
     for (k = 1; k <= E.ngrp; k++)
         for (v = 0; v < E.grp[k].parts; v++) {
@@ -21636,9 +21688,11 @@ ENG_RARE void out_block_vel(int32_t *left, int32_t *right, uint32_t n)
         }
     }
     for (i = 0; i < n; i++) {
-        left[i] = clamp_one(left[i]);
-        right[i] = clamp_one(right[i]);
+        left[i] = clamp_one(left[i], &changed);
+        right[i] = clamp_one(right[i], &changed);
     }
+    if (changed)
+        mix_clip_serial++;
     vl_g = g1;
 }
 /* The ear guard (D-1128; engine.ts limiter, the same steps): on the clamped block the Output modules wrote, in place, while

@@ -5,7 +5,7 @@ import { speakBytes, speakText } from './speak';
 import type { AssemblyInst } from './assembly';
 import { migratePatchParts, migrateVoicing, polyOfModule } from './poly';
 import { migrateKnobs } from './knob-migrate';
-import { fixLocks, fixNotes, fixPatterns, fixSeq, migrateSteps, type Pattern, type SeqState, type StepLock, type StepNote } from './track';
+import { fixLocks, fixNotes, fixPatterns, fixSeq, migrateSteps, PATTERNS_MAX, type Pattern, type SeqState, type StepLock, type StepNote } from './track';
 import { fixMidiLearn, type MidiBinding } from './midi-learn';
 import { convertLegacyBus } from './fx-legacy';
 import { fixWavetables, type WaveTable } from './wt-custom';
@@ -306,6 +306,15 @@ export function cableScaleText(c: Cable): string {
 
 export const usesInstanceSeed = (type: string): boolean => type === 'osc' || type === 'random' || type === 'shreg' || type === 'steps';
 
+/** Relative addresses survive module renumbering. An ambiguous role can only
+ * return to its exact original layout, never to a guessed row or pitch. */
+export interface InstrumentAddress { role: string; exact: string }
+export interface InstrumentEdit extends InstrumentAddress { param: string; value: number }
+export interface ParkedMusic {
+  notes: (InstrumentAddress & { pattern: number; hit: StepNote })[];
+  locks: (InstrumentAddress & { pattern: number; owner?: number; lock: Omit<StepLock, 'module'> })[];
+}
+
 export interface ModuleInst {
   /** Original engine position when a graph edit moved a seeded module. */
   seedIndex?: number;
@@ -356,6 +365,9 @@ export interface ModuleInst {
   trackLevel?: number;
   /** Steps only: saved black-key position (0..10); absent on tracks assigned by name or order. */
   trackKey?: number;
+  /** Steps only: the editor's link to the installed design and its local overrides. */
+  instrumentLink?: { id: string; revision: number; edits: InstrumentEdit[] };
+  parkedMusic?: ParkedMusic;
   notes?: StepNote[];
   /** a Steps module only: its patterns 2..PATTERNS_MAX (track.ts Pattern; null: it has none of that number, which then
    * plays its pattern 1); absent while there are none */
@@ -437,6 +449,29 @@ export const MODULE_NAME_MAX = 24;
 /** a module's name as it is kept: printable text (no control characters), spaces collapsed, MODULE_NAME_MAX characters */
 export const moduleText = (s: unknown): string => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MODULE_NAME_MAX).trim();
 
+function fixInstrumentState(m: ModuleInst): void {
+  const link = m.instrumentLink, parked = m.parkedMusic;
+  const address = (a: InstrumentAddress) => a && typeof a.exact === 'string' && typeof a.role === 'string';
+  const pattern = (k: number) => Number.isInteger(k) && k >= 0 && k < PATTERNS_MAX;
+  if (link !== undefined && (!link || !validInstrumentId(link.id) || !Number.isSafeInteger(link.revision) || link.revision < 1 ||
+    !Array.isArray(link.edits) || !link.edits.every(e => address(e) && typeof e.param === 'string' && Number.isFinite(e.value))))
+    throw new Error('Invalid instrument link or track edits.');
+  if (parked === undefined) return;
+  if (!parked || !Array.isArray(parked.notes) || !Array.isArray(parked.locks)) throw new Error('Invalid parked music.');
+  for (const entry of parked.notes) {
+    const hit = entry && fixNotes([entry.hit])?.[0];
+    if (!hit || !address(entry) || !pattern(entry.pattern)) throw new Error('Invalid parked note.');
+    entry.hit = hit;
+  }
+  for (const entry of parked.locks) {
+    const fixed = entry && fixLocks([{ ...entry.lock, module: 0 }])?.[0];
+    if (!fixed || !address(entry) || !pattern(entry.pattern) || entry.owner !== undefined && !Number.isInteger(entry.owner))
+      throw new Error('Invalid parked lock.');
+    const { module: _, ...lock } = fixed;
+    entry.lock = lock;
+  }
+}
+
 /** a module's Steps data (name, notes) made valid in place, a pattern from before #133 turned into notes, a Drum map's row
  * names, a DX7's voice (every value in the DX7's range), a Speak's phrases (as speak.ts reads them); other modules lose
  * those fields but their name (moduleText) */
@@ -466,10 +501,13 @@ export function fixTrack(m: ModuleInst): void {
     delete m.swingNote;
     delete m.trackLevel;
     delete m.trackKey;
+    delete m.instrumentLink;
+    delete m.parkedMusic;
     delete m.factoryPatterns;
     delete m.locks;
     return;
   }
+  fixInstrumentState(m);
   if (m.swingNote !== 8) delete m.swingNote;
   if (typeof m.trackKey !== 'number' || !Number.isInteger(m.trackKey) || m.trackKey < 0 || m.trackKey > 10)
     delete m.trackKey;
@@ -959,6 +997,8 @@ export function removeModule(p: Patch, id: number): boolean {
     if (!p.midiLearn.length) delete p.midiLearn;
   }
   dropLocks(p, (l) => l.module === id);
+  for (const m of p.modules) if (m.parkedMusic?.locks.some(l => l.owner === id))
+    m.parkedMusic.locks = m.parkedMusic.locks.filter(l => l.owner !== id);
   dropPanelRefs(p, { module: id });
   return true;
 }

@@ -14,11 +14,10 @@ import { factoryInfo, fetchFactoryImage, installFactory, linkAsk, loadFactorySet
 import { fetchFont, fontId, fontOffer, installFont } from './font-content';
 import { fm1Label, installPlan, OTHER_CHANGED, readFm1Id, type Fm1Choice, type FoundFm1, type InstallPlan } from './fm1-choice';
 import { BACKUP_TEXT, BackupHeld, bankBackup, bankPlan, checkWideBank, movesText, needsBankCheck, NO_BACKUP_TEXT, OLDER_FIRMWARE_TEXT, onlyNewText, packageBeforeStore, packageHasSmallBank, sendsBank, slotList, storesEveryPattern, tooManyText, type BankBackup } from './install-bank';
-import { BANK_BACKUP_KEY, keepBackup, KEPT_PATTERNS_KEY, keptJson, slotsJson } from './bank-backup';
+import { BANK_BACKUP_KEY, bankBackupProblem, keepBackup, KEPT_PATTERNS_KEY, keptJson, slotsJson } from './bank-backup';
 import { bankCandidates, knownCopy } from './bank';
 import { backupFile } from './migrate';
 import { savePatch } from './saved';
-import { bufferAllocation } from './signal-buffers';
 import { IMAGE_NAME, IMAGE_STEM, LEGACY_LABEL, LEGACY_NOTE, MODERN_NOTE, factoryFile, legacyByDefault, type ImageLayout } from './install-layout';
 
 /** the Install panel's factory sounds box (#915): ticked by default; unticked, this warning shows */
@@ -500,7 +499,7 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     } else {
       await up.install(image, product, step, expanded, async (dev: OtaDevice, proof: Parsed | null) => {
         overFelucca(dev);
-        if (matryoshka) await checkBank(dev, product, patchBytes, proof);
+        await checkBank(dev, proof, matryoshka ? product : undefined, patchBytes);
       }, readInfo);
     }
     if (matryoshka) await installAfter(fontImage, factory, side?.font, side?.layout);
@@ -508,13 +507,16 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
 
   const readInfo = (dev: OtaDevice) => linkAsk(dev.link)(helloFrame(), (p) => p?.cmd === CMD.info, 800, 2).catch(() => null);
 
-  /** Protect larger patches before offering either the pre-1.26 backup or the move to 48 slots (#1202). */
-  const checkBank = async (dev: OtaDevice, product: string, patchBytes: number | undefined, proof: Parsed | null): Promise<void> => {
+  /** Every replacement checks for instrument projects on the actual upgrade link. Only Matryoshka
+   *  packages (product supplied) also need the patch size and pre-1.26 bank checks. */
+  const checkBank = async (dev: OtaDevice, proof: Parsed | null, product?: string, patchBytes?: number): Promise<void> => {
     if (firmwareKind(dev.id.text) !== 'matryoshka') return;   // (no Matryoshka bank on it)
     const ask = linkAsk(dev.link);
     const hello = proof ?? await readInfo(dev);
     const info = hello && parseInfo(hello);
-    if (!info) throw new Error('Nothing was installed. The FM-1 did not answer, so its bank could not be checked. Reconnect the FM-1 and try again.');
+    const problem = bankBackupProblem(info);
+    if (problem) throw new Error(`Nothing was installed. ${problem}`);
+    if (!product || !info) return;
     let slots: SlotInfo[] | undefined;
     const read = async (): Promise<SlotInfo[]> => {
       if (!slots) {
@@ -609,13 +611,14 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
       log('this FM-1 keeps its patterns in the pattern store: reading its bank, its patterns and kept copies for a backup…');
       const slots = await readSlots();
       const read = {
+        info,
         slot: (s: number, mode: number) => readSlotBinary((f, m) => ask(f, m, 800, 3), s, mode),
         list: () => readPatList(link),
         pattern: (id: number) => readStoredPattern((f, m) => ask(f, m, 800, 3), id),
       };
       while (!backup) {
         try {
-          backup = await bankBackup(slots, bankCandidates(), read, bufferAllocation(info.bufferAllocation));
+          backup = await bankBackup(slots, bankCandidates(), read);
         } catch (e) {
           if (!(e instanceof BackupHeld)) throw e;
           if (!(await retryAsk(e.message))) throw new Error(`nothing was installed: ${e.message}`);
@@ -859,8 +862,10 @@ export function buildFlashTab(root: HTMLElement, choice: () => Fm1Choice | null 
     if (await up.resume(image, step, product, guard)) {
       log('an earlier update was unfinished: it is finished now');
     } else {
-      rememberTarget(target);
-      await up.install(image, product, step);
+      await up.install(image, product, step, false, async (dev: OtaDevice, proof: Parsed | null) => {
+        await checkBank(dev, proof);
+        rememberTarget(target);
+      });
     }
     rememberTarget(null);
     sureRow.hidden = true;

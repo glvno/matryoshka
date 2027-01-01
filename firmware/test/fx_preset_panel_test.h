@@ -171,7 +171,9 @@ static void fx_preset_suite(void)
         uint32_t first = pg_dev[bus].pg0, last = first + pg_dev[bus].npg - 1u;
         ppage_t before = pg_page[first];
         pg_page[first] = pg_page[last]; pg_page[last] = before;
-        pg_page[first].lab[0] = "renamed"; pg_page[first].llen[0] = 7;
+        pg_detail.page = 0;
+        (void)page_detail(&pg_page[first]);
+        pg_detail.lab[0] = "renamed"; pg_detail.llen[0] = 7;
         check("FX preset: labels and page ordering cannot change capture", dp_values(d) == n && !memcmp(pr_vals, expected, n * sizeof *expected));
         pg_built_at = 0xFFFFFFFFu; pages_ensure();
     }

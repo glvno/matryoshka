@@ -228,7 +228,7 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends llvm
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/.jieli/ac79-sdk"
-          # Each experiment uses the same size-optimized baseline. The normal build above uses -O2 on the audio path.
+          # Each experiment uses the same -Os baseline, independent of the normal layout-specific setting.
           for variant in size aot ram aot-ram; do
             aot=0; ram=0
             case "$variant" in aot) aot=1;; ram) ram=1;; aot-ram) aot=1; ram=1;; esac

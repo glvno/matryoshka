@@ -10,7 +10,8 @@ import { adpcmDecode, adpcmEncode, HALF_RATE, readSample, SAMPLE_MAX, SAMPLE_RAT
 import type { LibrarySection } from './bank';
 import type { DeviceLink } from './device';
 import { NOTE_NAMES } from './patch';
-import { holdsPatch, slotCount, slotLabel, usedSlots } from './protocol';
+import { slotCount, slotLabel, usedSlots, type SlotInfo } from './protocol';
+import { slotNote } from './store-slot';
 import { BUNDLED_SAMPLES, bundledEdit } from './sample-bank';
 import { costOf, editOf, freeSlots, loadLocalSamples, mixdown, packEdit, parseSlots, resample, saveLocalSamples, snapZero, specOf, toPcm16, type LocalSample, type SampleEdit } from './sample-edit';
 import type { SampleInfo } from './sample-link';
@@ -266,24 +267,22 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     saveLocalSamples(local);
     ev.setSample(num, null);
   };
-  /** free slots for the edit's pieces: empty ones from the top of the bank, else this number's own */
+  let bank: SlotInfo[] = [];
+  const readStorage = async (): Promise<void> => {
+    const samples = await device.listSamples();
+    bank = await device.readBank();
+    onFm1 = samples;
+  };
+  /** The old pieces stay until the last write. Reuse enough of this number's own slots
+   *  to fit even when long records take up space behind apparently empty numbers. */
   const suggestSlots = (): void => {
     if (!edit || !onFm1) return;
-    const used = new Set<number>(onFm1.filter((s) => s.whole && s.num !== edit!.num).flatMap((s) => s.slots));
-    for (const s of slotsUsed) used.add(s);
-    const own = onFm1.find((s) => s.num === edit!.num && s.whole)?.slots ?? [];
-    const need = costOf(specOf(edit).pcm.length).slots;   // (piecesFor counts stored values: a half-rate spec's are halved)
-    const pick = need > slotCount(device.info) - used.size - extraSlots ? null :
-      freeSlots(new Set([...used, ...own]), slotCount(device.info), need) ?? freeSlots(used, slotCount(device.info), need);
-    slotsIn.value = pick ? pick.map((s) => s + 1).join(' ') : '';
-  };
-  /** the slots that hold patches, read with the samples */
-  let slotsUsed: number[] = [];
-  let extraSlots = 0;
-  const readPatchSlots = async (): Promise<void> => {
-    const patches = (await device.readBank()).filter(holdsPatch);
-    slotsUsed = patches.map(s => s.slot);
-    extraSlots = usedSlots(patches) - patches.length;
+    const need = costOf(specOf(edit).pcm.length).slots;
+    const free = bank.length - usedSlots(bank);
+    const own = onFm1.find(s => s.whole && s.num === edit!.num)?.slots.filter(i => bank[i]?.sample) ?? [];
+    const empty = freeSlots(new Set(bank.filter(s => s.used).map(s => s.slot)), bank.length, Math.min(need, free));
+    const pick = empty && need <= free + own.length ? empty.concat(own.slice(0, need - empty.length)) : [];
+    slotsIn.value = pick.map(s => s + 1).join(' ');
   };
   const save = (): void => {
     if (!edit) return;
@@ -305,13 +304,20 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
       const slots = parseSlots(slotsIn.value, slotCount(device.info));
       if (!slots) throw new Error('type the slots its pieces go into, one each (as 46 47 48)');
       if (slots.length !== pieces.length) throw new Error(`it takes ${pieces.length} slot${pieces.length === 1 ? '' : 's'}; ${slots.length} were given`);
-      await readPatchSlots();
-      const occupied = onFm1?.filter(s => s.whole && s.num !== spec.num).reduce((n, s) => n + s.slots.length, 0) ?? 0;
-      if (slotsUsed.length + extraSlots + occupied + pieces.length > slotCount(device.info))
-        throw new Error('Not enough room in the bank. Large patches use two slots.');
+      await readStorage();
+      const own = onFm1?.find(s => s.whole && s.num === spec.num)?.slots;
+      let free = bank.length - usedSlots(bank);
+      for (const i of slots) {
+        const s = bank[i];
+        if (s.protected) throw new Error(slotNote(s, spec.name));
+        if (!s.used) free--;
+        else if (!s.sample || !own?.includes(i))
+          throw new Error(`Slot ${slotLabel(i)} holds "${s.name}". Choose an empty slot or one of sample ${spec.num}’s own slots.`);
+      }
+      if (free < 0) throw new Error('Not enough room in the bank. Use this sample’s own slots or free more space first.');
       await device.sendSample(spec.num, spec.name, pieces, slots);
       keepLocal({ num: spec.num, name: spec.name, pieces });
-      onFm1 = await device.listSamples();
+      await readStorage();
       status.textContent = `Sample ${spec.num}, "${spec.name}", is on the FM-1 in slot${slots.length === 1 ? '' : 's'} ${slots.map(slotLabel).join(', ')}`;
     });
   };
@@ -340,7 +346,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
         if (!window.confirm(`Delete sample ${num}, "${there!.name}", on the FM-1? Its slots ${there!.slots.map(slotLabel).join(', ')} become empty.`)) return;
         void run('Deleting the sample', async () => {
           await device.deleteSample(num);
-          onFm1 = await device.listSamples();
+          await readStorage();
           status.textContent = `Sample ${num} deleted on the FM-1`;
         });
       } }),
@@ -481,7 +487,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
   stopBtn.onclick = stop;
   saveBtn.onclick = save;
   sendBtn.onclick = send;
-  readBtn.onclick = () => void run('Reading the FM-1', async () => { await readPatchSlots(); onFm1 = await device.listSamples(); suggestSlots(); });
+  readBtn.onclick = () => void run('Reading the FM-1', async () => { await readStorage(); suggestSlots(); });
 
   const lab = (text: string, ...kids: Node[]): HTMLElement => el('label', { class: 'sample-field' }, `${text} `, ...kids);
   root.append(
@@ -510,15 +516,14 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
   refresh();
   const enter = (): void => {
     refresh();
-    if (connected()) void run('Reading the FM-1', async () => { await readPatchSlots(); onFm1 = await device.listSamples(); suggestSlots(); });
+    if (connected()) void run('Reading the FM-1', async () => { await readStorage(); suggestSlots(); });
   };
   return {
     refresh,
     enter,
     deviceChanged(shown) {
       onFm1 = null;
-      slotsUsed = [];
-      extraSlots = 0;
+      bank = [];
       refresh();
       if (shown) enter();
     },

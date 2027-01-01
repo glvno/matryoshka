@@ -49,6 +49,7 @@ export function renumber(p: Patch, mods: IdMap, asms: IdMap): void {
   for (const x of p.modules) {
     x.id = m(x.id);
     x.locks?.forEach(row);
+    for (const l of x.parkedMusic?.locks ?? []) if (l.owner !== undefined) l.owner = m(l.owner);
     for (const pat of x.patterns ?? []) pat?.locks?.forEach(row);
     const panel = x.panel;
     if (panel?.targets) for (const t of Object.values(panel.targets)) {

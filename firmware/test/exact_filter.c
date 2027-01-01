@@ -34,6 +34,10 @@ static inst_t *fixture_init(filter_fixture_t *f, uint32_t voice, uint32_t trial)
 {
     inst_t *it = &inst_pool[voice + 1u];
     uint32_t k;
+#ifdef POLY_MAX_VOICES
+    static grp_t groups[ENG_MAX_GROUPS + 1];
+    E.grp = groups;
+#endif
     memset(f, 0, sizeof *f);
     memset(it, 0, sizeof *it);
     f->node.type = T_FILTER;
@@ -98,10 +102,6 @@ static int render(filter_fixture_t *f, inst_t *it, uint32_t n, uint32_t live,
 
 int main(void)
 {
-#ifdef POLY_MAX_VOICES
-    static grp_t groups[ENG_MAX_GROUPS + 1];
-    E.grp = groups;
-#endif
     static const uint32_t lengths[] = {0, 1, 127, 128, 2, 7, 31, 63, 128, 1};
     static const int32_t cutoffs[] = {20, 21, 80, 261, 1200, 4000, 12000, 16000};
     static const int32_t resonance[] = {0, 1, 32768, FILTER_OSC_FROM_Q16 - 1,

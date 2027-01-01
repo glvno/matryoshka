@@ -84,19 +84,24 @@ static int places_hold(void)
 {
     static pdev_t dv[PG_DEVS];
     static ppage_t pp[PG_PAGES];
+    static pg_detail_t detail[PG_PAGES];
     uint32_t nd = pg_ndev, np = pg_npage, at = pg_built_at, i, k;
     int ok;
     if (at == 0xFFFFFFFFu)                              /* (a preset's name went in: read again before the next use) */
         return 1;
     memcpy(dv, pg_dev, sizeof dv);
     memcpy(pp, pg_page, sizeof pp);
+    for (i = 0; i < np; i++)
+        detail[i] = *page_detail(&pg_page[i]);
     pages_build();
     ok = nd == pg_ndev && np == pg_npage && at == pg_built_at;
     for (i = 0; ok && i < nd; i++)
         ok = dv[i].name == pg_dev[i].name && dv[i].rows == pg_dev[i].rows && dv[i].mem == pg_dev[i].mem;
     for (i = 0; ok && i < np; i++)
         for (ok = pp[i].name == pg_page[i].name && pp[i].nrows == pg_page[i].nrows, k = 0; ok && k < pp[i].nrows; k++)
-            ok = pp[i].lab[k] == pg_page[i].lab[k] && pp[i].xo[k] == pg_page[i].xo[k];
+            ok = detail[i].lab[k] == page_detail(&pg_page[i])->lab[k]
+                && (pp[i].kind != PG_CARD || detail[i].extra[k] == page_detail(&pg_page[i])->extra[k])
+                && (pp[i].mod[k] != VOICE_ROW || pp[i].voice == pg_page[i].voice);
     return ok;
 }
 

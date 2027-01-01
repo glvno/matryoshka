@@ -52,6 +52,29 @@ static uint32_t sl_seq;                          /* the next sequence number */
 static uint32_t sl_next;                         /* where the search for a free sector starts (spreads the wear) */
 static uint64_t bank_mask;                       /* bit n: slot n holds a patch */
 static uint64_t smp_mask;                        /* bit n: slot n holds a piece of a stored sample (samplestore.c) */
+/* These are logical types, never flash magics. 1.47/1.49 keep ordinary M1S2 and M1WH/M1WT records
+ * occupied and copy their payloads on relocation. INS1 and MTP1 cannot pass the engine's 0xA1 patch check.
+ * Old firmware can still deliberately overwrite or erase such a slot (including factory reset). */
+#if defined(M1_INSTRUMENT_STORE_TEST) && !defined(HOST_INSTRUMENT_RAM)
+#error "Test instrument records require the isolated host flash"
+#endif
+#if defined(M1_INSTRUMENTS) || defined(M1_INSTRUMENT_STORE_TEST)
+#define SL_INSTRUMENTS 1
+static uint64_t project_mask;
+#define SL_INS 0x31534E49u                      /* INS1 */
+#define SL_PROJECT 0x3150544Du                  /* MTP1 */
+static int sl_project(uint32_t magic) { return magic == SL_PROJECT; }
+static int mt_project_uses(const uint8_t *data, unsigned len, unsigned identity);
+static uint64_t instrument_mask;
+static int sl_instrument(uint32_t magic) { return magic == SL_INS; }
+static int instrument_check(const sl_hdr_t *h, int index);
+#else
+#define instrument_mask ((uint64_t)0)
+#define project_mask ((uint64_t)0)
+#define sl_instrument(magic) 0
+#define sl_project(magic) 0
+#endif
+static uint64_t sl_used(void) { return bank_mask | smp_mask | instrument_mask; }
 static uint32_t bank_slots;                      /* the slots there are: 48 (60 in the layout of 1.25) when the pattern
                                                   * store is on, else 64 (proto.c defines it, 64 until pt_claim, ahead of its
                                                   * slot checks) */
@@ -99,11 +122,22 @@ static void sl_mark(uint32_t s, const sl_hdr_t *h)
 {
 #if FM1_LAYOUT
     /* Both scan and write have just verified this record into sl_buf. */
-    if (h->id < M1_SLOTS && h->magic != SL_MAGIC_SMP)
+    if (h->id < M1_SLOTS && h->magic != SL_MAGIC_SMP && !sl_instrument(h->magic) && !sl_project(h->magic))
         mt_index_slot(h->id, sl_buf, h->len);
 #endif
+#ifdef SL_INSTRUMENTS
+    if (h->id < M1_SLOTS) {
+        uint64_t bit = (uint64_t)1 << h->id;
+        project_mask = sl_project(h->magic) ? project_mask | bit : project_mask & ~bit;
+    }
+    if (sl_instrument(h->magic)) {
+        (void)instrument_check(h, 1);
+        instrument_mask |= (uint64_t)1 << h->id;
+    } else if (h->id < M1_SLOTS)
+        instrument_mask &= ~((uint64_t)1 << h->id);
+#endif
     sl_live[s] = 1;
-    if (h->magic == SL_HEAD) {
+    if (h->len > SL_HALF) {
         uint32_t t = h->rsv[0] & 255u;
         sl_live[t] = 1;
         sl_live[s] = (uint8_t)(t + 2u);
@@ -158,6 +192,22 @@ static int sl_check(uint32_t i, sl_hdr_t *h, int check)
 #endif
     if (check && (st_read(a + SL_PAYLOAD, sl_buf, first) || m1_crc16(sl_buf, h->len) != h->crc))
         return -1;
+#ifdef SL_INSTRUMENTS
+    /* Header-only callers must see the same type without disturbing sl_buf. A legacy claim rewrites the
+     * reserved words of a single as zeros, so only the CRC-covered payload identifies the type. */
+    if (h->id < M1_SLOTS && h->magic != SL_MAGIC_SMP && first >= 4) {
+        uint32_t type;
+        if (check)
+            memcpy(&type, sl_buf, sizeof type);
+        else if (st_read(a + SL_PAYLOAD, &type, sizeof type))
+            return -1;
+        if (sl_instrument(type) || sl_project(type)) {
+            if (h->magic == SL_MAGIC && (h->rsv[0] || h->rsv[1]) && (h->rsv[0] != i || h->rsv[1] != sl_meta_crc(h)))
+                return -1;
+            h->magic = type;
+        }
+    }
+#endif
     return 0;
 }
 
@@ -167,6 +217,9 @@ static void sl_scan(void)
     sl_hdr_t h, o;
     uint32_t i;
     bank_mask = smp_mask = 0;
+#ifdef SL_INSTRUMENTS
+    instrument_mask = project_mask = 0;
+#endif
     sl_seq = 1;
     memset(sl_live, 0, sizeof sl_live);                  /* a continuation may come before or after its head */
     for (i = 0; i <= SL_SETTINGS; i++)
@@ -175,6 +228,14 @@ static void sl_scan(void)
         fm1_wdt_feed();
         if (sl_check(i, &h, 1))
             continue;
+#ifdef SL_INSTRUMENTS
+        /* Validate before choosing the newest record. New writes go through
+         * the same parsers before sl_store. A panel redraw needs only the
+         * indexed header, not the graph validator on its nested stack. */
+        if ((sl_instrument(h.magic) && instrument_check(&h, 0)) ||
+            (sl_project(h.magic) && mt_project_uses(sl_buf, h.len, 0)))
+            continue;
+#endif
         if (h.seq >= sl_seq)
             sl_seq = h.seq == ~0u ? ~0u : h.seq + 1u;
         if (sl_sec[h.id] != SL_NONE) {
@@ -193,7 +254,7 @@ static void sl_scan(void)
         if (sl_sec[i] != SL_NONE && !sl_check(sl_sec[i], &h, 0)) {
             if (h.magic == SL_MAGIC_SMP)
                 smp_mask |= (uint64_t)1 << i;
-            else
+            else if (!sl_instrument(h.magic))
                 bank_mask |= (uint64_t)1 << i;
         }
 }
@@ -211,7 +272,7 @@ static int sl_read(uint32_t id, uint8_t *dst, uint32_t *len, char *name)
 {
     sl_hdr_t h;
     uint32_t i;
-    if (sl_head(id, &h, 1))
+    if (sl_head(id, &h, 1) || sl_instrument(h.magic) || sl_project(h.magic))
         return -1;
     for (i = 0; i < h.len; i++)
         dst[i] = sl_buf[i];
@@ -245,7 +306,7 @@ static int sl_space(uint32_t id, uint32_t len)
 
 static int sl_room(uint32_t id, uint32_t len)
 {
-    return sl_space(id, len) && !(smp_mask >> id & 1u);
+    return sl_space(id, len) && !((smp_mask | instrument_mask) >> id & 1u);
 }
 
 /* The fields first, magic last: a cut in the fields leaves no magic, not a record with half a name. */
@@ -299,6 +360,10 @@ static int sl_store(uint32_t id, uint32_t magic, const char *name, const uint8_t
     }
     sl_next = ((t == SL_NONE ? s : t) + 1u) % n;
     h.magic = magic;
+#ifdef SL_INSTRUMENTS
+    if (sl_instrument(magic) || sl_project(magic))
+        h.magic = SL_MAGIC;
+#endif
     h.id = id;
     h.seq = sl_seq++;
     h.len = len;
@@ -317,6 +382,11 @@ static int sl_store(uint32_t id, uint32_t magic, const char *name, const uint8_t
             return -1;
         h.magic = SL_HEAD;
         len = SL_HALF;
+#ifdef SL_INSTRUMENTS
+    } else if (magic == SL_INS || magic == SL_PROJECT) {
+        h.rsv[0] = s;
+        h.rsv[1] = sl_meta_crc(&h);
+#endif
     }
     rc = sl_program(s, &h, p, len, ext, extn);
     if (!rc && (sl_check(s, &c, 1) || c.seq != h.seq))
@@ -328,10 +398,10 @@ static int sl_store(uint32_t id, uint32_t magic, const char *name, const uint8_t
 #endif
     old = sl_sec[id];
     sl_sec[id] = (uint8_t)s;
-    sl_mark(s, &h);
+    sl_mark(s, &c);
     if (old != SL_NONE)
         (void)sl_retire(old);
-    if (id < M1_SLOTS) {
+    if (id < M1_SLOTS && !sl_instrument(magic)) {
         if (magic == SL_MAGIC_SMP) {
             smp_mask |= (uint64_t)1 << id;
             bank_mask &= ~((uint64_t)1 << id);
@@ -349,10 +419,15 @@ static int sl_put(uint32_t id, uint32_t magic, const char *name, const uint8_t *
     if (id == SL_SETTINGS) {
         if (magic != SL_MAGIC || !len || len > SL_HALF || extn > SL_EXT_MAX || (extn && len > SL_EXT_AT))
             return -1;
-    } else if (extn || (magic == SL_MAGIC_SMP ? len > SL_HALF || !sl_space(id, len) :
+    } else if (extn || (magic == SL_MAGIC_SMP ? len > SL_HALF || !sl_space(id, len) || (instrument_mask >> id & 1u) :
                         magic != SL_MAGIC || !sl_room(id, len))) {
         return -1;
     }
+#ifdef SL_INSTRUMENTS
+    /* Reserved payloads must go through their validating writers, never a generic patch upload. */
+    if (id != SL_SETTINGS && magic == SL_MAGIC && len >= 4 && (!memcmp(p, "INS1", 4) || !memcmp(p, "MTP1", 4)))
+        return -1;
+#endif
     return sl_store(id, magic, name, p, len, ext, extn, 0);
 }
 
@@ -376,7 +451,7 @@ static int sl_ext(uint32_t id, uint8_t *out, uint32_t n)
     return st_read(sl_sector_addr(sl_sec[id]) + SL_PAYLOAD + SL_EXT_AT, out, n) ? -1 : 0;
 }
 
-static int sl_erase(uint32_t id)
+static int sl_remove(uint32_t id)
 {
     int rc = 0;
     if (id > SL_SETTINGS)
@@ -389,8 +464,19 @@ static int sl_erase(uint32_t id)
     if (!rc && id < M1_SLOTS) {
         bank_mask &= ~((uint64_t)1 << id);
         smp_mask &= ~((uint64_t)1 << id);
+#ifdef SL_INSTRUMENTS
+        instrument_mask &= ~((uint64_t)1 << id);
+        project_mask &= ~((uint64_t)1 << id);
+#endif
     }
     return rc;
+}
+
+static int sl_erase(uint32_t id)
+{
+    if (id < M1_SLOTS && ((instrument_mask | project_mask) >> id & 1u))
+        return -1;
+    return sl_remove(id);
 }
 
 /* the bank's sectors erased (FACTORY RESET): about three seconds. The bank is empty then, so the pattern store takes the
@@ -407,6 +493,9 @@ static void sl_clear_all(void)
     for (i = 0; i <= SL_SETTINGS; i++)
         sl_sec[i] = SL_NONE;
     bank_mask = smp_mask = 0;                    /* (FACTORY RESET erases the stored samples too: D-1606) */
+#ifdef SL_INSTRUMENTS
+    instrument_mask = project_mask = 0;
+#endif
     sl_layout(&SL_L48);
     pt_on = 1;
 }
@@ -422,7 +511,7 @@ static int sl_move(uint32_t from, uint32_t to)
         return -1;
     if (sl_store(to, h.magic, h.name, sl_buf, h.len, sl_buf + SL_EXT_AT, extn, from != to))
         return -1;
-    return from == to ? 0 : sl_erase(from);
+    return from == to ? 0 : sl_remove(from);
 }
 
 /* The slot below `below` that holds the same record as h (a cut moved it but left the old id), else the first empty
@@ -438,7 +527,7 @@ static uint32_t sl_twin(const sl_hdr_t *h, uint32_t below)
             if (!sl_head(h->id, &o, 1) && !memcmp(m1_up, sl_buf, h->len))
                 return s;
         }
-    for (s = 0; s < below && ((bank_mask | smp_mask) >> s & 1u); s++)
+    for (s = 0; s < below && (sl_used() >> s & 1u); s++)
         ;
     return s;
 }
@@ -448,7 +537,7 @@ static uint32_t sl_twin(const sl_hdr_t *h, uint32_t below)
 static uint32_t sl_count(uint32_t slots)
 {
     sl_hdr_t h;
-    uint64_t used = bank_mask | smp_mask;
+    uint64_t used = sl_used();
     uint32_t id, s, n = 0;
     for (id = 0; id < M1_SLOTS; id++)
         if ((used >> id & 1u) && (id < slots || sl_head(id, &h, 0) || (s = sl_twin(&h, slots)) == slots
@@ -477,7 +566,7 @@ static void pt_claim(void)
         if (sl_head(id, &h, 0))
             continue;
         s = sl_twin(&h, l->slots);
-        if (s == l->slots || (((bank_mask | smp_mask) >> s & 1u) ? sl_erase(id) : sl_move(id, s)))
+        if (s == l->slots || ((sl_used() >> s & 1u) ? sl_remove(id) : sl_move(id, s)))
             goto off;
     }
     for (id = 0; id <= SL_SETTINGS; id++) {

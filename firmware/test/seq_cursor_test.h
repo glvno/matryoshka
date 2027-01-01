@@ -260,7 +260,7 @@ static void hand_poly_suite(void)
         ;
     lab[0] = 0;
     if (pg && k < pg->nrows)
-        caps(lab, pg->lab[k], pg->llen[k], 12u);
+        row_caps(lab, pg, k, 12u);
     snprintf(m, sizeof m, "MODERN: a step in hand on BASIC POLY's lock stop with VOICES: no cell for it, the stop's other rows "
              "shown (%s)", lab);
     check(m, hand_on() && pg && (pg->par[0] & POLY_ROW) && hv_krow() == HL_STEP && !on_screen("VOICES") && lab[0]

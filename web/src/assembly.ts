@@ -1549,6 +1549,8 @@ export function toDef(p: Patch, a: AssemblyInst, base = false): AssemblyDef {
     // Position and keyboard identity belong to the patch, not a pasted copy.
     delete m.seedIndex;
     delete m.trackKey;
+    delete m.instrumentLink;
+    delete m.parkedMusic;
     m.id = local.get(m.id)!;
     m.x -= x0;
     m.y -= y0;

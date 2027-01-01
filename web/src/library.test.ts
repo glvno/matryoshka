@@ -2,6 +2,9 @@
 // @vitest-environment jsdom
 // Library > Patches (#218): the two columns against a stand-in FM-1
 import { beforeEach, expect, it, vi } from 'vitest';
+import { packSample } from './adpcm';
+import { saveLocalSamples } from './sample-edit';
+import { buildSamplesSection } from './sample-library';
 import { FACTORY, loadLibrary, removeAssembly, renameAssembly, storeAssembly } from './assemblies';
 import { bankPatches, buildPatchesSection } from './bank';
 import type { DeviceLink } from './device';
@@ -147,6 +150,67 @@ it('Send bank to an FM-1 with fewer slots (its pattern store on, #901) warns and
   expect(dev.slots.map((s) => s.name)).toEqual(three.slice(0, 2).map((n) => n.toUpperCase().slice(0, 20)));
   expect(dev.slots).toHaveLength(2);
   vi.unstubAllGlobals();
+});
+
+it('keeps protected records through Send bank and Erase all patches, including their extra sectors', async () => {
+  const dev = fakeDevice(true, 4);
+  dev.slots[0] = { slot: 0, name: 'BASS', used: true, length: 3900, protected: 'instrument' };
+  dev.slots[2] = { slot: 2, name: 'NIGHT', used: true, length: 64, protected: 'linked project' };
+  const root = document.createElement('div');
+  const pane = buildPatchesSection(root, dev, { remove() {} });
+  pane.enter();
+  await flush();
+  const fm1 = cols(root)[1];
+  expect(fm1.textContent).toContain('Protected instrument · 2 slots');
+  expect(fm1.textContent).toContain('Protected linked project');
+  expect(fm1.querySelector('.bank-row button')).toBeNull();
+  expect(fm1.querySelector<HTMLButtonElement>('.lib-saveas')!.disabled).toBe(true);
+  const confirm = vi.fn((_q: string) => true);
+  vi.stubGlobal('confirm', confirm);
+  try {
+    button(fm1, 'Send bank to FM-1').click();
+    await flush();
+    expect(confirm.mock.calls[0][0]).toContain('Send the first 1?');
+    expect(dev.slots.map(s => s.name)).toEqual(['BASS', names[0].toUpperCase(), 'NIGHT', '']);
+    button(fm1, 'Erase all patches').click();
+    await flush();
+    expect(dev.slots.map(s => s.name)).toEqual(['BASS', '', 'NIGHT', '']);
+    expect(fm1.textContent).not.toContain('bank is empty');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('checks every sample destination again before sending even the first piece', async () => {
+  const dev = fakeDevice(true, 5);
+  Object.assign(dev, { info: { slots: 5 }, hasSamples: true, listSamples: async () => [], sendSample: vi.fn() });
+  dev.slots[4] = { slot: 4, used: true, protected: 'instrument', name: 'BASS', length: 3900 };
+  const pieces = packSample({ num: 1, name: 'KEY', root: 60, pcm: new Int16Array(9000), start: 0, loopStart: 0, loopEnd: 8000, release: 8000, loop: false, releaseOn: false });
+  saveLocalSamples([{ num: 1, name: 'KEY', pieces }]);
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ResizeObserver', class { observe() {} });
+  try {
+    const root = document.createElement('div');
+    buildSamplesSection(root, dev, { setSample() {} }).enter();
+    await flush();
+    button(root, 'Edit').click();
+    const slots = root.querySelector<HTMLInputElement>('input[placeholder^="slots"]')!;
+    expect(slots.value).toBe('3 4');
+    dev.slots[3] = { slot: 3, used: true, protected: 'linked project', name: 'NIGHT', length: 90 };
+    button(root, 'Send to FM-1').click();
+    await flush();
+    expect(root.querySelector('.lib-status')!.textContent).toContain('protected linked project');
+    expect(dev.sendSample).not.toHaveBeenCalled();
+    slots.value = '1 2';
+    dev.slots[2] = { slot: 2, used: true, length: 10, name: 'PATCH' };
+    button(root, 'Send to FM-1').click();
+    await flush();
+    expect(root.querySelector('.lib-status')!.textContent).toContain('Not enough room');
+    expect(dev.sendSample).not.toHaveBeenCalled();
+  } finally {
+    canvas.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('recognizes an existing example slot and copies it without treating it as a factory default', async () => {

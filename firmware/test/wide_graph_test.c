@@ -19,6 +19,7 @@ int main(void)
     E.order = order;
     E.outputs = outputs;
     assert(E.node && arena_inst(321) == 0);
+    arena_schedule();
     for (unsigned m = 0; m < E.nmod; m++) {
         node_t *nd = &E.node[m];
         nd->type = m >= 318 ? T_OUTPUT : m == 290 || m == 317 ? T_CONST : T_SCALE;

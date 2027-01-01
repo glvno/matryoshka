@@ -98,6 +98,24 @@ describe('older firmware over a 1.26 FM-1 (#1202 P2)', () => {
     expect(sendsBank(parseInfo({ cmd: CMD.info, payload: [...base, 2] })!)).toBe(false);
   });
 
+  const info = parseInfo({ cmd: CMD.info, payload: [1, 128, 255, 3, 1, 0, 0, 31, 59, ...Array(16).fill(0), 6] })!;
+
+  it('refuses a patch-only backup even when no slot appears occupied', async () => {
+    const read = {
+      info: { ...info, features35: 3 },
+      list: async () => [], slot: async () => new Uint8Array(), pattern: async () => null,
+    };
+    await expect(bankBackup([], [], read)).rejects.toThrow(/instrument projects/);
+    read.info.features35 = 5; // transfers supported, firmware confirms no protected records
+    const project: SlotInfo = { slot: 0, used: true, protected: 'linked project', length: 3841, name: 'NIGHT' };
+    await expect(bankBackup([project], [], read)).rejects.toThrow(/protected linked project/);
+    expect(() => bankPlan([project])).toThrow(/protected linked project/);
+    await expect(checkWideBank({ ...read.info, maxPatchBytes: 7680 }, undefined, async () => [project])).rejects.toThrow(/protected linked project/);
+    expect((await bankBackup([], [], read)).slots).toEqual([]);
+    read.info.features35 = 2;
+    expect((await bankBackup([], [], read)).slots).toEqual([]);
+  });
+
   const groove = (name: string, note: number): Patch => {
     const p = emptyPatch(name);
     addModule(p, DEFS.fm1, 0, 0);
@@ -131,11 +149,12 @@ describe('older firmware over a 1.26 FM-1 (#1202 P2)', () => {
     ];
     const reads: [number, number][] = [];
     const read = {
+      info,
       slot: async (s: number, mode: number): Promise<Uint8Array | SlotRefusal> => (reads.push([s, mode]), s === 0 ? (mode === SLOT_INLINE ? inline : stored) : s === 2 ? (mode === SLOT_INLINE ? 'too big' : bigStored) : 'empty'),
       list: async () => [entry(5, 'GROOVE P03', onFm1), entry(9, 'BIG P03', payloads.get(9)!), entry(12, 'MY KEEP', keptPayload, true)],
       pattern: async (id: number) => payloads.get(id) ?? null,
     };
-    const b = await bankBackup(slots, [{ name: 'Groove', patch: () => copy }], read, 0, 7);
+    const b = await bankBackup(slots, [{ name: 'Groove', patch: () => copy }], read, 7);
     expect(reads.map(([s]) => s)).not.toContain(1);
     expect(b.slots.map((s) => [s.slot, s.name, !!s.patterns])).toEqual([[0, 'GROOVE', false], [2, 'BIG', true]]);
     expect(Array.from(b.slots[0].binary)).toEqual(Array.from(inline));
@@ -155,6 +174,7 @@ describe('older firmware over a 1.26 FM-1 (#1202 P2)', () => {
     const stored = encodePatch(p, true, 0, 0, new Map([[5, hash]]));
     const slots = [{ slot: 0, name: 'GROOVE', length: stored.length, used: true }];
     const read = {
+      info,
       slot: async (_s: number, mode: number) => mode === SLOT_INLINE ? new Uint8Array(3841) : stored,
       list: async () => [entry(5, 'P03', payload)],
       pattern: async () => payload,
@@ -167,7 +187,7 @@ describe('older firmware over a 1.26 FM-1 (#1202 P2)', () => {
 
   it('stops with a reason to retry while the FM-1 cannot lend its running patch', async () => {
     for (const why of ['edited', 'running'] as const) {
-      const read = { slot: async (): Promise<SlotRefusal> => why, list: async () => [], pattern: async () => null };
+      const read = { info, slot: async (): Promise<SlotRefusal> => why, list: async () => [], pattern: async () => null };
       const e = await bankBackup([{ slot: 0, used: true, length: 9, name: 'X' }], [], read).catch((x: unknown) => x);
       expect(e).toBeInstanceOf(BackupHeld);
       expect((e as BackupHeld).reason).toBe(why);

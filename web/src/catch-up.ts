@@ -16,7 +16,7 @@ import { convertible, convertKeep, convertText, drawerUpdateLine, drawerUpdateRe
 import { entryOf, sameBytes, truePresetNames } from './preset-fit';
 import { presetsSaved, sendToFm1 } from './preset-sync';
 import { FM1_PRESETS } from './presets';
-import type { PaletteEntry } from './protocol';
+import { holdsPatch, type PaletteEntry } from './protocol';
 import { soundOf, type PaletteSound, type SavedPaletteStore } from './saved-palettes';
 import { encodePatch } from './patchbin';
 import { structureAndRows } from './structure';
@@ -231,7 +231,7 @@ async function convert(c: Convertible, patch: Patch, from: string, ports: CatchU
       // (only a slot that holds this patch byte for byte as this link writes it: one of its name holding anything else, a
       // version edited on the FM-1 say, is never written over)
       const want = d.encodeFor(patch), label = deviceName(patch.name.trim() || 'PATCH');
-      const named = (await d.readBank()).filter((x) => x.used && x.name === label);
+      const named = (await d.readBank()).filter((x) => holdsPatch(x) && x.name === label);
       let s: (typeof named)[number] | undefined, bin: Uint8Array | null = null;
       for (const x of named) {
         const b = x.length === want.length ? await d.readSlotBin(x.slot) : null;
@@ -263,6 +263,8 @@ async function convert(c: Convertible, patch: Patch, from: string, ports: CatchU
       const said: string[] = [];
       if (slot) {
         try {
+          const now = await d.readSlot(slot.slot);
+          if (!holdsPatch(now) || now.name !== deviceName(c.factory)) throw new Error('the slot changed');
           await d.uploadSlotBin(slot.slot, slot.name, slot.bin);
           const was = new Map(entries.map((x) => [x.pos, x.was]));
           await ports.palette()?.rewriteEntries((_e, pos) => was.get(pos) ?? null);

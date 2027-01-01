@@ -611,19 +611,20 @@ static void pl_name(char *out, const char *patch, uint32_t p)
  * #1292): the notes, patterns and locks sections without the clean ones first (a pattern whose bytes hash to
  * pl_hash[p]), then the links section, only when the binary holds all four (the ones that shrink written first). 1 done;
  * 0 not (nothing changed) */
+/* Null ids embed all the music, with no pattern links. */
 static int pl_relink_room(const uint16_t *ids, uint32_t reserve)
 {
     uint8_t s[1u + 3u * ENG_PATTERNS];
     uint32_t p, o = 0, at, old, fmt = m1_cur[1], k, pass;
     uint64_t omit = 0;
     int32_t d = 0, c[4];
-    if (ids[0] && eng_widen(m1_cur, &m1_cur_len, M1_PATCH_MAX))
+    if (ids && ids[0] && eng_widen(m1_cur, &m1_cur_len, M1_PATCH_MAX))
         return 0;
     if (!(at = eng_links_at(m1_cur, m1_cur_len))) {
         eng_narrow(m1_cur, &m1_cur_len, fmt);
         return 0;
     }
-    for (p = 0; p < ENG_PATTERNS; p++) {
+    for (p = 0; ids && p < ENG_PATTERNS; p++) {
         if (!ids[p])
             continue;
         s[1u + 3u * o] = (uint8_t)p;
@@ -681,7 +682,7 @@ static uint64_t pl_shared(const uint16_t *ids)
             if (q != p && ids[q] == ids[p])
                 m |= (uint64_t)1u << p;
     for (s = 0; s < bank_slots; s++) {
-        if (sl_head(s, &h, 1) || !(sl_buf[7] & ENG_FLAG_LINKS) || !(at = eng_links_at(sl_buf, h.len)))
+        if (sl_head(s, &h, 1) || sl_buf[0] != 0xA1 || !(sl_buf[7] & ENG_FLAG_LINKS) || !(at = eng_links_at(sl_buf, h.len)))
             continue;
         for (k = 0; k < sl_buf[at]; k++) {
             id = (uint32_t)sl_buf[at + 2u + 3u * k] | (uint32_t)sl_buf[at + 3u + 3u * k] << 8;
@@ -989,7 +990,7 @@ static void pl_gc(void)
                 continue;
             if (sl_head(s, &h, 1))
                 return;
-            e = (sl_buf[7] & ENG_FLAG_LINKS) && (at = eng_links_at(sl_buf, h.len)) ? sl_buf + at : 0;
+            e = sl_buf[0] == 0xA1 && (sl_buf[7] & ENG_FLAG_LINKS) && (at = eng_links_at(sl_buf, h.len)) ? sl_buf + at : 0;
         } else {
             e = m1_cur_len && (m1_cur[7] & ENG_FLAG_LINKS) && (at = eng_links_at(m1_cur, m1_cur_len)) ? m1_cur + at : 0;
         }
@@ -1966,7 +1967,7 @@ static uint32_t pl_used(uint32_t id)
     sl_hdr_t h;
     uint32_t s, k, at, n = 0;
     for (s = 0; s < bank_slots; s++) {
-        if (sl_head(s, &h, 1) || !(sl_buf[7] & ENG_FLAG_LINKS) || !(at = eng_links_at(sl_buf, h.len)))
+        if (sl_head(s, &h, 1) || sl_buf[0] != 0xA1 || !(sl_buf[7] & ENG_FLAG_LINKS) || !(at = eng_links_at(sl_buf, h.len)))
             continue;
         for (k = 0; k < sl_buf[at] && ((uint32_t)sl_buf[at + 2u + 3u * k] | (uint32_t)sl_buf[at + 3u + 3u * k] << 8) != id; k++)
             ;

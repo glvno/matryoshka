@@ -12,6 +12,8 @@ int main(void)
     static grp_t group;
     static int32_t values[8][8], samples[8][8];
     static esig_t *ports[8][8];
+    assert(arena_inst(65) == 0);   /* spare plus eight groups of eight copies */
+    arena_schedule();
     E.node = nodes;
     E.grp = &group;
     for (unsigned i = 0; i < 8; ++i) {

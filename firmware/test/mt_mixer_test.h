@@ -54,6 +54,33 @@ static void mt_mixer_suite(void)
           mix_level(0) == 75 && mix_level(1) == 58 && on_screen_whole("75") && on_screen_whole("58")
           && mt_focus_key() == 0 && ct_params() == params && param_now == sent + 2);
     snap_to(getenv("PANEL_SNAP_MIXER"));
+    mix_clip_serial++;
+    loop();
+    later(950);
+    check("A short clip replaces the footer, leaving the mixer levels visible",
+          on_screen_whole("MIX CLIP") && on_screen_whole("75") && !on_screen("HELP: OCT-+OCT+"));
+    snap_to(getenv("PANEL_SNAP_CLIP"));
+    later(100);
+    check("The normal footer returns after a second without another hit",
+          !on_screen("MIX CLIP") && on_screen("HELP: OCT-+OCT+"));
+    mix_clip_serial++;
+    loop();
+    mix_clip_serial++;
+    later(600);
+    check("Repeated clipping suggests lowering the tracks", on_screen_whole("MIX CLIP: LOWER TRACKS"));
+    snap_to(getenv("PANEL_SNAP_CLIP_ADVICE"));
+    enc(2, -1);
+    check("Turning a mixer knob shortens the warning immediately", on_screen_whole("MIX CLIP") && on_screen_whole("74"));
+    enc(2, 1);
+    sent += 2;
+    mix_clip_serial++;
+    later(700);
+    check("More hits extend the warning without repeating the advice", on_screen_whole("MIX CLIP"));
+    eng_overload = 1;
+    loop();
+    check("Recovery takes priority over mix clipping", on_screen("OVERLOAD: RECOVERING") && !on_screen("MIX CLIP"));
+    eng_overload = 0;
+    loop();
     enc(3, -10);
     enc(4, -10);
     enc(1, 1);
@@ -91,6 +118,15 @@ static void mt_mixer_suite(void)
     enc(0, 1);
     check("SELECT after MIXER wraps to the first real device without changing track",
           pg_cur_dev == list[0] && pages_now() && mt_focus_key() == 0);
+    for (int i = 0; i < 6; i++) {
+        mix_clip_serial++;
+        later(600);
+        if (i == 1)
+            check("Another clip episode on a device page offers advice again", on_screen_whole("MIX CLIP: LOWER TRACKS"));
+    }
+    check("Continuous clipping returns to the compact warning even without a turn", on_screen_whole("MIX CLIP"));
+    snap_to(getenv("PANEL_SNAP_CLIP_DEVICE"));
+    later(1100);
     ct_pick_track(3);
     enc(6, 1);
     check("PRESET keeps the mixer level", mix_level(1) == 58);

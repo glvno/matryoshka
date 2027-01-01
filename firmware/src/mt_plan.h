@@ -4,7 +4,8 @@
  * overflow returns the negated projected count (always beyond these codes). */
 enum {
     MT_SEPARATE = 1, MT_BYTES, MT_FACTORY, MT_DEVICES, MT_TRACKS, MT_GROUPS,
-    MT_CABLES, MT_PAGES, MT_BUTTONS, MT_FX, MT_MAPS, MT_RANGES, MT_VOICES
+    MT_CABLES, MT_PAGES, MT_BUTTONS, MT_FX, MT_MAPS, MT_RANGES, MT_VOICES,
+    MT_USER, MT_PARK
 };
 
 /* Read-only views over the current patch and one verified factory instrument.
@@ -22,10 +23,9 @@ typedef struct {
     unsigned target, steps, out_steps, nmod, ndev;
     int remove, silent;
     const uint8_t *keys;
-    /* Device and module numbers plus one, zero if absent. */
-    uint8_t owner, replacement;
+    /* Module numbers plus one, zero if absent. */
     uint16_t processor[2], incoming[2];
-    drw_jack_t taps;
+    uint8_t step_device, pre_harm;
 } mt_plan_t;
 
 typedef struct { uint8_t *p; unsigned len, cap; } mt_out_t;

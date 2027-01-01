@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, oneCoreText, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
-import { bypassFrame, GUIDE_BYTES, mapFrame, panelOffBy, paramNowValue, parseGuideNow, type PanelState, usedSlots, widePatches } from './protocol';
+import { bypassFrame, GUIDE_BYTES, holdsPatch, mapFrame, panelOffBy, paramNowValue, parseGuideNow, type PanelState, usedSlots, widePatches } from './protocol';
 import { FEATURE25_TRACK_CARD, FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, withPad } from './protocol';
 import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE27_PRESET_LOAD, FEATURE27_SCENES, FEATURE_PALETTE, hasPaletteFeature, PAL_LOAD, PAL_STATUS, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, SCENE_DEV, SCENE_DEVS, SCENE_STRUCTURE, type PaletteEntry } from './protocol';
 
@@ -83,6 +83,12 @@ describe('SysEx protocol', () => {
     expect(short.format).toBe(83);
     expect(long.format).toBe(81);
     expect(usedSlots([short, long, slot(5, 2, 3840, 0), slot(6, 0, 0, 0)])).toBe(4);
+    const instrument = slot(0, 3, 3841, 0), project = slot(1, 4, 3840, 0);
+    expect(instrument).toEqual({ slot: 0, used: true, length: 3841, name: '', protected: 'instrument' });
+    expect(project).toEqual({ slot: 1, used: true, length: 3840, name: '', protected: 'linked project' });
+    expect([instrument, project].some(holdsPatch)).toBe(false);
+    expect(usedSlots([instrument, project])).toBe(3);
+    expect(slot(2, 5, 100, 0)).toBeNull();
   });
 });
 

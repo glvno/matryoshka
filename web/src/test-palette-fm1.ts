@@ -116,7 +116,8 @@ export class PaletteFm1 {
       if (p.cmd === CMD.hello) this.hello();
       else if (p.cmd === CMD.slotInfo) {
         const s = this.slots[p.payload[0]];
-        this.reply(frame(CMD.slotReply, [s.slot, s.used ? 1 : 0, s.length & 0xff, s.length >> 8, ...name20(s.name)]));
+        const kind = s.protected === 'instrument' ? 3 : s.protected ? 4 : s.sample ? 2 : s.used ? 1 : 0;
+        this.reply(frame(CMD.slotReply, [s.slot, kind, s.length & 0xff, s.length >> 8, ...name20(s.name)]));
       } else if (p.cmd === CMD.chunk) {
         const off = p.payload[1] | (p.payload[2] << 8);
         this.chunkTotal = p.payload[3] | (p.payload[4] << 8);

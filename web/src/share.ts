@@ -10,6 +10,7 @@ import { validatePatch, type ModuleDef, type Patch } from './patch';
 import { SITE_URL } from './site';
 import { b64url, inflateCapped, isStoreId, STORE_MAX } from './share-store';
 import { portablePatch, withFactoryPatterns } from './pattern-store';
+import { sampleNumbers } from './instrument-library';
 
 export const LINK_MAX = 8000;
 
@@ -77,6 +78,11 @@ const here = (): string => (typeof location === 'undefined' ? PAGES_URL : locati
  */
 export async function encodeShare(patch: Patch, opts: { layout?: boolean; base?: string } = {}): Promise<Share> {
   const p = portablePatch(patch);
+  if (patch.modules.some(m => m.instrumentLink) && p.modules.some(m => m.type === 'sampler')) {
+    const samples = new Set<number>();
+    sampleNumbers(p, [], samples);
+    if (samples.size) throw new Error('A link cannot include this project’s samples. Choose Save file (.json) instead.');
+  }
   const base = opts.base ?? here();
   const make = (code: string): { code: string; link: string; length: number } => {
     const link = shareLink(code, base);

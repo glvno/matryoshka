@@ -861,7 +861,7 @@ fn earlier_structure() -> Option<(u32, usize)> {
 }
 
 /// CRC-16 (CCITT, 0xFFFF): proto.c m1_crc16
-fn crc16(data: &[u8]) -> u16 {
+pub(crate) fn crc16(data: &[u8]) -> u16 {
     let mut crc = 0xffffu32;
     for &b in data {
         crc ^= (b as u32) << 8;

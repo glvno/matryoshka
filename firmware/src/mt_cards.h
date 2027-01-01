@@ -278,6 +278,16 @@ static int mt_card_devices(mt_out_t *o, const mt_plan_t *q)
                 at = end;
             }
         }
+        for (unsigned k = 0; k < 2; k++) {
+            if (!q->processor[k] || q->incoming[k]) continue;
+            unsigned m = q->old.mm[q->processor[k] - 1u];
+            if (m >= ENG_NMOD8_MAX) return -1;
+            uint8_t device[] = { q->step_device, 0, 0, 0, 0, 0, 0, 1, m };
+            if (!pass) w->pages += (DEFS[k ? T_HARM : T_ARP].npar + PG_ROWS - 1) / PG_ROWS;
+            if (pass == 1) device[7] = 0;
+            if (pass && !mt_put(o, device + (pass == 1 ? 7 : 0), pass == 1 ? 2 : 9)) return -2;
+            next++;
+        }
         if (q->silent && next < q->ndev) {
             if (q->out_steps >= ENG_NMOD8_MAX || q->out_steps >= q->nmod) return -1;
             uint8_t step[] = { ENG_NO_TRACK, 0, 0, 0, 0, 0, 0, 1, q->out_steps };
@@ -370,11 +380,7 @@ static int mt_rack(mt_out_t *o, const mt_plan_t *q)
                     if (i) continue;
                 } else {
                     if (owner >= DRW_DEVS) return -1;
-                    if (!i && q->owner == owner + 1u) owner = q->replacement - 1u;
-                    else {
-                        owner = in->dm[owner];
-                        if (i && q->replacement == owner + 1u && !n) continue;
-                    }
+                    owner = in->dm[owner];
                     if (owner == 255) {
                         if (pos[a + n] != pos[a]) return -1;
                         continue;

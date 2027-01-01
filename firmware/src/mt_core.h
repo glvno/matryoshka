@@ -7,6 +7,28 @@ static const mt_input_t *mt_graph_input(const mt_plan_t *q, unsigned i)
     return i ? &q->add : &q->old;
 }
 
+static unsigned mt_player(const mt_plan_t *q, unsigned k)
+{
+    if (q->incoming[k]) return q->add.mm[q->incoming[k] - 1u];
+    if (q->processor[k]) return q->old.mm[q->processor[k] - 1u];
+    return MT_NONE;
+}
+
+static int mt_rechain(const mt_plan_t *q)
+{
+    return (q->processor[0] && !q->incoming[0]) || (q->processor[1] && !q->incoming[1]);
+}
+
+static unsigned mt_keys_output(const mt_plan_t *q, int drum)
+{
+    unsigned arp = mt_player(q, 0), harm = mt_player(q, 1);
+    if (arp != MT_NONE) return arp;
+    /* A Drum map can take Steps or ARP but never HARM. Keep the
+     * downstream harmonizer on the track for the next melodic sound. */
+    if (!drum && !q->pre_harm && harm != MT_NONE) return harm;
+    return q->out_steps;
+}
+
 /* Groups travel whole. Skip an allocator only when all its members leave; a
  * surviving allocator cannot use a note source from the removed instrument. */
 static int mt_groups(mt_out_t *o, const mt_plan_t *q)
@@ -46,8 +68,9 @@ static int mt_groups(mt_out_t *o, const mt_plan_t *q)
             if (!d || !mt_put(o, s, 4u) || !mt_put(o, 0, 1u) || !mt_put(o, f, n * 5u)) return -2;
             d[8] = (uint8_t)n;
             if (*s) {
-                if (a->mm[*s - 1u] >= ENG_NMOD8_MAX) return -1;
-                d[4] = (uint8_t)(a->mm[*s - 1u] + 1u);
+                unsigned src = i && mt_rechain(q) ? mt_keys_output(q, 0) : a->mm[*s - 1u];
+                if (src >= ENG_NMOD8_MAX) return -1;
+                d[4] = (uint8_t)(src + 1u);
             }
         }
     }
@@ -71,7 +94,8 @@ static int mt_cables(mt_out_t *o, const mt_plan_t *q, unsigned main_mod)
     unsigned n = 0, ns = 0, side = 0, w = 1;
     memset(t, 0, sizeof *t);
     for (unsigned pass = 0; pass < 2u; pass++) {
-        unsigned channels = 0;
+        unsigned arp = mt_player(q, 0), harm = mt_player(q, 1);
+        int chain = mt_rechain(q);
         for (unsigned i = 0; i <= !!q->add.len; i++) {
             const mt_input_t *a = mt_graph_input(q, i);
             const uint8_t *p = a->p;
@@ -81,14 +105,26 @@ static int mt_cables(mt_out_t *o, const mt_plan_t *q, unsigned main_mod)
             cab_t it;
             cab_open(&it, p, at);
             unsigned count = drw_ncab(p);
-            for (unsigned k = 0; k < count + !!q->silent; k++) {
+            unsigned extra = !i && (q->silent || chain) ? 1u + (arp != MT_NONE) + (harm != MT_NONE) : 0;
+            for (unsigned k = 0; k < count + extra; k++) {
                 uint16_t c[4];
                 const uint8_t *flags = 0;
-                if (k == count) {
-                    c[0] = main_mod;
-                    c[1] = FM1_O_KEYS;
-                    c[2] = q->out_steps;
-                    c[3] = STEPS_I_KEYS;
+                if (k >= count) {
+                    unsigned j = k - count;
+                    if (!j) {
+                        c[0] = q->pre_harm ? harm : main_mod;
+                        c[2] = q->out_steps;
+                        c[3] = STEPS_I_KEYS;
+                    } else if (j == 1 && harm != MT_NONE) {
+                        c[0] = q->pre_harm ? main_mod : q->out_steps;
+                        c[2] = harm;
+                        c[3] = HARM_I_KEYS;
+                    } else {
+                        c[0] = !q->pre_harm && harm != MT_NONE ? harm : q->out_steps;
+                        c[2] = arp;
+                        c[3] = ARP_I_KEYS;
+                    }
+                    c[1] = c[0] == main_mod ? FM1_O_KEYS : c[0] == harm ? HARM_O_KEYS : STEPS_O_KEYS;
                 } else {
                     cab_next(&it, c);
                     if (left && eng_side_word(p, s, sw) == k) {
@@ -100,18 +136,10 @@ static int mt_cables(mt_out_t *o, const mt_plan_t *q, unsigned main_mod)
                      * harmonizer must not compete with the old direct Keys. */
                     if (!i && (c[0] == q->steps || (c[2] == q->steps && c[3] == STEPS_I_KEYS))) continue;
                     c[0] = a->mm[c[0]];
-                    if (i && q->owner && eng_type_at(p, a->len, c[2]) == T_OUTPUT) {
-                        unsigned ch = c[3];
-                        if (ch > 1 || q->taps.n[ch] != 1 || (flags && (*flags & ~3u))) return -1;
-                        channels |= 1u << ch;
-                        c[2] = q->old.mm[q->taps.m[ch][0]];
-                        c[3] = q->taps.q[ch][0];
-                        if (drw_same(&q->taps)) {
-                            if (!drw_stereo_jack(q->old.p, q->old.len, &q->taps)) return -1;
-                            static const uint8_t side_of[2] = {1, 2};
-                            flags = side_of + ch;
-                        }
-                    } else c[2] = a->mm[c[2]];
+                    c[2] = a->mm[c[2]];
+                    if (chain && ((c[2] == q->out_steps && c[3] == STEPS_I_KEYS)
+                                  || (c[2] == arp && c[3] == ARP_I_KEYS)
+                                  || (c[2] == harm && c[3] == HARM_I_KEYS))) continue;
                     if (c[0] == MT_NONE || c[2] == MT_NONE) {
                         if (i) return -1;
                         continue;
@@ -141,7 +169,6 @@ static int mt_cables(mt_out_t *o, const mt_plan_t *q, unsigned main_mod)
                 }
             }
         }
-        if (q->owner && channels != 3u) return -1;
         if (pass) break;
         drw_count(o->p, 4u, 1u, n);
         if (q->nmod <= ENG_NMOD8_MAX)
@@ -236,7 +263,15 @@ static int mt_core(mt_out_t *o, mt_plan_t *q)
             unsigned r = eng_records_at(p, a->len), size;
             for (unsigned m = 0; m < eng_nmod(p); m++, r += size) {
                 size = eng_rec_size(p, r);
-                unsigned key = !i && q->remove && (p[r] & 127u) == T_STEPS ? q->keys[track++] : 255u;
+                unsigned key = 255u;
+                if (!i && q->keys && (p[r] & 127u) == T_STEPS) {
+#ifdef MT_USER_SOURCES
+                    /* A companion is addressed by key even after a rename. */
+                    key = q->keys[track++];
+#else
+                    if (q->remove) key = q->keys[track++];
+#endif
+                }
                 if (a->mm[m] == MT_NONE || (a->mm[m] >= ENG_NMOD8_MAX) != bank || a->mm[m] < nm) continue;
                 unsigned start = o->len;
                 if (a->mm[m] != nm++) return -1;
@@ -270,7 +305,7 @@ static int mt_core(mt_out_t *o, mt_plan_t *q)
                 if (type == T_DRUMMAP) {
                     uint8_t *s = o->p + o->len - DRUMMAP_NDATA;
                     if (*s >= 2u) {
-                        unsigned src = a->mm[*s - 2u];
+                        unsigned src = i && mt_rechain(q) ? mt_keys_output(q, 1) : a->mm[*s - 2u];
                         if (src >= ENG_NMOD8_MAX) return -1;
                         *s = (uint8_t)(src + 2u);
                     }

@@ -36,6 +36,8 @@
 //!
 //! Snapshots go to OUT. The last line is the summary: `boot check: PASS ..` or `boot check: FAIL ..`.
 
+pub(crate) mod instrument;
+
 use crate::font;
 use crate::machine::{factory_only_flash, font_only_flash, Machine, FACTORY_REGION, FONT_IMAGE};
 use crate::serve::{Mailbox, ToBytes, ToPackets};

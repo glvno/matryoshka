@@ -30,7 +30,7 @@ export interface ShareSheetEvents {
   /** a link was copied (the tutorial's "shares") */
   copied(link: string): void;
   /** Save file (.json) */
-  saveFile(): void;
+  saveFile(): boolean;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -147,8 +147,7 @@ export class ShareSheet {
     this.submitBtn.onclick = () => void this.submit();
     this.cardBtn.onclick = () => void this.saveCard();
     this.fileBtn.onclick = () => {
-      this.ev.saveFile();
-      this.say('Saved the patch as a .json file.');
+      if (this.ev.saveFile()) this.say('Saved the patch as a .json file.');
     };
   }
 
@@ -189,7 +188,18 @@ export class ShareSheet {
 
   private async encode(): Promise<void> {
     const mine = ++this.seq;
-    const s = await encodeShare(this.ev.patch(), { layout: this.wantLayout });
+    let s: Share;
+    try {
+      s = await encodeShare(this.ev.patch(), { layout: this.wantLayout });
+    } catch (e) {
+      if (mine !== this.seq) return;
+      this.share = null;
+      this.readout.classList.add('over');
+      this.readout.textContent = (e as Error).message;
+      this.copyBtn.disabled = this.postBtn.disabled = this.submitBtn.disabled = true;
+      this.fileBtn.classList.add('primary');
+      return;
+    }
     if (mine !== this.seq) return;
     this.share = s;
     this.layout.disabled = this.wantLayout && !s.storeLayout;
@@ -204,10 +214,10 @@ export class ShareSheet {
   }
 
   /** the link for the current settings, freshly encoded (an edit may still be waiting for its timer) */
-  private async current(): Promise<Share> {
+  private async current(): Promise<Share | null> {
     clearTimeout(this.timers.link);
     await this.encode();
-    return this.share!;
+    return this.share;
   }
 
   private say(text: string): void {
@@ -218,6 +228,7 @@ export class ShareSheet {
    *  null after saying why there is none */
   private async handed(): Promise<HandedOut | null> {
     const s = await this.current();
+    if (!s) return null;
     if (!s.tooLong) this.say(`Storing the patch on ${SITE_HOST}\u2026`);
     try {
       return await handOut(s);

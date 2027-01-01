@@ -23,6 +23,10 @@
 
 static uint32_t pal_buf_len;                     /* the prepared patch in bank_buf: its length, slot and name */
 static uint8_t pal_buf_slot;
+#ifdef M1_INSTRUMENTS
+static unsigned pal_buf_seq;
+static int pal_buf_project;
+#endif
 static char pal_buf_name[M1_NAME + 1];
 static char pal_live_name[PAL_NAME + 1];         /* PALETTE NAME: the editor's name for the patch it sent under Live */
 static uint8_t pal_defer, pal_now_due;           /* a link command answers first: PALETTE_NOW after its ACK */
@@ -217,9 +221,19 @@ static __attribute__((noinline)) int pal_prepare(uint32_t pos)   /* (not inlined
     int32_t tempo = pal_entry_tempo(e, n);
     char name[M1_NAME + 1];
     bank_claim();                                /* (a preset load's glides in it end first: main.c, #1545) */
+#ifndef M1_INSTRUMENTS
     if (!end || sl_read(e[0], bank_buf, &len, name) || !pal_name_eq(name, (const char *)e + 2))
         return -1;
-    (void)fs_slot_presets(bank_buf, &len, name, sl_buf);   /* (a factory slot: the user presets SAVE kept there, D-1693) */
+#else
+    if (!end || bank_unpack(e[0], name, &len, &pal_buf_seq, &pal_buf_project)
+        || !pal_name_eq(name, (const char *)e + 2)) {
+        /* The attempted decode could have overwritten the previous staging buffer. */
+        if (pal_unwait()) pal_changed();
+        return -1;
+    }
+    if (!pal_buf_project)
+#endif
+        (void)fs_slot_presets(bank_buf, &len, name, sl_buf);   /* (a factory slot: the user presets SAVE kept there, D-1693) */
     (void)pal_presets_into(bank_buf, &len, M1_PATCH_MAX, e + PAL_FIXED - 1u, (mk ? mk : end) - (PAL_FIXED - 1u));
     pal_pattern_into(bank_buf, len, e[1]);
     if (tempo)
@@ -394,7 +408,9 @@ static void pal_link_in(uint32_t e, uint32_t bar)
 static __attribute__((noinline)) void pal_switch_poll(void)   /* (not inlined: off fm1_main's frame, #1745) */
 {
     uint32_t pos = pal_next, len = pal_buf_len, i;
+#ifndef M1_INSTRUMENTS
     char name[PAL_NAME + 1];
+#endif
     int rc;
     if (pal_sc) {
         pal_scene_poll();
@@ -402,7 +418,14 @@ static __attribute__((noinline)) void pal_switch_poll(void)   /* (not inlined: o
     }
     if (pos == PAL_NONE || (!pal_fade_stopped() && (eng_run || pal_fade_st)))
         return;
+#ifdef M1_INSTRUMENTS
+    /* A saved project owns its references and its parked events together.
+     * Fetch them again only from the very record prepared before the fade. */
+    sl_hdr_t h;
+    if (sl_head(pal_buf_slot, &h, pal_buf_project) || h.seq != pal_buf_seq) {
+#else
     if (pal_slot_name(pal_buf_slot, name, &i) || !pal_name_eq(name, pal_buf_name)) {   /* gone meanwhile */
+#endif
         char m[27];
         (void)pal_unwait();
         (void)pal_check();
@@ -416,16 +439,33 @@ static __attribute__((noinline)) void pal_switch_poll(void)   /* (not inlined: o
     pal_last_bar = eng_bar_ticks();
     pal_switches++;
     i = (uint32_t)pal_fade_stopped();            /* (else the engine was silent already: an overload's mute) */
-    rc = m1_engine_load(bank_buf, len);
+#ifdef M1_INSTRUMENTS
+    if (pal_buf_project)
+        rc = mt_project_apply(len);
+    else
+#endif
+        rc = m1_engine_load(bank_buf, len);
     if (i)
         pal_fade_resume();                       /* the new sound fades in over a half, the engine runs */
     else
         eng_resume();
+#ifdef M1_INSTRUMENTS
+    if (pal_buf_project) {
+        if (rc) {
+            ui_msg("SLOT DID NOT LOAD", NUDGE_MS);
+            pal_changed();
+            return;
+        }
+    } else
+#endif
     if (rc || m1_set_current(bank_buf, len)) {
         fallback_boot();
         pal_changed();
         return;
     }
+#ifdef M1_INSTRUMENTS
+    mt_origin = pal_buf_seq;
+#endif
     cur_preset = pal_buf_slot;
     cur_from_editor = 0;
     for (i = 0; i <= M1_NAME; i++)
@@ -493,6 +533,10 @@ static __attribute__((noinline)) void pal_save_sound(uint32_t pos)   /* (not inl
     uint32_t i, slot = PAL_NONE, n;
     int32_t t;
     char m[27], num[4], *p;
+#ifdef M1_INSTRUMENTS
+    unsigned previous = cur_preset;
+    char previous_name[M1_NAME + 1];
+#endif
     if (sb_on) {
         ui_msg(MSG_SANDBOX_PATCH_STAYS, NUDGE_MS);
         return;
@@ -511,6 +555,9 @@ static __attribute__((noinline)) void pal_save_sound(uint32_t pos)   /* (not inl
             return;
         }
         slot = i;
+#ifdef M1_INSTRUMENTS
+        memcpy(previous_name, label_buf, sizeof previous_name);
+#endif
         for (i = 0; i <= M1_NAME; i++)
             label_buf[i] = 0;
         if (pal_live_name[0])
@@ -523,6 +570,12 @@ static __attribute__((noinline)) void pal_save_sound(uint32_t pos)   /* (not inl
     if (cur_from_editor || m1_edited) {             /* C3: the slot only when edited */
         int rc = m1_store(m1_cur, m1_cur_len);
         if (rc) {
+#ifdef M1_INSTRUMENTS
+            if (slot != PAL_NONE && cur_from_editor) {
+                cur_preset = previous;
+                memcpy(label_buf, previous_name, sizeof previous_name);
+            }
+#endif
             ui_msg(rc == -3 ? MSG_PAL_BANK_FULL : "ERROR", NUDGE_MS);
             return;
         }

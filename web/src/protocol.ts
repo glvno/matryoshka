@@ -136,6 +136,7 @@
 //                                                    k u8 (clocks to go), b u8 (count-in bars | once<<2), Song Position
 //                                                    lo, hi (D-1859); op 1 a palette switch, e u8 (entry 0..7), bar
 //                                                    lo, hi (7F 7F at once) (D-1861); no answer
+//   0F INSTRUMENT op u8, ...                         INFO byte 35 bit 0. Reply 6F (instrument-link.ts).
 //   32 TEST_KEY    id u8, down u8                    the device test mode (#291, feature bit 9; the editor never sends it):
 //                                                    a panel key held / let go as a hand would (0..13 the buttons, 14..40 the
 //                                                    keys from F3); ACK (seq = id; 1 = no such key). For 10 s after a test
@@ -158,7 +159,7 @@
 //   08..0B SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET       the stored samples (D-1614, INFO byte 26 bit 7): their layout, and the
 //                                                    replies SMP (6D) and SMP_DATA (6E), are in sample-link.ts
 // device -> host
-//   42 SLOT    slot u8, used u8 (0 empty, 1 patch, 2 sample), length u16, name 20 bytes, [patch format u8, 0 if none]
+//   42 SLOT    slot u8, used u8 (0 empty, 1 patch, 2 sample, 3 instrument, 4 linked project), length u16, name 20 bytes, [patch format u8, 0 if none]
 //   43 SLOT_NOW  slot u8, name 20 bytes                unasked: the slot the FM-1 plays now (a patch from its panel, program
 //                                                    change, boot or SAVE). Its knobs and patch buttons arrive as USB MIDI CC
 //                                                    (16..21, 80..86) when GLO > MIDI > NOTES > MIDI OUT is on.
@@ -454,17 +455,20 @@ export interface SlotInfo {
   name: string;
   /** it holds a piece of a stored sample (SLOT_INFO's used byte 2, D-1601): taken, but not a patch */
   sample?: boolean;
+  /** INS1 and MTP1 share the bank but cannot be read, replaced or erased as patches. */
+  protected?: 'instrument' | 'linked project';
   /** SLOT_INFO byte 24, only for a patch on firmware that reports its format. */
   format?: number;
 }
-/** the slot holds a patch (not a stored sample's piece) */
-export const holdsPatch = (s: SlotInfo): boolean => s.used && !s.sample;
-/** A long patch keeps its slot number but takes two slots' room. Each sample piece takes one. */
-export const usedSlots = (slots: readonly SlotInfo[]): number =>
-  slots.reduce((n, s) => n + (!s.used ? 0 : !s.sample && s.length > PATCH_HALF ? 2 : 1), 0);
+export const patchSlot = (s: SlotInfo): boolean => !s.sample && !s.protected;
+export const holdsPatch = (s: SlotInfo): boolean => s.used && patchSlot(s);
+/** A long record keeps its slot number but takes two slots' room. Each sample piece takes one. */
+export const slotSpace = (s: SlotInfo): number => !s.used ? 0 : !s.sample && s.length > PATCH_HALF ? 2 : 1;
+export const usedSlots = (slots: readonly SlotInfo[]): number => slots.reduce((n, s) => n + slotSpace(s), 0);
 export const parseSlot = (p: Parsed): SlotInfo | null =>
-  p.cmd === CMD.slotReply && p.payload.length >= 4 + NAME_BYTES
+  p.cmd === CMD.slotReply && p.payload.length >= 4 + NAME_BYTES && p.payload[1] <= 4
     ? { slot: p.payload[0], used: !!p.payload[1], ...(p.payload[1] === 2 ? { sample: true } : {}),
+      ...(p.payload[1] === 3 ? { protected: 'instrument' } : p.payload[1] === 4 ? { protected: 'linked project' } : {}),
       ...(p.payload[1] === 1 && p.payload[24] ? { format: p.payload[24] } : {}),
       length: p.payload[2] | (p.payload[3] << 8), name: String.fromCharCode(...p.payload.slice(4, 4 + NAME_BYTES).filter((c) => c >= 32 && c < 127)) }
     : null;
@@ -649,6 +653,8 @@ export interface Info {
   /** INFO byte 27 (M1_FEATURES7, feature bits 48..55), the feature bits from 1.36 on: FEATURE27_*; 0 from firmware that
    *  sends fewer bytes */
   features27: number;
+  /** INFO byte 35, after the wide module count. Absent on firmware without the instrument library. */
+  features35?: number;
   /** the FM-1's controls layout (#552), its firmware image's (D-1962): INFO's flags bit 4; absent from firmware without
    *  feature bit 50, which has CLASSIC's (LEGACY's) alone */
   layout?: LayoutKey;
@@ -941,6 +947,7 @@ export function parseInfo(p: Parsed): Info | null {
     maxCables: limits ? p.payload[31] | (p.payload[32] << 8) : p.payload[2],
     flashOk: !!(p.payload[3] & 1), patchLoaded: !!(p.payload[3] & 2), delays: p.payload[4], features,
     features25: p.payload[25] ?? 0, features26: p.payload[26] ?? 0, features27: p.payload[27] ?? 0,
+    ...(p.payload.length >= 36 ? { features35: p.payload[35] } : {}),
     ...(p.payload.length >= 14 ? { bufferAllocation: p.payload[13] } : {}),
     midiOut: features & FEATURE_SANDBOX ? !!(p.payload[3] & 4) : null,
     editorIgnored: !!(features & FEATURE_EDITOR_SETTING) && !!(p.payload[3] & INFO_EDITOR_IGNORE),

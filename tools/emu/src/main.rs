@@ -6,6 +6,8 @@
 //!       --only runs one named part for development, never a full-smoke gate
 //!   m1emu roll BIN [--out DIR]
 //!       the focused piano-roll checks from smoke.rs on normal firmware; not a full-smoke gate
+//!   m1emu instrument BIN --link EMU_BIN --record glass.ins
+//!       mailbox transfer, panel assignment, step entry, SAVE and cold recall (web/scripts/emu-instrument.mjs)
 //!   m1emu boot BIN [--link EMU_BIN] [--out DIR]
 //!       the boot check (boot.rs, about 20 s emulated): boot, screen, sound, update mode; with EMU_BIN (the same
 //!       commit's M1_EMU_MIDI=1 build) also HELLO / INFO and the update handshake; exit code 1 on any failed check
@@ -105,6 +107,19 @@ fn main() -> ExitCode {
             smoke::run(&app, out, levels.as_deref(), a.iter().any(|x| x == "--strict"), only)
         }
         "roll" => smoke::roll_probe(&app, opt(&a, "--out").unwrap_or("build/emu/roll")),
+        "instrument" => {
+            let (Some(link), Some(record)) = (opt(&a, "--link"), opt(&a, "--record")) else {
+                eprintln!("usage: m1emu instrument BIN --link EMU_BIN --record glass.ins [--factory FILE]");
+                return ExitCode::from(2);
+            };
+            match boot::instrument::run(&app, link, record) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("instrument check: FAIL: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         "boot" => {
             let link = match opt(&a, "--link").map(std::fs::read).transpose() {
                 Ok(l) => l,

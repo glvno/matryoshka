@@ -16,13 +16,23 @@
 import type { DeviceLink } from './device';
 import { fromHex, fnv, FNV0, hexBytes } from './pattern-store';
 import { missingSlotFeature, withLinkIds } from './bin-links';
-import { slotLabel, widePatches, type StoredPatternEntry } from './protocol';
+import { FEATURE35_BANK_CLEAR, FEATURE35_INSTRUMENTS } from './instrument-link';
+import { slotLabel, widePatches, type Info, type StoredPatternEntry } from './protocol';
 import { FORMAT_CABLE16, PATCH_HALF } from './patch-limits';
 import { orderWrites } from './store-slot';
 import { LINK_ID_MAX } from './track';
 
 export const BANK_BACKUP_KEY = 'matryoshka.bank-backup';
 export const KEPT_PATTERNS_KEY = 'matryoshka.kept-patterns';
+
+/** SLOT_INFO can look empty even when the bank holds protected, non-playable projects. */
+export function bankBackupProblem(info: Info | null): string | null {
+  if (!info) return 'The FM-1’s bank could not be checked. Reconnect the FM-1 and try again.';
+  const flags = info.features35 ?? 0;
+  if ((flags & FEATURE35_INSTRUMENTS) && !(flags & FEATURE35_BANK_CLEAR))
+    return 'A patch backup would miss instruments or linked instrument projects. In Library › Instruments, choose Read instruments to review and remove unused sounds. Linked projects also block installation.';
+  return null;
+}
 
 /** a stored pattern a backed-up 1.26 slot links: its id there, its name and payload */
 export interface LinkedEntry { id: number; name: string; payload: Uint8Array }
@@ -134,6 +144,8 @@ async function restoreSlot(link: RestoreLink, s: SlotBackup): Promise<void> {
  *  many went; a refusal throws, the ones not stored yet staying in the list */
 export async function restoreKept(link: RestoreLink, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): Promise<number> {
   if (!link.connected || !link.hasPatternStore) throw new Error('Connect an FM-1 whose pattern store is on.');
+  const problem = bankBackupProblem(link.info);
+  if (problem) throw new Error(problem);
   const entries = await link.listPatterns(), left = savedKept(storage);
   let n = 0;
   while (left.length) {
@@ -149,6 +161,8 @@ export async function restoreKept(link: RestoreLink, storage: Pick<Storage, 'get
  *  replaces named); what it did, as a line for the status */
 export async function restoreBankBackup(link: RestoreLink, ask: (question: string) => boolean = (q) => window.confirm(q), storage: Pick<Storage, 'getItem'> = localStorage): Promise<string> {
   if (!link.connected) return 'Connect the FM-1 to restore its bank backup.';
+  const problem = bankBackupProblem(link.info);
+  if (problem) return `Nothing restored. ${problem}`;
   const { write, past } = restorePlan(savedSlots(storage), link.bankSlots);
   const pastText = past.length ? ` ${past.map((s) => `${slotLabel(s.slot)} ${s.name}`).join(', ')}: past this FM-1's ${link.bankSlots} slots, not written.` : '';
   if (!write.length) return past.length ? `Nothing restored.${pastText}` : 'This browser keeps no FM-1 bank backup (the Flash tab makes one before installing older firmware).';

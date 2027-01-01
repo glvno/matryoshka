@@ -787,8 +787,15 @@ static uint32_t popcount64(uint64_t v)
     return n;
 }
 static int slot_used(uint32_t s) { return s < bank_slots && (bank_mask >> s & 1u); }
-/* slot s holds neither a patch nor a stored sample's piece (D-1601) */
-static int slot_free(uint32_t s) { return s < bank_slots && !((bank_mask | smp_mask) >> s & 1u); }
+/* Empty means no patch, project, library instrument or sample piece. */
+static int slot_free(uint32_t s) { return s < bank_slots && !(sl_used() >> s & 1u); }
+#ifdef M1_INSTRUMENTS
+static int mt_project_needed(void);
+static int mt_project_save(unsigned slot, const char *name);
+static int mt_project_decode(unsigned slot);
+static int mt_project_apply(unsigned len);
+static uint32_t mt_origin;                      /* sequence of the slot we actually opened */
+#endif
 
 /* the settings record: version, slot, octave + 8, LED mode, knob accel (bit 0; bit 1: the quick start off, D-247: a record
  * from before reads as on, and an older firmware reads the accel as before; bits 2..3: OUTPUT, #612: 0 STEREO, 1 MONO, 2
@@ -894,6 +901,7 @@ static void m1_tempo(uint32_t patch, uint32_t bpm, uint32_t meter)
 }
 
 static char label_buf[M1_NAME + 1];              /* the running patch's name (its slot's) */
+static uint32_t fx_put_got ENG_POOL;             /* EFFECTS PUT: the bytes gathered in m1_up so far */
 
 /* SAVE, the editor's STORE: the running patch into its slot, its patterns 2..64 into the pattern store first (patlink.c
  * pl_commit, #1202), then the entries no patch links any more go (pl_gc). 0 saved; 1 saved with some pattern left in the
@@ -910,17 +918,47 @@ static int m1_store(const uint8_t *patch, uint32_t len)
     (void)len;
     if (!flash_ok || !m1_cur_len || cur_preset >= M1_SLOTS)
         return -1;
-    if (!sl_room(cur_preset, 1u))
+    uint32_t slot = cur_preset;
+#ifdef M1_INSTRUMENTS
+    int linked = mt_project_needed();
+    if (linked && cur_from_editor) {
+        /* No slot belongs to the editor's patch. Never replace the one it
+         * interrupted just because the player assigned a library sound. */
+        for (slot = 0; slot < bank_slots && !slot_free(slot); slot++)
+            ;
+    } else if (slot_used(slot)) {
+        /* A failed boot has no source. Neither a fallback nor an unrelated
+         * editor upload may write over a project it did not open. */
+        sl_hdr_t h;
+        if (!cur_from_editor && !mt_origin) return -1;
+        if ((linked || (project_mask >> slot & 1u))
+            && (cur_from_editor || sl_head(slot, &h, 1) || h.seq != mt_origin)) return -1;
+    }
+#endif
+    if (!sl_room(slot, 1u))
         return -3;
     for (i = 0; i <= M1_NAME; i++)               /* the slot keeps its name; a patch from the editor or the fallback brings its own */
         name[i] = 0;
     for (i = 0; i < M1_NAME && src[i]; i++)
         name[i] = src[i];
-    rc = pl_commit(name);
-    if (!sl_room(cur_preset, m1_cur_len))
-        return -3;
-    if (store_write(cur_preset, name, m1_cur, m1_cur_len))
-        return -2;
+#ifdef M1_INSTRUMENTS
+    if (linked) {
+        rc = mt_project_save(slot, name);
+        if (rc) return rc;
+        cur_preset = slot;
+        cur_from_editor = 0;
+    } else
+#endif
+    {
+        rc = pl_commit(name);
+        if (!sl_room(slot, m1_cur_len))
+            return -3;
+        if (store_write(slot, name, m1_cur, m1_cur_len))
+            return -2;
+    }
+#ifdef M1_INSTRUMENTS
+    mt_origin = sl_seq - 1u;
+#endif
     pl_gc();
     settings_pack(set);
     if (store_write(SL_SETTINGS, 0, set, SET_LEN))
@@ -966,6 +1004,33 @@ static void bank_claim(void)
 
 #include "fm1_save.h"                               /* SAVE keeps changed devices as presets (Q13, Q12); a factory slot's presets */
 
+#ifdef M1_INSTRUMENTS
+/* PRESET, boot and the palette all decode into the same staging buffer.
+ * Only ordinary patches receive the factory slot's user preset overrides. */
+static int bank_unpack(unsigned slot, char *name, unsigned *len, unsigned *seq, int *project)
+{
+    sl_hdr_t h;
+    if (!slot_used(slot) || sl_head(slot, &h, 1)) return -1;
+    *seq = h.seq;
+    *project = sl_project(h.magic);
+    memcpy(name, h.name, M1_NAME);
+    name[M1_NAME] = 0;
+    if (*project) {
+        if (m1_up_got || fx_put_got) return -1;
+        ins_received = 0;
+        int n = mt_project_decode(slot);
+        if (n < 0) return -1;
+        memcpy(bank_buf, m1_up, n);
+        *len = n;
+        mt_index_slot(slot, bank_buf, n);
+    } else {
+        memcpy(bank_buf, sl_buf, h.len);
+        *len = h.len;
+    }
+    return 0;
+}
+#endif
+
 /* slot n into the engine; an empty slot or one that does not load (or past M1_PATCH_MAX: m1_set_current, #1134): the
  * fallback patch. A factory slot (fm1_save.h fs_factory) plays the user presets that took the place of the factory presets
  * its devices name (fs_shadows, D-1693: what SAVE kept there), their saved patterns too (dp_pointers_apply); that is the
@@ -976,13 +1041,42 @@ static int preset_load(uint32_t n)
     char slot_name[M1_NAME + 1];
     m1_slot_back();                             /* (a mode 1 SLOT_GET's borrow ends first: a program change meanwhile) */
     bank_claim();
+#ifdef M1_INSTRUMENTS
+    unsigned seq;
+    int project;
+    pal_cancel();
+    if (bank_unpack(n, slot_name, &len, &seq, &project)) {
+        if (!patches_up) {
+            fallback_boot();
+            cur_preset = n < bank_slots ? n : 0u;
+        } else ui_msg("SLOT DID NOT LOAD", 1500);
+        return -1;
+    }
+    if (project) {
+        int rc = mt_project_apply(len);
+        eng_resume();
+        if (rc) {
+            if (!patches_up) cur_preset = n;
+            else ui_msg("SLOT DID NOT LOAD", 1500);
+            return -1;
+        }
+        sel = 0;
+        leds_avail();
+        ui_full = 1;
+    } else {
+#else
     if (slot_used(n) && !sl_read(n, bank_buf, &len, slot_name))
+#endif
         shadow = fs_slot_presets(bank_buf, &len, slot_name, sl_buf);
     if (!slot_used(n) || !len || m1_apply(bank_buf, len) || m1_set_current(bank_buf, len)) {
         fallback_boot();
         cur_preset = n < bank_slots ? n : 0u;
         return -1;
     }
+#ifdef M1_INSTRUMENTS
+    }
+    mt_origin = seq;
+#endif
     cur_preset = n;
     cur_from_editor = 0;
     put0(label_buf, slot_name);
@@ -1024,7 +1118,6 @@ static uint8_t *drw_buf(uint32_t *cap)
 
 /* ---- EFFECTS (proto.c, feature bit 43): the built-in effects (the factory region's, factory.c fc_effect), then the effect
  * store's (patstore.c EFX1) */
-static uint32_t fx_put_got ENG_POOL;                /* EFFECTS PUT: the bytes gathered in m1_up so far */
 static __attribute__((noinline)) uint32_t m1_fx_count(void)   /* (not inlined: off m1_handle's frame, #1745) */
 {
     uint32_t nb = fc_neffects(), n = nb, s;
@@ -1206,6 +1299,9 @@ static __attribute__((noinline)) int m1_slot_write(uint32_t slot, const char *na
     int rc;
     if (slot < M1_SLOTS && (smp_mask >> slot & 1u))
         return -2;                               /* (a sample's piece: SLOT answers S_USED, D-1601) */
+#ifdef M1_INSTRUMENTS
+    if (slot < bank_slots && ((project_mask | instrument_mask) >> slot & 1u)) return -2;
+#endif
     if (!sl_room(slot, len))
         return -3;
     rc = store_write(slot, name, p, len);
@@ -1231,16 +1327,16 @@ static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uin
 {
     sl_hdr_t h;
     uint32_t i, piece = slot < bank_slots && (smp_mask >> slot & 1u);
-    if (!flash_ok || !(slot_used(slot) || piece))
+    if (!flash_ok || slot >= bank_slots || !(sl_used() >> slot & 1u))
         return 0;
     if (sl_head(slot, &h, 0))
         return 1;                                /* occupied but unreadable: never offer to replace it as empty */
-    if (!piece)
+    if (!piece && !sl_instrument(h.magic) && !sl_project(h.magic))
         (void)st_read(sl_sector_addr(sl_sec[slot]) + SL_PAYLOAD + 1u, format, 1u);
     *len = h.len;
     for (i = 0; i < M1_NAME; i++)
         name[i] = h.name[i];
-    return piece ? 2 : 1;                        /* (2: a stored sample's piece, its sample's name: D-1601) */
+    return sl_instrument(h.magic) ? 3 : sl_project(h.magic) ? 4 : piece ? 2 : 1;
 }
 
 #include "slot_get.h"                               /* SLOT_GET: a slot's binary for the editor's backup (#1202 P2) */
@@ -1360,7 +1456,7 @@ static int bank_add(uint32_t set, char *msg)
                 named |= (uint64_t)1 << i;
         }
     }
-    bn_plan(set, bank_mask | smp_mask, named, bank_slots, &plan);   /* (a sample's slots are taken: D-1601) */
+    bn_plan(set, sl_used(), named, bank_slots, &plan);
     for (i = 0; i < fc_npatches(); i++)
         if (plan.slot[i] != BN_NONE)
             factory_write(plan.slot[i], i);
@@ -1437,6 +1533,9 @@ static void fallback_boot(void)
         (void)m1_set_current(FALLBACK_PATCH, sizeof FALLBACK_PATCH);   /* (it fits: the assert above) */
     cur_preset = 0;
     cur_from_editor = 0;
+#ifdef M1_INSTRUMENTS
+    mt_origin = 0;
+#endif
     patch_label = FALLBACK_NAME;
     screen_idle();
 }
@@ -1500,7 +1599,7 @@ static void patch_boot(void)                    /* the slot the settings record 
     boot_step("FACTORY");
     fc_ready();                                  /* (the firmware tier, and the factory region when valid, #915: the loading
                                                   * screen scanned them for its logo; FACT_BEGIN / FACT_COMMIT since rescan) */
-    if (!bank_mask && sl_sec[SL_SETTINGS] == SL_NONE) {          /* an empty store: the first boot (or after a reset) */
+    if (!sl_used() && sl_sec[SL_SETTINGS] == SL_NONE) {          /* an empty store: the first boot (or after a reset) */
         factory_bank();
         slot = cur_preset;
         boot_msg = "FACTORY BANK WRITTEN";
@@ -1852,7 +1951,11 @@ static __attribute__((noinline)) void save_state(void)   /* (not inlined: off pa
     }
     ui_msg("SAVING", 5000);
     msg[0] = 0;
-    if (!cur_from_editor && pal_next == PAL_NONE && !drw_len && cur_preset < bank_slots && slot_used(cur_preset)) {   /* (bank_buf: a waiting switch's) */
+    if (!cur_from_editor && pal_next == PAL_NONE && !drw_len && slot_used(cur_preset)
+#ifdef M1_INSTRUMENTS
+        && mt_origin && !mt_project_needed()
+#endif
+    ) {                                         /* (bank_buf: a waiting switch's) */
         bank_claim();                               /* (a preset load's glides in bank_buf end first, #1545) */
         if (!sl_read(cur_preset, bank_buf, &len, name)
             && !fs_save(bank_buf, len, M1_PATCH_MAX, fs_factory(bank_buf, len, name, sl_buf, M1_PATCH_MAX, 1), msg)) {
@@ -2073,6 +2176,20 @@ static void host_poll(void)
         }
         midi_in_resume();
         if (patches_up) {                           /* (before patch_boot: it loads them next) */
+#ifdef M1_INSTRUMENTS
+            if (mt_project_needed()) {
+                /* The update returned without committing. This is still the
+                 * same project: retain its edits, generation and slot. */
+                uint64_t priv = pl_priv;
+                if (m1_engine_load(m1_cur, m1_cur_len))
+                    preset_load(cur_preset);
+                else {
+                    m1_pat_load();
+                    pl_priv = priv;
+                    eng_resume();
+                }
+            } else
+#endif
             if (m1_apply(m1_cur, m1_cur_len) || m1_set_current(m1_cur, m1_cur_len))
                 preset_load(cur_preset);
         }

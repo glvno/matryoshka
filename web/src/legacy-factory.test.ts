@@ -99,6 +99,7 @@ static struct { sl_hdr_t h; uint8_t data[65536]; uint32_t len; } slots[M1_SLOTS]
 static uint8_t sl_buf[65536];
 static uint64_t bank_mask;
 static uint64_t smp_mask;                 /* (samplestore.c's stored samples, D-1601: none here) */
+static uint64_t sl_used(void) { return bank_mask | smp_mask; }
 static uint8_t bank_fmt;
 static uint32_t bank_set, cur_preset, sel;
 static int boot_safe, flash_ok = 1, boot_msg_ms, factories, fallbacks, settings_writes, loads;
