@@ -614,6 +614,10 @@ static int host_steps_sync(void)
         *fl = (uint8_t)(n ? *fl | flag : *fl & ~flag);
     }
     eng_patterns_omit(0);
+    /* Unlike hardware, the preview splices the current notes into the
+     * binary on reload. The next preset row reads the moved device section
+     * before the next screen refresh, even if only some sections fit. */
+    pages_follow();
     return ok;
 }
 /* a poly group's setting into pv_bin, as main.c's poly_row_set into m1_cur: the voices and the unison load the patch again,
